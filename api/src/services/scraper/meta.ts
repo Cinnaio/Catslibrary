@@ -279,9 +279,6 @@ export interface CollectLinksResult {
   limited: boolean
 }
 
-/** 章节列表统计的翻页上限（仅用于探测/预览；真正的抓取任务 runScrapeJob 不受限）。 */
-export const MAX_CHAPTER_LIST_PAGES = Number(process.env.SCRAPE_MAX_LIST_PAGES || 5)
-
 /** 元数据探测的依赖注入面（store 可为 null：无书源表时走静态预设+通用提取）。 */
 export interface MetaDeps {
   store: ScrapeStore | null
@@ -309,7 +306,7 @@ export async function detectMeta(sourceUrl: string, deps: MetaDeps): Promise<Det
   const { html, encoding, finalUrl } = await deps.fetchHtml(sourceUrl, { forceEncoding: preset?.encoding })
   chapters?.assertResponse(finalUrl || sourceUrl, html)
 
-  const novel = preset?.meta ? extractMetaWithPreset(html, preset, sourceUrl) : extractMetaGeneric(html, sourceUrl)
+  let novel = preset?.meta ? extractMetaWithPreset(html, preset, sourceUrl) : extractMetaGeneric(html, sourceUrl)
   applyTitleCategories(novel)
   const simplified = simplifyNovelForSource(novel, sourceUrl)
 
@@ -346,16 +343,15 @@ export async function detectMeta(sourceUrl: string, deps: MetaDeps): Promise<Det
   return {
     novel: simplified,
     site: preset ? { name: preset.name, encoding: preset.encoding } : { name: '通用', encoding: encoding || 'utf-8' },
-    selectors,
+    selectors: preset?.selectors || { chapterList: '', chapterTitle: 'h1', chapterContent: 'article, .content, #content' },
     chapterListUrl,
     chapterCount,
     hasMoreChapters,
-    protectedChapterCount,
     encoding: encoding || 'utf-8',
   }
 }
 
-/** 分页收集章节链接（fetch 由调用方注入，保持纯函数可测）。翻页受 maxPages 限制，超出置 limited。 */
+/** 分页收集章节链接（fetch 由调用方注入，保持纯函数可测）。 */
 export async function collectChapterLinks(
   firstHtml: string,
   preset: SitePreset,
