@@ -66,7 +66,7 @@ function fireJob(jobId: string, deps: ScrapeDeps): void {
   })
 }
 
-scrapeRoutes.use('/', requireAdmin())
+scrapeRoutes.use('*', requireAdmin())
 
 // ---------- GET：任务/日志/配置 ----------
 
@@ -473,6 +473,34 @@ scrapeRoutes.post('/', async (c) => {
       return handleCacheCover(c, body)
     case 'fix-cover':
       return handleFixCover(c, body)
+    case 'import-legado':
+      return handleImportLegado(c, body)
+    case 'list-sources':
+      return handleListSources(c, body)
+    case 'toggle-source': {
+      const { host, enabled } = body
+      if (!host || enabled === undefined) return c.json({ error: 'host 和 enabled 必填' }, 400)
+      await deps.store.toggleSource(host, !!enabled)
+      return c.json({ success: true, host, enabled: !!enabled })
+    }
+    case 'delete-source': {
+      const { host } = body
+      if (!host) return c.json({ error: 'host 必填' }, 400)
+      return c.json({ success: true, host, deleted: await deps.store.deleteSource(host) })
+    }
+    case 'test-source': {
+      const { host } = body
+      if (!host) return c.json({ error: 'host 必填' }, 400)
+      const row = await deps.store.findSourceByHost(host, true)
+      const preset = sourceToPreset(row)
+      if (!preset?.selectors?.chapterList || !preset?.selectors?.chapterContent) return c.json({ error: '该书源缺少 chapterList/chapterContent 规则' }, 400)
+      const url = String(row?.source_url || '')
+      try {
+        return c.json(await testSelectors(url, preset.selectors, preset.encoding, deps))
+      } catch (err) {
+        return c.json({ error: `测试失败: ${(err as Error).message}` }, 502)
+      }
+    }
     case 'discover': {
       const { listUrl } = body
       if (!listUrl) return c.json({ error: 'listUrl required' }, 400)
@@ -508,9 +536,10 @@ scrapeRoutes.post('/', async (c) => {
       const { url } = body
       if (!url) return c.json({ error: 'url required' }, 400)
       try {
-        return c.json(await testSelectors(url, preset.selectors, preset.encoding, deps))
+        const { body: buf, contentType } = await proxyCover(String(url))
+        return new Response(buf, { headers: { 'Content-Type': contentType, 'Cache-Control': 'public, max-age=86400' } })
       } catch (err) {
-        return c.json({ error: `测试失败: ${(err as Error).message}` }, 502)
+        return c.json({ error: (err as Error).message }, 502)
       }
     }
     default:
