@@ -632,7 +632,7 @@ async function handleFixCover(c: Context, body: any) {
   if (row && row.cover_url === coverUrl) return c.json({ coverUrl, skipped: true, fixed: false })
   let valid = false
   try {
-    const check = await fetch(coverUrl, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' } })
+    const check = await safeFetch(coverUrl, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' } })
     valid = check.ok
   } catch {
     /* keep false */
@@ -657,7 +657,7 @@ async function handleImportLegado(c: Context, body: any) {
     parseErrors = r.errors
   } else if (url) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } })
+      const res = await safeFetch(String(url), { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } })
       if (!res.ok) return c.json({ error: `拉取书源池失败: HTTP ${res.status}` }, 502)
       const r = parseLegadoJsonStream(await res.text())
       sources = r.sources
