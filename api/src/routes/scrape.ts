@@ -7,8 +7,7 @@ import { loadConfig } from '../config'
 import { getDb } from '../db/pool'
 import { first } from '../db/query'
 import { requireAdmin } from '../middlewares/auth'
-import { newId } from '../services/auth'
-import { fetchHtml as fetchHtmlImpl, type FetchHtmlOptions, type FetchResult } from '../services/scraper/fetch'
+import { fetchHtml as fetchHtmlImpl, type FetchHtmlOptions } from '../services/scraper/fetch'
 import { runScrapeJob, testSelectors, type ScrapeDeps } from '../services/scraper/engine'
 import { detectMeta } from '../services/scraper/meta'
 import { getPresetForUrl, PgScrapeStore, type JobData } from '../services/scraper/store'
@@ -21,16 +20,7 @@ import {
 } from '../services/scraper/enrich'
 import { applySourceSync, createSourceSyncPreview, refreshSourceSync, listSourceBindings, remapSourceSync, listSourceSyncHistory, getSourceSyncHistoryDetail, rollbackSourceSync, type SourceSyncManualMapping } from '../services/source-sync'
 import { cacheCoverForNovel, getStoredCover } from '../services/covers'
-import {
-  describeError,
-  listOutboundRequestLogs,
-  outboundFetch,
-  probeProxyConnectivity,
-  resolveOutboundProxy,
-  shouldBypassProxy,
-} from '../services/outbound-fetch'
-import { readRuntimeConfig, syncRuntimeConfigToEnv, writeRuntimeConfig } from '../runtime-config'
-import { idempotencyKeyFromRequest, withIdempotency } from '../services/idempotency'
+import { safeFetch } from '../services/safe-fetch'
 
 import { makeDeps, fireJob } from '../services/scraper/runtime'
 import { adapterById, adapterForUrl, assertSourceAvailable, scrapeAdapters, sourceFetcher, SOURCE_UNAVAILABLE } from '../services/scraper/sources'
@@ -622,7 +612,7 @@ async function handleFixCover(c: Context, body: any) {
   const db = getDb()
   const { novelId, sourceUrl } = body
   if (!novelId) return c.json({ error: 'novelId required' }, 400)
-  let srcUrl = sourceUrl || (await new PgScrapeStore(db).getNovelSourceUrl(novelId))
+  const srcUrl = sourceUrl || (await new PgScrapeStore(db).getNovelSourceUrl(novelId))
   if (!srcUrl) return c.json({ error: '无法确定源站 URL' }, 400)
   try { assertSourceAvailable(srcUrl) } catch { return c.json({ error: SOURCE_UNAVAILABLE }, 404) }
   const preset = presetForUrl(srcUrl)
