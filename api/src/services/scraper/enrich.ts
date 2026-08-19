@@ -4,7 +4,7 @@ import { cleanHtml, cleanText } from './parse'
 import { resolveUrl } from './utils'
 import { buildCoverUrl } from './presets'
 import { toSimplifiedForSource } from '../zh-convert'
-import { safeFetch } from '../safe-fetch'
+import { outboundFetch } from '../outbound-fetch'
 import type { Db } from '../../db/pool'
 import { rankTitleSources, type TitleSourceMatch } from './title-source-match'
 import { adapterForUrl, assertSourceAvailable, scrapeAdapters, type HtmlFetcher, type SourceRanking } from './sources'
@@ -34,7 +34,11 @@ const PROXY_COVER_MAX_BYTES = 5 * 1024 * 1024
 
 export async function proxyCover(url: string): Promise<{ body: Buffer; contentType: string }> {
   if (!url) throw new Error('url required')
-  const res = await safeFetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } })
+  const res = await outboundFetch(
+    url,
+    { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } },
+    { scope: 'cover-proxy', safe: true },
+  )
   if (!res.ok) throw new Error(`fetch failed: ${res.status}`)
   const contentType = res.headers.get('Content-Type') || ''
   if (!/^image\//i.test(contentType)) throw new Error('目标不是图片')
@@ -224,7 +228,10 @@ async function searchJjwxcTitlesSource(title: string, author: string): Promise<{
         const url = `https://www.jjwxc.net/search.php?kw=${gbkEncode(item.q)}&t=${item.type}${page > 1 ? `&p=${page}` : ''}`
         const { html } = await fetchHtml(url, { forceEncoding: 'gb18030' })
         const before = results.length
-        const cards = html.match(/<div>\s*<h3\s+class\s*=\s*["']title["'][\s\S]*?(?=<div style="margin-top: 20px;border-bottom|<div class="page">|<\/div>\s*<div id="other_search")/gi) || []
+        const cards =
+          html.match(
+            /<div>\s*<h3\s+class\s*=\s*["']title["'][\s\S]*?(?=<div style="margin-top: 20px;border-bottom|<div class="page">|<\/div>\s*<div id="other_search")/gi,
+          ) || []
         for (const card of cards) {
           const link = card.match(/<a[^>]*href\s*=\s*["']([^"']*onebook\.php\?novelid=(\d+)[^"']*)["'][^>]*>([\s\S]*?)<\/a>/i)
           if (!link || seen.has(link[2]!)) continue
