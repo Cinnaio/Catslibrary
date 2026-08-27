@@ -500,43 +500,20 @@ scrapeRoutes.post('/', async (c) => {
     case 'source-sync-apply': {
       const runId = String(body.runId || '').trim()
       if (!runId) return c.json({ error: 'runId is required' }, 400)
-      const confirmedChangeIds = Array.isArray(body.confirmedChangeIds)
-        ? body.confirmedChangeIds.map((id: unknown) => String(id)).filter(Boolean)
-        : []
-      if (body.confirmedOrderIds !== undefined && !Array.isArray(body.confirmedOrderIds)) return c.json({ error: 'confirmedOrderIds must be an array' }, 400)
-      const confirmedOrderIds = Array.isArray(body.confirmedOrderIds) ? body.confirmedOrderIds.map((id: unknown) => String(id)).filter(Boolean) : undefined
-      const metadataFields = Array.isArray(body.metadataFields) ? body.metadataFields.map((field: unknown) => String(field)) : []
-      const operationKey = idempotencyKeyFromRequest(c, body, ['operationId'])
-      return withIdempotency(
-        db,
-        {
-          scope: `scrape.source-sync-apply.${c.get('user').id}.${runId}`,
-          operationKey,
-          payload: { runId, revision: body.revision ?? 0, applyMetadata: body.applyMetadata === true, metadataFields, metadataMode: body.metadataMode === 'replace' ? 'replace' : 'missing', confirmedChangeIds, confirmedOrderIds, repairOrder: body.repairOrder === true },
-          audit: { actorUserId: c.get('user').id, action: 'source-sync-apply', targetCount: confirmedChangeIds.length },
-        },
-        async () => {
-          try {
-            return c.json(
-              await applySourceSync(db, {
-                runId,
-                applyMetadata: body.applyMetadata === true,
-                metadataFields,
-                metadataMode: body.metadataMode === 'replace' ? 'replace' : 'missing',
-                confirmedChangeIds,
-                confirmedOrderIds,
-                repairOrder: body.repairOrder === true,
-                revision: (body.revision ?? 0) as number,
-                actorUserId: c.get('user').id,
-              }),
-            )
-          } catch (err) {
-            const message = (err as Error).message || '源站同步应用失败'
-            const status = /不存在|已应用|发生变化|无法修复序号|Novel not found|章节不存在/i.test(message) ? 409 : 500
-            return c.json({ error: message }, status as 409 | 500)
-          }
-        },
-      )
+      try {
+        return c.json(
+          await applySourceSync(db, {
+            runId,
+            applyMetadata: body.applyMetadata === true,
+            metadataFields: Array.isArray(body.metadataFields) ? body.metadataFields.map((field: unknown) => String(field)) : [],
+            metadataMode: body.metadataMode === 'replace' ? 'replace' : 'missing',
+          }),
+        )
+      } catch (err) {
+        const message = (err as Error).message || '源站同步应用失败'
+        const status = /不存在|已应用|发生变化|Novel not found|章节不存在/i.test(message) ? 409 : 500
+        return c.json({ error: message }, status as 409 | 500)
+      }
     }
     case 'proxy': {
       const { sourceUrl, encoding } = body

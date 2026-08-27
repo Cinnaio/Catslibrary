@@ -252,7 +252,7 @@ async function searchJjwxcTitlesSource(title: string, author: string): Promise<{
         if (results.length === before || !/search\.php\?[^"']*&p=\d+/i.test(html)) break
       }
     }
-    return { ok: true, results: results.slice(0, 60) }
+    return { ok: true, results }
   } catch (err) {
     return { ok: false, error: `晋江搜索失败: ${(err as Error).message}`, results }
   }
@@ -269,7 +269,7 @@ export async function extractJjwxcTitles(
   } catch (err) {
     throw new Error((err as Error).message || 'sourceUrl invalid')
   }
-  const { html } = await fetchHtml(url.href, { forceEncoding: 'gb18030' })
+  const { html } = await requestHtml(url.href, { forceEncoding: 'gb18030' })
   const titles: Array<{ order: number; title: string; url: string }> = []
   const seen = new Set<string>()
   // 晋江目录页：<tr itemprop="chapter"><td><span class="date">…</span></td><td><a href="/onebook.php?novelid=..&chapterid=..">章名</a></td>

@@ -251,6 +251,41 @@ export interface SourceSyncPreview {
   warnings: string[]
 }
 
+export interface TitleSource {
+  site: string
+  siteName: string
+  bookId?: string
+  title: string
+  author: string
+  status: string
+  url: string
+}
+
+export interface TitleSourceSearchResponse {
+  title: string
+  author: string
+  sources: Record<string, { ok: boolean; results: TitleSource[]; error?: string }>
+}
+
+export interface LegacySourceAccountStatus {
+  site: 'legacySource'
+  username: string
+  configured: boolean
+  hasPassword: boolean
+  hasSession: boolean
+  status: 'not_configured' | 'credentials_saved' | 'session_saved' | 'authenticated' | 'invalid' | 'needs_captcha' | 'error'
+  lastLoginAt: number
+  lastCheckedAt: number
+  lastError: string
+}
+
+export interface LegacySourceCaptchaResponse {
+  challengeId: string
+  imageDataUrl: string
+  expiresAt: number
+  captchaRequired: boolean
+}
+
 // ---------- Categories ----------
 
 export const categoriesApi = {
@@ -821,6 +856,9 @@ export const scrapeApi = {
   sourceBindings(novelId: string): Promise<{ bindings: Array<Record<string, unknown>> }> {
     return request('GET', `/scrape?action=source-bindings&novelId=${encodeURIComponent(novelId)}`, null, true)
   },
+  titleSourceSearch(title: string, author = ''): Promise<TitleSourceSearchResponse> {
+    return request('POST', '/scrape', { action: 'title-source-search', title, author }, true, {}, 60000)
+  },
   sourceSyncPreview(data: { novelId: string; sourceUrl: string; onlyWeakTitles?: boolean; titles?: string[] }): Promise<SourceSyncPreview> {
     return request('POST', '/scrape', { action: 'source-sync-preview', ...data }, true, {}, 60000)
   },
@@ -831,6 +869,24 @@ export const scrapeApi = {
     metadataMode?: 'missing' | 'replace'
   }): Promise<{ updated: number; metadataUpdated: string[]; mappings: number }> {
     return request('POST', '/scrape', { action: 'source-sync-apply', ...data }, true)
+  },
+  legacySourceAccount(): Promise<LegacySourceAccountStatus> {
+    return request('GET', '/scrape?action=legacySource-account', null, true)
+  },
+  legacySourceAccountSave(data: { username?: string; password?: string; sessionCookie?: string; clearSession?: boolean }): Promise<LegacySourceAccountStatus> {
+    return request('POST', '/scrape', { action: 'legacySource-account-save', ...data }, true)
+  },
+  legacySourceAccountCaptcha(): Promise<LegacySourceCaptchaResponse> {
+    return request('POST', '/scrape', { action: 'legacySource-account-captcha' }, true, {}, 30000)
+  },
+  legacySourceAccountLogin(challengeId: string, captcha = ''): Promise<LegacySourceAccountStatus & { message: string }> {
+    return request('POST', '/scrape', { action: 'legacySource-account-login', challengeId, captcha }, true, {}, 30000)
+  },
+  legacySourceAccountTest(sourceUrl?: string): Promise<LegacySourceAccountStatus & { message: string }> {
+    return request('POST', '/scrape', { action: 'legacySource-account-test', ...(sourceUrl ? { sourceUrl } : {}) }, true, {}, 30000)
+  },
+  legacySourceAccountClear(): Promise<{ ok: boolean }> {
+    return request('POST', '/scrape', { action: 'legacySource-account-clear' }, true)
   },
 }
 

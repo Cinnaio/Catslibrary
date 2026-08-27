@@ -350,7 +350,10 @@ function alignSourceAndLocal(source: SourceChapter[], groups: LocalGroup[]): Ali
   return result.reverse()
 }
 
-async function fetchSourceChapters(sourceUrl: string): Promise<{ site: string; chapters: SourceChapter[] }> {
+async function fetchSourceChapters(
+  sourceUrl: string,
+  fetchHtml: (url: string, opts?: FetchHtmlOptions) => Promise<FetchResult>,
+): Promise<{ site: string; chapters: SourceChapter[] }> {
   const site = sourceSite(sourceUrl)
   const readTitles = site === 'jjwxc' ? extractJjwxcTitles : adapterForUrl(sourceUrl)?.titles
   if (!readTitles) throw new Error('当前书源不支持读取参考目录')
