@@ -58,6 +58,8 @@ export interface DiscoverNovel {
   chapterCount: number
   status: string
   categories: string[]
+  source?: string
+  sourceName?: string
 }
 
 export function gbkEncode(text: string): string {
