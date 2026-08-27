@@ -65,7 +65,7 @@ struct AdminScrapeSourcesView: View {
                     Button("导入 Legado 书源", systemImage: "square.and.arrow.down") {
                         showLegadoImport = true
                     }
-                    Button("source.example.invalid 账号", systemImage: "person.badge.key") {
+                    Button("LEGACY_SOURCE 账号", systemImage: "person.badge.key") {
                         showLegacySourceAccount = true
                     }
                 } label: {

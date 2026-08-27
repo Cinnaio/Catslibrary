@@ -259,7 +259,7 @@ enum AdminAPI {
         ])
     }
 
-    /// POST /api/scrape action=title-source-search：同时搜索晋江与 source.example.invalid 原作者页面。
+    /// POST /api/scrape action=title-source-search：同时搜索晋江与 LEGACY_SOURCE 原作者页面。
     static func titleSourceSearch(title: String, author: String = "") async throws -> TitleSourceSearchResponse {
         try await postScrape([
             "action": "title-source-search",
@@ -268,7 +268,7 @@ enum AdminAPI {
         ])
     }
 
-    /// source.example.invalid 账号状态、登录验证码与会话管理。
+    /// LEGACY_SOURCE 账号状态、登录验证码与会话管理。
     static func legacySourceAccount() async throws -> LegacySourceAccountStatus {
         try await APIClient.shared.get("/api/scrape?action=legacySource-account", auth: true)
     }
