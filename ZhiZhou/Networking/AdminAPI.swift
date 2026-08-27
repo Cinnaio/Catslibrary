@@ -257,6 +257,43 @@ enum AdminAPI {
         ])
     }
 
+    /// POST /api/scrape action=title-source-search：同时搜索晋江与 source.example.invalid 原作者页面。
+    static func titleSourceSearch(title: String, author: String = "") async throws -> TitleSourceSearchResponse {
+        try await postScrape([
+            "action": "title-source-search",
+            "title": title,
+            "author": author,
+        ])
+    }
+
+    /// source.example.invalid 账号状态、登录验证码与会话管理。
+    static func legacySourceAccount() async throws -> LegacySourceAccountStatus {
+        try await APIClient.shared.get("/api/scrape?action=legacySource-account", auth: true)
+    }
+
+    static func saveLegacySourceAccount(username: String, password: String? = nil, sessionCookie: String? = nil) async throws -> LegacySourceAccountStatus {
+        var body: [String: Any] = ["action": "legacySource-account-save", "username": username]
+        if let password, !password.isEmpty { body["password"] = password }
+        if let sessionCookie, !sessionCookie.isEmpty { body["sessionCookie"] = sessionCookie }
+        return try await postScrape(body)
+    }
+
+    static func legacySourceCaptcha() async throws -> LegacySourceCaptchaResponse {
+        try await postScrape(["action": "legacySource-account-captcha"])
+    }
+
+    static func legacySourceLogin(challengeId: String, captcha: String = "") async throws -> LegacySourceLoginResponse {
+        try await postScrape(["action": "legacySource-account-login", "challengeId": challengeId, "captcha": captcha])
+    }
+
+    static func testLegacySourceAccount() async throws -> LegacySourceLoginResponse {
+        try await postScrape(["action": "legacySource-account-test"])
+    }
+
+    static func clearLegacySourceAccount() async throws {
+        let _: OkEnvelope = try await postScrape(["action": "legacySource-account-clear"])
+    }
+
     // MARK: - 爬虫：智能分析 / 测试 / 启动
 
     /// POST /api/scrape action=detect-meta：智能识别源站并抽取小说信息与选择器。
