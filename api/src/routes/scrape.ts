@@ -160,9 +160,35 @@ function validateProxyConfig(body: Record<string, unknown>): { proxyBase: string
   return { proxyBase, proxyBypass: rules.join(',') }
 }
 
-function fireJob(jobId: string, deps: ScrapeDeps): void {
+function isLegacySourceUrl(rawUrl: string): boolean {
+  try {
+    const hostname = new URL(rawUrl).hostname.toLowerCase()
+    return hostname === 'source.example.invalid' || hostname.endsWith('.source.example.invalid')
+  } catch {
+    return false
+  }
+}
+
+function withLegacySourceSession(db: ReturnType<typeof getDb>, baseFetchHtml: ScrapeDeps['fetchHtml']): ScrapeDeps['fetchHtml'] {
+  return async (url, opts = {}) => {
+    if (!isLegacySourceUrl(url)) return baseFetchHtml(url, opts)
+    const session = await getLegacySourceSession(db)
+    const headers = new Headers(opts.headers)
+    const cookie = [headers.get('Cookie'), 'legacySourceLimit=1', session.cookie].filter(Boolean).join('; ')
+    if (cookie) headers.set('Cookie', cookie)
+    return baseFetchHtml(url, {
+      ...opts,
+      headers,
+      scope: opts.scope || 'source-auth',
+      allowedRedirectHosts: ['source.example.invalid'],
+    })
+  }
+}
+
+function fireJob(jobId: string, deps: ScrapeDeps, db: ReturnType<typeof getDb>): void {
   // fire-and-forget：与 waitUntil 语义一致；进程重启后 running 任务由启动重置逻辑接管
-  void runScrapeJob(jobId, deps).catch(async (err) => {
+  const jobDeps = { ...deps, fetchHtml: withLegacySourceSession(db, deps.fetchHtml) }
+  void runScrapeJob(jobId, jobDeps).catch(async (err) => {
     const store = deps.store
     const j = await store.loadJob(jobId)
     if (j) {
@@ -372,7 +398,7 @@ scrapeRoutes.post('/', async (c) => {
         updatedAt: Date.now(),
       }
       await deps.store.saveJob(job)
-      fireJob(jobId, deps)
+      fireJob(jobId, deps, db)
       return c.json({ jobId, message: 'Scrape job started' }, 202)
     }
     case 'update': {
@@ -395,7 +421,7 @@ scrapeRoutes.post('/', async (c) => {
         updatedAt: Date.now(),
       }
       await deps.store.saveJob(job)
-      fireJob(jobId, deps)
+      fireJob(jobId, deps, db)
       return c.json({ jobId, message: 'Update scrape started', updateMode: true }, 202)
     }
     case 'retry': {
@@ -421,7 +447,7 @@ scrapeRoutes.post('/', async (c) => {
         updatedAt: Date.now(),
       }
       await deps.store.saveJob(job)
-      fireJob(newJobId, deps)
+      fireJob(newJobId, deps, db)
       return c.json({ jobId: newJobId, message: 'Retry started' }, 202)
     }
     case 'retry-failed': {
@@ -455,7 +481,7 @@ scrapeRoutes.post('/', async (c) => {
         job.retryLinks!.map((l) => ({ href: l.href!, text: l.text || '' })),
       )
       await deps.store.appendJobLog(retryJobId, 'info', '开始重试失败章节，共 ' + failedItems.length + ' 章')
-      fireJob(retryJobId, deps)
+      fireJob(retryJobId, deps, db)
       return c.json({ jobId: retryJobId, message: 'Retry failed chapters started', total: failedItems.length }, 202)
     }
     case 'cancel': {
@@ -707,7 +733,7 @@ scrapeRoutes.post('/', async (c) => {
       if (!preset?.selectors?.chapterList || !preset?.selectors?.chapterContent) return c.json({ error: '该书源缺少 chapterList/chapterContent 规则' }, 400)
       const url = String(row?.source_url || '')
       try {
-        return c.json(await testSelectors(url, preset.selectors, preset.encoding, deps))
+        return c.json(await testSelectors(url, preset.selectors, preset.encoding, { ...deps, fetchHtml: withLegacySourceSession(db, deps.fetchHtml) }))
       } catch (err) {
         return c.json({ error: `测试失败: ${(err as Error).message}` }, 502)
       }
