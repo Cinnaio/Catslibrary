@@ -470,7 +470,7 @@ enum AdminAPI {
         try await APIClient.shared.get("/api/admin/site", auth: true)
     }
 
-    // MARK: - 爬虫：发现小说（POST /api/scrape action=discover / legacySource-search）
+    // MARK: - 爬虫：发现小说（POST /api/scrape action=discover / legacySource-search / legacySource-search）
 
     /// 榜单页 URL → 批量发现小说列表（分页）。
     static func scrapeDiscover(listUrl: String) async throws -> DiscoverResponse {
@@ -479,6 +479,11 @@ enum AdminAPI {
 
     /// LEGACY_SOURCE 站内搜索：searchType = articlename（书名）| author（作者）。
     static func scrapeLegacySourceSearch(query: String, searchType: String = "articlename", page: Int = 1) async throws -> DiscoverResponse {
+        try await postScrape(["action": "legacySource-search", "query": query, "searchType": searchType, "page": page])
+    }
+
+    /// LEGACY_SOURCE（source.example.invalid）站内搜索：searchType = book（书名）| author（作者）。
+    static func scrapePopoSearch(query: String, searchType: String = "book", page: Int = 1) async throws -> DiscoverResponse {
         try await postScrape(["action": "legacySource-search", "query": query, "searchType": searchType, "page": page])
     }
 
