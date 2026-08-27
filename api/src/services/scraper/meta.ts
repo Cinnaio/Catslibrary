@@ -63,7 +63,7 @@ export function extractMetaWithPreset(html: string, preset: SitePreset, sourceUr
     title: cleanText(title) || '(未识别)',
     author: cleanText(author) || '未知作者',
     category: category || '未分类',
-    categories: category ? [category] : [],
+    categories: categoriesOverride || (category ? [category] : []),
     description: cleanText(description) || '',
     coverUrl: coverUrl ? resolveUrl(coverUrl, sourceUrl) : '',
     sourceUrl,
@@ -169,6 +169,8 @@ export function htmlToText(html: string): string {
     .replace(/&gt;/gi, '>')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
