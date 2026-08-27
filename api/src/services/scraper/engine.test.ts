@@ -199,6 +199,7 @@ describe('scraper engine 端到端（pglite + mock fetch）', () => {
 
     const done = await store.loadJob('job_paged')
     expect(done?.status).toBe('completed')
+    expect(done?.publicChapterCount).toBe(4)
     // 两页共 4 章应全部入库，而非只抓第一页 2 章
     const count = await t.db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM chapters WHERE novel_id = $1', ['n2'])
     expect(count.rows[0]!.c).toBe(4)

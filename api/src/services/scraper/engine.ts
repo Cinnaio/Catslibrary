@@ -84,6 +84,7 @@ export async function testSelectors(
         }
       }
     }
+    publicChapterCount = allLinks.length
   }
   _t.total = Date.now() - _t.t0
 
@@ -243,10 +244,13 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     })
 
     let links: ScrapeLink[]
+    let publicChapterCount = job.publicChapterCount || 0
+    let protectedChapterCount = job.protectedChapterCount || 0
     let extractMs = 0
     const extractStart = Date.now()
     if (job.retryLinks && Array.isArray(job.retryLinks) && job.retryLinks.length) {
       links = job.retryLinks.map((item) => ({ href: item.href || item.chapterUrl || '', text: item.text || item.chapterTitle || '' }))
+      if (!publicChapterCount) publicChapterCount = links.length
       await store.appendJobLog(jobId, 'info', '重试失败章节模式：' + links.length + ' 章')
     } else if (reader) {
       const collected = reader.readDirectory(html, chapterListUrl)
@@ -313,10 +317,6 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       publicChapterCount = links.length
     }
     job.publicChapterCount = publicChapterCount
-    if (job.novelId && !job.retryLinks?.length && !candidates) {
-      const snapshot = links.map((link, i): SourceChapterCandidate => ({ url: link.href, title: simplifyChapterForSource({ title: link.text.trim() }, job.sourceUrl).title, order: link.order || i + 1, access: 'unknown' }))
-      await store.saveCheckResult(job.novelId, links.length, snapshot)
-    }
 
     if (job.retryLinks && Array.isArray(job.retryLinks) && job.retryLinks.length) {
       await store.appendJobLog(jobId, 'info', '重试章节去重完成：' + links.length + ' 章')
@@ -337,7 +337,9 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
 
     job.total = newLinks.length
     await store.replaceJobItems(job.id, newLinks)
-    const label = job.updateMode ? `发现 ${links.length} 章，其中 ${newLinks.length} 章为新章节 (${extractMs}ms)` : `共发现 ${links.length} 章 (${extractMs}ms)`
+    const label = job.updateMode
+      ? `发现 ${links.length} 章，其中 ${newLinks.length} 章为新章节；公开章节 ${publicChapterCount}，受保护正文 ${protectedChapterCount} (${extractMs}ms)`
+      : `共发现 ${links.length} 章；公开章节 ${publicChapterCount}，受保护正文 ${protectedChapterCount} (${extractMs}ms)`
     log(job, label)
     await updateStatus('preflight', {
       step: '抓取前检查完成，准备抓取章节…',
