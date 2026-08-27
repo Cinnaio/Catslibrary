@@ -20,7 +20,14 @@ import {
 } from '../services/scraper/enrich'
 import { applySourceSync, createSourceSyncPreview, refreshSourceSync, listSourceBindings, remapSourceSync, listSourceSyncHistory, getSourceSyncHistoryDetail, rollbackSourceSync, type SourceSyncManualMapping } from '../services/source-sync'
 import { cacheCoverForNovel, getStoredCover } from '../services/covers'
-import { describeError, listOutboundRequestLogs, outboundFetch, probeProxyConnectivity, resolveOutboundProxy, shouldBypassProxy } from '../services/outbound-fetch'
+import {
+  describeError,
+  listOutboundRequestLogs,
+  outboundFetch,
+  probeProxyConnectivity,
+  resolveOutboundProxy,
+  shouldBypassProxy,
+} from '../services/outbound-fetch'
 import { readRuntimeConfig, syncRuntimeConfigToEnv, writeRuntimeConfig } from '../runtime-config'
 
 import { makeDeps, fireJob } from '../services/scraper/runtime'
@@ -91,7 +98,10 @@ function proxyRouteFor(rawUrl: string) {
   const bypassList = environmentProxy ? config.noProxy || '' : [config.noProxy, payload.effective.proxyBypass].filter(Boolean).join(',')
   let bypassRule = ''
   if (bypassList) {
-    for (const rule of bypassList.split(',').map((value) => value.trim()).filter(Boolean)) {
+    for (const rule of bypassList
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean)) {
       if (shouldBypassProxy(rawUrl, rule)) {
         bypassRule = rule
         break
@@ -466,6 +476,9 @@ scrapeRoutes.post('/', async (c) => {
     case 'source-sync-preview': {
       const novelId = String(body.novelId || '').trim()
       const sourceUrl = String(body.sourceUrl || '').trim()
+      const manualTitles = Array.isArray(body.titles)
+        ? body.titles.map((title: unknown) => String((title as { title?: unknown })?.title ?? title ?? '').trim()).filter(Boolean)
+        : undefined
       if (!novelId || !sourceUrl) return c.json({ error: 'novelId and sourceUrl are required' }, 400)
       try {
         return c.json(
@@ -473,6 +486,7 @@ scrapeRoutes.post('/', async (c) => {
             novelId,
             sourceUrl,
             onlyWeakTitles: body.onlyWeakTitles !== false,
+            manualTitles,
             store: deps.store,
             fetchHtml: deps.fetchHtml,
           }),
@@ -482,33 +496,6 @@ scrapeRoutes.post('/', async (c) => {
         const status = /Novel not found|URL|支持的原作者源站|需要使用/i.test(message) ? 400 : 502
         return c.json({ error: message }, status as 400 | 502)
       }
-    }
-    case 'source-sync-refresh': {
-      try {
-        return c.json(await refreshSourceSync(db, { runId: String(body.runId || ''), revision: body.revision as number }))
-      } catch (err) {
-        const message = (err as Error).message
-        return c.json({ error: message }, /已发生变化|已撤回|不存在|Novel not found/.test(message) ? 409 : 400)
-      }
-    }
-    case 'source-sync-remap': {
-      try {
-        return c.json(await remapSourceSync(db, { runId: String(body.runId || ''), revision: body.revision as number, manualMappings: body.manualMappings as SourceSyncManualMapping[] }))
-      } catch (err) {
-        const message = (err as Error).message
-        return c.json({ error: message }, /已发生变化|已应用|不存在/.test(message) ? 409 : 400)
-      }
-    }
-    case 'source-sync-rollback': {
-      const runId = String(body.runId || '').trim()
-      if (!runId) return c.json({ error: 'runId is required' }, 400)
-      return withIdempotency(db, {
-        scope: `scrape.source-sync-rollback.${c.get('user').id}.${runId}`, operationKey: idempotencyKeyFromRequest(c, body, ['operationId']), payload: { runId },
-        audit: { actorUserId: c.get('user').id, action: 'source-sync-rollback', targetCount: 1 },
-      }, async () => {
-        try { return c.json(await rollbackSourceSync(db, runId, c.get('user').id)) }
-        catch (err) { return c.json({ error: (err as Error).message }, 409) }
-      })
     }
     case 'source-sync-apply': {
       const runId = String(body.runId || '').trim()
@@ -612,7 +599,10 @@ scrapeRoutes.post('/', async (c) => {
         if (probeError) {
           return c.json({ ok: false, error: probeError, code: 'proxy_unreachable', elapsedMs: Date.now() - startedAt }, 200)
         }
-        return c.json({ ok: false, error: describeError(err).slice(0, 500) || '代理请求失败', code: 'proxy_request_failed', elapsedMs: Date.now() - startedAt }, 200)
+        return c.json(
+          { ok: false, error: describeError(err).slice(0, 500) || '代理请求失败', code: 'proxy_request_failed', elapsedMs: Date.now() - startedAt },
+          200,
+        )
       }
     }
     case 'proxy-route': {
