@@ -4,10 +4,12 @@
  * DB、网络与日志，不再依赖 env / Response / context.waitUntil。
  */
 import { sleep } from './utils'
+import { adapterForUrl, assertSourceAvailable, SourceSessionError } from './sources'
 import type { FetchHtmlOptions, FetchResult } from './fetch'
 import { cleanHtml, cleanText, cleanTitle, extractContent, extractLinkHref, extractLinks, extractText } from './parse'
 import type { JobData, ScrapeLink, ScrapeStore } from './store'
 import { simplifyChapterForSource } from '../zh-convert'
+import { randomUUID } from 'node:crypto'
 
 export interface ScrapeDeps {
   store: ScrapeStore
@@ -23,11 +25,15 @@ export const SCRAPE_CHAPTER_DELAY = Number(process.env.SCRAPE_CHAPTER_DELAY || 3
 export const SCRAPE_MAX_CONSECUTIVE_FAILURES = 10
 /** 选择器测试 / 章节预览时目录翻页上限，避免长目录书（数百页）串行抓爆耗时。 */
 export const SCRAPE_MAX_LIST_PAGES = Number(process.env.SCRAPE_MAX_LIST_PAGES || 5)
+/** LEGACY_SOURCE 目录没有可依赖的 nextPage 链接，正式抓取最多按页号探测。 */
+export const SCRAPE_LEGACY_SOURCE_MAX_LIST_PAGES = Number(process.env.SCRAPE_LEGACY_SOURCE_MAX_LIST_PAGES || 200)
 export const BATCH_SIZE = 10
 
 function newChapterId(index: number): string {
   return 'ch_' + Date.now().toString(36) + '_' + index
 }
+
+class ScrapeStopped extends Error {}
 
 // ============================================================
 // 选择器测试
@@ -43,24 +49,39 @@ export async function testSelectors(
   }
 
   const _t = { t0: Date.now(), fetchList: 0, pages: 0, total: 0 }
-  const { html, encoding } = await deps.fetchHtml(sourceUrl, { forceEncoding })
+  assertSourceAvailable(sourceUrl, selectors)
+  const adapter = adapterForUrl(sourceUrl)?.chapters
+  const reader = adapter?.matchesSelectors(selectors) ? adapter : undefined
+  const chapterListUrl = reader?.listUrl(sourceUrl) ?? sourceUrl
+  const { html, encoding, finalUrl } = await deps.fetchHtml(chapterListUrl, { forceEncoding })
   _t.fetchList = Date.now() - _t.t0
 
-  let allLinks = extractLinks(html, selectors.chapterList, sourceUrl)
-  if (selectors.nextPage && allLinks.length > 0) {
-    let nextUrl = extractLinkHref(html, selectors.nextPage, sourceUrl)
-    const seenPages = new Set([sourceUrl])
-    while (nextUrl && nextUrl !== sourceUrl && !seenPages.has(nextUrl) && _t.pages < SCRAPE_MAX_LIST_PAGES) {
-      seenPages.add(nextUrl)
-      _t.pages++
-      try {
-        const next = await deps.fetchHtml(nextUrl, { forceEncoding: encoding })
-        const moreLinks = extractLinks(next.html, selectors.chapterList, nextUrl)
-        if (moreLinks.length === 0) break
-        allLinks = allLinks.concat(moreLinks)
-        nextUrl = extractLinkHref(next.html, selectors.nextPage, nextUrl)
-      } catch {
-        break
+  let allLinks: ScrapeLink[]
+  let publicChapterCount = 0
+  let protectedChapterCount = 0
+  if (reader) {
+    reader.assertResponse(finalUrl || chapterListUrl, html)
+    const collected = reader.readDirectory(html, chapterListUrl)
+    allLinks = collected.links
+    publicChapterCount = collected.links.length
+    protectedChapterCount = collected.protectedChapterCount
+  } else {
+    allLinks = extractLinks(html, selectors.chapterList, sourceUrl)
+    if (selectors.nextPage && allLinks.length > 0) {
+      let nextUrl = extractLinkHref(html, selectors.nextPage, sourceUrl)
+      const seenPages = new Set([sourceUrl])
+      while (nextUrl && nextUrl !== sourceUrl && !seenPages.has(nextUrl) && _t.pages < SCRAPE_MAX_LIST_PAGES) {
+        seenPages.add(nextUrl)
+        _t.pages++
+        try {
+          const next = await deps.fetchHtml(nextUrl, { forceEncoding: encoding })
+          const moreLinks = extractLinks(next.html, selectors.chapterList, nextUrl)
+          if (moreLinks.length === 0) break
+          allLinks = allLinks.concat(moreLinks)
+          nextUrl = extractLinkHref(next.html, selectors.nextPage, nextUrl)
+        } catch {
+          break
+        }
       }
     }
   }
@@ -87,9 +108,11 @@ export async function testSelectors(
     const samples = await Promise.all(
       uniqueLinks.slice(0, 3).map(async (link) => {
         try {
-          const chapter = await deps.fetchHtml(link.href, { forceEncoding: encoding, timeoutMs: 8000 })
-          const title = extractText(chapter.html, chapterTitleSel) || link.text || ''
-          const rawContent = extractContent(chapter.html, chapterContentSel)
+          const request = reader?.chapterRequest(link, encoding, 8000) ?? { url: link.href, options: { forceEncoding: encoding, timeoutMs: 8000 } }
+          const chapter = await deps.fetchHtml(request.url, request.options)
+          const parsed = reader?.parseChapter(chapter.html, link.text || '')
+          const title = parsed?.title || extractText(chapter.html, chapterTitleSel) || link.text || ''
+          const rawContent = parsed?.content || extractContent(chapter.html, chapterContentSel)
           const cleanContent = cleanText(cleanHtml(rawContent || '').trim())
           return {
             title,
@@ -110,6 +133,8 @@ export async function testSelectors(
     timing: _t,
     links: uniqueLinks,
     totalLinks: uniqueLinks.length,
+    publicChapterCount: reader ? publicChapterCount : uniqueLinks.length,
+    protectedChapterCount,
     encoding,
     diagnostics: {
       duplicateCount,
@@ -168,16 +193,20 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
   }
 
   try {
+    assertSourceAvailable(job.sourceUrl, job.selectors)
+    const adapter = adapterForUrl(job.sourceUrl)?.chapters
+    const reader = adapter?.matchesSelectors(job.selectors) ? adapter : undefined
+    const chapterListUrl = reader?.listUrl(job.sourceUrl) ?? job.sourceUrl
     log(job, `开始${job.updateMode ? '增量更新' : '抓取'}: ${job.sourceUrl}`)
     await updateStatus('fetching_list', {
       step: '正在连接源站获取章节目录…',
-      _debug: `请求: ${job.sourceUrl}\n编码预设: ${job.encoding || '自动检测'}`,
+      _debug: `请求: ${chapterListUrl}\n编码预设: ${job.encoding || '自动检测'}`,
     })
 
     let html: string
     let encoding: string
     try {
-      const result = await deps.fetchHtml(job.sourceUrl, { forceEncoding: job.encoding })
+      const result = await deps.fetchHtml(chapterListUrl, { forceEncoding: job.encoding })
       html = result.html
       encoding = result.encoding
       job.encoding = encoding
@@ -185,9 +214,24 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       log(job, `连接源站失败: ${(err as Error).message}`, 'warn')
       await updateStatus('failed', {
         step: `无法连接源站: ${(err as Error).message}`,
-        _debug: `请求: ${job.sourceUrl}\n错误: ${(err as Error).message}`,
+        _debug: `请求: ${chapterListUrl}\n错误: ${(err as Error).message}`,
       })
       return
+    }
+
+    if (reader) {
+      try {
+        reader.assertResponse(finalUrl, html)
+      } catch (error) {
+        const problem = (error as Error).message
+        log(job, problem, 'warn')
+        await store.appendJobLog(jobId, 'error', problem)
+        await updateStatus('failed', {
+          step: problem,
+          _debug: `请求: ${chapterListUrl}\n最终 URL: ${finalUrl}\n页面长度: ${html.length} 字符`,
+        })
+        return
+      }
     }
 
     log(job, `目录获取成功: 编码=${encoding} 页面=${html.length}字符`)
@@ -202,19 +246,16 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     if (job.retryLinks && Array.isArray(job.retryLinks) && job.retryLinks.length) {
       links = job.retryLinks.map((item) => ({ href: item.href || item.chapterUrl || '', text: item.text || item.chapterTitle || '' }))
       await store.appendJobLog(jobId, 'info', '重试失败章节模式：' + links.length + ' 章')
+    } else if (reader) {
+      const collected = reader.readDirectory(html, chapterListUrl)
+      links = collected.links
+      candidates = collected.candidates
+      publicChapterCount = collected.links.length
+      protectedChapterCount = collected.protectedChapterCount
+      extractMs = Date.now() - extractStart
     } else {
       links = extractLinks(html, job.selectors?.chapterList || '', job.sourceUrl)
       extractMs = Date.now() - extractStart
-
-      if (links.length === 0) {
-        log(job, `未找到章节链接: selector="${job.selectors?.chapterList}" (${extractMs}ms)`, 'warn')
-        await updateStatus('failed', {
-          step: '未找到任何章节链接，请检查章节列表选择器是否正确',
-          hint: `选择器: "${job.selectors?.chapterList}" | 页面: ${html.length}字符 | 解析耗时: ${extractMs}ms`,
-          _debug: `选择器: ${job.selectors?.chapterList}\n页面长度: ${html.length}\n解析耗时: ${extractMs}ms\n\n页面预览(前500字):\n${html.slice(0, 500)}`,
-        })
-        return
-      }
 
       let pageCount = 0
       if (job.selectors?.nextPage && links.length > 0) {
@@ -240,6 +281,22 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       }
     }
 
+    job.publicChapterCount = publicChapterCount
+    job.protectedChapterCount = protectedChapterCount
+
+    // 即使目录全为受保护章节，也保存完整检查结果，不误报目录解析失败。
+    if (job.novelId && candidates && !job.retryLinks?.length) await store.saveCheckResult(job.novelId, candidates.length, candidates)
+    if (links.length === 0 && !candidates?.length) {
+      const message = reader ? '未找到可抓取的章节，请检查书源账号及章节权限' : '未找到任何章节链接，请检查章节列表选择器是否正确'
+      log(job, `${message}: selector="${job.selectors?.chapterList}" (${extractMs}ms)`, 'warn')
+      await updateStatus('failed', {
+        step: message,
+        hint: `选择器: "${job.selectors?.chapterList}" | 页面: ${html.length}字符 | 解析耗时: ${extractMs}ms`,
+        _debug: `选择器: ${job.selectors?.chapterList}\n页面长度: ${html.length}\n解析耗时: ${extractMs}ms\n\n页面预览(前500字):\n${html.slice(0, 500)}`,
+      })
+      return
+    }
+
     const originalLinkCount = links.length
     const seen = new Set<string>()
     links = links.filter((l) => {
@@ -248,6 +305,16 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       return true
     })
     const duplicateCount = originalLinkCount - links.length
+    // 完整目录先保留原位置，再过滤已有章节；重试中间缺章时不会被追加到末尾。
+    if (!job.updateMode && !job.retryLinks?.length) links = links.map((link, i) => ({ ...link, order: link.order || i + 1 }))
+    if (!reader && !(job.retryLinks && Array.isArray(job.retryLinks) && job.retryLinks.length)) {
+      publicChapterCount = links.length
+    }
+    job.publicChapterCount = publicChapterCount
+    if (job.novelId && !job.retryLinks?.length && !candidates) {
+      const snapshot = links.map((link, i): SourceChapterCandidate => ({ url: link.href, title: simplifyChapterForSource({ title: link.text.trim() }, job.sourceUrl).title, order: link.order || i + 1, access: 'unknown' }))
+      await store.saveCheckResult(job.novelId, links.length, snapshot)
+    }
 
     if (job.retryLinks && Array.isArray(job.retryLinks) && job.retryLinks.length) {
       await store.appendJobLog(jobId, 'info', '重试章节去重完成：' + links.length + ' 章')
@@ -356,13 +423,19 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
           try {
             const timeout = isCF ? SCRAPE_FETCH_TIMEOUT : 28000
-            const result = await deps.fetchHtml(link.href, { forceEncoding: encoding, timeoutMs: timeout })
+            const request = reader?.chapterRequest(link, encoding, timeout) ?? { url: link.href, options: { forceEncoding: encoding, timeoutMs: timeout } }
+            const result = await deps.fetchHtml(request.url, request.options)
             chHtml = result.html
             fetchEncoding = result.encoding
             lastErr = null
             break
           } catch (ferr) {
             lastErr = ferr as Error
+            if (ferr instanceof SourceSessionError) {
+              cancelled = true
+              abortReason = ferr
+              break
+            }
             if (attempt < maxAttempts - 1) {
               const backoff = Math.pow(2, attempt) * 1000
               const errMsg = (ferr as Error).message
@@ -380,6 +453,7 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
           await store.appendJobLog(jobId, 'error', `Ch${i + 1}: 获取失败`, lastErr.message)
           addDebug(`Ch${i + 1}: 获取失败 (${SCRAPE_MAX_RETRIES}次重试后) - ${lastErr.message}`)
           log(job!, `Ch${i + 1} 获取失败: ${lastErr.message}`, 'warn')
+          if (lastErr instanceof SourceSessionError) break
           consecutiveFailures++
           if (isCF && consecutiveFailures >= SCRAPE_MAX_CONSECUTIVE_FAILURES) {
             addDebug(`连续 ${SCRAPE_MAX_CONSECUTIVE_FAILURES} 章失败，终止抓取（源站可能已限流或离线）`)
@@ -393,8 +467,10 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
         consecutiveFailures = 0
 
         try {
-          const title = extractText(chHtml, job!.selectors?.chapterTitle || '') || link.text || `第${i + 1}章`
-          const rawContent = extractContent(chHtml, job!.selectors?.chapterContent || '')
+          reader?.assertResponse(chFinalUrl, chHtml)
+          const parsed = reader?.parseChapter(chHtml, link.text || '')
+          const title = parsed?.title || extractText(chHtml, job!.selectors?.chapterTitle || '') || link.text || `第${i + 1}章`
+          const rawContent = parsed?.content || extractContent(chHtml, job!.selectors?.chapterContent || '')
           const contentLen = rawContent ? rawContent.trim().length : 0
 
           addDebug(`Ch${i + 1}: 标题="${title.slice(0, 30)}" 内容长度=${contentLen} 编码=${fetchEncoding}`)
@@ -473,6 +549,12 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     await Promise.all(workers)
 
     await flushBatch()
+    const stoppedBy = abortReason as Error | null
+    if (stoppedBy instanceof SourceSessionError) {
+      await updateStatus(count > 0 ? 'partial' : 'failed', { chapterCount: count, error: stoppedBy.message, step: stoppedBy.message })
+      return
+    }
+    if (abortReason) throw abortReason
 
     if (cancelled) {
       log(job, `任务已终止，成功 ${count} 章`, 'warn')

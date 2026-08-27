@@ -348,7 +348,7 @@ export async function detectMeta(sourceUrl: string, deps: MetaDeps): Promise<Det
   return {
     novel: simplified,
     site: preset ? { name: preset.name, encoding: preset.encoding } : { name: '通用', encoding: encoding || 'utf-8' },
-    selectors: preset?.selectors || { chapterList: '', chapterTitle: 'h1', chapterContent: 'article, .content, #content' },
+    selectors,
     chapterListUrl,
     chapterCount,
     hasMoreChapters,
