@@ -25,8 +25,6 @@ export const SCRAPE_CHAPTER_DELAY = Number(process.env.SCRAPE_CHAPTER_DELAY || 3
 export const SCRAPE_MAX_CONSECUTIVE_FAILURES = 10
 /** 选择器测试 / 章节预览时目录翻页上限，避免长目录书（数百页）串行抓爆耗时。 */
 export const SCRAPE_MAX_LIST_PAGES = Number(process.env.SCRAPE_MAX_LIST_PAGES || 5)
-/** LEGACY_SOURCE 目录没有可依赖的 nextPage 链接，正式抓取最多按页号探测。 */
-export const SCRAPE_LEGACY_SOURCE_MAX_LIST_PAGES = Number(process.env.SCRAPE_LEGACY_SOURCE_MAX_LIST_PAGES || 200)
 export const BATCH_SIZE = 10
 
 function newChapterId(index: number): string {
@@ -249,7 +247,11 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     let extractMs = 0
     const extractStart = Date.now()
     if (job.retryLinks && Array.isArray(job.retryLinks) && job.retryLinks.length) {
-      links = job.retryLinks.map((item) => ({ href: item.href || item.chapterUrl || '', text: item.text || item.chapterTitle || '' }))
+      links = job.retryLinks.map((item) => ({
+        href: item.href || item.chapterUrl || '',
+        text: item.text || item.chapterTitle || '',
+        order: item.order,
+      }))
       if (!publicChapterCount) publicChapterCount = links.length
       await store.appendJobLog(jobId, 'info', '重试失败章节模式：' + links.length + ' 章')
     } else if (reader) {
@@ -335,6 +337,20 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       job.skippedCount = links.length - newLinks.length
     }
 
+    let baseOrder = 0
+    if (job.updateMode && job.novelId) {
+      baseOrder = await store.getMaxChapterOrder(job.novelId)
+    }
+
+    let lastOrder = baseOrder
+    const orderedLinks = newLinks.map((link) => {
+      const sourceOrder = Number.isInteger(link.order) && link.order! > 0 ? link.order! : 0
+      const order = sourceOrder > lastOrder ? sourceOrder : lastOrder + 1
+      lastOrder = order
+      return { ...link, order }
+    })
+    newLinks = orderedLinks
+
     job.total = newLinks.length
     await store.replaceJobItems(job.id, newLinks)
     const label = job.updateMode
@@ -368,11 +384,6 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       job!._debug = next.join('\n')
     }
 
-    let baseOrder = 0
-    if (job.updateMode && job.novelId) {
-      baseOrder = await store.getMaxChapterOrder(job.novelId)
-    }
-
     const chapterBatch: Array<{ id: string; title: string; content: string; order: number; wordCount: number; sourceUrl: string; createdAt: number }> = []
 
     async function flushBatch(): Promise<void> {
@@ -391,7 +402,7 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     const scrapeLinks = newLinks
     const displayTotal = scrapeLinks.length
     const isCF = !job.localMode
-    const queue = scrapeLinks.map((link, i) => ({ link, i }))
+    const queue = scrapeLinks.map((link, i) => ({ link, i, order: link.order || baseOrder + i + 1 }))
     let completedCount = 0
     let cancelled = false
     let consecutiveFailures = 0
@@ -413,7 +424,7 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
 
         if (cancelled) break
 
-        const { link, i } = queue.shift()!
+        const { link, i, order } = queue.shift()!
 
         await store.updateJobItem(jobId, link.href, { status: 'running', startedAt: Date.now(), retryCount: 0 })
         addDebug(`Ch${i + 1}: 请求 ${link.href}`)
@@ -497,14 +508,13 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
             const wordCount = cleanContentResult.replace(/\s/g, '').length
             addDebug(`Ch${i + 1}: 清洗后字数=${wordCount}，加入批量队列`)
 
-            const chapterOrder = baseOrder + i + 1
             const chapter = simplifyChapterForSource(
               {
                 id: newChapterId(i),
                 novelId: job!.novelId || '',
                 title: cleanTitle(title).trim(),
                 content: cleanContentResult,
-                order: chapterOrder,
+                order,
                 wordCount,
                 sourceUrl: link.href,
                 createdAt: Date.now(),
