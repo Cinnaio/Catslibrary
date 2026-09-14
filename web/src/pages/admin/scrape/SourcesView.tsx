@@ -20,7 +20,6 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import CustomSelect from '@/components/admin/CustomSelect'
 import type { SourceRow } from './types'
 import { connectivityBadge, scrapePost, supportBadge } from './utils'
-import LegacySourceAccountPanel from './LegacySourceAccountPanel'
 
 export default function SourcesView({ active }: { active: boolean }) {
   const { toast } = useToast()
@@ -363,8 +362,6 @@ export default function SourcesView({ active }: { active: boolean }) {
           </>
         }
       />
-
-      <LegacySourceAccountPanel active={active} />
 
       {/* Import card */}
       <div id="source-import-panel" className="source-workspace">
