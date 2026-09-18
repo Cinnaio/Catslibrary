@@ -352,6 +352,7 @@ export async function detectMeta(sourceUrl: string, deps: MetaDeps): Promise<Det
     chapterListUrl,
     chapterCount,
     hasMoreChapters,
+    protectedChapterCount,
     encoding: encoding || 'utf-8',
   }
 }
