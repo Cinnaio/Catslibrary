@@ -527,7 +527,6 @@ export async function createSourceSyncPreview(
     onlyWeakTitles?: boolean
     store: ScrapeStore
     fetchHtml: (url: string, opts?: FetchHtmlOptions) => Promise<FetchResult>
-    manualTitles?: string[]
   },
 ): Promise<SourceSyncPreview> {
   const novel = await first<{ id: string }>(db, 'SELECT id FROM novels WHERE id = $1', [opts.novelId])
