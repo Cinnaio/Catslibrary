@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { AdminDataPanel, AdminPanelHeading, type AdminColumn } from '@/components/admin/AdminWorkspace'
-import LegacySourceAccountPanel from './LegacySourceAccountPanel'
 
 type ProxyConfig = { proxyBase: string; proxyBypass: string }
 type ProxySource = 'environment' | 'runtime' | 'none'
@@ -230,8 +229,6 @@ export default function ProxyView() {
           )}
         </CardContent>
       </Card>
-
-      <LegacySourceAccountPanel active />
 
       <Card className="admin-panel-card proxy-test-panel">
         <AdminPanelHeading
