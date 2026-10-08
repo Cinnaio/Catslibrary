@@ -1,3 +1,4 @@
+import type { SourceChapterCandidate } from '../novel-update-summary'
 /**
  * 爬虫引擎 —— 由 Novel-KV _scrape-engine.js 平移。
  * 签名改为 runScrapeJob(jobId, deps)，通过 deps.store/fetchHtml/log 解耦
@@ -243,6 +244,7 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     })
 
     let links: ScrapeLink[]
+    let candidates: SourceChapterCandidate[] | undefined
     let publicChapterCount = job.publicChapterCount || 0
     let protectedChapterCount = job.protectedChapterCount || 0
     let extractMs = 0
@@ -280,7 +282,7 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
             await sleep(800)
             const next = await deps.fetchHtml(nextUrl, { forceEncoding: encoding })
             const moreLinks = extractLinks(next.html, job.selectors.chapterList || '', nextUrl)
-            if (moreLinks.length === 0) break
+            if (moreLinks.length === 0) throw new Error('目录分页没有识别到章节，请检查源站响应或选择器')
             links = links.concat(moreLinks)
             nextUrl = extractLinkHref(next.html, job.selectors.nextPage, nextUrl)
           } catch (e) {
@@ -321,7 +323,10 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       publicChapterCount = links.length
     }
     job.publicChapterCount = publicChapterCount
-    if (job.novelId && !job.retryLinks?.length) await store.saveCheckResult(job.novelId, publicChapterCount + protectedChapterCount)
+    if (job.novelId && !job.retryLinks?.length && !candidates) {
+      const snapshot = links.map((link, i): SourceChapterCandidate => ({ url: link.href, title: simplifyChapterForSource({ title: link.text.trim() }, job.sourceUrl).title, order: link.order || i + 1, access: 'unknown' }))
+      await store.saveCheckResult(job.novelId, links.length, snapshot)
+    }
 
     if (job.retryLinks && Array.isArray(job.retryLinks) && job.retryLinks.length) {
       await store.appendJobLog(jobId, 'info', '重试章节去重完成：' + links.length + ' 章')
