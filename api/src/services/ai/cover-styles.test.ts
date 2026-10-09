@@ -89,6 +89,9 @@ describe('inferGenre', () => {
       'doodle_journal',
       'dreamy_cloud',
       'warm_apricot',
+      'ancient_blossom',
+      'pink_collage',
+      'floral_handwriting',
       'soft_watercolor',
       'moonlit_dream',
       'ancient_guochao',
@@ -125,6 +128,21 @@ describe('inferGenre', () => {
     }
   })
 
+  it('第二批风格选择各自适配的构图，显式布局仍然优先', () => {
+    const cases = [
+      ['ancient_blossom', ['portrait', 'off_center']],
+      ['pink_collage', ['title_collage']],
+      ['floral_handwriting', ['title_center']],
+    ] as const
+    for (const [stylePreset, compositions] of cases) {
+      for (let i = 0; i < 12; i++) {
+        const args = { novelId: 'reference-batch-two', genre: 'ancient' as const, stylePreset, variationId: String(i) }
+        expect(compositions).toContain(resolveCoverDirection(args).composition)
+        expect(resolveCoverDirection({ ...args, composition: 'symbolic' }).composition).toBe('symbolic')
+      }
+    }
+  })
+
   it('视觉方向选项与非法值守卫完整', () => {
     expect(COVER_STYLE_OPTIONS.some((option) => option.value === 'auto')).toBe(true)
     expect(COVER_COMPOSITION_OPTIONS.some((option) => option.value === 'auto')).toBe(true)
@@ -138,7 +156,7 @@ describe('inferGenre', () => {
 describe('isCoverPlatform', () => {
   it('识别合法平台', () => {
     expect(isCoverPlatform('default')).toBe(true)
-    expect(isCoverPlatform('legacySource')).toBe(true)
+    expect(isCoverPlatform('fanqie')).toBe(true)
     expect(isCoverPlatform('jinjiang')).toBe(true)
   })
   it('拒绝非法值', () => {
@@ -149,6 +167,6 @@ describe('isCoverPlatform', () => {
   })
   it('default 平台不叠加专属风格串', () => {
     expect(PLATFORM_STYLES.default).toBe('')
-    expect(PLATFORM_STYLES.legacySource).toBeTruthy()
+    expect(PLATFORM_STYLES.fanqie).toBeTruthy()
   })
 })
