@@ -226,7 +226,7 @@ describe('source sync chapter mapping', () => {
       const preview = build(example.source.map((title, index) => ({ key: `s${index}`, order: index + 1, title, url: '' })),
         example.local.map((title, index) => ({ id: `l${index}`, order: index + 1, title })), metadata, true, base, [])
       expect(preview.orderChanges).toEqual([])
-      expect(preview.orderRepairBlockers).toEqual([])
+      expect(preview.orderRepairBlockedReason).toBeTruthy()
     }
   })
 
@@ -308,6 +308,14 @@ describe('source sync chapter mapping', () => {
     const groups = sourceSyncTestHelpers().groupLocalChapters(local)
 
     expect(groups.map((group) => group.chapters.map((chapter) => chapter.id))).toEqual([['local-a-1'], ['local-a-3'], ['local-b-2']])
+  })
+
+  it('拆分标记连续但基础标题不同，不能把两章合为一组并覆盖第二章', () => {
+    const groups = sourceSyncTestHelpers().groupLocalChapters([
+      { id: 'storm', order: 1, title: '第一章 暴雨 (1/2)' },
+      { id: 'night', order: 2, title: '第二章 夜行 (2/2)' },
+    ])
+    expect(groups.map(group => group.chapters.map(row => row.id))).toEqual([['storm'], ['night']])
   })
 
   it('本地拆分不完整时提示缺失部分，但只处理实际存在的章节', () => {
@@ -443,6 +451,7 @@ describe('source sync chapter mapping', () => {
       store: new PgScrapeStore(testDb.db),
       fetchHtml: async () => ({ html: fixtureDirectory([{ order: 12, title: '第12章 暴雨' }]), encoding: 'utf-8' }),
     })
+    await expect(applySourceSync(testDb.db, { runId: preview.runId, repairOrder: true })).rejects.toThrow('无法修复序号')
     const applied = await applySourceSync(testDb.db, { runId: preview.runId })
     const rows = await testDb.db.query<{ id: string; title: string }>('SELECT id, title FROM chapters WHERE novel_id = $1 ORDER BY sort_order', ['sync-novel'])
     const mappings = await testDb.db.query<{ relation: string; part_count: number }>(
