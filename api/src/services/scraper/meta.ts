@@ -108,11 +108,7 @@ function extractCzbooksMeta(html: string): CzbooksMeta | null {
 
   const category = pickLabeled(stateText || metaText, ['分類', '分类']) || ''
   const statusText = pickLabeled(stateText || metaText, ['連載狀態', '连载状态', '狀態', '状态']) || ''
-  const status = /完|已完|完結|完结|全集|完本/i.test(statusText)
-    ? 'completed'
-    : /连载|連載|更新中/i.test(statusText)
-      ? 'ongoing'
-      : ''
+  const status = parseNovelStatus(statusText)
 
   return { title, author, description, category, status, coverUrl }
 }
@@ -179,8 +175,8 @@ export function htmlToText(html: string): string {
 function applyStatusFallback(novel: ScrapeNovel, html: string, preset: SitePreset): void {
   if (novel.status || !preset?.meta?.status) return
   const statusText = extractByPattern(html, preset.meta.status) || extractTextSmart(html, preset.meta.status)
-  if (/完|已完|完結|完结|全集|完本/i.test(statusText)) novel.status = 'completed'
-  else if (/连载|連載|更新中/i.test(statusText)) novel.status = 'ongoing'
+  const status = parseNovelStatus(statusText)
+  if (status) novel.status = status
 }
 
 /** 从标题括号提取分类，如「书名（1V1，都市H）」→ categories: ['1v1','都市H']。 */
