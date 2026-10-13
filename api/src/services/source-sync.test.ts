@@ -7,6 +7,7 @@ import { PgScrapeStore } from './scraper/store'
 import {
   applySourceSync,
   createSourceSyncPreview,
+  refreshSourceSync,
   sourceSyncTestHelpers,
   type LocalChapterForSync,
   type SourceChapter,
@@ -707,7 +708,7 @@ it('连续受阻记录按阻塞源聚合，明细逐章保留', () => {
   expect(blockers[0]).toMatchObject({ blockingChapterIds: ['blocked'] })
   expect(blockers[0]?.reason).toContain('本地 2「未匹配公告」')
   const covered = blockers.flatMap(row => row.affectedChapterIds)
-  expect(covered).toEqual(preview.orderRepairSkipped?.filter(row => row.blockingChapterIds?.length).map(row => row.localChapterId))
+  expect(covered).toEqual(preview.orderRepairSkipped?.map(row => row.localChapterId))
   expect(new Set(covered).size).toBe(covered.length)
 })
 
