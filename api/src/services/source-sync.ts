@@ -829,7 +829,7 @@ export async function refreshSourceSync(db: Db, opts: { runId: string; revision:
     if (!previous || !['preview', 'applied'].includes(previous.status)) throw new Error('同步预览不存在或已撤回，请重新读取源站')
     assertSyncRevision(previous, opts.revision)
     if (!(await q('SELECT id FROM novels WHERE id=$1 FOR UPDATE', [previous.novel_id])).rows.length) throw new Error('Novel not found')
-    const locals = normalizeLocalSnapshot((await q<LocalChapterForSync>('SELECT id,title,sort_order AS order FROM chapters WHERE novel_id=$1 ORDER BY sort_order ASC,id ASC FOR UPDATE', [previous.novel_id])).rows)
+    const locals = (await q<LocalChapterForSync>('SELECT id,title,sort_order AS order FROM chapters WHERE novel_id=$1 ORDER BY sort_order ASC,id ASC FOR UPDATE', [previous.novel_id])).rows
     const sources = safeJsonParse<SourceChapter[]>(previous.source_chapters_json, [])
     const binding = (await q<{ site: string }>('SELECT site FROM novel_source_bindings WHERE id=$1', [previous.binding_id])).rows[0]
     const metadata = safeJsonParse<SourceSyncMetadata>(previous.metadata_json, {} as SourceSyncMetadata)
@@ -843,7 +843,7 @@ export async function refreshSourceSync(db: Db, opts: { runId: string; revision:
       (id,binding_id,novel_id,status,only_weak_titles,metadata_json,source_chapters_json,changes_json,mapping_json,local_snapshot_json,manual_mappings_json,created_at)
       VALUES ($1,$2,$3,'preview',$4,$5,$6,$7,$8,$9,$10,$11)`,
     [runId, previous.binding_id, previous.novel_id, previous.only_weak_titles, previous.metadata_json, previous.source_chapters_json,
-      JSON.stringify(preview.changes), JSON.stringify(preview.mappings), JSON.stringify(normalizeLocalSnapshot(locals)), JSON.stringify(manual), Date.now()])
+      JSON.stringify(preview.changes), JSON.stringify(preview.mappings), JSON.stringify(locals), JSON.stringify(manual), Date.now()])
     return preview
   })
 }

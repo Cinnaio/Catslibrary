@@ -520,6 +520,14 @@ scrapeRoutes.post('/', async (c) => {
         return c.json({ error: message }, status as 400 | 502)
       }
     }
+    case 'source-sync-refresh': {
+      try {
+        return c.json(await refreshSourceSync(db, { runId: String(body.runId || ''), revision: body.revision as number }))
+      } catch (err) {
+        const message = (err as Error).message
+        return c.json({ error: message }, /已发生变化|已撤回|不存在|Novel not found/.test(message) ? 409 : 400)
+      }
+    }
     case 'source-sync-remap': {
       try {
         return c.json(await remapSourceSync(db, { runId: String(body.runId || ''), revision: body.revision as number, manualMappings: body.manualMappings as SourceSyncManualMapping[] }))
