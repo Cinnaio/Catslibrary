@@ -227,7 +227,7 @@ describe('source sync chapter mapping', () => {
       const preview = build(example.source.map((title, index) => ({ key: `s${index}`, order: index + 1, title, url: '' })),
         example.local.map((title, index) => ({ id: `l${index}`, order: index + 1, title })), metadata, true, base, [])
       expect(preview.orderChanges).toEqual([])
-      expect(preview.orderRepairBlockedReason).toBeTruthy()
+      expect(preview.orderRepairBlockers).toEqual([])
     }
   })
 
@@ -708,7 +708,7 @@ it('连续受阻记录按阻塞源聚合，明细逐章保留', () => {
   expect(blockers[0]).toMatchObject({ blockingChapterIds: ['blocked'] })
   expect(blockers[0]?.reason).toContain('本地 2「未匹配公告」')
   const covered = blockers.flatMap(row => row.affectedChapterIds)
-  expect(covered).toEqual(preview.orderRepairSkipped?.map(row => row.localChapterId))
+  expect(covered).toEqual(preview.orderRepairSkipped?.filter(row => row.blockingChapterIds?.length).map(row => row.localChapterId))
   expect(new Set(covered).size).toBe(covered.length)
 })
 
