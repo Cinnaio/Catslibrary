@@ -365,6 +365,15 @@ scrapeRoutes.post('/', async (c) => {
         return c.json({ error: (err as Error).message }, 400)
       }
     }
+    case 'followup-source-save': {
+      if (typeof body.novelId !== 'string' || !body.novelId || typeof body.sourceUrl !== 'string') return c.json({ error: '请提供小说和网页来源地址' }, 400)
+      try {
+        await bindFollowupSource(db, body.novelId, body.sourceUrl, body.selectors, body.encoding)
+        return c.json(await getFollowup(db, body.novelId))
+      } catch (err) {
+        return c.json({ error: (err as Error).message }, 400)
+      }
+    }
     case 'followup-save': {
       if (typeof body.novelId !== 'string' || typeof body.enabled !== 'boolean' || ![1, 3, 6, 12, 24].includes(body.intervalHours)) {
         return c.json({ error: '请提供小说、追更开关和有效检查频率' }, 400)
