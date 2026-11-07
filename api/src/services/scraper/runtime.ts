@@ -2,8 +2,10 @@ import { getDb } from '../../db/pool'
 import { fetchHtml as fetchHtmlImpl, type FetchHtmlOptions } from './fetch'
 import { runScrapeJob, type ScrapeDeps } from './engine'
 import { PgScrapeStore } from './store'
-import { getLegacySourceSession } from '../source-account'
+import { withLegacySourceSession } from '../legacySource-fetch'
 import { finishFollowup } from '../novel-followup'
+
+export { withLegacySourceSession } from '../legacySource-fetch'
 
 export function makeDeps(db: ReturnType<typeof getDb>): ScrapeDeps {
   const store = new PgScrapeStore(db)
@@ -17,31 +19,6 @@ export function makeDeps(db: ReturnType<typeof getDb>): ScrapeDeps {
       else if (level === 'warn') console.warn(`[scrape] ${id}${novel} ${message}`)
       else console.log(`[scrape] ${id}${novel} ${message}`)
     },
-  }
-}
-
-function isLegacySourceUrl(rawUrl: string): boolean {
-  try {
-    const hostname = new URL(rawUrl).hostname.toLowerCase()
-    return hostname === 'source.example.invalid' || hostname.endsWith('.source.example.invalid')
-  } catch {
-    return false
-  }
-}
-
-export function withLegacySourceSession(db: ReturnType<typeof getDb>, baseFetchHtml: ScrapeDeps['fetchHtml']): ScrapeDeps['fetchHtml'] {
-  return async (url, opts = {}) => {
-    if (!isLegacySourceUrl(url)) return baseFetchHtml(url, opts)
-    const session = await getLegacySourceSession(db)
-    const headers = new Headers(opts.headers)
-    const cookie = [headers.get('Cookie'), 'legacySourceLimit=1', session.cookie].filter(Boolean).join('; ')
-    if (cookie) headers.set('Cookie', cookie)
-    return baseFetchHtml(url, {
-      ...opts,
-      headers,
-      scope: opts.scope || 'source-auth',
-      allowedRedirectHosts: ['source.example.invalid'],
-    })
   }
 }
 

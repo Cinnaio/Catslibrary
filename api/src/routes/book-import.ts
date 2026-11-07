@@ -6,9 +6,9 @@ import type { BookImportBoundaryOverride, BookImportDiagnostics, BookImportHisto
 import { getDb } from '../db/pool'
 import { all, first, withTx } from '../db/query'
 import { requireAdmin, type AuthEnv } from '../middlewares/auth'
-import { fetchHtml as fetchHtmlImpl, type FetchHtmlOptions } from '../services/scraper/fetch'
+import { fetchHtml as fetchHtmlImpl } from '../services/scraper/fetch'
 import { PgScrapeStore } from '../services/scraper/store'
-import { getLegacySourceSession } from '../services/source-account'
+import { withLegacySourceSession } from '../services/legacySource-fetch'
 import {
   applyImport,
   createPreview,
@@ -54,26 +54,6 @@ function safeJsonParse<T>(value: unknown, fallback: T): T {
 
 function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? Array.from(new Set(value.map((item) => String(item || '').trim()).filter(Boolean))) : []
-}
-
-function isLegacySourceUrl(sourceUrl: string): boolean {
-  try {
-    const hostname = new URL(sourceUrl).hostname.toLowerCase()
-    return hostname === 'source.example.invalid' || hostname.endsWith('.source.example.invalid')
-  } catch {
-    return false
-  }
-}
-
-function withLegacySourceSession(db: ReturnType<typeof getDb>, baseFetchHtml: typeof fetchHtmlImpl) {
-  return async (url: string, opts: FetchHtmlOptions = {}) => {
-    if (!isLegacySourceUrl(url)) return baseFetchHtml(url, opts)
-    const session = await getLegacySourceSession(db)
-    const headers = new Headers(opts.headers)
-    const cookie = [headers.get('Cookie'), 'legacySourceLimit=1', session.cookie].filter(Boolean).join('; ')
-    if (cookie) headers.set('Cookie', cookie)
-    return baseFetchHtml(url, { ...opts, headers, scope: opts.scope || 'source-auth', allowedRedirectHosts: ['source.example.invalid'] })
-  }
 }
 
 async function loadRun(db: ReturnType<typeof getDb>, runId: string, actorUserId: string): Promise<BookImportRunRow | null> {
