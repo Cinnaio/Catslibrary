@@ -2,8 +2,6 @@ import SwiftUI
 import Combine
 import ZhiZhouCore
 
-/// 爬虫「发现」：LEGACY_SOURCE / LEGACY_SOURCE 搜索（书名/作者）+ 榜单浏览 + 详情建书启动 + 批量抓取。
-/// 对齐 Web 端 admin scrape DiscoverView（/api/scrape action=discover / legacySource-search / legacySource-search）。
 struct AdminDiscoverView: View {
     enum SearchMode: String, CaseIterable, Identifiable {
         case search = "站内搜索"
@@ -12,8 +10,13 @@ struct AdminDiscoverView: View {
     }
 
     // 搜索
-    @State private var mode: SearchMode = .search
-    @State private var searchSource: DiscoverSource = .legacySource
+    @State private var mode: SearchMode = .list
+    @State private var sources: [ScrapeSourceCapability] = []
+    @State private var searchSourceId = ""
+    private var searchSources: [ScrapeSourceCapability] { sources.filter(\.search) }
+    private var searchSource: ScrapeSourceCapability? {
+        searchSources.first { $0.id == searchSourceId } ?? searchSources.first
+    }
     @State private var query = ""
     @State private var searchType = "articlename"
     @State private var listUrl = ""
@@ -42,7 +45,7 @@ struct AdminDiscoverView: View {
     @State private var requests = ListRequestGuard<[String]>()
 
     private var requestQuery: [String] {
-        [mode.rawValue, searchSource.rawValue, query, searchType, listUrl, rankingKind ?? "", rankingType ?? ""]
+        [mode.rawValue, searchSource?.id ?? "", query, searchType, listUrl, rankingKind ?? "", rankingType ?? ""]
     }
 
     var body: some View {
@@ -58,7 +61,11 @@ struct AdminDiscoverView: View {
         }
         .navigationTitle("发现小说")
         .navigationBarTitleDisplayMode(.large)
-        .refreshable { await reloadCurrent() }
+        .refreshable {
+            await loadCapabilities()
+            await reloadCurrent()
+        }
+        .task { await loadCapabilities() }
         .sheet(item: $detailItem) { item in
             DiscoverDetailSheet(item: item, autoStart: detailAutoStart) { refresh in
                 detailItem = nil
@@ -81,7 +88,7 @@ struct AdminDiscoverView: View {
     private var toolbarSection: some View {
         Section {
             Picker("模式", selection: $mode) {
-                ForEach(SearchMode.allCases) { m in
+                ForEach(SearchMode.allCases.filter { $0 != .search || !searchSources.isEmpty }) { m in
                     Text(m.rawValue).tag(m)
                 }
             }
@@ -96,10 +103,10 @@ struct AdminDiscoverView: View {
 
             if mode == .search {
                 AdminFilterBar {
-                    AdminFilterMenu("来源", value: searchSource.displayName) {
-                        Picker("来源", selection: $searchSource) {
-                            ForEach(DiscoverSource.allCases) { source in
-                                Text(source.displayName).tag(source)
+                    AdminFilterMenu("来源", value: searchSource?.name ?? "") {
+                        Picker("来源", selection: $searchSourceId) {
+                            ForEach(searchSources) { source in
+                                Text(source.name).tag(source.id)
                             }
                         }
                     }
@@ -113,29 +120,21 @@ struct AdminDiscoverView: View {
                         }
                     }
                 }
-                .onChange(of: searchSource) { _, _ in
+                .onChange(of: searchSourceId) { _, _ in
                     novels = []
                     totalText = nil
                     errorMessage = nil
                 }
                 searchInputRow
             } else {
-                AdminFilterBar {
-                    AdminFilterMenu(
-                        "榜单",
-                        value: sitePresetLabel.isEmpty ? "选择来源榜单" : sitePresetLabel
-                    ) {
-                        Section("LEGACY_SOURCE · source.example.invalid") {
-                            ForEach(DiscoverRankingPreset.allCases.filter { $0.source == .legacySource }) { preset in
-                                Button(preset.label) {
-                                    selectRankingPreset(preset)
-                                }
-                            }
-                        }
-                        Section("LEGACY_SOURCE · source.example.invalid") {
-                            ForEach(DiscoverRankingPreset.allCases.filter { $0.source == .legacySource }) { preset in
-                                Button(preset.label) {
-                                    selectRankingPreset(preset)
+                if sources.contains(where: { !$0.rankings.isEmpty }) {
+                    AdminFilterBar {
+                        AdminFilterMenu("榜单", value: sitePresetLabel.isEmpty ? "选择来源榜单" : sitePresetLabel) {
+                            ForEach(sources.filter { !$0.rankings.isEmpty }) { source in
+                                Section(source.name) {
+                                    ForEach(source.rankings) { ranking in
+                                        Button(ranking.label) { selectRankingPreset(ranking) }
+                                    }
                                 }
                             }
                         }
@@ -183,7 +182,7 @@ struct AdminDiscoverView: View {
             .foregroundStyle(AppTheme.onPrimary)
             .buttonStyle(.plain)
             .disabled(isLoading || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel("搜索 \(searchSource.displayName)")
+            .accessibilityLabel("搜索 \(searchSource?.name ?? "")")
         }
         .padding(.horizontal, AppLayout.fieldHorizontalInset)
         .padding(.vertical, AppLayout.fieldVerticalInset)
@@ -198,7 +197,15 @@ struct AdminDiscoverView: View {
         HStack(spacing: 10) {
             Image(systemName: "link")
                 .foregroundStyle(AppTheme.textSecondary)
-            TextField("粘贴榜单页面 URL", text: $listUrl)
+            TextField("粘贴榜单页面 URL", text: Binding(
+                get: { listUrl },
+                set: {
+                    listUrl = $0
+                    sitePresetLabel = ""
+                    rankingKind = nil
+                    rankingType = nil
+                }
+            ))
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -301,7 +308,7 @@ struct AdminDiscoverView: View {
                 ContentUnavailableView {
                     Label("发现小说", systemImage: "scope")
                 } description: {
-                    Text(mode == .search ? "选择 LEGACY_SOURCE 或 LEGACY_SOURCE 搜索，或切到「榜单浏览」选择来源榜单。" : "选择来源榜单，或粘贴榜单 URL。")
+                    Text(mode == .search ? "选择书源后搜索书名或作者。" : "选择来源榜单，或粘贴榜单 URL。")
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -371,10 +378,10 @@ struct AdminDiscoverView: View {
                 .appTextLineLimit(1)
 
             HStack(spacing: 6) {
-                if let source = sourceForNovel(novel) {
+                if let source = novel.sourceName ?? novel.source {
                     AdminStatusBadge(
-                        source.displayName,
-                        tint: source == .legacySource ? AppTheme.warning : AppTheme.primary,
+                        source,
+                        tint: AppTheme.primary,
                         systemImage: "globe"
                     )
                 }
@@ -425,7 +432,7 @@ struct AdminDiscoverView: View {
 
     private func fetchSearch() async {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return }
+        guard !q.isEmpty, searchSource != nil else { return }
         listUrlRef = ""
         page = 1
         totalPages = 1
@@ -434,12 +441,18 @@ struct AdminDiscoverView: View {
         }
     }
 
-    private func searchDiscover(query: String, page: Int) async throws -> DiscoverResponse {
-        if searchSource == .legacySource {
-            let type = searchType == "author" ? "author" : "book"
-            return try await AdminAPI.scrapePopoSearch(query: query, searchType: type, page: page)
+    private func loadCapabilities() async {
+        let capabilities = try? await AdminAPI.scrapeSourceCapabilities()
+        guard !Task.isCancelled, let capabilities else { return }
+        sources = capabilities.sources
+        if !searchSources.contains(where: { $0.id == searchSourceId }) {
+            searchSourceId = searchSources.first?.id ?? ""
         }
-        return try await AdminAPI.scrapeLegacySourceSearch(query: query, searchType: searchType, page: page)
+        if searchSources.isEmpty && mode == .search { mode = .list }
+    }
+
+    private func searchDiscover(query: String, page: Int) async throws -> DiscoverResponse {
+        try await AdminAPI.scrapeSourceSearch(sourceId: searchSource?.id ?? "", query: query, searchType: searchType, page: page)
     }
 
     private func fetchDiscoverList() async {
@@ -461,7 +474,7 @@ struct AdminDiscoverView: View {
         let next = page + 1
         if mode == .search {
             let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !q.isEmpty else { return }
+            guard !q.isEmpty, searchSource != nil else { return }
             page = next
             await renderDiscover {
                 try await searchDiscover(query: q, page: next)
@@ -497,7 +510,7 @@ struct AdminDiscoverView: View {
             guard !Task.isCancelled, requests.accepts(ticket, query: requestQuery) else { return }
             novels = r.novels
             selectedIndices = []
-            let sourceText = displaySourceLabel(r.site) ?? r.novels.compactMap { sourceForNovel($0)?.displayName }.first
+            let sourceText = r.site ?? r.novels.compactMap(\.sourceName).first
             if r.novels.isEmpty {
                 totalText = sourceText.map { "来源：\($0)" } ?? "没有找到小说"
             } else {
@@ -521,8 +534,8 @@ struct AdminDiscoverView: View {
         }
     }
 
-    private func selectRankingPreset(_ preset: DiscoverRankingPreset) {
-        let selectedURL = preset.url
+    private func selectRankingPreset(_ preset: ScrapeSourceRanking) {
+        let selectedURL = preset.listUrl
         let selectedKind = preset.rankingKind
         let selectedType = preset.rankingType
         sitePresetLabel = preset.label
@@ -530,27 +543,6 @@ struct AdminDiscoverView: View {
         rankingType = selectedType
         listUrl = selectedURL
         Task { await fetchDiscoverList(url: selectedURL, rankingKind: selectedKind, rankingType: selectedType) }
-    }
-
-    private func sourceForNovel(_ novel: DiscoverNovel) -> DiscoverSource? {
-        if novel.source == "legacySource" || novel.sourceName == "LEGACY_SOURCE" { return .legacySource }
-        if novel.source == "legacySource" || novel.sourceName == "LEGACY_SOURCE" { return .legacySource }
-        guard let host = URL(string: novel.url)?.host?.lowercased() else { return nil }
-        if host == "source.example.invalid" || host.hasSuffix(".source.example.invalid") { return .legacySource }
-        if host == "source.example.invalid" || host.hasSuffix(".source.example.invalid") { return .legacySource }
-        return nil
-    }
-
-    private func displaySourceLabel(_ site: String?) -> String? {
-        guard let site, !site.isEmpty else { return nil }
-        let normalized = site.lowercased()
-        if normalized.contains("source.example.invalid") || normalized.contains("legacySource") || normalized == "legacySource" {
-            return "LEGACY_SOURCE（source.example.invalid）"
-        }
-        if normalized.contains("legacySource") || normalized == "legacySource" {
-            return "LEGACY_SOURCE（source.example.invalid）"
-        }
-        return site
     }
 
     // MARK: - 选择 / 批量
@@ -643,117 +635,6 @@ struct AdminDiscoverView: View {
 }
 
 // MARK: - 发现来源 / 榜单预设
-
-private enum DiscoverSource: String, CaseIterable, Identifiable {
-    case legacySource
-    case legacySource
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .legacySource: return "LEGACY_SOURCE"
-        case .legacySource: return "LEGACY_SOURCE"
-        }
-    }
-}
-
-private enum DiscoverRankingPreset: String, CaseIterable, Identifiable {
-    case legacySourceDayVisit = "日点击榜"
-    case legacySourceWeekVisit = "周点击榜"
-    case legacySourceMonthVisit = "月点击榜"
-    case legacySourceAllVisit = "总点击榜"
-    case legacySourceDayVote = "日推荐榜"
-    case legacySourceWeekVote = "周推荐榜"
-    case legacySourceMonthVote = "月推荐榜"
-    case legacySourceAllVote = "总推荐榜"
-    case legacySourceGoodNum = "总收藏榜"
-    case legacySourceSize = "字数排行"
-    case legacySourcePostdate = "最新入库"
-    case legacySourceLastupdate = "最近更新"
-    case popoPopularityWeekly = "人气榜 · 周"
-    case popoPopularityMonthly = "人气榜 · 月"
-    case popoPopularityTotal = "人气榜 · 总"
-    case popoPearlWeekly = "珍珠榜 · 周"
-    case popoPearlMonthly = "珍珠榜 · 月"
-    case popoPearlTotal = "珍珠榜 · 总"
-    case popoPurchaseWeekly = "订购榜 · 周"
-    case popoPurchaseMonthly = "订购榜 · 月"
-    case popoPurchaseTotal = "订购榜 · 总"
-    case popoCollectionWeekly = "收藏榜 · 周"
-    case popoCollectionMonthly = "收藏榜 · 月"
-    case popoCollectionTotal = "收藏榜 · 总"
-    case popoCommentWeekly = "留言人气榜 · 周"
-    case popoCommentMonthly = "留言人气榜 · 月"
-    case popoCommentTotal = "留言人气榜 · 总"
-    case popoRank = "整页榜单"
-
-    var id: String { rawValue }
-
-    var source: DiscoverSource {
-        switch self {
-        case .popoPopularityWeekly, .popoPopularityMonthly, .popoPopularityTotal,
-             .popoPearlWeekly, .popoPearlMonthly, .popoPearlTotal,
-             .popoPurchaseWeekly, .popoPurchaseMonthly, .popoPurchaseTotal,
-             .popoCollectionWeekly, .popoCollectionMonthly, .popoCollectionTotal,
-             .popoCommentWeekly, .popoCommentMonthly, .popoCommentTotal, .popoRank:
-            return .legacySource
-        default:
-            return .legacySource
-        }
-    }
-
-    var label: String {
-        "\(source.displayName) · \(rawValue)"
-    }
-
-    var url: String {
-        switch self {
-        case .legacySourceDayVisit: return "https://source.example.invalid"
-        case .legacySourceWeekVisit: return "https://source.example.invalid"
-        case .legacySourceMonthVisit: return "https://source.example.invalid"
-        case .legacySourceAllVisit: return "https://source.example.invalid"
-        case .legacySourceDayVote: return "https://source.example.invalid"
-        case .legacySourceWeekVote: return "https://source.example.invalid"
-        case .legacySourceMonthVote: return "https://source.example.invalid"
-        case .legacySourceAllVote: return "https://source.example.invalid"
-        case .legacySourceGoodNum: return "https://source.example.invalid"
-        case .legacySourceSize: return "https://source.example.invalid"
-        case .legacySourcePostdate: return "https://source.example.invalid"
-        case .legacySourceLastupdate: return "https://source.example.invalid"
-        case .popoPopularityWeekly, .popoPopularityMonthly, .popoPopularityTotal,
-             .popoPearlWeekly, .popoPearlMonthly, .popoPearlTotal,
-             .popoPurchaseWeekly, .popoPurchaseMonthly, .popoPurchaseTotal,
-             .popoCollectionWeekly, .popoCollectionMonthly, .popoCollectionTotal,
-             .popoCommentWeekly, .popoCommentMonthly, .popoCommentTotal, .popoRank:
-            return "https://source.example.invalid"
-        }
-    }
-
-    var rankingKind: String? {
-        switch self {
-        case .popoPopularityWeekly, .popoPopularityMonthly, .popoPopularityTotal: return "sex"
-        case .popoPearlWeekly, .popoPearlMonthly, .popoPearlTotal: return "pearl"
-        case .popoPurchaseWeekly, .popoPurchaseMonthly, .popoPurchaseTotal: return "bestsale"
-        case .popoCollectionWeekly, .popoCollectionMonthly, .popoCollectionTotal: return "stocked"
-        case .popoCommentWeekly, .popoCommentMonthly, .popoCommentTotal: return "mostcomments"
-        default: return nil
-        }
-    }
-
-    var rankingType: String? {
-        switch self {
-        case .popoPopularityWeekly, .popoPearlWeekly, .popoPurchaseWeekly, .popoCollectionWeekly, .popoCommentWeekly:
-            return "weekly"
-        case .popoPopularityMonthly, .popoPearlMonthly, .popoPurchaseMonthly, .popoCollectionMonthly, .popoCommentMonthly:
-            return "monthly"
-        case .popoPopularityTotal, .popoPearlTotal, .popoPurchaseTotal, .popoCollectionTotal, .popoCommentTotal:
-            return "total"
-        default:
-            return nil
-        }
-    }
-}
 
 // MARK: - 详情 / 批量状态
 

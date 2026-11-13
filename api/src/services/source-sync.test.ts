@@ -786,7 +786,7 @@ it('目标标题仍含噪声标记时不算纯清理，不得自动应用', () =
 
 it.each([true, false])('源站推广尾巴不得自动写回干净标题（onlyWeakTitles=%s）', (onlyWeakTitles) => {
   const preview = sourceSyncTestHelpers().buildPreview(
-    [{ key: 's', order: 1, title: '掉马legacySource.com', url: '' }],
+    [{ key: 's', order: 1, title: '掉马po18.com', url: '' }],
     [{ id: 'l', order: 1, title: '掉马' }], metadata, onlyWeakTitles,
     { runId: 'promo-direction', bindingId: 'binding', novelId: 'novel', site: 'fixture', sourceUrl: metadata.sourceUrl }, [])
   expect(preview.changes).toHaveLength(1)
@@ -795,7 +795,7 @@ it.each([true, false])('源站推广尾巴不得自动写回干净标题（onlyW
 
 it.each([
   ['第84章 掉马','掉马','import-prefix'],
-  ['掉马legacySource.com','掉马','promo-cleanup'],
+  ['掉马po18.com','掉马','promo-cleanup'],
   ['掉马','掉马（微H）','rating-marker'],
   ['掉马，','掉马','typography'],
 ])('标题更新理由由服务端返回：%s → %s', (oldTitle,newTitle,reason) => {
@@ -822,10 +822,10 @@ it('拒绝旧预览中的反向广告自动更新，重新预览后未确认项�
   await testDb.db.query('INSERT INTO novels (id,title,author,created_at,updated_at) VALUES ($1,$2,$3,1,1)', [novelId,'测试书','作者'])
   await testDb.db.query('INSERT INTO chapters (id,novel_id,title,sort_order,word_count,created_at) VALUES ($1,$2,$3,1,0,1)', ['legacy-promo-chapter',novelId,'掉马'])
   const preview = await createSourceSyncPreview(testDb.db, {novelId,sourceUrl:'https://source.example/books/902326/articles',store:new PgScrapeStore(testDb.db),
-    fetchHtml:async()=>({html:fixtureDirectory([{order:1,title:'掉马legacySource.com'}]),encoding:'utf-8'})})
+    fetchHtml:async()=>({html:fixtureDirectory([{order:1,title:'掉马po18.com'}]),encoding:'utf-8'})})
   // 目录提取器可能已经清理推广尾巴；直接模拟旧版本落库的建议验证应用边界。
   const legacyChanges = sourceSyncTestHelpers().buildPreview(
-    [{key:'legacy-source',order:1,title:'掉马legacySource.com',url:''}],
+    [{key:'legacy-source',order:1,title:'掉马po18.com',url:''}],
     [{id:'legacy-promo-chapter',order:1,title:'掉马'}],metadata,true,
     {runId:preview.runId,bindingId:preview.bindingId,novelId,site:'fixture',sourceUrl:metadata.sourceUrl},[]).changes
   expect(legacyChanges[0]?.eligible).toBe(false)

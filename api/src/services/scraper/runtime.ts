@@ -2,10 +2,8 @@ import { getDb } from '../../db/pool'
 import { fetchHtml as fetchHtmlImpl, type FetchHtmlOptions } from './fetch'
 import { runScrapeJob, type ScrapeDeps } from './engine'
 import { PgScrapeStore } from './store'
-import { withLegacySourceSession } from '../legacySource-fetch'
+import { sourceFetcher } from './sources'
 import { finishFollowup } from '../novel-followup'
-
-export { withLegacySourceSession } from '../legacySource-fetch'
 
 export function makeDeps(db: ReturnType<typeof getDb>): ScrapeDeps {
   const store = new PgScrapeStore(db)
@@ -24,7 +22,7 @@ export function makeDeps(db: ReturnType<typeof getDb>): ScrapeDeps {
 
 export function fireJob(jobId: string, deps: ScrapeDeps, db: ReturnType<typeof getDb>): void {
   // 异步执行，完成后持久化追更结果；中断任务由定时调度回收。
-  const jobDeps = { ...deps, fetchHtml: withLegacySourceSession(db, deps.fetchHtml) }
+  const jobDeps = { ...deps, fetchHtml: sourceFetcher(db, deps.fetchHtml) }
   void runScrapeJob(jobId, jobDeps)
     .catch(async (err) => {
       const store = deps.store

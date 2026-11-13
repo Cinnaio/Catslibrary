@@ -61,14 +61,14 @@ function stripObfuscatedDomains(text: string): string {
 export function removeAdPatterns(text: string | null | undefined): string {
   if (!text) return ''
   return stripObfuscatedDomains(text)
-    // LEGACY_SOURCE specific
+    // 旧正文里的站点水印
     .replace(/免费精彩在线[：:]?\s*[「『【\[〔【]?\s*po1[⒏8]homes?\s*[」』】\]〕】]?/gi, '')
-    .replace(/legacySource\s*[.·]?\s*co\s*m?\b/gi, '')
-    .replace(/首[-\s]?发\s*[：:]\s*legacySource(?:vip|p)?\s*[.·]?\s*(?:biz|org|com|vip|net|cc|xyz)\s*[\(（][^\)）]*[\)）]/gi, '')
+    .replace(/po18\s*[.·]?\s*co\s*m?\b/gi, '')
+    .replace(/首[-\s]?发\s*[：:]\s*po18(?:vip|p)?\s*[.·]?\s*(?:biz|org|com|vip|net|cc|xyz)\s*[\(（][^\)）]*[\)）]/gi, '')
     .replace(/首\s*[-－—]\s*发\s*[：:]?/gi, '')
     .replace(/(?:[\[「『【(])?\s*[РрPp][oо0σ][1⒈ⅠⅠlℓ][8⒏][Rr][eе][dԁ](?:\.(?:com|net|org))?\s*[\]」』】)]?/gi, '')
-    .replace(/(?:po1[⒏8]\s*[υv]ip|legacySource\.us|ωoо1⒏\s*υip|「?Рo1⒏[аa]rt」?|「?Рo1⒏run」?|po1\s*8rn\.co\s*m|p\s*o1\s*8ar\s*t\.co\s*m|po1\s*8ai\.c\s*o\s*m|po1\s*8qb\.c\s*om)\s*/gi, '')
-    .replace(/(?:hlegacySource|woo(?:1[4-8])?)\s*/gi, '')
+    .replace(/(?:po1[⒏8]\s*[υv]ip|po18\.us|ωoо1⒏\s*υip|「?Рo1⒏[аa]rt」?|「?Рo1⒏run」?|po1\s*8rn\.co\s*m|p\s*o1\s*8ar\s*t\.co\s*m|po1\s*8ai\.c\s*o\s*m|po1\s*8qb\.c\s*om)\s*/gi, '')
+    .replace(/(?:hpo18|woo(?:1[4-8])?)\s*/gi, '')
     .replace(/like\s*[.·]\s*xi/gi, '')
     // Spaced domains
     .replace(/\s*yuwang\s*kongjian\.c\s*om\s*/gi, '')

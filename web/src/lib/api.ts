@@ -624,6 +624,7 @@ export interface SourceSyncPreview {
   bindingId: string
   novelId: string
   site: string
+  siteName?: string
   sourceUrl: string
   metadata: {
     title: string
@@ -692,11 +693,27 @@ export interface TitleSource {
 export interface TitleSourceSearchResponse {
   title: string
   author: string
-  sources: Record<string, { ok: boolean; results: TitleSource[]; error?: string }>
+  sources: Record<string, { ok: boolean; results: TitleSource[]; error?: string; siteName?: string }>
 }
 
-export interface LegacySourceAccountStatus {
-  site: 'legacySource'
+export interface ScrapeSourceRanking {
+  id: string
+  label: string
+  listUrl: string
+  rankingKind?: string
+  rankingType?: string
+}
+
+export interface ScrapeSourceCapability {
+  id: string
+  name: string
+  search: boolean
+  account: boolean
+  rankings: ScrapeSourceRanking[]
+}
+
+export interface SourceAccountStatus {
+  site: string
   username: string
   configured: boolean
   hasPassword: boolean
@@ -707,7 +724,7 @@ export interface LegacySourceAccountStatus {
   lastError: string
 }
 
-export interface LegacySourceCaptchaResponse {
+export interface SourceAccountCaptcha {
   challengeId: string
   imageDataUrl: string
   expiresAt: number
@@ -1786,6 +1803,9 @@ export const downloadLogsApi = {
 // ---------- Scrape ----------
 
 export const scrapeApi = {
+  sourceCapabilities(): Promise<{ sources: ScrapeSourceCapability[] }> {
+    return request('GET', '/scrape?action=source-capabilities', null, true)
+  },
   proxyConfig(): Promise<{
     config: { proxyBase: string; proxyBypass: string }
     effective: { proxyBase: string; proxyBypass: string }
@@ -1917,23 +1937,23 @@ export const scrapeApi = {
   sourceSyncRollback(runId: string, operationId: string): Promise<SourceSyncRollbackResult> {
     return request('POST', '/scrape', { action: 'source-sync-rollback', runId, operationId }, true, operationHeaders(operationId))
   },
-  legacySourceAccount(): Promise<LegacySourceAccountStatus> {
-    return request('GET', '/scrape?action=legacySource-account', null, true)
+  sourceAccount(sourceId: string): Promise<SourceAccountStatus> {
+    return request('GET', `/scrape?action=source-account&sourceId=${encodeURIComponent(sourceId)}`, null, true)
   },
-  legacySourceAccountSave(data: { username?: string; password?: string; sessionCookie?: string; clearSession?: boolean }): Promise<LegacySourceAccountStatus> {
-    return request('POST', '/scrape', { action: 'legacySource-account-save', ...data }, true)
+  sourceAccountSave(sourceId: string, data: { username?: string; password?: string; sessionCookie?: string; clearSession?: boolean }): Promise<SourceAccountStatus> {
+    return request('POST', '/scrape', { action: 'source-account-save', sourceId, ...data }, true)
   },
-  legacySourceAccountCaptcha(): Promise<LegacySourceCaptchaResponse> {
-    return request('POST', '/scrape', { action: 'legacySource-account-captcha' }, true, {}, 30000)
+  sourceAccountCaptcha(sourceId: string): Promise<SourceAccountCaptcha> {
+    return request('POST', '/scrape', { action: 'source-account-captcha', sourceId }, true, {}, 30000)
   },
-  legacySourceAccountLogin(challengeId: string, captcha = ''): Promise<LegacySourceAccountStatus & { message: string }> {
-    return request('POST', '/scrape', { action: 'legacySource-account-login', challengeId, captcha }, true, {}, 30000)
+  sourceAccountLogin(sourceId: string, challengeId: string, captcha = ''): Promise<SourceAccountStatus & { message: string }> {
+    return request('POST', '/scrape', { action: 'source-account-login', sourceId, challengeId, captcha }, true, {}, 30000)
   },
-  legacySourceAccountTest(sourceUrl?: string): Promise<LegacySourceAccountStatus & { message: string }> {
-    return request('POST', '/scrape', { action: 'legacySource-account-test', ...(sourceUrl ? { sourceUrl } : {}) }, true, {}, 30000)
+  sourceAccountTest(sourceId: string, sourceUrl?: string): Promise<SourceAccountStatus & { message: string }> {
+    return request('POST', '/scrape', { action: 'source-account-test', sourceId, ...(sourceUrl ? { sourceUrl } : {}) }, true, {}, 30000)
   },
-  legacySourceAccountClear(): Promise<{ ok: boolean }> {
-    return request('POST', '/scrape', { action: 'legacySource-account-clear' }, true)
+  sourceAccountClear(sourceId: string): Promise<{ ok: boolean }> {
+    return request('POST', '/scrape', { action: 'source-account-clear', sourceId }, true)
   },
 }
 
