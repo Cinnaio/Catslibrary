@@ -3,6 +3,7 @@ import iconv from 'iconv-lite'
 import {
   cleanHtml,
   cleanTitle,
+  extractAttr,
   extractContent,
   extractInnerHtml,
   extractLinks,
@@ -43,6 +44,15 @@ describe('scraper parse 基础', () => {
     expect(extractText(html, '.cataloginfo')).toBe('书名作者')
   })
 
+  it('extractAttr 按标签和完整类名读取属性，支持任意属性顺序和 URL 实体', () => {
+    const html = `
+      <div class="cover" src="/wrong-tag"></div>
+      <img class="cover-placeholder" src="/wrong-class" />
+      <img src="//images.example/cover?v=1&amp;size=2" data-src="/thumbnail" class="cover loaded" alt="作品封面" />
+    `
+    expect(extractAttr(html, 'img.cover', 'src')).toBe('//images.example/cover?v=1&size=2')
+  })
+
   it('cleanHtml 去除脚本/导航标签', () => {
     const html = `<p>正文</p><script>evil</script><div class="novelbutton"><a href="/x">上一章</a></div>`
     const cleaned = cleanHtml(html)
@@ -57,8 +67,8 @@ describe('scraper parse 基础', () => {
   })
 
   it('removeAdPatterns 协同清洗正文', () => {
-    const text = '他说道。legacySource.com 继续。'
-    expect(removeAdPatterns(text)).not.toContain('legacySource')
+    const text = '他说道。po18.com 继续。'
+    expect(removeAdPatterns(text)).not.toContain('po18')
   })
 })
 
