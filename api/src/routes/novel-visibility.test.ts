@@ -56,14 +56,75 @@ afterAll(async () => {
 })
 
 describe('书籍可见范围与分级独立', () => {
+  it('发现页书源搜索按来源分页并过滤不可读作品，详情凭证绑定账号与内容模式', async () => {
+    const adapters = scrapeAdapters()
+    const origin = 'https://search-fixture.example'
+    const sourcePath = '/api/novels/source-search'
+    const requests: Array<{ query: string; type: string; page: number }> = []
+    const book = (id: string) => ({
+      bookId: id, url: `${origin}/books/${id}`, title: `源站${id}`, author: '作者', coverUrl: '',
+      description: '', existing: false, chapterCount: 0, status: '', categories: [],
+    })
+    const admin = { Authorization: `Bearer ${tokens.admin}` }
+    const other = { Authorization: `Bearer ${tokens.other}` }
+    try {
+      setScrapeAdaptersForTest([{
+        id: 'po18', name: '测试书源', hosts: ['search-fixture.example'],
+        presets: { 'search-fixture.example': { name: '测试书源', encoding: 'utf-8', meta: { description: '.intro' } } },
+        async search(query, type, page) {
+          requests.push({ query, type, page })
+          return { site: '测试书源', total: 4, totalPages: 2, novels: ['public', 'secret', 'secret-r18', 'new'].map(book) }
+        },
+        fetch: () => async url => {
+          expect(url).toBe(book('new').url)
+          return { html: '<p class="intro">新书简介</p>', encoding: 'utf-8' }
+        },
+      }, {
+        id: 'unlisted', name: '其他书源', hosts: ['unlisted.example'], presets: {},
+        async search() { throw new Error('不应请求其他书源') },
+      }])
+      for (const id of ['public', 'secret', 'secret-r18']) {
+        await t.db.query('UPDATE novels SET source_url=$1 WHERE id=$2', [book(id).url + '/', id])
+      }
+
+      const options = await app.request(`${sourcePath}/sources`, { headers: admin })
+      expect(await options.json()).toEqual({ sources: [{ id: 'po18', name: '测试书源' }] })
+      const query = `${sourcePath}?source=po18&q=%E4%BD%9C%E8%80%85&type=author`
+      expect((await app.request(query)).status).toBe(401)
+      expect((await app.request(query + '&page=0', { headers: admin })).status).toBe(400)
+      expect((await app.request(`${sourcePath}?source=unlisted&q=book`, { headers: admin })).status).toBe(404)
+      const safe = await app.request(query + '&contentMode=safe', { headers: other })
+      expect(await safe.json()).toEqual({ entries: [expect.objectContaining({ novelId: 'public' })], hasMore: true })
+      const adult = await app.request(query + '&contentMode=adult&page=2', { headers: admin })
+      expect(adult.headers.get('Cache-Control')).toContain('no-store')
+      const result = await adult.json() as { entries: Array<{ novelId?: string; searchBookKey?: string }>; hasMore: boolean }
+      expect(result.entries.map(entry => entry.novelId)).toEqual(['public', 'secret', 'secret-r18', undefined])
+      expect(result.hasMore).toBe(false)
+      expect(requests).toEqual([{ query: '作者', type: 'author', page: 1 }, { query: '作者', type: 'author', page: 2 }])
+
+      const key = result.entries[3]!.searchBookKey!
+      const detail = `${sourcePath}/detail?book=${key}`
+      expect((await app.request(detail + '&contentMode=safe', { headers: admin })).status).toBe(404)
+      expect((await app.request(detail + '&contentMode=adult', { headers: other })).status).toBe(404)
+      expect((await app.request(`${sourcePath}/detail?book=x${key}&contentMode=adult`, { headers: admin })).status).toBe(404)
+      const preview = await app.request(detail + '&contentMode=adult', { headers: admin })
+      expect(await preview.json()).toEqual({ description: '新书简介', directory: null })
+      await t.db.query('UPDATE novels SET source_url=$1 WHERE id=$2', [book('new').url, 'secret'])
+      expect((await app.request(detail + '&contentMode=adult', { headers: admin })).status).toBe(404)
+    } finally {
+      setScrapeAdaptersForTest(adapters)
+      await t.db.query("UPDATE novels SET source_url='' WHERE source_url LIKE 'https://search-fixture.example/%'")
+    }
+  })
+
   it('榜单后台只请求选定的预设，旧快照在源站空结果时保留', async () => {
     const adapters = scrapeAdapters()
-    const preset = { id: 'legacySource-dayvisit', label: '日点击榜', listUrl: 'https://ranking.example/top' }
+    const preset = { id: 'po18-dayvisit', label: '日点击榜', listUrl: 'https://ranking.example/top' }
     let calls = 0
     let empty = false
     try {
       setScrapeAdaptersForTest([{
-        id: 'legacySource', name: '测试书源', hosts: ['ranking.example'], presets: {},
+        id: 'po18', name: '测试书源', hosts: ['ranking.example'], presets: {},
         rankings: [preset, { ...preset, id: 'unused-preset' }],
         async discover(_url, deps, ranking) {
           expect(ranking?.id).toBe(preset.id)
@@ -93,18 +154,18 @@ describe('书籍可见范围与分级独立', () => {
 
   it('书源榜单保留原始名次，隐藏不可读作品及其源站资料', async () => {
     const adapters = scrapeAdapters()
-    const preset = { id: 'legacySource-dayvisit', label: '日点击榜', listUrl: 'https://ranking.example/top' }
-    const ranking = encodeURIComponent(`legacySource:${preset.id}`)
+    const preset = { id: 'po18-dayvisit', label: '日点击榜', listUrl: 'https://ranking.example/top' }
+    const ranking = encodeURIComponent(`po18:${preset.id}`)
     const path = `/api/novels/source-rankings?ranking=${ranking}`
     const books = ['public', 'secret', 'admin-book', 'secret-r18', 'uncollected']
     const url = (id: string) => `https://ranking.example/book/${id}/`
     try {
-      setScrapeAdaptersForTest([{ id: 'legacySource', name: '测试书源', hosts: ['ranking.example'], presets: {}, rankings: [preset] }])
+      setScrapeAdaptersForTest([{ id: 'po18', name: '测试书源', hosts: ['ranking.example'], presets: {}, rankings: [preset] }])
       for (const id of books.slice(0, -1)) {
         await t.db.query('UPDATE novels SET source_url=$1 WHERE id=$2', [url(id).slice(0, -1), id])
       }
       await t.db.query('INSERT INTO source_ranking_snapshots VALUES ($1,$2,$3::jsonb,$4)', [
-        'legacySource', preset.id, JSON.stringify(books.map((id, i) => ({
+        'po18', preset.id, JSON.stringify(books.map((id, i) => ({
           rank: i + 1, url: url(id), title: `源站标题 ${id}`, author: '作者', description: `源站简介 ${id}`,
         }))), Date.now(),
       ])
@@ -122,7 +183,7 @@ describe('书籍可见范围与分级独立', () => {
       expect(adult.entries[3]).not.toHaveProperty('sourceUrl')
       expect(adult.entries[4]?.sourceUrl).toBe(url('uncollected'))
       const preview = await app.request('/api/novels/source-rankings?contentMode=adult', { headers: { Authorization: `Bearer ${tokens.admin}` } })
-      expect(await preview.json()).toMatchObject({ selectedId: `legacySource:${preset.id}`, entries: adult.entries.slice(0, 3) })
+      expect(await preview.json()).toMatchObject({ selectedId: `po18:${preset.id}`, entries: adult.entries.slice(0, 3) })
     } finally {
       setScrapeAdaptersForTest(adapters)
       await t.db.query('DELETE FROM source_ranking_snapshots WHERE ranking_id=$1', [preset.id])
@@ -132,15 +193,15 @@ describe('书籍可见范围与分级独立', () => {
 
   it('未收录榜单详情与封面仅允许发给有权限的会话，目录预览不读正文', async () => {
     const adapters = scrapeAdapters()
-    const preset = { id: 'legacySource-dayvisit', label: '日点击榜', listUrl: 'https://ranking.example/top' }
+    const preset = { id: 'po18-dayvisit', label: '日点击榜', listUrl: 'https://ranking.example/top' }
     const bookUrl = 'https://ranking.example/book/detail-fixture/'
     const coverUrl = 'https://ranking.example/cover.jpg'
-    const ranking = encodeURIComponent(`legacySource:${preset.id}`)
+    const ranking = encodeURIComponent(`po18:${preset.id}`)
     const requested: string[] = []
     const fetchCover = vi.spyOn(covers, 'fetchImage').mockResolvedValue({ data: new Uint8Array([1, 2, 3]), contentType: 'image/jpeg' })
     try {
       setScrapeAdaptersForTest([{
-        id: 'legacySource', name: '测试书源', hosts: ['ranking.example'], rankings: [preset],
+        id: 'po18', name: '测试书源', hosts: ['ranking.example'], rankings: [preset],
         presets: { 'ranking.example': { name: '测试书源', encoding: 'utf-8', meta: { description: '.intro', cover: '.cover' }, selectors: { chapterList: '.chapters a' } } },
         fetch: () => async url => {
           requested.push(url)
@@ -149,7 +210,7 @@ describe('书籍可见范围与分级独立', () => {
         },
       }])
       await t.db.query('INSERT INTO source_ranking_snapshots VALUES ($1,$2,$3::jsonb,$4)', [
-        'legacySource', preset.id, JSON.stringify([{ rank: 1, title: '作品', author: '作者', url: bookUrl, description: '', coverUrl }]), Date.now(),
+        'po18', preset.id, JSON.stringify([{ rank: 1, title: '作品', author: '作者', url: bookUrl, description: '', coverUrl }]), Date.now(),
       ])
       const admin = { Authorization: `Bearer ${tokens.admin}` }
       const root = '/api/novels/source-rankings'
