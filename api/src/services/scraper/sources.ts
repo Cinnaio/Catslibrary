@@ -1,3 +1,4 @@
+import type { SourceThoughtProvider } from '../source-thoughts'
 import type { Db, DbClient } from '../../db/pool'
 import type { SourceChapterCandidate } from '../novel-update-summary'
 import type { DiscoverDeps, DiscoverResult, TitleSearchResult } from './enrich'
@@ -57,6 +58,7 @@ export interface ScrapeAdapter {
   search?(query: string, type: string, page: number, deps: DiscoverDeps): Promise<DiscoverResult>
   searchTitles?(title: string, author: string, deps: DiscoverDeps): Promise<TitleSearchResult>
   titles?(url: string, fetchHtml: HtmlFetcher): Promise<{ titles: Array<{ order: number; title: string; url: string }> }>
+  paragraphComments?: SourceThoughtProvider
   chapters?: ChapterReader
   account?: AccountActions
   fetch?(db: Db, fetchHtml: HtmlFetcher): HtmlFetcher
@@ -72,8 +74,8 @@ export interface ScrapeAdapter {
 
 // Recognize persisted source URLs when their adapters are absent. Parsing, requests
 // and UI metadata belong to the installed adapters.
-const legacyHosts = { legacySource: 'source.example.invalid', legacySource: 'source.example.invalid' }
-const legacyChapterList = '@legacySource:chapter-list'
+const legacyHosts = { po18: 'source-b.example.invalid', po18tw: 'source-a.example.invalid' }
+const legacyChapterList = '@po18tw:chapter-list'
 export const SOURCE_UNAVAILABLE = '书源未安装'
 
 let adapters = installedAdapters
@@ -138,7 +140,7 @@ export function sourceFetcher(db: Db, baseFetch: HtmlFetcher): HtmlFetcher {
 export function followupBlockSql(alias: string): string {
   const missing = Object.entries(legacyHosts).filter(([id]) => !adapterById(id)).map(([, domain]) => domain.replace(/\./g, '\\.'))
   const missingUrl = missing.length ? `c.source_url ~* '^https?://([a-z0-9-]+\\.)*(${missing.join('|')})\\.?(:[0-9]+)?([/?#]|$)'` : 'FALSE'
-  const missingSelector = !adapterById('legacySource') ? `c.selectors LIKE '%"${legacyChapterList}"%'` : 'FALSE'
+  const missingSelector = !adapterById('po18tw') ? `c.selectors LIKE '%"${legacyChapterList}"%'` : 'FALSE'
   const checks = [
     `WHEN EXISTS (SELECT 1 FROM scrape_configs c WHERE c.novel_id=${alias}.novel_id AND (${missingUrl} OR ${missingSelector})) THEN 'source_unavailable'`,
     ...adapters.flatMap(({ id, followup }) => followup ? [`WHEN ${followup.blockedSql(alias)} THEN '${id.replace(/'/g, "''")}'`] : []),
