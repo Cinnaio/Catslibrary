@@ -29,6 +29,41 @@ const modelGraph = (evidenceIds: unknown) => ({
 })
 
 describe('server-owned story graph evidence', () => {
+  it('omits unsupported optional aliases while retaining exact aliases and the person', () => {
+    const context = input('林舟又名小舟，与沈砚合作查案。[[S1]]')
+    const sources = buildStoryGraphEvidenceSources(context)
+    const raw = modelGraph([sources[0]!.id])
+    const person = { ...raw.people[0], aliases: ['小舟', '虚构别名', '小舟', '林舟', ' 小舟 ', null, ''] }
+    const result = validateStoryGraph(resolveStoryGraphEvidence({ ...raw, people: [person] }, sources), context)
+    expect(result.people[0]).toMatchObject({ name: '林舟', aliases: ['小舟'], summary: '调查案件' })
+  })
+  it('adds an exact-name source from the same batch without replacing the selected supporting excerpt', () => {
+    const context = input('他继续调查案件。[[S1]]')
+    context.reports.push(report('林舟承担调查。[[S1]]', { id: 'identity' }))
+    const sources = buildStoryGraphEvidenceSources(context)
+    const result = validateStoryGraph(resolveStoryGraphEvidence(modelGraph([sources[0]!.id]), sources), context)
+    expect(result.people[0]?.evidence.map(ref => ref.quote)).toEqual(sources.map(source => source.quote))
+    expect(result.people[0]?.evidence.every(ref => ref.chapterIds.join() === 'c1')).toBe(true)
+  })
+  it('never borrows a person name or alias from evidence outside the current batch', () => {
+    const context = input('沈砚继续调查案件。[[S1]]')
+    context.reports.push(report('林舟又名小舟。[[S1]]', { id: 'other-batch' }))
+    const sources = buildStoryGraphEvidenceSources(context).slice(0, 1)
+    const raw = modelGraph([sources[0]!.id])
+    expect(() => validateStoryGraph(resolveStoryGraphEvidence(raw, sources), context)).toThrow('人物「林舟」的姓名')
+    raw.people[0]!.name = '沈砚'
+    const result = validateStoryGraph(resolveStoryGraphEvidence({ ...raw, people: [{ ...raw.people[0], aliases: ['小舟'] }] }, sources), context)
+    expect(result.people[0]?.aliases).toEqual([])
+  })
+  it('rejects invented or annotated names instead of guessing an identity from aliases', () => {
+    const context = input()
+    const sources = buildStoryGraphEvidenceSources(context)
+    const raw = modelGraph([sources[0]!.id])
+    for (const name of ['凭空出现的人', '林舟（调查者）', '林舟和沈砚']) {
+      expect(() => validateStoryGraph(resolveStoryGraphEvidence({ ...raw, people: [{ ...raw.people[0], name, aliases: ['林舟'] }] }, sources), context))
+        .toThrow(`人物「${name}」的姓名`)
+    }
+  })
   it('preserves original punctuation and line endings and derives only covered chapter links', () => {
     const sources = buildStoryGraphEvidenceSources(input())
     expect(sources).toHaveLength(1)
@@ -133,6 +168,6 @@ describe('server-owned story graph evidence', () => {
     const sources = buildStoryGraphEvidenceSources(input())
     const raw = modelGraph([sources[0]!.id])
     raw.people[0]!.name = '虚构角色'
-    expect(() => validateStoryGraph(resolveStoryGraphEvidence(raw, sources), input())).toThrow('people[0]：人物名称或别名')
+    expect(() => validateStoryGraph(resolveStoryGraphEvidence(raw, sources), input())).toThrow('people[0]：人物「虚构角色」的姓名')
   })
 })

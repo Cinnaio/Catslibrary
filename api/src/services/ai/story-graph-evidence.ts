@@ -84,12 +84,25 @@ export function resolveStoryGraphEvidence(value: unknown, sources: StoryEvidence
       if (!Array.isArray(node.evidenceIds) || !node.evidenceIds.length || node.evidenceIds.length > 8) {
         throw new AiError('invalid', `${label}（${path}）：必须引用本次报告中的 1–8 个证据 ID，请重新生成`, 422)
       }
-      const evidence = node.evidenceIds.map((id: unknown, refIndex) => {
+      const selected = node.evidenceIds.map((id: unknown, refIndex) => {
         const source = typeof id === 'string' ? catalog.get(id) : undefined
         if (!source) throw new AiError('invalid', `${label}（${path}[${refIndex}]）：证据 ID 不属于本次有效报告，请重新生成`, 422)
-        return { kind: source.kind, quote: source.quote, chapterIds: [...source.chapterIds] }
+        return source
       })
-      return { ...node, evidence }
+      // Repair attribution only within the evidence actually sent in this batch.
+      // Keep the original supporting excerpts; an exact-name occurrence adds identity
+      // evidence, never a guessed spelling, invented person or cross-batch source.
+      const name = typeof node.name === 'string' ? node.name.trim().slice(0, 60) : ''
+      if (key === 'people' && name && !selected.some(source => source.quote.includes(name))) {
+        const identity = sources.find(source => source.quote.includes(name))
+        if (identity && selected.length < 8) selected.push(identity)
+      }
+      const aliases = key === 'people' && Array.isArray(node.aliases)
+        ? [...new Set(node.aliases.filter((alias): alias is string => typeof alias === 'string')
+          .map(alias => alias.trim()).filter(alias => alias.length > 0 && alias.length <= 60 && alias !== name && sources.some(source => source.quote.includes(alias))))].slice(0, 12)
+        : []
+      const evidence = selected.map(source => ({ kind: source.kind, quote: source.quote, chapterIds: [...source.chapterIds] }))
+      return { ...node, ...(key === 'people' ? { aliases } : {}), evidence }
     })
   }
   return resolved

@@ -7,6 +7,7 @@ import { saveAnalysisEvidence } from './novel-analysis-review-store'
 import { editAnalysis, readAnalysis } from './novel-analysis-store'
 import { getAnalysisReferences } from './analysis-reference'
 import { generateStoryGraph, getStoryGraph, validateStoryGraph } from './story-graph'
+import type { StoryGraphDraft } from './story-graph-draft'
 import { DEFAULT_AI_SETTINGS, getAiSettings } from './settings'
 
 vi.mock('./client', async (original) => ({
@@ -222,6 +223,52 @@ describe('story graph analysis boundary and cache', () => {
     expect(result.status).toBe('ready')
     expect(result.graph?.people).toHaveLength(2)
     expect((await t.db.query('SELECT * FROM novel_story_graph_drafts')).rows).toHaveLength(0)
+  })
+  it('keeps a paid invalid batch unpublished, reports the exact person and retries only unfinished work', async () => {
+    await saveReport('long', 'c1', (archive + '\n').repeat(330))
+    let failedSource = ''
+    vi.mocked(chat).mockImplementationOnce(async request => graphReply(request))
+      .mockImplementationOnce(async request => {
+        failedSource = JSON.parse(request.messages[1]!.content).evidenceSources[0].id
+        const raw = JSON.parse(graphReply(request).text)
+        raw.people[0].name = '凭空出现的人'
+        return reply(JSON.stringify(raw))
+      })
+    await expect(generateStoryGraph(t.db, opts)).rejects.toMatchObject({ code: 'invalid', message: expect.stringMatching(/第 2\/.*人物「凭空出现的人」.*已保存 1 个完整批次.*本批响应已保留/) })
+    expect(chat).toHaveBeenCalledTimes(2)
+    expect(recordUsage).toHaveBeenCalledTimes(2)
+    const saved = (await t.db.query<{ draft_json: StoryGraphDraft }>('SELECT draft_json FROM novel_story_graph_drafts')).rows[0]!.draft_json
+    expect(saved.batches[0]?.graph?.people).toHaveLength(2)
+    expect(saved.batches[1]?.candidate).toMatchObject({ people: [expect.objectContaining({ name: '凭空出现的人' }), expect.anything()] })
+    expect(saved.batches[1]?.graph).toBeUndefined()
+    expect((await getStoryGraph(t.db, 'book')).graph).toBeNull()
+    vi.mocked(chat).mockClear().mockImplementation(async request => graphReply(request))
+    expect((await generateStoryGraph(t.db, opts)).status).toBe('ready')
+    expect(JSON.parse(vi.mocked(chat).mock.calls[0]![0].messages[1]!.content).evidenceSources[0].id).toBe(failedSource)
+    expect((await t.db.query('SELECT * FROM novel_story_graph_drafts')).rows).toHaveLength(0)
+  })
+  it('recovers a retained response with unsupported optional aliases without another model call', async () => {
+    await prepare()
+    vi.mocked(chat).mockImplementationOnce(async request => {
+      const raw = JSON.parse(graphReply(request).text)
+      raw.people[0].name = '凭空出现的人'
+      return reply(JSON.stringify(raw))
+    })
+    await expect(generateStoryGraph(t.db, opts)).rejects.toMatchObject({ code: 'invalid' })
+    // Model a checkpoint left by an older validator before optional-alias cleanup.
+    const saved = (await t.db.query<{ draft_json: StoryGraphDraft }>('SELECT draft_json FROM novel_story_graph_drafts')).rows[0]!.draft_json
+    const candidate = saved.batches[0]!.candidate as { people: Array<{ name: string; aliases: string[] }> }
+    candidate.people[0]!.name = '林舟'
+    candidate.people[0]!.aliases = ['没有依据的别名']
+    await t.db.query('UPDATE novel_story_graph_drafts SET draft_json=$1::jsonb', [JSON.stringify(saved)])
+    vi.mocked(chat).mockClear()
+    vi.mocked(recordUsage).mockClear()
+    const result = await generateStoryGraph(t.db, opts)
+    expect(result.status).toBe('ready')
+    expect(result.graph?.people[0]).toMatchObject({ name: '林舟', aliases: [] })
+    expect(chat).not.toHaveBeenCalled()
+    expect(recordUsage).not.toHaveBeenCalled()
+    expect((await getStoryGraph(t.db, 'book')).status).toBe('ready')
   })
   it('splits only a length-limited batch and accounts for every attempted call', async () => {
     await saveReport('long', 'c1', (archive + '\n').repeat(160))

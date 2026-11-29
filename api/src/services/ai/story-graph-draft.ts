@@ -9,6 +9,8 @@ export interface StoryGraphBatch {
   sourceIds: string[]
   depth: number
   graph?: StoryGraph
+  /** Unpublished model response retained for local recovery on an explicit retry. */
+  candidate?: unknown
 }
 export interface StoryGraphDraft {
   version: 1
