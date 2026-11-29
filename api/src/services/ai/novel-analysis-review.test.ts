@@ -1,3 +1,4 @@
+import { getStoryGraph } from './story-graph'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { createTestDb, type TestDb } from '../../test/db'
 import { createAnalysis, editAnalysis, readAnalysis } from './novel-analysis-store'
@@ -60,6 +61,9 @@ it('疑点随手动参考传递，自动跳过，人工应用后 Agent 和续写
   const reviewed = await readAnalysis(t.db, 'book', reportId)
   expect(reviewed.reviews?.[0]).toMatchObject({ stale: false, status: 'completed' })
   expect((await getAnalysisReferences(t.db, 'book', 'c2')).reports).toEqual([])
+  const graph = await getStoryGraph(t.db, 'book', 'c2')
+  expect(graph.status).toBe('missing')
+  expect(graph.archives[0]?.content).toContain('1 项事实疑点')
   const manual = await readAnalysisReference(t.db, 'book', 'c2', reportId, revision)
   expect(manual.review).toMatchObject({ factIssues: 1 })
   expect(formatAnalysisReferences([manual])).toContain(source)

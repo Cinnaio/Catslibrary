@@ -3,6 +3,7 @@ import { createTestDb, type TestDb } from '../../test/db'
 import { chat, textProvider, type AiChatOptions } from './client'
 import { recordUsage } from './usage'
 import { captureAnalysisSources } from './novel-analysis-source'
+import { saveAnalysisEvidence } from './novel-analysis-review-store'
 import { editAnalysis, readAnalysis } from './novel-analysis-store'
 import { getAnalysisReferences } from './analysis-reference'
 import { generateStoryGraph, getStoryGraph, validateStoryGraph } from './story-graph'
@@ -54,11 +55,12 @@ beforeEach(async () => {
   vi.mocked(recordUsage).mockReset().mockResolvedValue(undefined)
   vi.mocked(getAiSettings).mockReset().mockResolvedValue({ ...DEFAULT_AI_SETTINGS })
 })
-async function saveReport(id = 'report-1', end = 'c1', content = archive) {
-  const request = { kind: 'relationships' as const, startChapterId: 'c1', endChapterId: end, question: '' }
+async function saveReport(id = 'report-1', end = 'c1', content = archive, kind: 'relationships' | 'plot' = 'relationships') {
+  const request = { kind, startChapterId: 'c1', endChapterId: end, question: '' }
   const sources = await captureAnalysisSources(t.db, 'book', request)
   await t.db.query(`INSERT INTO novel_analysis_reports(id,novel_id,user_id,request_id,request_json,source_json,content,task_id,created_at,updated_at)
     VALUES($1,'book','admin',$1,$2::jsonb,$3::jsonb,$4,'deleted-task',1,1)`, [id, JSON.stringify(request), JSON.stringify(sources), content])
+  return { id, revision: 1, content, edited_content: null, source_json: sources }
 }
 async function prepare() {
   await saveReport()
@@ -66,6 +68,52 @@ async function prepare() {
 }
 
 describe('story graph analysis boundary and cache', () => {
+  it('keeps completed reports with citation warnings readable without relaxing automatic writing references', async () => {
+    const content = archive + '\n林舟说：“这句话并没有出现在章节原文中。”[[S1]]'
+    for (const kind of ['relationships', 'plot'] as const) {
+      const report = await saveReport(kind, 'c1', content, kind)
+      await saveAnalysisEvidence(t.db, report)
+    }
+    expect((await getAnalysisReferences(t.db, 'book', 'c1')).reports).toEqual([])
+    const response = await getStoryGraph(t.db, 'book', 'c1')
+    expect(response.status).toBe('missing')
+    for (const archive of response.archives) {
+      expect(archive.eligibility).toBe('usable')
+      expect(archive.content).toContain('核对提示：当前报告有 0 项事实疑点、1 项引用疑点')
+      expect(archive.content).toContain(content)
+    }
+    expect(chat).not.toHaveBeenCalled()
+  })
+  it('passes version-bound review warnings to generation and never marks those claims as verified facts', async () => {
+    const report = await saveReport('reviewed', 'c1', archive + '\n林舟说：“这句话并没有出现在章节原文中。”[[S1]]')
+    await saveAnalysisEvidence(t.db, report)
+    vi.mocked(chat).mockImplementationOnce(async request => {
+      const payload = JSON.parse(request.messages[1]!.content)
+      expect(payload.reportReviews).toEqual([expect.objectContaining({ reportId: 'reviewed', review: expect.objectContaining({ quoteIssues: 1 }) })])
+      expect(payload.evidenceSources[0]).toMatchObject({ reportId: 'reviewed', reviewWarning: { quoteIssues: 1, factIssues: 0 } })
+      const generated = JSON.parse(graphReply(request).text)
+      generated.threads = [{ id: 't1', title: '合作调查', kind: 'state', people: ['p1'], summary: '线索仍待核对', certainty: 'fact', evidenceIds: [payload.evidenceSources[0].id] }]
+      return reply(JSON.stringify(generated))
+    })
+    const result = await generateStoryGraph(t.db, opts)
+    expect(result.graph?.relationships[0]?.certainty).toBe('inference')
+    expect(result.graph?.threads[0]?.certainty).toBe('inference')
+    const saved = await getStoryGraph(t.db, 'book')
+    expect(saved.status).toBe('ready')
+    expect(saved.graph).toEqual(result.graph)
+    expect(chat).toHaveBeenCalledTimes(1)
+  })
+  it('still excludes future and changed sources when report review warnings are included', async () => {
+    await t.db.query("INSERT INTO chapters (id, novel_id, title, content, sort_order, created_at) VALUES ('c2', 'book', '后续', '后续剧情。', 2, 1)")
+    const report = await saveReport('reviewed', 'c2', archive + '\n林舟说：“这句话并没有出现在章节原文中。”[[S1]]')
+    await saveAnalysisEvidence(t.db, report)
+    expect((await getStoryGraph(t.db, 'book', 'c1')).status).toBe('unavailable')
+    expect((await getStoryGraph(t.db, 'book', 'c2')).status).toBe('missing')
+    await t.db.query("UPDATE chapters SET content = '修改后的剧情。' WHERE id = 'c2'")
+    expect((await getStoryGraph(t.db, 'book', 'c2')).status).toBe('unavailable')
+    expect(chat).not.toHaveBeenCalled()
+  })
+
   it('resolves model evidence IDs to exact server excerpts before saving and reuses the saved graph', async () => {
     await prepare()
     vi.mocked(chat).mockImplementationOnce(async (request) => {

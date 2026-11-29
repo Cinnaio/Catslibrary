@@ -66,8 +66,11 @@ export async function readAnalysisReference(db: Db, novelId: string, afterChapte
   return usableReference(db, novelId, anchor, row, expectedRevision)
 }
 
-/** Undefined selects current usable reports; [] explicitly opts out. Never generates analysis. */
-export async function getAnalysisReferences(db: Db, novelId: string, afterChapterId: string, selections?: AnalysisReferenceSelection[]) {
+/** Undefined selects current usable reports; [] explicitly opts out. Never generates analysis.
+ * Report browsing may retain review warnings; writing keeps excluding them by default.
+ * This option never relaxes source, completion or chapter-boundary validation.
+ */
+export async function getAnalysisReferences(db: Db, novelId: string, afterChapterId: string, selections?: AnalysisReferenceSelection[], options: { includeReviewWarnings?: boolean } = {}) {
   const selected = parseAnalysisReferenceSelections(selections)
   const anchor = await referenceAnchor(db, novelId, afterChapterId)
   if (!anchor) {
@@ -88,7 +91,7 @@ export async function getAnalysisReferences(db: Db, novelId: string, afterChapte
     if (kinds.has(row.request_json.kind)) continue
     try {
       const report = await usableReference(db, novelId, anchor, row)
-      if (report.review && (report.review.factIssues > 0 || report.review.quoteIssues > 0)) continue
+      if (!options.includeReviewWarnings && report.review && (report.review.factIssues > 0 || report.review.quoteIssues > 0)) continue
       reports.push(report)
       kinds.add(report.kind)
     } catch (error) {

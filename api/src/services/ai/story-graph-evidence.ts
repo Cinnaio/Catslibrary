@@ -5,6 +5,14 @@ import { AiError } from './client'
 
 export interface StoryEvidenceSource extends StoryEvidence {
   id: string
+  reportId: string
+  reviewWarning?: { quoteIssues: number; factIssues: number }
+}
+
+export function storyGraphReviewWarning(report: WritingAnalysisReference) {
+  const review = report.review
+  return review && (review.quoteIssues > 0 || review.factIssues > 0)
+    ? { quoteIssues: review.quoteIssues, factIssues: review.factIssues } : undefined
 }
 
 export type StoryGraphEvidenceInput = Pick<StoryGraphResponse, 'chapters'> & { reports: WritingAnalysisReference[] }
@@ -44,7 +52,7 @@ export function buildStoryGraphEvidenceSources(input: StoryGraphEvidenceInput): 
           const chapterId = sourceChapters.get(match[1]!)
           return chapterId ? [chapterId] : []
         }))]
-        sources.push({ id: `${kind}_${revision}_${start}`, kind, quote, chapterIds })
+        sources.push({ id: `${kind}_${revision}_${start}`, reportId: report.id, kind, quote, chapterIds, reviewWarning: storyGraphReviewWarning(report) })
       }
       if (end === report.content.length) break
       // Overlap a long unbroken entry so names and chapter markers near a cut remain usable.
