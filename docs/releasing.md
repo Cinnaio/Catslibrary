@@ -1,5 +1,14 @@
 # 发布与版本管理
 
+## 故事档案章节范围正式部署与 iOS fast 工件交付（2026-11-29）
+
+- 已推送并构建核心源码 `fc5860817c9ea6f1c56a3fa4431ac3540f3e584c`，包括 Web `81508350`、iOS `f114df3d` 和发布版本校正 `fc586081`。API `1.18.0` / Web `1.18.1`，主 App／Widget 为 iOS `1.6.1 / build 40`。本节补充下方候选与准备记录的实际交付状态。
+- Deploy [#116](https://github.com/Cinnaio/Catslibrary/actions/runs/46215603388) 全部步骤成功，于 2026-11-29 10:26（Asia/Shanghai）完成生产交付；核心与私有适配器检查、完整归档构建、隔离数据库迁移和业务冒烟通过。部署前后私有适配器 SHA 一致，没有更新私有书源或 catr 中转站；本次无新增数据库迁移。
+- 独立复核 story 发布清单、就绪接口与目标源码 SHA 一致，API／Web 版本正确；服务 active/running，退出状态 0，自动重启次数 0。本机与公网就绪、健康、首页、入口资源和书目接口均通过；网页章节范围选择与分析范围预填的源码已上线。
+- iOS fast [#86](https://github.com/Cinnaio/Catslibrary/actions/runs/46215600569) 于 2026-11-29 10:25（Asia/Shanghai）成功，核心单元测试、Xcode 编译、App／Widget 版本校验与未签名 IPA 打包均通过。fast 使用增量编译和 `-Onone`，供日常功能验收；两端使用同一完整源码 SHA。
+- 工件 `15292040481`（`ZhiZhou-unsigned-ipa-fast`）已下载至 `C:\Users\curiionoo\Downloads\Catslibrary-iOS-1.6.1-build40-fast-run86\ZhiZhou-1.6.1-build40-fast.ipa`。GitHub 归档 SHA-256 `601a628b086cfc623c1f70518f9de934c173465ab8bd364333c94ddd644f3794` 匹配，ZIP／IPA 完整性及 App／Widget `1.6.1 (40)` 校验通过；IPA 为 25867369 bytes，SHA-256 `815cfc4a2f0768b750733e4be6e57ea3223757392c59bdb9f36d337d13ac06ee`，同目录保留 `github-artifact.zip` 与 `verification.json`。
+- 未执行签名安装、UI 自动化、浏览器或真机交互验收。本节所在提交只补记交付结果，不改变运行时源码或版本，也无需重新构建已交付工件。
+
 ## 故事档案章节范围发布准备（2026-11-29）
 
 - 发布前重新读取 Actions 与 story 部署状态，确认 Deploy [#115](https://github.com/Cinnaio/Catslibrary/actions/runs/46214315710) 已于 2026-11-29 10:11:12（Asia/Shanghai）上线 `831b0f15c034f8510ed7faeea495cf91ddd3d5ce`，运行全部步骤成功。此前将 Web `1.18.0` 视为未发布候选的记录在此更正；不改写历史提交。

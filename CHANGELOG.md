@@ -1,5 +1,11 @@
 # 变更记录
 
+## Web 1.18.1 / iOS 1.6.1 build 40 故事档案交付（2026-11-29）
+
+- 源码 `fc5860817c9ea6f1c56a3fa4431ac3540f3e584c` 已推送；Deploy [#116](https://github.com/Cinnaio/Catslibrary/actions/runs/46215603388) 成功，Web `1.18.1` / API `1.18.0` 已部署到 story。完整归档构建、冒烟、服务器及公网健康检查通过，现有私有书源版本保留，无新增迁移。
+- iOS fast [#86](https://github.com/Cinnaio/Catslibrary/actions/runs/46215600569) 成功，核心测试、Xcode 编译、App／Widget `1.6.1 (40)` 检查及未签名 IPA 打包均通过；IPA 已下载并通过 GitHub 摘要、归档完整性和包内版本校验。
+- 本节为实际交付状态补记，不改变运行时版本；未进行签名安装、浏览器或真机界面验收。下载位置、摘要与完整验证记录见 [发布记录](docs/releasing.md)。
+
 ## Web 1.18.1 / iOS 1.6.1 build 40 故事档案发布准备（2026-11-29）
 
 - 发布前确认 Deploy #115 已于 2026-11-29 10:11（Asia/Shanghai）将 `831b0f15` 的 Web `1.18.0` 部署到 story；因此故事档案修复改用 Web `1.18.1`，同步包版本和锁文件，覆盖下方此前视为未发布候选的版本判断。
