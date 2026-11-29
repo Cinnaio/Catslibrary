@@ -1,5 +1,13 @@
 # 发布与版本管理
 
+## 故事星图报告可用性修复正式部署（2026-11-29）
+
+- 修复源码 `1fd21bdd96e8927eab6b28c3bd8f5cd4a9f98731` 已推送；Deploy [#117](https://github.com/Cinnaio/Catslibrary/actions/runs/46216685199) 于 2026-11-29 10:41（Asia/Shanghai）全部成功。核心与私有适配器检查、完整发布归档、隔离数据库迁移与业务冒烟、正式激活和生产验证均通过，无新增迁移。
+- 独立复核 story 发布清单与就绪接口的 SHA 均为上述修复提交，API／Web 均为 `1.18.1`；私有适配器 SHA 部署前后保持一致。服务 active/running，退出状态 0，自动重启次数 0；本机就绪和公网健康、就绪、首页、入口资源、书库接口通过。
+- 使用同提交的 `getStoryGraph` 和 `getAnalysisReferences` 在生产数据库只读事务中再次复核：第 161 章 relationship／plot 档案均 usable，分别带 13／8 项引用疑点提示；状态 missing 表示尚未生成图谱，不再是报告 unavailable。第 160 章仍不可使用覆盖至 161 章的报告；第 166 章可以使用已有范围内报告。写作默认自动筛选仍排除有疑点报告；未调用模型、重新分析、生成图谱或写入业务数据。
+- API 修复兼容现有 Web 与 iOS `1.6.1 (40)`，本轮无需新 iOS 构建；之前 fast #86 工件继续有效。33 项定向回归、API 类型检查与 ESLint 通过；没有进行修复后的浏览器／真机界面和真实 AI 生成验收。
+- 本地证据为 `.tmp/story-graph-release-20261129/reference-fix-production-verification.json` 与 `reference-fix-report-verification.json`（忽略目录，不含凭据或小说正文）。本节为文档补记，不改变部署源码 SHA 或运行时版本。
+
 ## 故事星图报告核对疑点修复（2026-11-29，源码候选）
 
 - 基于已发布 `02155a16`，API `1.18.1` 的源码来源为本节所在提交；`api/package.json` 与锁文件一致，Web 保持 `1.18.1`，iOS 主 App／Widget 保持 `1.6.1 (40)`。仅修复服务端报告选择与图谱核对信息，无新增迁移，无需生成新 IPA。
