@@ -17,7 +17,7 @@ struct AdminStoryGraphView: View {
     var body: some View {
         Group {
             if appState.user?.isAdmin == true {
-                StoryGraphWorkspace(novelID: novelID, novelTitle: novelTitle, anchor: afterChapterID)
+                StoryGraphRangeWorkspace(novelID: novelID, novelTitle: novelTitle, initialAnchor: afterChapterID)
                     .id(Scope(novelID: novelID, anchor: afterChapterID, account: ContentAccessStore.shared.accountRevision,
                               server: ServerConfig.shared.baseURL))
             } else {
@@ -26,6 +26,24 @@ struct AdminStoryGraphView: View {
         }
         .background(ReadingSpace.profilePaper)
         .readingSpaceNavigation()
+    }
+}
+
+/// The chosen boundary owns a fresh model and exploration state; late results stay in the old scope.
+private struct StoryGraphRangeWorkspace: View {
+    let novelID: String
+    let novelTitle: String
+    @State private var selectedAnchor: String?
+
+    init(novelID: String, novelTitle: String, initialAnchor: String?) {
+        self.novelID = novelID
+        self.novelTitle = novelTitle
+        _selectedAnchor = State(initialValue: initialAnchor.flatMap { $0.isEmpty ? nil : $0 })
+    }
+
+    var body: some View {
+        StoryGraphWorkspace(novelID: novelID, novelTitle: novelTitle, anchor: selectedAnchor) { selectedAnchor = $0 }
+            .id(selectedAnchor ?? "")
     }
 }
 
@@ -44,6 +62,8 @@ private struct StoryGraphWorkspace: View {
     let novelID: String
     let novelTitle: String
     let anchor: String?
+    let onSelectAnchor: (String?) -> Void
+    @State private var choosingRange = false
     @State private var model = AdminStoryGraphModel()
     @State private var query = ""
     @State private var focus: Set<String> = []
@@ -59,9 +79,12 @@ private struct StoryGraphWorkspace: View {
     var body: some View {
         AdminWorkspaceList {
             AdminWorkspaceHeading("故事星图", detail: model.response?.novel.title ?? novelTitle)
+            rangeSelector
             if let response = model.response {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(response.anchor.map { "截至第 \($0.ordinal) 章 · \($0.title)" } ?? "暂无可用的章节范围")
+                    if anchor == nil {
+                        Text(response.anchor.map { "截至第 \($0.ordinal) 章 · \($0.title)" } ?? "暂无可用的章节范围")
+                    }
                     if response.updatedAt > 0 { Text("上次生成 · " + AdminFormat.dateTime(response.updatedAt)) }
                 }
                 .font(.footnote)
@@ -85,13 +108,13 @@ private struct StoryGraphWorkspace: View {
                     indexSection(graph, response: response)
                 } else {
                     ContentUnavailableView {
-                        Label(response.status == "ready" ? "暂不支持这份星图" : response.status == "outdated" ? "星图需要更新" : "从一个名字开始", systemImage: "point.3.connected.trianglepath.dotted")
+                        Label(response.status == "ready" ? "暂不支持这份星图" : response.status == "outdated" ? "星图需要更新" : response.status == "unavailable" ? "先准备所选范围的分析报告" : "从一个名字开始", systemImage: "point.3.connected.trianglepath.dotted")
                     } description: {
                         Text(response.status == "ready" ? "星图格式已更新，请更新客户端后重试；当前仍可查看文字报告。" : response.status == "outdated" ? "正文、报告或章节范围已变化。重新生成后再展开人物关系。" :
                              "用当前章节范围内的分析报告，整理人物、关系与还未解开的线索。")
                     }
                     if response.status != "ready" && !response.canGenerate {
-                        AccountSettingsNote("当前范围没有可用的关系或情节报告，请先在小说分析中生成或更新报告。")
+                        AccountSettingsNote("当前范围没有可用的人物、关系或情节报告。无需分析到最新章，可先分析已读范围，再回来生成星图；超出所选章节的报告不会用于当前星图。")
                     }
                     reportSection(response)
                 }
@@ -120,6 +143,15 @@ private struct StoryGraphWorkspace: View {
             focus = []
             if response?.readyGraph == nil { query = "" }
         }
+        .sheet(isPresented: $choosingRange) {
+            StoryGraphChapterRangeSheet(novelID: novelID, selectedChapterID: anchor) { chapterID in
+                choosingRange = false
+                if chapterID != anchor {
+                    model.cancel()
+                    onSelectAnchor(chapterID)
+                }
+            }
+        }
         .sheet(item: $selection) { item in
             if let response = model.response, let graph = response.readyGraph {
                 NavigationStack {
@@ -131,6 +163,39 @@ private struct StoryGraphWorkspace: View {
             }
         }
         .transaction { if reduceMotion { $0.animation = nil } }
+    }
+
+    private var rangeTitle: String {
+        guard let anchor else { return "最新章节" }
+        guard let chapter = model.response?.anchor, chapter.id == anchor else { return "已选章节" }
+        return "第 \(chapter.ordinal) 章 · \(chapter.title)"
+    }
+
+    private var rangeSelector: some View {
+        Group {
+            Button {
+                searching = false
+                choosingRange = true
+            } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("查看到哪一章").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                        Text(rangeTitle).foregroundStyle(ReadingSpace.ink).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.up.chevron.down").foregroundStyle(ReadingSpace.profileMuted)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("查看到哪一章")
+            .accessibilityValue(rangeTitle)
+            .accessibilityHint("搜索并选择章节，或返回最新章节")
+            .accessibilityIdentifier("storyGraph.range")
+            AccountSettingsNote("可选择任意章节，只使用截至该章的分析报告。")
+        }
     }
 
     private func refresh() async { await model.refresh(novelID: novelID, anchor: anchor) }
@@ -244,7 +309,7 @@ private struct StoryGraphWorkspace: View {
                 }
             }
             if let url = analysisURL {
-                Link("阅读与修订分析报告", destination: url).frame(minHeight: 48, alignment: .leading)
+                Link(response.status == "unavailable" ? "前往小说分析" : "阅读与修订分析报告", destination: url).frame(minHeight: 48, alignment: .leading)
             }
         }
     }
@@ -267,7 +332,9 @@ private struct StoryGraphWorkspace: View {
         var url = URLComponents(url: base.appendingPathComponent("admin/ai"), resolvingAgainstBaseURL: false)
         url?.queryItems = [URLQueryItem(name: "sub", value: "writing"), URLQueryItem(name: "view", value: "analysis"),
                            URLQueryItem(name: "novel", value: novelID)]
-        if let anchor, !anchor.isEmpty { url?.queryItems?.append(URLQueryItem(name: "afterChapterId", value: anchor)) }
+        if let analysisAnchor = anchor ?? model.response?.anchor?.id, !analysisAnchor.isEmpty {
+            url?.queryItems?.append(URLQueryItem(name: "afterChapterId", value: analysisAnchor))
+        }
         return url?.url
     }
 
