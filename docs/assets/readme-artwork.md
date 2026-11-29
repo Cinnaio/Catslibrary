@@ -1,5 +1,10 @@
 # README 插画
 
+## 2026-11-29 · 桌面书架与手机网页阅读器
+
+- [界面预览](readme/interface-preview.webp)将已有的[桌面书架](readme/bookshelf.webp)和[手机网页阅读器](readme/reader-mobile.webp)并排展示，使用同一本示例小说《纸月亮邮局》。两张原图均可从中英文 README 打开。
+- 手机图使用本地 Web 阅读器、390 × 726 CSS 像素的视口和示例章节数据。组合图使用 HTML 排版，两张截图保留原有比例，最终编码为 WebP。
+
 ## 2026-11-28 · 花影书房横幅
 
 - 现用横幅为 [flower-library.webp](readme/flower-library.webp)，以用户提供的银粉色猫娘三视图和原立绘为角色参考。
