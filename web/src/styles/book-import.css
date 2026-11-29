@@ -318,34 +318,6 @@
   margin: 0.2rem 0 0;
 }
 
-.book-import__warnings {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  margin-top: 1.5rem;
-  padding: 1rem 0;
-  color: var(--text-secondary);
-  font-size: var(--admin-table-cell-size);
-  line-height: 1.75;
-}
-
-.book-import__warnings > svg {
-  flex: 0 0 auto;
-  width: 1rem;
-  margin-top: 0.1rem;
-  color: var(--color-warning);
-}
-
-.book-import__warnings strong {
-  color: var(--text-primary);
-}
-
-.book-import__warnings ul {
-  margin: 0.25rem 0 0;
-  padding-left: 1rem;
-}
-
-.book-import__summary-grid,
 .book-import__result-grid {
   display: flex;
   flex-wrap: wrap;
@@ -542,9 +514,8 @@
    随内容长高并把根元素顶破——列表因此越过容器、压在下面的提示文字上。
    这里给根元素一个确定高度，viewport 才能撑满并正确滚动。 */
 .book-import__chapter-list {
-  height: min(25rem, 46svh);
-  max-height: 25rem;
-  border-top: 1px solid var(--admin-border);
+  height: min(30rem, 54svh);
+  max-height: 30rem;
 }
 
 .book-import-dialog [data-slot='scroll-area-scrollbar'] {

@@ -1,12 +1,14 @@
 import AiStreamPreview from '@/components/shared/AiStreamPreview'
 import type { AiTextProgress } from '@shared/ai-text-progress'
-import { MotionDetails } from '@/components/ui/motion'
+import { MotionDetails, MotionView } from '@/components/ui/motion'
+import EmptyState from '@/components/shared/EmptyState'
+import { FilterChip } from '@/components/ui/filter-chip'
 import '@/styles/input-fields.css'
 import { DialogFrame } from "@/components/shared/DialogFrame"
 import BookImportChapterResolver, { type ChapterResolutionChoice } from './BookImportChapterResolver'
 import { planImportInsertions } from '@shared/book-import-resolution'
 import ImportDiagnosticsPanel from '@/components/admin/ImportDiagnosticsPanel'
-import { useEffect, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { bookImportApi, newOperationId } from '@/lib/api'
 import type {
   BookImportBoundaryOverride,
@@ -31,6 +33,7 @@ import styles from './BookImportDialog.module.css'
 
 type ImportStep = 'source' | 'match' | 'diff' | 'result'
 type SourceMode = 'file' | 'url'
+type ChapterFilter = 'all' | BookImportChapterDiff['status']
 
 
 const STEP_LABELS: Array<{ id: ImportStep; label: string; hint: string }> = [
@@ -60,6 +63,20 @@ const CHAPTER_STATUS: Record<BookImportChapterDiff['status'], { label: string; c
   unchanged: { label: '无变化', className: 'book-import__badge--unchanged' },
   conflict: { label: '需确认', className: 'book-import__badge--conflict' },
 }
+
+const CHAPTER_FILTERS: Array<{ value: ChapterFilter; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'conflict', label: '需确认' },
+  { value: 'changed', label: '有变化' },
+  { value: 'new', label: '新增' },
+  { value: 'unchanged', label: '无变化' },
+]
+
+const CHAPTER_REVIEW_NOTES = [
+  '新增章节默认选中；有变化的章节需展开比较。同章不同版本默认不选，每组只选一个。',
+  '本地独有章节不会被删除；同名冲突章节也不会默认覆盖。',
+  '筛选只改变显示范围，确认导入会包含所有已勾选的章节。',
+]
 
 const MATCH_REASON: Record<BookImportNovelCandidate['matchReason'], string> = {
   'source-url': '来源一致',
@@ -113,6 +130,10 @@ export default function BookImportDialog({
   }, [step])
   const [sourceMode, setSourceMode] = useState<SourceMode>('file')
   const [reviewTab, setReviewTab] = useState('chapters')
+  const [chapterFilter, setChapterFilter] = useState<ChapterFilter>('all')
+  const visibleChapterFilter = useDeferredValue(chapterFilter)
+  const chapterFiltering = chapterFilter !== visibleChapterFilter
+  const chapterListRef = useRef<HTMLDivElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [archivePreviews, setArchivePreviews] = useState<BookImportPreview[]>([])
   const [archiveSelected, setArchiveSelected] = useState<Set<string>>(new Set())
@@ -151,7 +172,13 @@ export default function BookImportDialog({
   const [result, setResult] = useState<BookImportCommitResult | null>(null)
   const [rollbackResult, setRollbackResult] = useState<BookImportRollbackResult | null>(null)
 
+  useEffect(() => {
+    const viewport = chapterListRef.current?.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')
+    if (viewport) viewport.scrollTop = 0
+  }, [visibleChapterFilter, preview?.runId, preview?.targetNovelId])
+
   function applyPreview(next: BookImportPreview) {
+    if (next.runId !== preview?.runId || next.targetNovelId !== preview?.targetNovelId) setChapterFilter('all')
     setPreview(next)
     setTargetNovelId(next.targetNovelId)
     setCreateNewSelected(false)
@@ -472,6 +499,7 @@ export default function BookImportDialog({
     setFile(null)
     setSourceUrl('')
     setPreview(null)
+    setChapterFilter('all')
     setResult(null)
     setRollbackResult(null)
     setArchivePreviews([])
@@ -483,6 +511,16 @@ export default function BookImportDialog({
   }
 
   const changedMetadata = preview?.metadataDiff.filter((field) => field.changed) || []
+  const chapterCounts: Record<ChapterFilter, number> = { all: 0, conflict: 0, changed: 0, new: 0, unchanged: 0 }
+  const visibleChapterOrder = new Map<string, number>()
+  for (const chapter of preview?.chapters || []) {
+    chapterCounts.all++
+    chapterCounts[chapter.status]++
+    if (visibleChapterFilter === 'all' || chapter.status === visibleChapterFilter) {
+      visibleChapterOrder.set(chapter.id, visibleChapterOrder.size)
+    }
+  }
+  const hiddenSelectedChapterCount = preview?.chapters.filter(chapter => selectedChapterIds.has(chapter.id) && !visibleChapterOrder.has(chapter.id)).length || 0
   const selectedChapterCount = selectedChapterIds.size
   const selectedMetadataCount = metadataFields.size
   const hasImportableChanges = selectedChapterCount > 0 || (!onStartConversation && selectedMetadataCount > 0)
@@ -829,13 +867,6 @@ export default function BookImportDialog({
                 </div>
               </div>
 
-              <div className="book-import__summary-grid" aria-label="章节差异统计">
-                <SummaryStat label="新增" value={preview.summary.newCount} tone="new" />
-                <SummaryStat label="有变化" value={preview.summary.changedCount} tone="changed" />
-                <SummaryStat label="无变化" value={preview.summary.unchangedCount} tone="unchanged" />
-                <SummaryStat label="需确认" value={preview.summary.conflictCount} tone="conflict" />
-              </div>
-
               {notice && (
                 <p className="book-import__diagnostics-clean" role="status">
                   {notice}
@@ -944,78 +975,90 @@ export default function BookImportDialog({
 
                 <TabsContent value="chapters" forceMount hidden={reviewTab !== 'chapters'} className="book-import__review-panel">
                   <section className="book-import__section" aria-labelledby="book-import-chapters-title">
-                    <div className="book-import__section-heading">
-                      <div>
-                        <h3 id="book-import-chapters-title">章节差异</h3>
-                        <p>新增章节默认选中；有变化的章节需展开比较。同章不同版本默认不选，每组只选一个。</p>
-                      </div>
-                      <Badge variant="secondary">已选 {selectedChapterCount} 章</Badge>
+                    <h3 id="book-import-chapters-title" className="sr-only">章节差异</h3>
+                    <div className={styles.chapterFilters} role="group" aria-label="章节状态筛选">
+                      {CHAPTER_FILTERS.map(({ value, label }) => (
+                        <FilterChip key={value} selected={chapterFilter === value} aria-pressed={chapterFilter === value}
+                          disabled={operationBusy} onClick={() => setChapterFilter(value)}>
+                          {label}<span className={styles.filterCount}>{formatNumber(chapterCounts[value])}</span>
+                        </FilterChip>
+                      ))}
                     </div>
                     {insertionPlan.changes.length > 0 && <p role="status" className="book-import__safe-note">本次选中的插章将顺延 {insertionPlan.changes.length} 个已有章节的序号，正文和标题保留；取消勾选会重新计算。</p>}
-                    <ScrollArea className="book-import__chapter-list">
-                      {preview.chapters.map((chapter) => {
-                        const status = CHAPTER_STATUS[chapter.status]
-                        const disabled = isDisabledChapter(chapter)
-                        const expanded = expandedChapterId === chapter.id
-                        return (
-                          <div key={chapter.id} className="book-import__chapter-row" data-status={chapter.status}>
-                            <div className="book-import__chapter-main">
-                              <Checkbox
-                                checked={selectedChapterIds.has(chapter.id)}
-                                disabled={disabled || operationBusy}
-                                aria-label={`${status.label}章节：${chapter.incomingTitle}`}
-                                title={chapter.status === 'conflict' ? '请先点击下方「核对章节对应关系」处理此项' : undefined}
-                                aria-describedby={`book-import-reason-${chapter.id}`}
-                                onCheckedChange={(checked) => toggleChapter(chapter, checked)}
-                              />
-                              <button
-                                type="button"
-                                className="book-import__chapter-toggle"
-                                aria-expanded={expanded}
-                                onClick={() => setExpandedChapterId(expanded ? null : chapter.id)}
-                              >
-                                <span className="book-import__chapter-title">
-                                  <strong>{chapter.incomingTitle}</strong>
-                                  <span id={`book-import-reason-${chapter.id}`}>{chapter.reason}</span>
-                                  {plannedOrders.has(chapter.id) && <span>预计导入序号：{plannedOrders.get(chapter.id)}</span>}
-                                </span>
-                                <span className="book-import__chapter-meta">
-                                  <Badge variant="outline" className={status.className}>
-                                    {status.label}
-                                  </Badge>
-                                  {(chapter.status === 'changed' || chapter.status === 'conflict') && (expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />)}
-                                </span>
-                              </button>
+                    <MotionView motionKey={visibleChapterFilter} className={styles.chapterResults}
+                      data-transitioning={chapterFiltering || undefined} aria-busy={chapterFiltering} inert={chapterFiltering}>
+                      <ScrollArea ref={chapterListRef} className="book-import__chapter-list" role="region" aria-label="章节差异列表">
+                        {/* 保留隐藏行，切换筛选不会丢失核对中的对应关系或正文展开状态。 */}
+                        {preview.chapters.map((chapter) => {
+                          const status = CHAPTER_STATUS[chapter.status]
+                          const disabled = isDisabledChapter(chapter)
+                          const expanded = expandedChapterId === chapter.id
+                          return (
+                            <div key={chapter.id} className={`book-import__chapter-row ${styles.chapterRow}`} data-status={chapter.status}
+                              hidden={!visibleChapterOrder.has(chapter.id)}
+                              style={{ animationDelay: `${Math.min(visibleChapterOrder.get(chapter.id) ?? 0, 5) * 25}ms` }}>
+                              <div className="book-import__chapter-main">
+                                <Checkbox
+                                  checked={selectedChapterIds.has(chapter.id)}
+                                  disabled={disabled || operationBusy}
+                                  aria-label={`${status.label}章节：${chapter.incomingTitle}`}
+                                  title={chapter.status === 'conflict' ? '请先点击下方「核对章节对应关系」处理此项' : undefined}
+                                  aria-describedby={`book-import-reason-${chapter.id}`}
+                                  onCheckedChange={(checked) => toggleChapter(chapter, checked)}
+                                />
+                                <button
+                                  type="button"
+                                  className="book-import__chapter-toggle"
+                                  aria-expanded={expanded}
+                                  onClick={() => setExpandedChapterId(expanded ? null : chapter.id)}
+                                >
+                                  <span className="book-import__chapter-title">
+                                    <strong>{chapter.incomingTitle}</strong>
+                                    <span id={`book-import-reason-${chapter.id}`}>{chapter.reason}</span>
+                                    {plannedOrders.has(chapter.id) && <span>预计导入序号：{plannedOrders.get(chapter.id)}</span>}
+                                  </span>
+                                  <span className="book-import__chapter-meta">
+                                    <Badge variant="outline" className={status.className}>
+                                      {status.label}
+                                    </Badge>
+                                    {(chapter.status === 'changed' || chapter.status === 'conflict') && (expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />)}
+                                  </span>
+                                </button>
+                              </div>
+                              {(chapter.status === 'conflict' || preview.chapterResolutions?.some(item => item.chapterId === chapter.id)) && <div className="book-import__resolution-entry">
+                                <p>{chapter.status === 'conflict' ? '此项暂不可勾选，请先核对对应关系或章节边界。' : '已保存人工确认，最终写入以勾选和确认导入为准。'}</p>
+                                <div className="book-import__resolution-actions">
+                                  <Button variant="outline" size="sm" disabled={operationBusy} onClick={() => void openChapterResolver(chapter)}>核对章节对应关系</Button>
+                                  {preview.chapterResolutions?.some(item => item.chapterId === chapter.id) && <Button variant="ghost" size="sm" disabled={operationBusy} onClick={() => void resolveChapter(chapter, { action: 'clear' })}>撤销人工确认</Button>}
+                                  {preview.diagnostics && <Button variant="ghost" size="sm" disabled={operationBusy} onClick={() => { setReviewTab('diagnostics'); bodyRef.current?.scrollTo({ top: 0, behavior: 'instant' }) }}>核对章节边界</Button>}
+                                </div>
+                              </div>}
+                              {resolvingChapterId === chapter.id && <>
+                                <BookImportChapterResolver key={`${preview.runId}:${preview.revision}:${chapter.id}`} chapter={chapter} local={preview.localChapters || []} resolutions={preview.chapterResolutions || []} chapters={preview.chapters} selectedIds={selectedChapterIds} busy={operationBusy} onSave={choice => void resolveChapter(chapter, choice)} onCancel={() => setResolvingChapterId(null)} />
+                                {resolutionError && <div className="book-import__resolution-error" role="alert"><p>{resolutionError}</p>{reviewBusy && <AiStreamPreview progress={reviewProgress} structured />}
+                  <Button variant="outline" size="sm" disabled={operationBusy} onClick={() => void reloadResolutionBase()}>重新读取本地章节</Button><p>重新读取会清除本次人工确认及勾选，请重新核对。</p></div>}
+                              </>}
+                              {expanded && (
+                                <div className="book-import__chapter-diff">
+                                  <ContentPreview label="本地版本" content={chapter.localContent || '本地没有对应正文'} muted={!chapter.localContent} />
+                                  <ContentPreview label="导入版本" content={chapter.incomingContent} />
+                                </div>
+                              )}
                             </div>
-                            {(chapter.status === 'conflict' || preview.chapterResolutions?.some(item => item.chapterId === chapter.id)) && <div className="book-import__resolution-entry">
-                              <p>{chapter.status === 'conflict' ? '此项暂不可勾选，请先核对对应关系或章节边界。' : '已保存人工确认，最终写入以勾选和确认导入为准。'}</p>
-                              <div className="book-import__resolution-actions">
-                                <Button variant="outline" size="sm" disabled={operationBusy} onClick={() => void openChapterResolver(chapter)}>核对章节对应关系</Button>
-                                {preview.chapterResolutions?.some(item => item.chapterId === chapter.id) && <Button variant="ghost" size="sm" disabled={operationBusy} onClick={() => void resolveChapter(chapter, { action: 'clear' })}>撤销人工确认</Button>}
-                                {preview.diagnostics && <Button variant="ghost" size="sm" disabled={operationBusy} onClick={() => { setReviewTab('diagnostics'); bodyRef.current?.scrollTo({ top: 0, behavior: 'instant' }) }}>核对章节边界</Button>}
-                              </div>
-                            </div>}
-                            {resolvingChapterId === chapter.id && <>
-                              <BookImportChapterResolver key={`${preview.runId}:${preview.revision}:${chapter.id}`} chapter={chapter} local={preview.localChapters || []} resolutions={preview.chapterResolutions || []} chapters={preview.chapters} selectedIds={selectedChapterIds} busy={operationBusy} onSave={choice => void resolveChapter(chapter, choice)} onCancel={() => setResolvingChapterId(null)} />
-                              {resolutionError && <div className="book-import__resolution-error" role="alert"><p>{resolutionError}</p>{reviewBusy && <AiStreamPreview progress={reviewProgress} structured />}
-                <Button variant="outline" size="sm" disabled={operationBusy} onClick={() => void reloadResolutionBase()}>重新读取本地章节</Button><p>重新读取会清除本次人工确认及勾选，请重新核对。</p></div>}
-                            </>}
-                            {expanded && (
-                              <div className="book-import__chapter-diff">
-                                <ContentPreview label="本地版本" content={chapter.localContent || '本地没有对应正文'} muted={!chapter.localContent} />
-                                <ContentPreview label="导入版本" content={chapter.incomingContent} />
-                              </div>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </ScrollArea>
-                    {preview.chapters.length === 0 && <div className="book-import__empty-state">没有可展示的章节差异。</div>}
-                    <p className="book-import__safe-note">本地独有章节不会被删除；同名冲突章节也不会默认覆盖。</p>
+                          )
+                        })}
+                        {visibleChapterOrder.size === 0 && (
+                          <EmptyState role="status" message={visibleChapterFilter === 'all' ? '没有可展示的章节差异。' : `没有「${CHAPTER_STATUS[visibleChapterFilter].label}」的章节。`}
+                            hint={visibleChapterFilter === 'all' ? undefined : '可切换其他状态继续核对，已勾选的章节会保留。'}
+                            action={visibleChapterFilter !== 'all' ? <Button variant="ghost" size="sm" disabled={operationBusy} onClick={() => setChapterFilter('all')}>查看全部章节</Button> : undefined} />
+                        )}
+                      </ScrollArea>
+                    </MotionView>
+                    <span className="sr-only" role="status">{chapterFiltering ? '正在切换章节筛选' : `当前显示 ${visibleChapterOrder.size} 章，共 ${chapterCounts.all} 章`}</span>
                   </section>
                 </TabsContent>
               </Tabs>
-              {preview.warnings.length > 0 && <WarningList warnings={preview.warnings} />}
+              <WarningList key={preview.runId} warnings={preview.warnings} notes={CHAPTER_REVIEW_NOTES} />
             </div>
           )}
 
@@ -1047,7 +1090,7 @@ export default function BookImportDialog({
               </div>
             ) : step === 'diff' ? (
               <span>
-                已选 {selectedChapterCount} 章 · {selectedMetadataCount} 项作品信息
+                已选 {selectedChapterCount} 章{reviewTab === 'chapters' && hiddenSelectedChapterCount > 0 && `（筛选外 ${hiddenSelectedChapterCount} 章）`} · {selectedMetadataCount} 项作品信息
               </span>
             ) : step === 'source' ? (
               <span>{sourceMode === 'file' && archivePreviews.length > 0 ? `已选 ${archiveSelected.size} 本，下一步逐本核对` : '先预览，确认后写入书库'}</span>
@@ -1128,19 +1171,18 @@ function SummaryStat({ label, value, tone }: { label: string; value: number; ton
   )
 }
 
-function WarningList({ warnings }: { warnings: string[] }) {
+function WarningList({ warnings, notes = [] }: { warnings: string[]; notes?: string[] }) {
   return (
-    <div className="book-import__warnings" role="status">
-      <CircleAlert aria-hidden="true" />
-      <div>
-        <strong>需要留意</strong>
-        <ul>
-          {warnings.map((warning) => (
-            <li key={warning}>{warning}</li>
-          ))}
-        </ul>
-      </div>
-    </div>
+    <MotionDetails className={styles.reviewNotes}>
+      <summary>
+        {warnings.length > 0 && <CircleAlert className={styles.warningIcon} aria-hidden="true" />}
+        <span>{warnings.length > 0 ? '需要留意' : '导入说明'}</span>
+        {warnings.length > 0 && <span className={styles.noteCount}>{warnings.length} 项</span>}
+        <ChevronDown className={styles.notesChevron} aria-hidden="true" />
+      </summary>
+      {warnings.length > 0 && <ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+      {notes.length > 0 && <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+    </MotionDetails>
   )
 }
 

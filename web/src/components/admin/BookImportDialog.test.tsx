@@ -291,3 +291,129 @@ it('ZIP 可只选指定一本；提交后再导入清空上一批状态', async 
   expect(screen.getByRole('button', { name: '生成预览' })).toBeDisabled()
   expect(screen.queryByLabelText('ZIP 书籍清单')).not.toBeInTheDocument()
 })
+
+function createStatusFilterPreview(): BookImportPreview {
+  const chapter = original.chapters[0]!
+  const chapters: BookImportPreview['chapters'] = [
+    { ...chapter, id: 'new-one', incomingTitle: '新增甲章' },
+    { ...chapter, id: 'new-two', incomingOrder: 2, incomingTitle: '新增乙章' },
+    { ...chapter, id: 'changed-one', status: 'changed', incomingOrder: 3, incomingTitle: '修订章节', localChapterId: 'local-changed', localOrder: 3, localTitle: '修订章节', localContent: '原有正文', reason: '正文有变化', selected: false },
+    { ...chapter, id: 'conflict-one', status: 'conflict', incomingOrder: 4, incomingTitle: '对应待确认章节', confidence: 'low', reason: '对应关系待确认', selected: false },
+    { ...chapter, id: 'unchanged-one', status: 'unchanged', incomingOrder: 5, incomingTitle: '一致章节', localChapterId: 'local-unchanged', localOrder: 5, localTitle: '一致章节', localContent: chapter.incomingContent, reason: '正文一致', selected: false },
+  ]
+  return {
+    ...structuredClone(original),
+    targetNovelId: 'bound-book',
+    book: { ...original.book, chapters: chapters.map(item => ({ title: item.incomingTitle, order: item.incomingOrder, content: item.incomingContent })) },
+    chapters,
+    localChapters: [{ id: 'local-changed', title: '修订章节', order: 3 }, { id: 'local-unchanged', title: '一致章节', order: 5 }],
+    summary: { newCount: 2, changedCount: 1, unchangedCount: 1, conflictCount: 1 },
+  }
+}
+
+it('章节状态默认全部，筛选数量准确且只显示对应章节并更新按下状态', () => {
+  render(<BookImportDialog open onOpenChange={vi.fn()} initialPreview={createStatusFilterPreview()} />)
+  const filters = within(screen.getByRole('group', { name: '章节状态筛选' }))
+  const chapterList = within(screen.getByRole('region', { name: '章节差异列表' }))
+  const newChapters = ['新增章节：新增甲章', '新增章节：新增乙章']
+  const cases = [
+    { label: '全部', names: [...newChapters, '有变化章节：修订章节', '需确认章节：对应待确认章节', '无变化章节：一致章节'] },
+    { label: '需确认', names: ['需确认章节：对应待确认章节'] },
+    { label: '有变化', names: ['有变化章节：修订章节'] },
+    { label: '新增', names: newChapters },
+    { label: '无变化', names: ['无变化章节：一致章节'] },
+  ]
+  const filterButton = (label: string) => filters.getByRole('button', { name: new RegExp(`^${label}`) })
+  expect(filterButton('全部')).toHaveAttribute('aria-pressed', 'true')
+  expect(chapterList.getAllByRole('checkbox')).toHaveLength(5)
+  for (const { label, names } of cases) {
+    expect(filterButton(label)).toHaveTextContent(new RegExp(`^${label}\\s*${names.length}$`))
+    if (label !== '全部') expect(filterButton(label)).toHaveAttribute('aria-pressed', 'false')
+  }
+  for (const { label, names } of cases) {
+    fireEvent.click(filterButton(label))
+    expect(chapterList.getAllByRole('checkbox').map(checkbox => checkbox.getAttribute('aria-label'))).toEqual(names)
+    for (const item of cases) {
+      expect(filterButton(item.label)).toHaveAttribute('aria-pressed', String(item.label === label))
+      expect(filterButton(item.label)).toHaveTextContent(new RegExp(`^${item.label}\\s*${item.names.length}$`))
+    }
+  }
+})
+
+it('切换筛选保留勾选和取消勾选，提交包含当前隐藏的已选章节', async () => {
+  api.commit.mockRejectedValue(new Error('测试停止提交'))
+  render(<BookImportDialog open onOpenChange={vi.fn()} initialPreview={createStatusFilterPreview()} />)
+  const filters = within(screen.getByRole('group', { name: '章节状态筛选' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '新增章节：新增乙章' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: '有变化章节：修订章节' }))
+  fireEvent.click(filters.getByRole('button', { name: /^有变化/ }))
+  expect(screen.queryByRole('checkbox', { name: '新增章节：新增甲章' })).not.toBeInTheDocument()
+  expect(screen.getByText(/已选 2 章（筛选外 1 章）/)).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: '有变化章节：修订章节' })).toBeChecked()
+  fireEvent.click(filters.getByRole('button', { name: /^新增/ }))
+  expect(screen.getByRole('checkbox', { name: '新增章节：新增甲章' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: '新增章节：新增乙章' })).not.toBeChecked()
+  fireEvent.click(filters.getByRole('button', { name: /^有变化/ }))
+  expect(screen.getByRole('checkbox', { name: '有变化章节：修订章节' })).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: /确认导入/ }))
+  await screen.findByText('测试停止提交')
+  expect(api.commit).toHaveBeenCalledTimes(1)
+  expect(api.commit).toHaveBeenCalledWith('run', expect.objectContaining({ selectedChapterIds: ['new-one', 'changed-one'] }))
+})
+
+it('需确认章节不可直接勾选，筛选保留核对草稿，保存后刷新数量并可从空态返回全部', async () => {
+  const preview = createStatusFilterPreview()
+  api.resolveChapter.mockResolvedValue({
+    ...preview,
+    revision: 1,
+    chapters: preview.chapters.map(chapter => chapter.id === 'conflict-one' ? { ...chapter, status: 'new', selected: true } : chapter),
+    chapterResolutions: [{ chapterId: 'conflict-one', action: 'insert', afterChapterId: null }],
+    summary: { ...preview.summary, newCount: 3, conflictCount: 0 },
+  })
+  render(<BookImportDialog open onOpenChange={vi.fn()} initialPreview={preview} />)
+  const filters = within(screen.getByRole('group', { name: '章节状态筛选' }))
+  fireEvent.click(filters.getByRole('button', { name: /^需确认/ }))
+  const conflict = screen.getByRole('checkbox', { name: '需确认章节：对应待确认章节' })
+  expect(conflict).toBeDisabled()
+  fireEvent.click(conflict)
+  expect(conflict).not.toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: '核对章节对应关系' }))
+  fireEvent.click(await screen.findByRole('radio', { name: '这是新增章节' }))
+  fireEvent.click(screen.getByRole('combobox', { name: '插入位置' }))
+  fireEvent.click(screen.getByRole('option', { name: '放在本书第一章之前' }))
+  fireEvent.click(filters.getByRole('button', { name: /^有变化/ }))
+  expect(screen.queryByRole('radio', { name: '这是新增章节' })).not.toBeInTheDocument()
+  fireEvent.click(filters.getByRole('button', { name: /^需确认/ }))
+  expect(screen.getByRole('radio', { name: '这是新增章节' })).toBeChecked()
+  expect(screen.getByRole('combobox', { name: '插入位置' })).toHaveTextContent('放在本书第一章之前')
+  fireEvent.click(screen.getByRole('button', { name: '保存确认并更新预览' }))
+  expect(await screen.findByText('没有「需确认」的章节。')).toBeVisible()
+  expect(api.resolveChapter).toHaveBeenCalledWith('run', { chapterId: 'conflict-one', revision: 0, action: 'insert', afterChapterId: null })
+  expect(filters.getByRole('button', { name: /^需确认/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(filters.getByRole('button', { name: /^需确认/ })).toHaveTextContent(/^需确认\s*0$/)
+  expect(filters.getByRole('button', { name: /^新增/ })).toHaveTextContent(/^新增\s*3$/)
+  expect(filters.getByRole('button', { name: /^全部/ })).toHaveTextContent(/^全部\s*5$/)
+  expect(within(screen.getByRole('region', { name: '章节差异列表' })).queryAllByRole('checkbox')).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: '查看全部章节' }))
+  expect(filters.getByRole('button', { name: /^全部/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByText('没有「需确认」的章节。')).not.toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: '新增章节：对应待确认章节' })).toBeChecked()
+  expect(within(screen.getByRole('region', { name: '章节差异列表' })).getAllByRole('checkbox')).toHaveLength(5)
+  expect(api.commit).not.toHaveBeenCalled()
+})
+
+it.each([
+  { title: '需要留意', warnings: ['有 1 个章节存在对应关系冲突，默认不会导入。', '附加源只更新你确认的章节，不修改作品信息。'] },
+  { title: '导入说明', warnings: [] },
+])('$title 默认折叠，点击摘要展开原有警告及导入说明', ({ title, warnings }) => {
+  render(<BookImportDialog open onOpenChange={vi.fn()} initialPreview={{ ...original, warnings }} />)
+  const summary = screen.getByText(title).closest('summary') as HTMLElement
+  expect(summary).toBeVisible()
+  expect(summary).toHaveTextContent(warnings.length > 0 ? /^需要留意\s*2 项$/ : /^导入说明$/)
+  const contents = [...warnings, '筛选只改变显示范围，确认导入会包含所有已勾选的章节。']
+  for (const content of contents) expect(screen.getByText(content)).not.toBeVisible()
+  fireEvent.click(summary)
+  for (const content of contents) expect(screen.getByText(content)).toBeVisible()
+  fireEvent.click(summary)
+  for (const content of contents) expect(screen.getByText(content)).not.toBeVisible()
+})
