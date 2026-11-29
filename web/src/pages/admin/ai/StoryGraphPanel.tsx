@@ -1,10 +1,13 @@
 import AiStreamPreview from '@/components/shared/AiStreamPreview'
 import type { AiTextProgress } from '@shared/ai-text-progress'
 import { useDeferredValue, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowUpRight, ChevronRight, Loader2, Network, RefreshCw, X } from 'lucide-react'
 import type { StoryCertainty, StoryEvidence, StoryGraphResponse } from '@shared/story-graph'
-import { aiApi } from '@/lib/api'
+import { aiApi, chaptersApi } from '@/lib/api'
+import type { ChapterMeta } from '@shared/types'
+import FormField from '@/components/shared/FormField'
+import SearchSelect from '@/components/shared/SearchSelect'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -37,6 +40,50 @@ export default function StoryGraphPanel(props: Props) {
   return <StoryGraphWorkspace key={`${props.novelId}:${props.afterChapterId || ''}`} {...props} />
 }
 
+function StoryGraphRange({ novelId, afterChapterId }: Props) {
+  const [, setParams] = useSearchParams()
+  const [chapters, setChapters] = useState<ChapterMeta[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    chaptersApi.list(novelId).then(result => {
+      if (alive) setChapters(result.chapters)
+    }).catch(err => {
+      if (alive) setError(err instanceof Error ? err.message : '章节目录读取失败')
+    }).finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [novelId, reload])
+
+  return <div className={styles.range} aria-busy={loading}>
+    <FormField label="查看到哪一章" hint="可选择任意章节，只使用截至该章的分析报告。" error={error || undefined}>
+      <SearchSelect
+        value={afterChapterId || '__latest__'}
+        options={[
+          { value: '__latest__', label: '最新章节' },
+          ...chapters.map((chapter, index) => ({ value: chapter.id, label: `第 ${index + 1} 章 · ${chapter.title}` })),
+        ]}
+        placeholder={loading ? '正在读取章节…' : '选择已读章节'}
+        disabled={loading || !!error || !chapters.length}
+        searchable searchPlaceholder="搜索章节序号或标题…" compactThreshold={30} matchTriggerWidth
+        onChange={chapterId => setParams(current => {
+          const next = new URLSearchParams(current)
+          next.set('sub', 'graph')
+          next.set('novel', novelId)
+          if (chapterId === '__latest__') next.delete('afterChapterId')
+          else next.set('afterChapterId', chapterId)
+          return next
+        })}
+      />
+    </FormField>
+    {error && <Button variant="ghost" size="sm" onClick={() => {
+      setError(''); setLoading(true); setReload(value => value + 1)
+    }}>重试章节目录</Button>}
+  </div>
+}
+
 function StoryGraphWorkspace({ novelId, afterChapterId }: Props) {
   const [data, setData] = useState<StoryGraphResponse | null>(null)
   const [loading, setLoading] = useState(Boolean(novelId))
@@ -55,6 +102,8 @@ function StoryGraphWorkspace({ novelId, afterChapterId }: Props) {
   const focusDetail = useRef(false)
   const [progress, setProgress] = useState<AiTextProgress | null>(null)
   const writingUrl = `/admin/ai?sub=writing&novel=${encodeURIComponent(novelId)}${afterChapterId ? `&afterChapterId=${encodeURIComponent(afterChapterId)}` : ''}`
+  const analysisAnchor = afterChapterId || data?.anchor?.id
+  const analysisUrl = `/admin/ai?sub=writing&view=analysis&novel=${encodeURIComponent(novelId)}${analysisAnchor ? `&afterChapterId=${encodeURIComponent(analysisAnchor)}` : ''}`
 
   useEffect(() => {
     mounted.current = true
@@ -227,6 +276,7 @@ function StoryGraphWorkspace({ novelId, afterChapterId }: Props) {
             )}
           </div>
         </div>
+        <StoryGraphRange novelId={novelId} afterChapterId={afterChapterId} />
         <div className={styles.meta}>
           <span>{data?.anchor ? `截至第 ${data.anchor.ordinal} 章 · ${data.anchor.title}` : '等待小说章节与分析报告'}</span>
           {data?.status === 'ready' && <span>更新于 {new Date(data.updatedAt).toLocaleString('zh-CN')}</span>}
@@ -248,7 +298,7 @@ function StoryGraphWorkspace({ novelId, afterChapterId }: Props) {
           <Network size={32} aria-hidden="true" />
           <h3>
             {data?.status === 'unavailable'
-              ? '先准备本书的分析报告'
+              ? '先准备所选范围的分析报告'
               : data?.status === 'outdated'
                 ? '分析范围或报告已变化'
                 : data
@@ -257,7 +307,7 @@ function StoryGraphWorkspace({ novelId, afterChapterId }: Props) {
           </h3>
           <p>
             {data?.status === 'unavailable'
-              ? '当前起点没有可用的关系或情节报告。完成分析后，再来展开这张星图。'
+              ? `截至${data.anchor ? `第 ${data.anchor.ordinal} 章` : '所选章节'}暂无可用的人物、关系或情节报告。无需分析到最新章；可先分析已读范围，再回来生成图谱。超出所选章节的报告不会用于当前图谱。`
               : data?.status === 'outdated'
                 ? '请更新图谱，新的结果将使用当前有效报告及人工校正内容。'
                 : data
@@ -265,7 +315,7 @@ function StoryGraphWorkspace({ novelId, afterChapterId }: Props) {
                   : '可以刷新状态重试，已有报告与正文会保留。'}
           </p>
           {data?.status === 'unavailable' && (
-            <Link to={writingUrl}>
+            <Link to={analysisUrl}>
               前往小说分析
               <ArrowUpRight size={14} />
             </Link>
@@ -276,7 +326,7 @@ function StoryGraphWorkspace({ novelId, afterChapterId }: Props) {
         <div className={styles.empty}>
           <h3>报告中暂无可确认的人物</h3>
           <p>可以先补充或校正关系报告，再刷新图谱。</p>
-          <Link to={writingUrl}>前往小说分析</Link>
+          <Link to={analysisUrl}>前往小说分析</Link>
         </div>
       ) : (
         <div className={styles.workbench}>
@@ -501,7 +551,7 @@ function StoryGraphWorkspace({ novelId, afterChapterId }: Props) {
                       </p>
                     )}
                     <p className={styles.archiveText}>{a.content || '当前起点暂无可用报告。'}</p>
-                    <Link to={writingUrl}>
+                    <Link to={analysisUrl}>
                       更新或人工校正
                       <ArrowUpRight size={14} />
                     </Link>

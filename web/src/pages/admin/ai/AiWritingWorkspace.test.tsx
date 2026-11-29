@@ -173,3 +173,15 @@ it('作品索引失败可重试，保留深链作品与报告', async () => {
   expect(route().get('report')).toBe('report')
   expect(api.create).not.toHaveBeenCalled()
 })
+
+it('opens the analysis view at the graph boundary and keeps an existing draft until the range is applied', async () => {
+  open('sub=writing&view=analysis&novel=book&afterChapterId=c1')
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '结束章节' })).toHaveValue('c1'))
+  fireEvent.change(screen.getByRole('textbox', { name: '重点关注（选填）' }), { target: { value: '保留我的问题' } })
+  fireEvent.change(screen.getByRole('combobox', { name: '结束章节' }), { target: { value: 'c2' } })
+  expect(screen.getByRole('combobox', { name: '结束章节' })).toHaveValue('c2')
+  fireEvent.click(screen.getByRole('button', { name: '使用所选阅读范围（截至第 1 章）' }))
+  expect(screen.getByRole('combobox', { name: '结束章节' })).toHaveValue('c1')
+  expect(screen.getByRole('textbox', { name: '重点关注（选填）' })).toHaveValue('保留我的问题')
+  expect(api.create).not.toHaveBeenCalled()
+})

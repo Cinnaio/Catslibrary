@@ -81,6 +81,10 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+.range {
+  width: min(100%, 520px);
+  min-width: 0;
+}
 .meta {
   display: flex;
   justify-content: space-between;

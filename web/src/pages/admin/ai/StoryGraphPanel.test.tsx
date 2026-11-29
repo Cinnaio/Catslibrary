@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useSearchParams } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoryGraphResponse } from '@shared/story-graph'
 import StoryGraphPanel from './StoryGraphPanel'
 
-const api = vi.hoisted(() => ({ getStoryGraph: vi.fn(), generateStoryGraph: vi.fn() }))
-vi.mock('@/lib/api', () => ({ aiApi: { writing: api } }))
+const api = vi.hoisted(() => ({ getStoryGraph: vi.fn(), generateStoryGraph: vi.fn(), chapters: vi.fn() }))
+vi.mock('@/lib/api', () => ({ aiApi: { writing: api }, chaptersApi: { list: api.chapters } }))
 const evidence = [{ kind: 'relationship' as const, quote: '林舟与沈砚合作。[章节ID:c1]', chapterIds: ['c1'] }]
 const fixture: StoryGraphResponse = {
   novel: { id: 'book', title: '测试作品' },
@@ -26,6 +26,9 @@ const fixture: StoryGraphResponse = {
 }
 beforeEach(() => {
   api.getStoryGraph.mockReset().mockResolvedValue(fixture)
+  api.chapters.mockReset().mockResolvedValue({ chapters: [
+    { id: 'c1', title: '初遇' }, { id: 'c2', title: '重逢' }, { id: 'c3', title: '尾声' },
+  ] })
   api.generateStoryGraph.mockReset()
 })
 function mount() {
@@ -120,7 +123,7 @@ describe('story graph workflow', () => {
     const detail = screen.getByRole('complementary')
     expect(within(detail).getByText(evidence[0]!.quote)).toBeInTheDocument()
     expect(within(detail).getByText('截至 1 章 · 人工校正')).toBeInTheDocument()
-    expect(within(detail).getByRole('link', { name: '更新或人工校正' })).toHaveAttribute('href', '/admin/ai?sub=writing&novel=book&afterChapterId=c1')
+    expect(within(detail).getByRole('link', { name: '更新或人工校正' })).toHaveAttribute('href', '/admin/ai?sub=writing&view=analysis&novel=book&afterChapterId=c1')
   })
 
   it('explains an opaque gateway failure and does not automatically regenerate', async () => {
@@ -179,4 +182,61 @@ describe('story graph workflow', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: '生成故事图谱' })).toBeEnabled())
     },
   )
+})
+
+function ScopedGraph() {
+  const [params] = useSearchParams()
+  return <><output data-testid="graph-route">{params.toString()}</output>
+    <StoryGraphPanel novelId="book" afterChapterId={params.get('afterChapterId') || undefined} />
+  </>
+}
+
+it('switches to an earlier chapter, keeps later chapters selectable and restores the latest scope', async () => {
+  api.getStoryGraph.mockImplementation(async (_novelId, anchor) => ({
+    ...fixture, anchor: anchor ? fixture.anchor : { id: 'c3', title: '尾声', ordinal: 3 },
+  }))
+  render(<MemoryRouter initialEntries={['/admin/ai?sub=graph&novel=book&view=analysis']}><ScopedGraph /></MemoryRouter>)
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '查看到哪一章' })).toBeEnabled())
+  expect(api.getStoryGraph).toHaveBeenLastCalledWith('book', undefined)
+  fireEvent.click(screen.getByRole('combobox', { name: '查看到哪一章' }))
+  fireEvent.change(screen.getByPlaceholderText('搜索章节序号或标题…'), { target: { value: '初遇' } })
+  fireEvent.click(await screen.findByRole('option', { name: '第 1 章 · 初遇' }))
+  await waitFor(() => expect(api.getStoryGraph).toHaveBeenLastCalledWith('book', 'c1'))
+  expect(screen.getByTestId('graph-route')).toHaveTextContent('afterChapterId=c1')
+  expect(screen.getByTestId('graph-route')).toHaveTextContent('view=analysis')
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '查看到哪一章' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('combobox', { name: '查看到哪一章' }))
+  expect(screen.getByRole('option', { name: '第 3 章 · 尾声' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('option', { name: '最新章节' }))
+  await waitFor(() => expect(api.getStoryGraph).toHaveBeenLastCalledWith('book', undefined))
+  expect(screen.getByTestId('graph-route')).not.toHaveTextContent('afterChapterId')
+  expect(api.generateStoryGraph).not.toHaveBeenCalled()
+})
+
+it('clears a later graph immediately and ignores its late generation when switching within the same book', async () => {
+  api.getStoryGraph.mockResolvedValueOnce({ ...fixture, status: 'missing', graph: null })
+  let finish!: (value: StoryGraphResponse) => void
+  api.generateStoryGraph.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+  render(<MemoryRouter initialEntries={['/admin/ai?sub=graph&novel=book']}><ScopedGraph /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: '生成故事图谱' }))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '查看到哪一章' })).toBeEnabled())
+  api.getStoryGraph.mockResolvedValueOnce({ ...fixture, status: 'unavailable', graph: null })
+  fireEvent.click(screen.getByRole('combobox', { name: '查看到哪一章' }))
+  fireEvent.click(screen.getByRole('option', { name: '第 1 章 · 初遇' }))
+  await screen.findByText('先准备所选范围的分析报告')
+  await act(async () => finish(fixture))
+  expect(screen.queryByRole('button', { name: '人物：林舟' })).not.toBeInTheDocument()
+  expect(screen.getByText(/无需分析到最新章/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '前往小说分析' })).toHaveAttribute('href', '/admin/ai?sub=writing&view=analysis&novel=book&afterChapterId=c1')
+})
+
+it('retries a failed chapter directory without discarding the available graph or generating', async () => {
+  api.chapters.mockRejectedValueOnce(new Error('目录暂不可用'))
+  mount()
+  expect(await screen.findByRole('alert')).toHaveTextContent('目录暂不可用')
+  expect(screen.getByRole('button', { name: '人物：林舟' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '重试章节目录' }))
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '查看到哪一章' })).toBeEnabled())
+  expect(api.chapters).toHaveBeenCalledTimes(2)
+  expect(api.generateStoryGraph).not.toHaveBeenCalled()
 })

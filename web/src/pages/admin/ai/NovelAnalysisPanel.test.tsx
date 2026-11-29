@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { AnalysisReport } from '@shared/novel-analysis'
 import NovelAnalysisPanel from './NovelAnalysisPanel'
 import { setStorageUser } from '@/lib/storage'
-import { analysisPendingKey, readAnalysisDraft, savePendingAnalysisReview } from './analysis-request-state'
+import { analysisPendingKey, readAnalysisDraft, savePendingAnalysis, savePendingAnalysisReview } from './analysis-request-state'
 
 const providers = vi.hoisted(() => ({ providerPresets: vi.fn(), status: vi.fn() }))
 const api = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), create: vi.fn(), source: vi.fn(), edit: vi.fn(), stop: vi.fn(), resume: vi.fn(), delete: vi.fn() }))
@@ -23,6 +23,7 @@ function Navigate() { const go = useNavigate(); return <button onClick={() => go
 function AnalysisRoute() {
   const [params, setParams] = useSearchParams()
   return <NovelAnalysisPanel novelId={params.get('novel') || ''} reportId={params.get('report') || ''}
+    initialEndChapterId={params.get('afterChapterId') || undefined}
     onSelectReport={id => setParams(current => { const next = new URLSearchParams(current); next.set('report', id); return next })} />
 }
 const open = (query = 'novel=book&report=report') => render(<MemoryRouter initialEntries={[`/admin/ai?sub=analysis&${query}`]}><Navigate /><AnalysisRoute /></MemoryRouter>)
@@ -398,4 +399,26 @@ it('全部小节已保存而跨节核对失败时，仍明确显示草稿与可�
   expect(screen.getByText(/小节已全部保存，跨节核对尚未完成/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '继续分析' })).toBeEnabled()
   expect(screen.queryByRole('button', { name: '修订报告' })).not.toBeInTheDocument()
+})
+
+it('uses the story graph chapter boundary for analysis without submitting automatically', async () => {
+  api.create.mockResolvedValue({ reportId: 'report', taskId: 'task' })
+  open('novel=book&afterChapterId=c1')
+  const generate = await screen.findByRole('button', { name: '生成分析报告' })
+  await waitFor(() => expect(generate).toBeEnabled())
+  expect(screen.getByRole('combobox', { name: '结束章节' })).toHaveValue('c1')
+  expect(api.create).not.toHaveBeenCalled()
+  fireEvent.click(generate)
+  await waitFor(() => expect(api.create).toHaveBeenCalledWith('book', expect.objectContaining({ startChapterId: 'c1', endChapterId: 'c1' }), expect.any(String), false, ''))
+})
+
+it('preserves an uncertain analysis request when opening a different story graph range', async () => {
+  savePendingAnalysis(analysisPendingKey('book'), {
+    id: 'pending-original', request: { kind: 'plot', startChapterId: 'c1', endChapterId: 'c2', question: '保留问题' },
+  })
+  open('novel=book&afterChapterId=c1')
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '结束章节' })).toHaveValue('c2'))
+  expect(screen.getByRole('button', { name: '使用所选阅读范围（截至第 1 章）' })).toBeDisabled()
+  expect(screen.getByRole('textbox', { name: '重点关注（选填）' })).toHaveValue('保留问题')
+  expect(api.create).not.toHaveBeenCalled()
 })

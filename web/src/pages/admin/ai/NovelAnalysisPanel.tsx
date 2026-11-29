@@ -17,18 +17,18 @@ import { taskStatusLabel } from './labels'
 import styles from './novel-analysis.module.css'
 
 const failure = (error: unknown) => error instanceof Error ? error.message : '读取失败，请稍后重试'
-type AnalysisPanelProps = { novelId: string; reportId: string; onSelectReport: (id: string) => void; active?: boolean }
+type AnalysisPanelProps = { novelId: string; reportId: string; onSelectReport: (id: string) => void; active?: boolean; initialEndChapterId?: string }
 export default function NovelAnalysisPanel(props: AnalysisPanelProps) {
   return <AnalysisWorkspace key={`${getStorageScope()}:${props.novelId}`} {...props} />
 }
-function AnalysisWorkspace({ novelId, reportId, onSelectReport, active = true }: AnalysisPanelProps) {
+function AnalysisWorkspace({ novelId, reportId, onSelectReport, active = true, initialEndChapterId }: AnalysisPanelProps) {
   const selectReport = useRef(onSelectReport)
   const selectedReport = useRef(reportId)
   useEffect(() => { selectedReport.current = reportId }, [reportId])
   useEffect(() => { selectReport.current = onSelectReport }, [onSelectReport])
   const pendingKey = analysisPendingKey(novelId)
   const [pending, setPending] = useState<PendingAnalysis | null>(() => readPendingAnalysis(pendingKey))
-  const [input, setInput] = useState<AnalysisRequest>(() => pending?.request || { kind: 'plot', startChapterId: '', endChapterId: '', question: '' })
+  const [input, setInput] = useState<AnalysisRequest>(() => pending?.request || { kind: 'plot', startChapterId: '', endChapterId: initialEndChapterId || '', question: '' })
   const [providerPresetId, setProviderPresetId] = useState(pending?.providerPresetId || '')
   const [forceRefresh, setForceRefresh] = useState(pending?.forceRefresh ?? false)
   const [submitNotice, setSubmitNotice] = useState('')
@@ -56,7 +56,7 @@ function AnalysisWorkspace({ novelId, reportId, onSelectReport, active = true }:
       if (!alive || version !== listVersion.current) return
       setChapters(book.chapters)
       setReports(history.reports); setHasMore(history.hasMore); setError('')
-      setInput(previous => previous.startChapterId ? previous : { ...previous, startChapterId: book.chapters[0]?.id || '', endChapterId: book.chapters[Math.min(2, book.chapters.length - 1)]?.id || '' })
+      setInput(previous => previous.startChapterId ? previous : { ...previous, startChapterId: book.chapters[0]?.id || '', endChapterId: previous.endChapterId || book.chapters[Math.min(2, book.chapters.length - 1)]?.id || '' })
     }).catch(e => { if (alive && version === listVersion.current) setError(failure(e)) }).finally(() => { if (alive && version === listVersion.current) setLoadedKey(loadKey) })
     return () => { alive = false }
   }, [novelId, offset, refresh, loadKey, active])
@@ -106,6 +106,13 @@ function AnalysisWorkspace({ novelId, reportId, onSelectReport, active = true }:
           <FormField label="到哪一章"><SearchSelect value={input.endChapterId} disabled={busy || !!pending} options={options} compactThreshold={30}
             onChange={endChapterId => setInput(v => ({ ...v, endChapterId }))} placeholder="结束章节" /></FormField>
         </div>
+        {initialEndChapterId && input.endChapterId !== initialEndChapterId && chapters.some(chapter => chapter.id === initialEndChapterId) && (
+          <div className={styles.actions}>
+            <Button type="button" variant="ghost" size="sm" disabled={busy || !!pending} onClick={() => setInput(previous => ({
+              ...previous, startChapterId: chapters[0]?.id || '', endChapterId: initialEndChapterId,
+            }))}>使用所选阅读范围（截至第 {chapters.findIndex(chapter => chapter.id === initialEndChapterId) + 1} 章）</Button>
+          </div>
+        )}
         <FormField label={input.kind === 'custom' ? '分析问题' : '重点关注（选填）'} hint="例如：人物之间的信任如何变化？哪些判断仍缺少依据？">
           <Textarea value={input.question} maxLength={2000} rows={2} disabled={busy || !!pending} onChange={e => setInput(v => ({ ...v, question: e.target.value }))} />
         </FormField>

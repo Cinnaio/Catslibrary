@@ -130,7 +130,7 @@ export default function AiWritingWorkspace({ model, active = true, defaultView =
       <TabsContent value="analysis" forceMount hidden={view !== 'analysis'} className={styles.analysisContent}>
         {visits.analysis && <NovelAnalysisPanel
           novelId={novelId} reportId={params.get('report') || ''} onSelectReport={chooseReport}
-          active={active && view === 'analysis'}
+          active={active && view === 'analysis'} initialEndChapterId={params.get('afterChapterId') || undefined}
         />}
       </TabsContent>
       <TabsContent value={writingView} forceMount hidden={view === 'analysis'} className={styles.writingContent}>
