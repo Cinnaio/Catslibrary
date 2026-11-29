@@ -187,7 +187,7 @@ export default function PublishedMemoryUpdate({
   const canStart = kinds.some((kind) => !entries[kind].error && !entries[kind].submitting && !active(entries[kind].profile) && !complete(entries[kind].profile))
   return (
     <section className="rounded-xl border border-border/80 bg-card p-4 sm:p-5 text-sm shadow-xs transition-all" aria-label="发布后更新故事档案">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 pb-3">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <h3 className="font-semibold text-foreground tracking-tight break-words">
@@ -310,7 +310,7 @@ export default function PublishedMemoryUpdate({
                     )}
                   </div>
                   {!ready && !running && (
-                    <div className="pt-2 border-t border-border/40 flex justify-end">
+                    <div className="pt-2 flex justify-end">
                       <Button variant="outline" size="sm" className="h-7 text-xs" disabled={submitting || Boolean(readError)} onClick={() => void start([kind])}>
                         {task?.status === 'failed' ? `重试${labels[kind]}` : `更新${labels[kind]}`}
                       </Button>
@@ -320,7 +320,7 @@ export default function PublishedMemoryUpdate({
               )
             })}
           </div>
-          <div className="mt-4 pt-3 border-t border-border/60 flex flex-wrap items-center justify-between gap-3">
+          <div className="mt-4 pt-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <Button size="sm" disabled={!canStart || loading} onClick={() => void start(kinds)} aria-label={done ? '两项档案均已更新' : '一键更新情节与关系'} className="h-8 px-3.5 text-xs font-medium">
                 {done ? '两项档案均已更新' : '一键更新情节与关系'}

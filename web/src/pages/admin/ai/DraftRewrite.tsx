@@ -327,7 +327,7 @@ export default function DraftRewrite(props: {
       </div>
 
       {suggestion && (
-        <div className="ai-rewrite__compare grid gap-2 border-t pt-3">
+        <div className="ai-rewrite__compare grid gap-2 pt-3">
           <div className="grid gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">原文</span>
             <p className="ai-rewrite__origin whitespace-pre-wrap text-sm leading-7 text-muted-foreground line-through decoration-muted-foreground/40">

@@ -841,7 +841,6 @@
   height: auto;
   padding: 0;
   border-radius: 0;
-  border-bottom: 1px solid var(--admin-border);
   background: transparent;
 }
 .book-import__review-tabs [data-slot='tabs-trigger'] {

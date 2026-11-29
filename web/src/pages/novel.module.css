@@ -545,7 +545,6 @@
   gap: 24px;
   align-items: center;
   padding: 20px 0;
-  border-bottom: 1px solid var(--detail-line);
 }
 
 :global(.rating-summary__score) strong {

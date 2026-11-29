@@ -74,7 +74,6 @@
 :global(.bookshelf-tabs) {
   display: flex;
   gap: 28px;
-  border-bottom: 1px solid var(--border);
   margin-bottom: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -94,7 +93,6 @@
   flex: 0 0 auto;
   border: 0;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
   background: transparent;
   font: inherit;
   font-size: 0.875rem;
@@ -643,7 +641,6 @@
 :global(.reading-data-block) {
   min-width: 0;
   padding-block: 20px;
-  border-top: 1px solid var(--border);
   display: grid;
   gap: 12px;
 }
@@ -959,7 +956,6 @@
 :global(.reading-stats__help) {
   margin-top: 32px;
   padding-top: 16px;
-  border-top: 1px solid var(--border);
   color: var(--text-muted);
   font-size: 0.75rem;
 }

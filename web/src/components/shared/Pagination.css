@@ -8,10 +8,9 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--pagination-gap);
-  /* 页脚表面：与 AdminDataPanel 页头同一条分区契约，页脚不是独立卡片。 */
+  /* 页脚以留白衔接列表，不默认添加贯穿面板的分隔线。 */
   margin: 0;
   padding: var(--pagination-padding-block) var(--pagination-padding-inline);
-  border-top: 1px solid var(--border);
   color: var(--text-muted);
   font-size: var(--pagination-font-size);
 }

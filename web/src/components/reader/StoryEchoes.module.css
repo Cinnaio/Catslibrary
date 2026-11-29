@@ -6,8 +6,8 @@
 .error { color: var(--color-danger); font-size: 13px; line-height: 1.8; }
 .empty { padding: 4px 0 24px; }
 .results { list-style: none; padding: 0; margin: 0 0 24px; }
-.results li { padding: 24px 0; border-top: 1px solid var(--border); animation: echo-enter 200ms both; }
-.results li:first-child { padding-top: 0; border-top: 0; }
+.results li { padding: 24px 0; animation: echo-enter 200ms both; }
+.results li:first-child { padding-top: 0; }
 .label { margin: 22px 0 6px; color: var(--accent); font-size: 12px; }
 .explanation { margin: 0 0 12px; color: var(--text-primary); font-size: 14px; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
 @keyframes echo-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }

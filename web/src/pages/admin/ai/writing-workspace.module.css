@@ -555,7 +555,6 @@
   background: var(--writing-footer);
 }
 .recentTasks[open] > summary {
-  border-bottom: 1px solid var(--border-light);
   border-radius: var(--radius-container) var(--radius-container) 0 0;
 }
 .recentTasks > summary:focus-visible {
