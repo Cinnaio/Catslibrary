@@ -1,5 +1,11 @@
 # 发布与版本管理
 
+## AI 用量加载修复（2026-11-30，iOS 源码候选）
+
+- iOS 的用量汇总、用户累计用量、调用明细和按日趋势均支持解码带小数的费用。金额继续按元显示四位小数，兼容旧接口的整数费用及缺失值。
+- 源码为本节所在提交。`ios/project.yml` 中主 App 与 Widget 同步递增至 `1.6.2 / build 41`，可配合现有 API `1.18.3` 使用，无需服务端部署或数据库迁移。
+- Swift 语法、回归用例的 JSON 样本及版本一致性检查通过。Windows 未执行 XCTest 或 Xcode 编译，IPA 构建和真机验收待完成。
+
 ## 故事星图人物依据修复正式部署（2026-11-29）
 
 - 修复源码 `7983e27f65115b93dc5e53b568f7b01c42215c9e` 已推送，Deploy [#119](https://github.com/Cinnaio/Catslibrary/actions/runs/46219651718) 于 2026-11-29 11:21（Asia/Shanghai）成功完成；核心及私有检查、完整构建、隔离迁移与业务冒烟、生产激活检查通过。
@@ -2198,7 +2204,7 @@ API/Web 新增 SMTP 管理表单与即时生效配置，分别从已部署的 `0
 
 | 组件 | 唯一版本来源 | 当前源码版本 | 同步要求 |
 | --- | --- | --- | --- |
-| iOS | `ios/project.yml` 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` | `1.6.1 / 40` | App 与 Widget 同步；Info.plist 引用构建变量，关于页从 Bundle 读取 |
+| iOS | `ios/project.yml` 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` | `1.6.2 / 41` | App 与 Widget 同步；Info.plist 引用构建变量，关于页从 Bundle 读取 |
 | API | `api/package.json` | `1.18.3` | 同步 `package-lock.json` 的 `packages.api.version` |
 | Web | `web/package.json` | `1.18.1` | 同步锁文件 `packages.web.version` |
 | 仓库根包 | `package.json` | `1.0.0` | 修改时同步锁文件顶层及 `packages[""].version` |

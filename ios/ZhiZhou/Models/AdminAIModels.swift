@@ -31,7 +31,7 @@ struct AiUsageSummary: Codable {
     let calls: Int?
     let promptTokens: Int?
     let completionTokens: Int?
-    let costMillicents: Int?
+    let costMillicents: Double?
 }
 
 struct AiUsageResponse: Codable {
@@ -212,7 +212,7 @@ struct AiAuditUser: Codable, Identifiable, Hashable {
     let callCount: Int?
     let totalPromptTokens: Int?
     let totalCompletionTokens: Int?
-    let totalCostMillicents: Int?
+    let totalCostMillicents: Double?
     let lastCallAt: Int64?
 }
 
@@ -230,7 +230,7 @@ struct AiAuditCall: Codable, Identifiable, Hashable {
     let promptTokens: Int?
     let completionTokens: Int?
     let imageCount: Int?
-    let costMillicents: Int?
+    let costMillicents: Double?
     let createdAt: Int64?
     let userId: String?
     let username: String?
@@ -258,7 +258,7 @@ struct AiAuditTrendPoint: Codable, Identifiable, Hashable {
     let calls: Int?
     let promptTokens: Int?
     let completionTokens: Int?
-    let costMillicents: Int?
+    let costMillicents: Double?
 }
 
 struct AiAuditTrendResponse: Codable {

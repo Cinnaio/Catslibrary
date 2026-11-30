@@ -128,9 +128,9 @@ enum AdminFormat {
         }
     }
 
-    /// 成本（毫分 → 元，对齐 web formatCost：millicents / 100_000）。
-    static func aiCost(_ millicents: Int?) -> String {
+    /// 将服务端费用换算为元。服务端的毫分数可以带小数。
+    static func aiCost(_ millicents: Double?) -> String {
         guard let millicents, millicents > 0 else { return "—" }
-        return String(format: "¥%.4f", Double(millicents) / 100_000)
+        return String(format: "¥%.4f", millicents / 100_000)
     }
 }
