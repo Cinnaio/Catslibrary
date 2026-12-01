@@ -168,7 +168,8 @@ export async function enqueueFollowup(db: Db, novelId: string, dueOnly = false) 
     }
     if (!selectors.chapterList || !selectors.chapterContent) throw new Error('爬虫配置缺少目录或正文选择器')
     const jobId = newId('upd')
-    await q(`INSERT INTO scrape_jobs (id,novel_id,status,update_mode,started_at,updated_at) VALUES ($1,$2,'starting',1,$3,$3)`, [jobId, novelId, now])
+    await q(`INSERT INTO scrape_jobs (id,novel_id,status,update_mode,started_at,updated_at,followup_worker)
+      VALUES ($1,$2,'starting',1,$3,$3,true)`, [jobId, novelId, now])
     await q(
       `INSERT INTO novel_followups (novel_id,last_job_id,result,message,next_check_at)
       VALUES ($1,$2,'running','正在检查目录并抓取新章节…',$3)
@@ -247,12 +248,12 @@ export async function finishFollowup(db: Db, jobId: string) {
   })
 }
 
-export async function runFollowupTick(db: Db, startJob: (jobId: string) => void) {
+export async function runFollowupTick(db: Db, onEnqueued?: (jobId: string) => void) {
   await applyFollowupDefaults(db)
   // 进程中断后只回收长期没有心跳的追更任务；未完成抓取下次按章节链接补齐。
   await db.query(
     `UPDATE scrape_jobs SET status='failed',error='更新任务长时间无进度，稍后自动重试',updated_at=$1
-    WHERE status NOT IN ('completed','partial','failed','cancelled') AND updated_at<$2
+    WHERE NOT followup_worker AND status NOT IN ('completed','partial','failed','cancelled') AND updated_at<$2
     AND id IN (SELECT last_job_id FROM novel_followups WHERE result='running')`,
     [Date.now(), Date.now() - 30 * 60000],
   )
@@ -283,7 +284,7 @@ export async function runFollowupTick(db: Db, startJob: (jobId: string) => void)
   for (const row of due) {
     try {
       const result = await enqueueFollowup(db, row.novel_id, true)
-      if (result.started) startJob(result.jobId)
+      if (result.started) onEnqueued?.(result.jobId)
     } catch (err) {
       await db.query(`UPDATE novel_followups SET result='failed',message=$2,checked_at=$3,next_check_at=$4 WHERE novel_id=$1`, [
         row.novel_id,

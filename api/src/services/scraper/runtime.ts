@@ -22,9 +22,12 @@ export function makeDeps(db: ReturnType<typeof getDb>): ScrapeDeps {
 }
 
 export function fireJob(jobId: string, deps: ScrapeDeps, db: ReturnType<typeof getDb>): void {
-  // 异步执行，完成后持久化追更结果；中断任务由定时调度回收。
+  void executeScrapeJob(jobId, deps, db).catch((err) => console.error('[scrape] result persistence failed:', err))
+}
+
+export async function executeScrapeJob(jobId: string, deps: ScrapeDeps, db: ReturnType<typeof getDb>) {
   const jobDeps = { ...deps, fetchHtml: sourceFetcher(db, deps.fetchHtml) }
-  void runScrapeJob(jobId, jobDeps)
+  await runScrapeJob(jobId, jobDeps)
     .catch(async (err) => {
       const store = deps.store
       const j = await store.loadJob(jobId)
@@ -39,5 +42,4 @@ export function fireJob(jobId: string, deps: ScrapeDeps, db: ReturnType<typeof g
       const job = await deps.store.loadJob(jobId)
       if (job?.novelId && job.status !== 'cancelled') await queueNovelSourceThoughts(db, job.novelId)
     })
-    .catch((err) => console.error('[followup] result persistence failed:', err))
 }

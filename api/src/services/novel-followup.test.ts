@@ -95,6 +95,32 @@ describe('连载追更', () => {
     const rows = await t.db.query<{ empty_checks: number }>("SELECT empty_checks FROM novel_followups WHERE novel_id='follow'")
     expect(rows.rows[0]!.empty_checks).toBe(1)
   })
+  it('在同一追更任务中从已保存的章节继续，保持新增计数和已保存记录', async () => {
+    await t.db.query("INSERT INTO novels(id,title,created_at,updated_at) VALUES('resume-followup','可恢复',1,1)")
+    await store.upsertScrapeConfig({ novelId: 'resume-followup', sourceUrl: 'https://example.com/book', selectors: { chapterList: 'a', chapterContent: '.content' } })
+    const { jobId } = await enqueueFollowup(t.db, 'resume-followup')
+    await store.replaceJobItems(jobId, [{ href: 'https://example.com/chapter-1', text: '第一章', order: 1 }])
+    await store.batchInsertChapters('resume-followup', [{
+      id: 'resume-chapter-1', title: '第一章', content: '已经提交的第一章', order: 1, wordCount: 8,
+      sourceUrl: 'https://example.com/chapter-1', createdAt: 1,
+    }], jobId)
+    await t.db.query("UPDATE scrape_jobs SET status='scraping_chapters',updated_at=1 WHERE id=$1", [jobId])
+    const visited: string[] = []
+    await runScrapeJob(jobId, {
+      ...deps(),
+      recoverSavedItems: true,
+      fetchHtml: async url => {
+        visited.push(url)
+        return { encoding: 'utf-8', html: url.endsWith('/book')
+          ? '<a href="/chapter-1">第一章</a><a href="/chapter-2">第二章</a>'
+          : `<div class="content">${'这是第二章补抓正文。'.repeat(30)}</div>` }
+      },
+    })
+    await finishFollowup(t.db, jobId)
+    expect(visited).toEqual(['https://example.com/book', 'https://example.com/chapter-2'])
+    expect(await store.getJobSummary(jobId)).toMatchObject({ successCount: 2, total: 2 })
+    expect(await getFollowup(t.db, 'resume-followup')).toMatchObject({ jobId, addedCount: 2, result: 'updated' })
+  })
   it('失败不显示无更新，安排重试；暂停后不再启动定时任务', async () => {
     const job = await enqueueFollowup(t.db, 'follow')
     await runScrapeJob(job.jobId, {
@@ -115,9 +141,9 @@ describe('连载追更', () => {
     await runFollowupTick(t.db, (id) => started.push(id))
     expect(started).toHaveLength(0)
   })
-  it('长期无进度的任务回收为失败，允许重试', async () => {
+  it('升级前未进入 Worker 队列的旧任务仍按原方式回收', async () => {
     const job = await enqueueFollowup(t.db, 'follow')
-    await t.db.query('UPDATE scrape_jobs SET updated_at=1 WHERE id=$1', [job.jobId])
+    await t.db.query('UPDATE scrape_jobs SET followup_worker=false,updated_at=1 WHERE id=$1', [job.jobId])
     await runFollowupTick(t.db, () => {})
     expect((await getFollowup(t.db, 'follow'))?.result).toBe('failed')
     expect((await enqueueFollowup(t.db, 'follow')).started).toBe(true)
@@ -127,7 +153,7 @@ describe('连载追更', () => {
     await t.db.query(`INSERT INTO novels(id,title,status,created_at,updated_at) VALUES
       ('legacy','旧书源作品','ongoing',1,1),('available','可用书源作品','ongoing',1,1)`)
     const selectors = { chapterList: 'a', chapterContent: 'article' }
-    const sourceUrl = 'https://source.example.invalid'
+    const sourceUrl = 'https://wap.source-b.example.invalid/book/1/'
     await store.upsertScrapeConfig({ novelId: 'legacy', sourceUrl, selectors })
     await store.upsertScrapeConfig({ novelId: 'available', sourceUrl: 'https://example.com/book', selectors })
     await t.db.query(`INSERT INTO novel_followups (novel_id,enabled,interval_hours,next_check_at,user_configured,message)

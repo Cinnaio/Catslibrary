@@ -99,7 +99,8 @@ export interface ScrapeStore {
   saveJob(job: JobData, existingOnly?: boolean): Promise<boolean>
   loadJob(jobId: string): Promise<JobData | null>
   appendJobLog(jobId: string, level: string, message: string, detail?: string): Promise<void>
-  replaceJobItems(jobId: string, links: ScrapeLink[]): Promise<void>
+  replaceJobItems(jobId: string, links: ScrapeLink[], preserveSaved?: boolean): Promise<void>
+  getSavedJobUrls?(jobId: string): Promise<Set<string>>
   updateJobItem(jobId: string, chapterUrl: string, patch: Record<string, unknown>): Promise<void>
   getJobItems(jobId: string, opts?: { status?: string; limit?: number }): Promise<ScrapeJobItem[]>
   getJobLogs(jobId: string, opts?: { limit?: number }): Promise<ScrapeJobLog[]>
@@ -336,11 +337,17 @@ export class PgScrapeStore implements ScrapeStore {
     }
   }
 
-  async replaceJobItems(jobId: string, links: ScrapeLink[]): Promise<void> {
+  async getSavedJobUrls(jobId: string): Promise<Set<string>> {
+    const rows = await all<{ chapter_url: string }>(this.db,
+      "SELECT chapter_url FROM scrape_job_items WHERE job_id=$1 AND status='saved'", [jobId])
+    return new Set(rows.map(row => row.chapter_url))
+  }
+
+  async replaceJobItems(jobId: string, links: ScrapeLink[], preserveSaved = false): Promise<void> {
     if (!jobId || !Array.isArray(links)) return
     const now = Date.now()
     await withTx(this.db, async (q) => {
-      await q('DELETE FROM scrape_job_items WHERE job_id = $1', [jobId])
+      await q("DELETE FROM scrape_job_items WHERE job_id=$1 AND (NOT $2::boolean OR status<>'saved')", [jobId, preserveSaved])
       for (let i = 0; i < links.length; i++) {
         const link = links[i]!
         const linkOrder = link.order

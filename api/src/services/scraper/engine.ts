@@ -16,6 +16,7 @@ export interface ScrapeDeps {
   store: ScrapeStore
   fetchHtml: (url: string, opts?: FetchHtmlOptions) => Promise<FetchResult>
   log: (job: JobData, message: string, level?: 'log' | 'warn' | 'error') => void
+  recoverSavedItems?: boolean
 }
 
 // ---------- 运行参数（可配置化；默认与自托管 Node 场景一致） ----------
@@ -171,6 +172,9 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     return
   }
   if (['cancelled', 'completed', 'partial', 'failed'].includes(job.status)) return
+  const savedUrls = deps.recoverSavedItems ? await store.getSavedJobUrls?.(jobId) : undefined
+  const savedCount = savedUrls?.size ?? 0
+  if (deps.recoverSavedItems) job.chapterCount = savedCount
 
   if (!job.updateMode && job.id.startsWith('upd_')) {
     job.updateMode = true
@@ -345,10 +349,10 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       await store.appendJobLog(jobId, 'info', '目录解析完成：发现 ' + originalLinkCount + ' 条，去重 ' + duplicateCount + ' 条')
     }
 
-    let newLinks = links
+    let newLinks = savedUrls?.size ? links.filter(link => !savedUrls.has(link.href)) : links
     if (job.novelId) {
       const existing = await store.getExistingChapterKeys(job.novelId)
-      newLinks = links.filter((l) => {
+      newLinks = newLinks.filter((l) => {
         if (existing.urls.has(l.href)) return false
         if (existing.titles.has(l.text.trim())) return false
         return true
@@ -377,8 +381,8 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     })
     newLinks = orderedLinks
 
-    job.total = newLinks.length
-    await store.replaceJobItems(job.id, newLinks)
+    job.total = newLinks.length + savedCount
+    await store.replaceJobItems(job.id, newLinks, deps.recoverSavedItems)
     const directorySize = retryLinks ? links.length : (candidates?.length ?? links.length)
     const label = job.updateMode
       ? `目录共 ${directorySize} 章，其中 ${newLinks.length} 章待抓取；公开章节 ${publicChapterCount}，受保护正文 ${protectedChapterCount} (${extractMs}ms)`
@@ -386,8 +390,8 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     log(job, label)
     await updateStatus('preflight', {
       step: '抓取前检查完成，准备抓取章节…',
-      total: newLinks.length,
-      current: 0,
+      total: job.total,
+      current: savedCount,
       progress: 0.01,
       skippedCount: job.skippedCount || 0,
     })
@@ -395,13 +399,13 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
 
     await updateStatus('scraping_chapters', {
       step: label,
-      total: newLinks.length,
-      current: 0,
+      total: job.total,
+      current: savedCount,
       progress: 0.01,
       skippedCount: job.skippedCount || 0,
     })
 
-    let count = 0
+    let count = savedCount
     let cancelled = false
     let abortReason: Error | null = null
     let firstFailureReason = ''
@@ -440,10 +444,10 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     }
 
     const scrapeLinks = newLinks
-    const displayTotal = scrapeLinks.length
+    const displayTotal = scrapeLinks.length + savedCount
     const isCF = !job.localMode
     const queue = scrapeLinks.map((link, i) => ({ link, i, order: link.order || baseOrder + i + 1 }))
-    let completedCount = 0
+    let completedCount = savedCount
     let consecutiveFailures = 0
 
     async function chapterWorker(): Promise<void> {

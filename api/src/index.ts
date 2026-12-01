@@ -2,10 +2,9 @@ import { runSourceThoughtTick } from './services/source-thought-storage'
 import { runNotificationTick } from './services/notification-push'
 import { assertSuperAdministrator } from './services/account-security'
 import { pruneImportSnapshots } from './services/book-import-state'
-import { runFollowupTick } from './services/novel-followup'
+import { startFollowupWorker } from './services/followup-worker'
 import { runSupplementaryTick } from './services/supplementary-source'
 import { runSupplementaryUpdateTick } from './services/supplementary-update'
-import { makeDeps, fireJob } from './services/scraper/runtime'
 import { scrapeAdapters } from './services/scraper/sources'
 import { serve } from '@hono/node-server'
 import { app } from './app'
@@ -80,6 +79,19 @@ async function start() {
   // 会话/IP 哈希盐：缺失或为弱默认值时生成随机盐并持久化，须在处理任何请求前完成
   ensureRuntimeSalts()
   const config = loadConfig()
+  if (process.argv.includes('--followup-worker')) {
+    if (!config.configured) throw new Error('追更 Worker 需要先配置数据库并启动 API 完成迁移')
+    requireBackupGate()
+    const stop = startFollowupWorker(true)
+    const shutdown = () => {
+      const force = setTimeout(() => process.exit(0), 15_000)
+      void stop().then(() => { clearTimeout(force); process.exit(0) })
+    }
+    process.once('SIGINT', shutdown)
+    process.once('SIGTERM', shutdown)
+    console.log('[followup] standalone worker running')
+    return
+  }
 
   if (config.configured) {
     const applied = await migrate({ keepPoolOpen: true })
@@ -146,26 +158,7 @@ async function start() {
   const aiTaskReclaimTimer = config.configured ? setInterval(() => void checkAiTasks(), AI_TASK_RECLAIM_INTERVAL_MS) : undefined
   aiTaskReclaimTimer?.unref?.()
   void checkAiTasks()
-  let followupTickRunning = false
-  const checkFollowups = async () => {
-    if (followupTickRunning || !loadConfig().configured) return
-    followupTickRunning = true
-    try {
-      const db = getDb()
-      await withBusinessActivity(db, async () => {
-        await runFollowupTick(db, (jobId) => fireJob(jobId, makeDeps(db), db))
-      })
-    } catch (err) {
-      console.error('[followup] scheduling failed:', err)
-    } finally {
-      followupTickRunning = false
-    }
-  }
-  const followupTimer = setInterval(() => {
-    void checkFollowups()
-  }, 60000)
-  followupTimer.unref()
-  void checkFollowups()
+  const stopFollowup = process.env.CATSLIBRARY_FOLLOWUP_WORKER === 'external' ? undefined : startFollowupWorker()
   let sourceThoughtsRunning = false
   const sourceThoughtsTimer = setInterval(() => {
     if (sourceThoughtsRunning || !loadConfig().configured) return
@@ -244,16 +237,17 @@ async function start() {
     clearInterval(notificationTimer)
     stopBackupCommands()
     clearInterval(importPruneTimer)
-    clearInterval(followupTimer)
     clearInterval(rankingTimer)
     clearInterval(sourceThoughtsTimer)
     clearInterval(supplementaryTimer)
     clearInterval(backupTimer)
     if (aiTaskReclaimTimer) clearInterval(aiTaskReclaimTimer)
-    server.close(() => process.exit(0))
+    const force = setTimeout(() => process.exit(0), 15_000)
+    const closed = new Promise<void>(resolve => { server.close(() => resolve()) })
+    void Promise.all([closed, stopFollowup?.()]).then(() => { clearTimeout(force); process.exit(0) })
   }
-  process.on('SIGINT', shutdown)
-  process.on('SIGTERM', shutdown)
+  process.once('SIGINT', shutdown)
+  process.once('SIGTERM', shutdown)
 }
 
 start().catch((err) => {

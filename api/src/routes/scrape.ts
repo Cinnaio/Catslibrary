@@ -389,8 +389,7 @@ scrapeRoutes.post('/', async (c) => {
       if (typeof body.novelId !== 'string' || !body.novelId) return c.json({ error: 'novelId required' }, 400)
       try {
         const result = await enqueueFollowup(db, body.novelId)
-        if (result.started) fireJob(result.jobId, deps, db)
-        return c.json({ ...result, message: result.started ? '更新任务已启动' : '该小说已有抓取任务正在执行', updateMode: true }, 202)
+        return c.json({ ...result, message: result.started ? '更新任务已排队' : '该小说已有抓取任务正在执行', updateMode: true }, 202)
       } catch (err) {
         return c.json({ error: (err as Error).message }, 400)
       }

@@ -6,8 +6,14 @@ export interface DbClient {
   query<T = unknown>(text: string, params?: unknown[]): Promise<{ rows: T[]; rowCount: number | null }>
 }
 
+export interface DbConnection extends DbClient {
+  release(error?: Error): void
+  on?(event: 'error', listener: (error: Error) => void): unknown
+  removeListener?(event: 'error', listener: (error: Error) => void): unknown
+}
+
 export interface Db extends DbClient {
-  connect(): Promise<{ query: DbClient['query']; release(): void }>
+  connect(): Promise<DbConnection>
   end(): Promise<void>
 }
 
