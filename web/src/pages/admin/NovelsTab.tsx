@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowDown, ArrowUp, BookOpen, ChevronsUpDown, CirclePlus, Download, FileUp, GitMerge, Network, Palette, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpen, ChevronsUpDown, CirclePlus, ClipboardCheck, Download, FileUp, GitMerge, Network, Palette, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import type { Novel } from '@shared/types'
 import { novelsApi, url, authHeaders } from '../../lib/api'
 import { coverUrl as novelCoverUrl } from '@/lib/cover-url'
@@ -33,6 +33,7 @@ import SupplementarySourcesDialog from '@/components/admin/SupplementarySourcesD
 import BookImportHistoryDialog from '@/components/admin/BookImportHistoryDialog'
 import NovelEditorDialog from '@/components/admin/NovelEditorDialog'
 import NovelDeleteDialog from '@/components/admin/NovelDeleteDialog'
+import ChapterInspectionDialog from '@/components/admin/ChapterInspectionDialog'
 import styles from './novels.module.css'
 
 const ChapterMergeDialog = lazy(() => import('./ChaptersTab'))
@@ -161,6 +162,7 @@ export default function NovelsTab({
   const novelTitleCache = useRef(new Map<string, string>())
   const [mergeNovel, setMergeNovel] = useState<Novel | null>(null)
   const [followupNovel, setFollowupNovel] = useState<Novel | null>(null)
+  const [inspectionNovel, setInspectionNovel] = useState<Novel | null>(null)
   const navigate = useNavigate()
   const { toast } = useToast()
   const { confirm } = useConfirm()
@@ -696,6 +698,7 @@ export default function NovelsTab({
                           icon: BookOpen,
                           onSelect: () => navigate(`/admin/chapters?novelId=${encodeURIComponent(n.id)}`),
                         },
+                        { label: '章节巡检', icon: ClipboardCheck, onSelect: () => setInspectionNovel(n) },
                         {
                           label: exporting ? '正在导出…' : '导出 TXT',
                           icon: Download,
@@ -783,6 +786,7 @@ export default function NovelsTab({
         </Suspense>
       )}
       {followupNovel && <NovelFollowupDialog key={followupNovel.id} novel={followupNovel} onCompleted={() => void load()} onClose={() => setFollowupNovel(null)} />}
+      {inspectionNovel && <ChapterInspectionDialog key={inspectionNovel.id} novel={inspectionNovel} onClose={() => setInspectionNovel(null)} />}
 
       <Pagination
         variant="detached"

@@ -432,6 +432,9 @@ export const novelsApi = {
 // ---------- Chapters ----------
 
 export const chaptersApi = {
+  inspect(novelId: string): Promise<import('@shared/chapter-inspection').ChapterInspection> {
+    return request('GET', `/chapters/inspection?novelId=${encodeURIComponent(novelId)}`, null, true, {}, 120_000)
+  },
   search(novelId: string, q: string, contentMode: string, cursor = ''): Promise<import('@shared/book-search').BookSearchResponse> {
     const params = new URLSearchParams({ novelId, q, contentMode, cursor })
     return request('GET', `/chapters/search?${params}`, null, true)

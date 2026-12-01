@@ -19,9 +19,18 @@ import { isAdministrator } from '@shared/roles'
 import { chapterIllustrationsRoutes } from './chapter-illustrations'
 import { BOOK_SEARCH_MAX_QUERY } from '@shared/book-search'
 import { parseSearchCursor, searchableChapterText, searchBook } from '../services/book-search'
+import { inspectNovelChapters } from '../services/chapter-inspection'
 
 export const chaptersRoutes = new Hono<AuthEnv>()
 chaptersRoutes.route('/', chapterIllustrationsRoutes)
+
+chaptersRoutes.get('/inspection', requireAdmin(), async (c) => {
+  const novelId = c.req.query('novelId')?.trim()
+  if (!novelId) return c.json({ error: '请选择作品' }, 400)
+  const result = await inspectNovelChapters(getDb(), novelId, c.req.raw.signal)
+  if (!result) return c.json({ error: '作品不存在' }, 404)
+  return c.json(result, 200, contentPolicyHeaders())
+})
 
 // Keep the named route ahead of /:id. All snippets use the same visibility/access gate as chapter reads.
 chaptersRoutes.get('/search', optionalUser(), async c => {

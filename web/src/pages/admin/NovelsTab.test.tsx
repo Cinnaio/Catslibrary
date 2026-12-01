@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-const mocks = vi.hoisted(() => ({ list: vi.fn(), exportBooks: vi.fn(), update: vi.fn(), toast: vi.fn(), sourcePreview: vi.fn(), sourceApply: vi.fn() }))
-vi.mock('../../lib/api', () => ({ adminApi: {}, novelsApi: { list: mocks.list, exportBooks: mocks.exportBooks, update: mocks.update, visibility: vi.fn().mockResolvedValue({ visibility: 'public', revision: 0, users: [], audit: [] }) }, scrapeApi: { sourceBindings: async () => ({ bindings: [] }), sourceSyncPreview: mocks.sourcePreview, sourceSyncApply: mocks.sourceApply }, authHeaders: () => ({}), url: (x: string) => x, newOperationId: () => 'test' }))
+const mocks = vi.hoisted(() => ({ list: vi.fn(), exportBooks: vi.fn(), update: vi.fn(), toast: vi.fn(), sourcePreview: vi.fn(), sourceApply: vi.fn(), inspect: vi.fn() }))
+vi.mock('../../lib/api', () => ({ adminApi: {}, novelsApi: { list: mocks.list, exportBooks: mocks.exportBooks, update: mocks.update, visibility: vi.fn().mockResolvedValue({ visibility: 'public', revision: 0, users: [], audit: [] }) }, scrapeApi: { sourceBindings: async () => ({ bindings: [] }), sourceSyncPreview: mocks.sourcePreview, sourceSyncApply: mocks.sourceApply }, chaptersApi: { inspect: mocks.inspect }, authHeaders: () => ({}), url: (x: string) => x, newOperationId: () => 'test' }))
 vi.mock('../../components/feedback', () => ({ useToast: () => ({ toast: mocks.toast }), useConfirm: () => ({ confirm: vi.fn().mockResolvedValue(true) }) }))
 vi.mock("@/components/shared/SearchSelect", () => ({ default: ({ options, value, onChange, ...props }: any) => <select aria-labelledby={props['aria-labelledby']} value={value} onChange={e => onChange(e.target.value)}>{options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}</select> }))
 vi.mock('../../components/admin/BookImportDialog', () => ({ default: () => null }))
@@ -88,6 +88,28 @@ it('更多操作中的生成 AI 封面进入封面子页并携带当前作品', 
   expect(await screen.findByTestId('location')).toHaveTextContent('/admin/ai?sub=cover&novel=n')
 })
 
+it('章节巡检只在确认后检查当前作品并展示相关正文，重查失败保留上次结果', async () => {
+  mocks.inspect.mockResolvedValueOnce({ scanned: 2, shortChapterThreshold: 120, groups: {
+    'missing-number': { count: 1, findings: [{ detail: '章名跳过第 2 章', chapters: [
+      { id: 'ch1', title: '第一章', order: 1, characters: 240, excerpt: '开篇片段' },
+      { id: 'ch3', title: '第三章', order: 2, characters: 240, excerpt: '第三章片段' },
+    ] }] },
+    'repeated-number': { count: 0, findings: [] }, 'repeated-body': { count: 0, findings: [] }, 'short-body': { count: 0, findings: [] },
+  } }).mockRejectedValueOnce(new Error('服务暂时不可用'))
+  render(<MemoryRouter><NovelsTab /></MemoryRouter>)
+  fireEvent.keyDown(await screen.findByRole('button', { name: '测试书：更多操作' }), { key: 'ArrowDown' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: '章节巡检' }))
+  expect(mocks.inspect).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '开始巡检' }))
+  const finding = await screen.findByText('章名跳过第 2 章', { selector: 'summary' })
+  expect(mocks.inspect).toHaveBeenCalledWith('n')
+  fireEvent.click(finding)
+  expect(screen.getByRole('link', { name: '第三章' })).toHaveAttribute('href', '/read/n/ch3')
+  fireEvent.click(screen.getByRole('button', { name: '重新巡检' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('以下是上次结果')
+  expect(screen.getByText('章名跳过第 2 章')).toBeInTheDocument()
+})
+
 it('编辑小说弹窗中的 AI 封面入口也进入封面子页并携带当前作品', async () => {
   await open()
   expect(screen.getByRole('link', { name: 'AI 绘制新封面' })).toHaveAttribute('href', '/admin/ai?sub=cover&novel=n')
@@ -158,7 +180,7 @@ it('导出所选按勾选范围请求 ZIP，失败保留选择并提示', async 
   mocks.list.mockResolvedValue({ novels: [{ id: 'n', title: '测试书', categories: [] }, { id: 'other', title: '未选作品', categories: [] }], total: 2, totalPages: 1 })
   render(<MemoryRouter><NovelsTab /></MemoryRouter>)
   fireEvent.click(await screen.findByRole('checkbox', { name: '选择小说：测试书' }))
-  fireEvent.click(screen.getByRole('button', { name: '导出所选（ZIP）' }))
+  fireEvent.click(screen.getByRole('button', { name: '导出 ZIP' }))
   await waitFor(() => expect(mocks.exportBooks).toHaveBeenCalledWith(['n'], true))
   await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('所选正文超过 64 MiB', 'error'))
   expect(screen.getByRole('checkbox', { name: '选择小说：测试书' })).toBeChecked()
