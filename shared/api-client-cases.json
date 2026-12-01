@@ -1,0 +1,80 @@
+{
+  "tasks": [
+    {
+      "name": "legacy queued task without a result",
+      "response": {"task":{"id":"task-1","kind":"rewrite","status":"queued","step":"等待","current":0,"total":1,"error":""}},
+      "expected": {"status":"queued","terminal":false,"result":null}
+    },
+    {
+      "name": "future nonterminal state with a nullable result",
+      "response": {"task":{"id":"task-1","kind":"rewrite","status":"waiting_for_provider","step":"等待上游","current":0,"total":1,"error":"","result":null,"serverField":true}},
+      "expected": {"status":"waiting_for_provider","terminal":false,"result":null}
+    },
+    {
+      "name": "completed task with its result",
+      "response": {"task":{"id":"task-1","kind":"rewrite","status":"completed","step":"已完成","current":1,"total":1,"error":"","result":"draft-1"}},
+      "expected": {"status":"completed","terminal":true,"result":"draft-1"}
+    },
+    {
+      "name": "cancelled task is terminal",
+      "response": {"task":{"id":"task-1","kind":"rewrite","status":"cancelled","step":"已取消","current":0,"total":1,"error":"","result":null}},
+      "expected": {"status":"cancelled","terminal":true,"result":null}
+    }
+  ],
+  "progress": [
+    {
+      "name": "matching receipt confirms a clock-corrected write",
+      "request": {"userId":"reader-1","novelId":"book-1","clientUpdatedAt":5000},
+      "response": {"success":true,"acknowledged":{"userId":"reader-1","novelId":"book-1","clientUpdatedAt":5000},"progress":{"novelId":"book-1","chapterId":"ch-2","updatedAt":4000},"tombstone":null},
+      "accepted":true
+    },
+    {
+      "name": "a different receipt defeats an otherwise valid position",
+      "request": {"userId":"reader-1","novelId":"book-1","clientUpdatedAt":5000},
+      "response": {"success":true,"acknowledged":{"userId":"reader-2","novelId":"book-1","clientUpdatedAt":5000},"progress":{"chapterId":"ch-2","updatedAt":4000}},
+      "accepted":false
+    },
+    {
+      "name": "a legacy authoritative position without a receipt confirms",
+      "request": {"userId":"reader-1","novelId":"book-1","clientUpdatedAt":5000},
+      "response": {"success":true,"progress":{"chapterId":"ch-2","updatedAt":4000}},
+      "accepted":true
+    },
+    {
+      "name": "an acknowledged false success does not clear the outbox",
+      "request": {"userId":"reader-1","novelId":"book-1","clientUpdatedAt":5000},
+      "response": {"success":false,"acknowledged":{"userId":"reader-1","novelId":"book-1","clientUpdatedAt":5000},"progress":{"chapterId":"ch-2","updatedAt":4000}},
+      "accepted":false
+    },
+    {
+      "name": "bare success does not confirm a legacy deletion",
+      "request": {"userId":"reader-1","novelId":"book-1","clientUpdatedAt":5000,"deleting":true},
+      "response": {"success":true},
+      "accepted":false
+    },
+    {
+      "name": "both explicitly null fields confirm a legacy deletion",
+      "request": {"userId":"reader-1","novelId":"book-1","clientUpdatedAt":5000,"deleting":true},
+      "response": {"success":true,"acknowledged":null,"progress":null,"tombstone":null},
+      "accepted":true
+    },
+    {
+      "name": "legacy state must refer to the requested novel",
+      "request": {"userId":"reader-1","novelId":"book-1","clientUpdatedAt":5000},
+      "response": {"success":true,"progress":null,"tombstone":{"novelId":"book-2","deletedAt":4000}},
+      "accepted":false
+    }
+  ],
+  "usage": [
+    {
+      "name": "integer and fractional cost",
+      "response": {"today":{"calls":2,"promptTokens":15,"completionTokens":22,"costMillicents":100},"last30d":{"calls":4,"promptTokens":31,"completionTokens":48,"costMillicents":123456.75}},
+      "expected": {"todayCost":100,"last30dCost":123456.75}
+    },
+    {
+      "name": "missing and null costs remain unknown",
+      "response": {"today":{"calls":1},"last30d":{"calls":1,"costMillicents":null}},
+      "expected": {"todayCost":null,"last30dCost":null}
+    }
+  ]
+}

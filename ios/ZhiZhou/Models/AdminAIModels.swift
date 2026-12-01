@@ -25,20 +25,6 @@ struct AiStatus: Codable {
     let catchupStaleDays: Int?
 }
 
-// MARK: 用量（GET /api/ai/usage）
-
-struct AiUsageSummary: Codable {
-    let calls: Int?
-    let promptTokens: Int?
-    let completionTokens: Int?
-    let costMillicents: Double?
-}
-
-struct AiUsageResponse: Codable {
-    let today: AiUsageSummary?
-    let last30d: AiUsageSummary?
-}
-
 // MARK: 设置（GET/PUT /api/ai/settings）
 
 struct AiSettings: Codable {

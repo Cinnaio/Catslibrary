@@ -1,4 +1,5 @@
 import SwiftUI
+import ZhiZhouCore
 
 /// AI 状态与用量：配置状态 / 配额 / 今日与近 30 天用量。
 struct AdminAIStatusView: View {

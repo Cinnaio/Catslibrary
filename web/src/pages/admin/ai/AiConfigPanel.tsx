@@ -29,7 +29,7 @@ type ConfigTabId = (typeof CONFIG_TABS)[number]['id']
 
 function usageCost(summary: AiUsageSummary) {
   if (!summary.calls) return '—'
-  if (summary.costReportedCalls === 0) return '未回传'
+  if (summary.costMillicents == null || summary.costReportedCalls === 0) return '未回传'
   if (summary.costReportedCalls === undefined && !summary.costMillicents) return '—'
   return formatCost(summary.costMillicents)
 }

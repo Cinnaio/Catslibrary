@@ -187,7 +187,7 @@ it('本地存储写入失败仍可在页面内重试，并保留旧持久副本'
   expect(pendingProgress()[0]?.payload.chapterId).toBe('new')
   write.mockRestore()
   // 设备时钟偏快时，服务端确认可能早于旧磁盘副本；旧位置也不得重新上传。
-  mocks.save.mockImplementationOnce(async p => ({ progress: { ...confirmed(p).progress, updatedAt: 90_000 }, tombstone: null }))
+  mocks.save.mockImplementationOnce(async p => ({ success: true, progress: { ...confirmed(p).progress, updatedAt: 90_000 }, tombstone: null }))
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
   window.dispatchEvent(new Event('online')); await settle()
   expect(mocks.save).toHaveBeenLastCalledWith({ novelId: 'n', chapterId: 'new', scrollPercent: .5, clientUpdatedAt: 100_001 })

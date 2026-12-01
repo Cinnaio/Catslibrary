@@ -19,6 +19,7 @@ import type { MemoryRebuildPlan, MemoryRebuildRequest, MemoryKind } from '@share
  */
 import { getStorageScope, getStorageUser, setStorageUser } from './storage'
 import { acknowledgeProgress } from './progress-outbox'
+import { confirmsProgressWrite, decodeTaskResponse, decodeUsageResponse, type ProgressWriteState } from './client-response-contract'
 import type { ChapterIllustration } from '@shared/chapter-illustrations'
 import type { LegacyReadingData, ReadingDataPreview, ReadingDataResult } from '@shared/reading-data'
 import type { LocalBookmark } from '@shared/types'
@@ -815,13 +816,13 @@ export const progressApi = {
       true,
     )
   },
-  save(data: Record<string, unknown>): Promise<import('./progress-state').ProgressState & { success: boolean; skipped?: boolean }> {
+  save(data: Record<string, unknown>): Promise<ProgressWriteState> {
     if (!getStorageUser()) return Promise.resolve({ success: true, skipped: true, progress: null, tombstone: null })
     return request('POST', '/progress', data, true)
   },
   // Last-chance write：pagehide/visibilitychange 用 keepalive 让请求越过页面销毁。
   // sendBeacon 不能携带 CSRF 自定义头，故用 fetch keepalive。
-  async saveOnExit(data: Record<string, unknown>): Promise<import('./progress-state').ProgressState & { success: boolean; skipped?: boolean }> {
+  async saveOnExit(data: Record<string, unknown>): Promise<ProgressWriteState> {
     if (!getStorageUser()) return { success: true, skipped: true, progress: null, tombstone: null }
     const opts: RequestInit = {
       method: 'POST',
@@ -836,19 +837,12 @@ export const progressApi = {
   },
   async remove(novelId: string): Promise<import('./progress-state').ProgressState & { success: boolean; skipped?: boolean }> {
     const token = getToken(), scope = getStorageScope(), userId = getStorageUser(), deletedAt = Date.now()
-    const state = await request<import('./progress-state').ProgressState & { success: boolean; skipped?: boolean; acknowledged?: { userId: string; novelId: string; clientUpdatedAt: number } }>(
+    const state = await request<ProgressWriteState>(
       'DELETE', `/progress?novelId=${encodeURIComponent(novelId)}&clientUpdatedAt=${encodeURIComponent(deletedAt)}`, null, true,
     )
-    const receipt = state.acknowledged
     // 兼容旧版已认证的完整删除响应，但只有 success 的匿名响应不能确认操作。
-    const confirmed = receipt
-      ? receipt.userId === userId && receipt.novelId === novelId && receipt.clientUpdatedAt === deletedAt
-      : (!!state.progress?.chapterId && Number.isFinite(state.progress.updatedAt) && state.progress.updatedAt > 0
-          && (!state.progress.novelId || state.progress.novelId === novelId))
-        || (!!state.tombstone && Number.isFinite(state.tombstone.deletedAt) && state.tombstone.deletedAt > 0
-          && (!state.tombstone.novelId || state.tombstone.novelId === novelId))
-        || state.progress === null && state.tombstone === null
-    if (!state.success || !confirmed) throw new Error('阅读记录删除尚未得到服务端确认')
+    if (!userId || !confirmsProgressWrite(state, { userId, novelId, clientUpdatedAt: deletedAt, deleting: true }))
+      throw new Error('阅读记录删除尚未得到服务端确认')
     if (token === getToken() && scope === getStorageScope()) {
       const version = Number(state.tombstone?.updatedAt || state.tombstone?.deletedAt || state.progress?.updatedAt || 0)
       // 服务端可能校正偏快的设备时钟；已执行的删除仍覆盖本机在删除前排队的位置。
@@ -2113,7 +2107,7 @@ export interface AiUsageSummary {
   calls: number
   promptTokens: number
   completionTokens: number
-  costMillicents: number
+  costMillicents: number | null
   cacheReadTokens?: number
   cacheWriteTokens?: number
   cacheReadReportedCalls?: number
@@ -2843,7 +2837,7 @@ export const aiApi = {
     },
   },
   usage(): Promise<{ today: AiUsageSummary; last30d: AiUsageSummary }> {
-    return request('GET', '/ai/usage', null, true)
+    return request('GET', '/ai/usage', null, true).then(decodeUsageResponse)
   },
   tasks(filters: { limit?: number; offset?: number; status?: string; kind?: string } = {}): Promise<{
     items: AiTaskInfo[]
@@ -2859,7 +2853,7 @@ export const aiApi = {
   },
   /** 单任务查询：后台创作任务的进度轮询。 */
   task(id: string): Promise<{ task: AiTaskInfo }> {
-    return request('GET', `/ai/tasks/${encodeURIComponent(id)}`, null, true)
+    return request('GET', `/ai/tasks/${encodeURIComponent(id)}`, null, true).then(decodeTaskResponse)
   },
   cancelTask(id: string, operationId = newOperationId('ai-task-cancel')): Promise<{ ok: boolean }> {
     return request('POST', `/ai/tasks/${encodeURIComponent(id)}/cancel`, { operationId }, true, operationHeaders(operationId))

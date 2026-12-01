@@ -1,6 +1,8 @@
 import { readSse } from '@shared/sse'
 import { newestTextProgress } from '@shared/ai-text-progress'
+import { isAiTaskTerminal } from '@shared/ai-task-status'
 import { aiApi, authHeaders, getToken, url, type AiTaskInfo } from './api'
+import { decodeTaskResponse } from './client-response-contract'
 
 export type AiTaskConnection = 'connecting' | 'connected' | 'reconnecting' | 'unavailable'
 /** Reconnect only the read subscription; never resubmit a generation. */
@@ -19,7 +21,7 @@ export function watchAiTask(id: string, onTask: (task: AiTaskInfo) => void, onCo
     if (task.status !== 'completed') task = { ...task, result: newestTextProgress(latest?.result, task.result) || '' }
     latest = task
     onTask(task)
-    if (!['queued', 'running'].includes(task.status)) done = true
+    if (isAiTaskTerminal(task.status)) done = true
   }
   const connect = async () => {
     if (done || controller.signal.aborted || owner !== getToken()) return
@@ -52,7 +54,7 @@ export function watchAiTask(id: string, onTask: (task: AiTaskInfo) => void, onCo
           return false
         }
         const event = JSON.parse(raw)
-        if (event.task) { connectionState('connected'); accept(event.task) }
+        if (event.task) { connectionState('connected'); accept(decodeTaskResponse(event).task) }
         if (done) return false
       })
     } catch {

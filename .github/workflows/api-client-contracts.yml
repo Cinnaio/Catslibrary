@@ -1,0 +1,27 @@
+name: API client contracts
+
+on:
+  pull_request:
+    paths:
+      - 'shared/api-client-cases.json'
+      - 'shared/ai-task-status.ts'
+      - 'api/src/routes/progress.ts'
+      - 'api/src/routes/ai.ts'
+      - 'api/src/services/ai/task-stream.ts'
+      - 'web/src/lib/client-response-contract*'
+      - 'web/src/lib/ai-task-stream.ts'
+      - 'web/src/lib/api.ts'
+      - 'web/src/lib/progress-sync.ts'
+      - 'ios/ZhiZhouCore/**'
+      - '.github/workflows/api-client-contracts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios-contract:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path ios/ZhiZhouCore --filter APIResponseContractTests

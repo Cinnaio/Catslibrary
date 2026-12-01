@@ -1,4 +1,5 @@
 import Foundation
+import ZhiZhouCore
 
 /// 管理后台 API：与 Web 端 `web/src/lib/api.ts` 的 adminApi / thoughtsApi 对齐。
 /// 全部接口需要管理员身份（Bearer token 由 APIClient 注入），服务端按 `requireAdmin` 校验。

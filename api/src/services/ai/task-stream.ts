@@ -4,6 +4,7 @@ import type { Db } from '../../db/pool'
 import { getAiTask, type AiTask } from './tasks'
 import { subscribeAiTask } from './task-events'
 import { parseAiTextProgress } from '@shared/ai-text-progress'
+import { isAiTaskTerminal } from '@shared/ai-task-status'
 
 /** Live in-process updates; persisted snapshots recover reconnects and other workers. */
 export function taskStreamResponse(c: Context<AuthEnv>, db: Db, initial: AiTask): Response {
@@ -26,7 +27,7 @@ export function taskStreamResponse(c: Context<AuthEnv>, db: Db, initial: AiTask)
       const emit = () => {
         if (closed || !pending || (controller.desiredSize ?? 0) <= 0) return
         pending = false
-        const terminal = !['queued', 'running'].includes(task.status)
+        const terminal = isAiTaskTerminal(task.status)
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: terminal ? 'done' : 'update', task })}\n\n`))
         if (terminal) close()
       }

@@ -98,7 +98,8 @@ public struct AIAgentTask: Codable, Identifiable, Equatable, Sendable {
     public let total: Int
     public let error: String
     public var result: String?
-    public var isRunning: Bool { status == "queued" || status == "running" }
+    public var isTerminal: Bool { ["completed", "failed", "cancelled", "partial"].contains(status) }
+    public var isRunning: Bool { !isTerminal }
     public var progress: AIAgentTextProgress? { AIAgentTextProgress.parse(result) }
 
     public func preservingNewerPreview(from previous: Self?) -> Self {

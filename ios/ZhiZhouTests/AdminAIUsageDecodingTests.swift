@@ -1,4 +1,5 @@
 import XCTest
+import ZhiZhouCore
 @testable import ZhiZhou
 
 final class AdminAIUsageDecodingTests: XCTestCase {

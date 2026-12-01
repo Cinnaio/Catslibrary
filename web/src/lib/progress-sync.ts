@@ -1,6 +1,7 @@
 import { getToken, progressApi } from './api'
 import { getStorageScope } from './storage'
-import { applyProgressState, type ProgressState } from './progress-state'
+import { applyProgressState } from './progress-state'
+import { confirmsProgressWrite, type ProgressWriteState } from './client-response-contract'
 import { acknowledgeProgress, enqueueProgress, hasPendingProgress, pendingProgress, PROGRESS_OUTBOX_PREFIX, type PendingProgress } from './progress-outbox'
 
 const MIN_INTERVAL_MS = 10_000
@@ -54,13 +55,15 @@ export function createProgressSync() {
     }, Math.max(0, delay))
   }
 
-  function accept(expected: Owner, entry: PendingProgress, state: ProgressState) {
+  function accept(expected: Owner, entry: PendingProgress, state: ProgressWriteState) {
     if (!current(expected) || !hasPendingProgress(entry)) return
     // 匿名/未确认身份的 success 不算云端写入确认。
-    if (!state.progress && !state.tombstone) throw new Error('阅读进度尚未得到服务端确认')
+    const { novelId, clientUpdatedAt } = entry.payload
+    if (!confirmsProgressWrite(state, { userId: expected.scope.slice('user:'.length), novelId, clientUpdatedAt }))
+      throw new Error('阅读进度尚未得到服务端确认')
     // 即使服务器校正了偏快的时钟，本次确认也覆盖该操作之前保留的旧副本。
-    acknowledgeProgress(entry.payload.novelId, entry.payload.clientUpdatedAt)
-    applyProgressState(entry.payload.novelId, state)
+    acknowledgeProgress(novelId, clientUpdatedAt)
+    applyProgressState(novelId, state)
   }
 
   async function flush(onExit = false): Promise<void> {
