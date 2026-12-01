@@ -228,7 +228,7 @@ export async function request<T = unknown>(
   body: unknown = null,
   useAuth = false,
   extraHeaders: Record<string, string> = {},
-  timeoutMs = API_TIMEOUT_MS,
+  timeout: number | { idleMs: number } = API_TIMEOUT_MS,
   onProgress?: AiProgressHandler,
 ): Promise<T> {
   const challengeActions:Record<string,SecurityAction>={'/auth/forgot-password':'forgot-password','/auth/email/request':'verify-email','/auth/login':'login','/auth/register':'register'}
@@ -258,9 +258,26 @@ export async function request<T = unknown>(
   // 禁用浏览器 HTTP 缓存：管理员读写后必须拿到最新数据（后端 max-age 只留给 CDN/代理层）
   opts.cache = 'no-store'
 
+  const timeoutMs = typeof timeout === 'number' ? timeout : timeout.idleMs
+  const idleController = typeof timeout !== 'number' && streamProgress ? new AbortController() : undefined
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  const resetIdleTimer = () => {
+    if (!idleController) return
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => idleController.abort(), timeoutMs)
+  }
+  if (idleController) {
+    opts.signal = idleController.signal
+    resetIdleTimer()
+  }
   let res: Response
+  let received: { status: number; data: unknown }
   try {
     res = await timedFetch(url(path), opts, timeoutMs)
+    resetIdleTimer()
+    received = streamProgress
+      ? await readAiResponse(res, (progress) => { if (!useAuth || requestToken === getToken()) streamProgress(progress) }, resetIdleTimer)
+      : { status: res.status, data: await res.json().catch(() => ({})) }
   } catch (err) {
     const name = (err as Error)?.name || ''
     if (name === 'TimeoutError' || name === 'AbortError') {
@@ -270,8 +287,9 @@ export async function request<T = unknown>(
       throw apiError
     }
     throw err
+  } finally {
+    clearTimeout(idleTimer)
   }
-  const received = streamProgress ? await readAiResponse(res, (progress) => { if (!useAuth || requestToken === getToken()) streamProgress(progress) }) : { status: res.status, data: await res.json().catch(() => ({})) }
   if (useAuth && requestToken !== getToken()) throw new Error('账号已变化，请重新读取结果')
   const data = received.data as T & { error?: string }
   if (received.status !== res.status) res = new Response(null, { status: received.status })
@@ -2642,7 +2660,7 @@ export const aiApi = {
       return request('GET', `/ai/writing/story-graph/${encodeURIComponent(novelId)}${query}`, null, true)
     },
     generateStoryGraph(novelId: string, afterChapterId?: string, onProgress?: AiProgressHandler): Promise<StoryGraphResponse> {
-      return request('POST', `/ai/writing/story-graph/${encodeURIComponent(novelId)}`, { afterChapterId }, true, {}, 180_000, onProgress)
+      return request('POST', `/ai/writing/story-graph/${encodeURIComponent(novelId)}`, { afterChapterId }, true, {}, { idleMs: 180_000 }, onProgress)
     },
     getPlotState(novelId: string, afterChapterId?: string): Promise<AiPlotStateResponse> {
       const query = afterChapterId ? `?afterChapterId=${encodeURIComponent(afterChapterId)}` : ''

@@ -19,7 +19,7 @@ vi.mock('./client', async (original) => ({
 vi.mock('./usage', () => ({ recordUsage: vi.fn() }))
 vi.mock('./settings', async (original) => {
   const real = await original<typeof import('./settings')>()
-  return { ...real, getAiSettings: async () => real.DEFAULT_AI_SETTINGS }
+  return { ...real, getAiSettings: async () => ({ ...real.DEFAULT_AI_SETTINGS, storyMemoryStreamEnabled: false }) }
 })
 let t: TestDb
 const response = { text: '累计档案 [章节ID:c1]', model: 'fixture', promptTokens: 10, completionTokens: 20, cost: 0, finishReason: 'stop' }
@@ -79,6 +79,8 @@ describe('range rebuilds', () => {
       updatedBy: 'test',
     })
     await t.db.query("INSERT INTO novel_story_graphs VALUES('book','old','{}',1)")
+    await t.db.query(`INSERT INTO novel_story_graph_ranges (novel_id,anchor_chapter_id,source_revision,graph_json,updated_at)
+      SELECT novel_id,id,'old','{}',1 FROM chapters WHERE novel_id='book'`)
     const plan = await planMemoryRebuild(t.db, 'book', request)
     expect(plan.items[0]).toMatchObject({ selectedStart: 3, selectedEnd: 4, actualStart: 3, targetOrdinal: 6, hasManualOverride: true })
     const result = await startMemoryRebuild(t.db, 'book', request, plan.revision, 'test')
@@ -90,6 +92,7 @@ describe('range rebuilds', () => {
     })
     expect(await getStoryMemoryProgress(t.db, 'book', 'relationship')).toMatchObject({ complete: false, processedChapters: 2, totalChapters: 6 })
     expect((await t.db.query("SELECT * FROM novel_story_graphs WHERE novel_id='book'")).rows).toHaveLength(0)
+    expect((await t.db.query("SELECT * FROM novel_story_graph_ranges WHERE novel_id='book'")).rows).toHaveLength(0)
     await runStoryMemoryTask(t.db, result.tasks[0]!.taskId, 'relationship')
     expect(chat).toHaveBeenCalledTimes(2)
     const prompts = vi.mocked(chat).mock.calls.map((call) => call[0].messages.map((m) => m.content).join('\n'))

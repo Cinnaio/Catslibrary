@@ -3,11 +3,16 @@ import { parseAiTextProgress, type AiTextProgress } from '@shared/ai-text-progre
 
 export type AiProgressHandler = (progress: AiTextProgress) => void
 
-export async function readAiResponse(response: Response, onProgress: AiProgressHandler): Promise<{ status: number; data: unknown }> {
+export async function readAiResponse(
+  response: Response,
+  onProgress: AiProgressHandler,
+  onActivity?: () => void,
+): Promise<{ status: number; data: unknown }> {
   if (!response.headers.get('content-type')?.includes('text/event-stream')) return { status: response.status, data: await response.json().catch(() => ({})) }
   if (!response.body) throw new Error('没有收到流式响应，请检查任务状态后再操作')
   let result: { status: number; data: unknown } | undefined
   await readSse(response.body, (data) => {
+    onActivity?.()
     const event = JSON.parse(data)
     if (event.type === 'progress') {
       const progress = parseAiTextProgress(JSON.stringify(event.progress))

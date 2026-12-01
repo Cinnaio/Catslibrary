@@ -214,6 +214,7 @@ export async function startMemoryRebuild(
     }
     // Existing graph is a derived cache, not an authoritative archive.
     await run(tx, 'DELETE FROM novel_story_graphs WHERE novel_id=$1', [novelId])
+    await run(tx, 'DELETE FROM novel_story_graph_ranges WHERE novel_id=$1', [novelId])
     return { plan, tasks }
   })
 }

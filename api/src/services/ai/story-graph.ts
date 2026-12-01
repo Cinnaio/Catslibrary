@@ -164,13 +164,22 @@ async function loadInput(db: Db, novelId: string, afterChapterId?: string): Prom
 }
 
 export async function getStoryGraph(db: Db, novelId: string, afterChapterId?: string): Promise<StoryGraphResponse> {
-  const { revision, reports, ...input } = await loadInput(db, novelId, afterChapterId)
+  return readSavedStoryGraph(db, await loadInput(db, novelId, afterChapterId))
+}
+
+async function readSavedStoryGraph(db: Db, { revision, reports, ...input }: GraphInput): Promise<StoryGraphResponse> {
+  if (input.status === 'unavailable' || !input.anchor) return input
   const saved = await first<{ source_revision: string; graph_json: string; updated_at: number }>(
     db,
-    'SELECT source_revision, graph_json, updated_at FROM novel_story_graphs WHERE novel_id = $1',
-    [novelId],
+    `SELECT source_revision, graph_json, updated_at, 0 AS priority FROM novel_story_graph_ranges
+     WHERE novel_id = $1 AND anchor_chapter_id = $2
+     UNION ALL
+     SELECT source_revision, graph_json, updated_at, 1 AS priority FROM novel_story_graphs
+     WHERE novel_id = $1 AND source_revision = $3
+     ORDER BY priority LIMIT 1`,
+    [input.novel.id, input.anchor.id, revision],
   )
-  if (!saved || input.status === 'unavailable') return input
+  if (!saved) return input
   if (saved.source_revision !== revision) return { ...input, status: 'outdated' }
   try {
     return { ...input, graph: validateStoryGraph(JSON.parse(saved.graph_json), { ...input, reports }), updatedAt: Number(saved.updated_at), status: 'ready' }
@@ -190,8 +199,9 @@ export async function generateStoryGraph(
   opts: { novelId: string; afterChapterId?: string; userId: string; ipAddress?: string; userAgent?: string },
 ): Promise<StoryGraphResponse> {
   const input = await loadInput(db, opts.novelId, opts.afterChapterId)
-  if (input.status === 'unavailable') throw new AiError('invalid', '当前起点没有可用报告，请先在创作工作台更新关系或情节报告', 422)
-  const cached = await getStoryGraph(db, opts.novelId, opts.afterChapterId)
+  const anchor = input.anchor
+  if (input.status === 'unavailable' || !anchor) throw new AiError('invalid', '当前起点没有可用报告，请先在创作工作台更新关系或情节报告', 422)
+  const cached = await readSavedStoryGraph(db, input)
   if (cached.status === 'ready') return cached
   const key = `${opts.novelId}:${input.revision}`
   const existing = pending.get(key)
@@ -302,11 +312,16 @@ export async function generateStoryGraph(
     const updatedAt = Date.now()
     await run(
       db,
-      `INSERT INTO novel_story_graphs (novel_id, source_revision, graph_json, updated_at) VALUES ($1, $2, $3, $4)
-      ON CONFLICT (novel_id) DO UPDATE SET source_revision = EXCLUDED.source_revision, graph_json = EXCLUDED.graph_json, updated_at = EXCLUDED.updated_at`,
-      [opts.novelId, input.revision, JSON.stringify(graph), updatedAt],
+      `WITH saved AS (
+         INSERT INTO novel_story_graph_ranges (novel_id, anchor_chapter_id, source_revision, graph_json, updated_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (novel_id, anchor_chapter_id) DO UPDATE SET
+           source_revision = EXCLUDED.source_revision, graph_json = EXCLUDED.graph_json, updated_at = EXCLUDED.updated_at
+         RETURNING novel_id
+       )
+       DELETE FROM novel_story_graph_drafts WHERE novel_id=$1 AND source_revision=$3 AND EXISTS (SELECT 1 FROM saved)`,
+      [opts.novelId, anchor.id, input.revision, JSON.stringify(graph), updatedAt],
     )
-    await run(db, 'DELETE FROM novel_story_graph_drafts WHERE novel_id=$1 AND source_revision=$2', [opts.novelId, input.revision])
     const { revision: _revision, reports: _reports, ...result } = input
     return { ...result, graph, updatedAt, status: 'ready' as const }
   })()

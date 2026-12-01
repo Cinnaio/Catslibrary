@@ -146,13 +146,13 @@ describe('story graph analysis boundary and cache', () => {
   it('retains the previous saved graph when new evidence references fail after a report correction', async () => {
     await prepare()
     await generateStoryGraph(t.db, opts)
-    const saved = (await t.db.query('SELECT graph_json FROM novel_story_graphs WHERE novel_id=$1', ['book'])).rows
+    const saved = (await t.db.query('SELECT graph_json FROM novel_story_graph_ranges WHERE novel_id=$1', ['book'])).rows
     await editAnalysis(t.db, 'book', 'report-1', archive + '\n新的人工校正。', 1)
     vi.mocked(chat).mockResolvedValueOnce(reply(JSON.stringify({
       ...graph, people: [{ ...graph.people[0], evidence: undefined, evidenceIds: ['stale-source'] }],
     })))
     await expect(generateStoryGraph(t.db, opts)).rejects.toMatchObject({ code: 'invalid', status: 422 })
-    expect((await t.db.query('SELECT graph_json FROM novel_story_graphs WHERE novel_id=$1', ['book'])).rows).toEqual(saved)
+    expect((await t.db.query('SELECT graph_json FROM novel_story_graph_ranges WHERE novel_id=$1', ['book'])).rows).toEqual(saved)
     expect((await getStoryGraph(t.db, 'book')).status).toBe('outdated')
   })
   it.each([
@@ -189,12 +189,33 @@ describe('story graph analysis boundary and cache', () => {
     await prepare()
     await generateStoryGraph(t.db, opts)
     await t.db.query("INSERT INTO chapters (id, novel_id, title, content, sort_order, created_at) VALUES ('c2', 'book', '秘密', '后续剧情。', 2, 1)")
-    expect(await getStoryGraph(t.db, 'book')).toMatchObject({ graph: null, status: 'outdated' })
+    expect(await getStoryGraph(t.db, 'book')).toMatchObject({ graph: null, status: 'missing' })
     expect((await getStoryGraph(t.db, 'book', 'c1')).status).toBe('ready')
     await saveReport('report-2', 'c2', '林舟与沈砚得知后续秘密。[[S2]]')
+    expect((await generateStoryGraph(t.db, opts)).status).toBe('ready')
+    const calls = vi.mocked(chat).mock.calls.length
+    expect((await generateStoryGraph(t.db, { ...opts, afterChapterId: 'c1' })).status).toBe('ready')
+    expect(vi.mocked(chat)).toHaveBeenCalledTimes(calls)
+    expect((await getStoryGraph(t.db, 'book', 'c2')).status).toBe('ready')
     expect((await getStoryGraph(t.db, 'book', 'c1')).status).toBe('ready')
     expect((await getStoryGraph(t.db, 'book', 'c1')).archives[0]?.content).not.toContain('后续秘密')
     await expect(getStoryGraph(t.db, 'book', 'other-book-chapter')).rejects.toMatchObject({ status: 404 })
+  })
+  it('reuses the legacy result only for its exact source revision and retains it after saving another range', async () => {
+    await prepare()
+    await generateStoryGraph(t.db, opts)
+    await t.db.query(`INSERT INTO novel_story_graphs (novel_id, source_revision, graph_json, updated_at)
+      SELECT novel_id, source_revision, graph_json, updated_at FROM novel_story_graph_ranges WHERE novel_id='book'`)
+    await t.db.query("DELETE FROM novel_story_graph_ranges WHERE novel_id='book'")
+    expect((await generateStoryGraph(t.db, { ...opts, afterChapterId: 'c1' })).status).toBe('ready')
+    expect(vi.mocked(chat)).toHaveBeenCalledTimes(1)
+    await t.db.query("INSERT INTO chapters (id, novel_id, title, content, sort_order, created_at) VALUES ('c2', 'book', '秘密', '后续剧情。', 2, 1)")
+    expect((await getStoryGraph(t.db, 'book', 'c2')).status).toBe('missing')
+    expect((await generateStoryGraph(t.db, opts)).status).toBe('ready')
+    expect((await getStoryGraph(t.db, 'book', 'c1')).status).toBe('ready')
+    await editAnalysis(t.db, 'book', 'report-1', archive + '\n报告已修订。', 1)
+    expect((await getStoryGraph(t.db, 'book', 'c1')).status).toBe('missing')
+    expect((await getStoryGraph(t.db, 'book', 'c2')).status).toBe('outdated')
   })
   it('invalidates after manual correction and sends the effective manual content to the model', async () => {
     await prepare()
@@ -215,7 +236,7 @@ describe('story graph analysis boundary and cache', () => {
       })
     await expect(generateStoryGraph(t.db, opts)).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('已保存 1 个完整批次') })
     expect((await getStoryGraph(t.db, 'book')).status).toBe('missing')
-    expect((await t.db.query('SELECT * FROM novel_story_graphs')).rows).toHaveLength(0)
+    expect((await t.db.query('SELECT * FROM novel_story_graph_ranges')).rows).toHaveLength(0)
     expect(chat).toHaveBeenCalledTimes(2)
     vi.mocked(chat).mockClear().mockImplementation(async request => graphReply(request))
     const result = await generateStoryGraph(t.db, opts)
@@ -288,17 +309,17 @@ describe('story graph analysis boundary and cache', () => {
     await expect(generateStoryGraph(t.db, opts)).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('上游内容策略中止') })
     expect(chat).toHaveBeenCalledTimes(1)
     expect(recordUsage).toHaveBeenCalledTimes(1)
-    expect((await t.db.query('SELECT * FROM novel_story_graphs')).rows).toHaveLength(0)
+    expect((await t.db.query('SELECT * FROM novel_story_graph_ranges')).rows).toHaveLength(0)
   })
   it('gives a structured refusal precedence over length and retains the previous completed graph', async () => {
     await prepare()
     await generateStoryGraph(t.db, opts)
-    const previous = (await t.db.query('SELECT graph_json FROM novel_story_graphs')).rows
+    const previous = (await t.db.query('SELECT graph_json FROM novel_story_graph_ranges')).rows
     await editAnalysis(t.db, 'book', 'report-1', (archive + '\n').repeat(160), 1)
     vi.mocked(chat).mockClear().mockResolvedValueOnce({ ...reply(''), finishReason: 'length', refusal: 'blocked', truncated: true })
     await expect(generateStoryGraph(t.db, opts)).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('上游内容策略中止') })
     expect(chat).toHaveBeenCalledTimes(1)
-    expect((await t.db.query('SELECT graph_json FROM novel_story_graphs')).rows).toEqual(previous)
+    expect((await t.db.query('SELECT graph_json FROM novel_story_graph_ranges')).rows).toEqual(previous)
   })
   it('distinguishes unknown truncation from length and preserves earlier completed batches', async () => {
     await saveReport('long', 'c1', (archive + '\n').repeat(330))
@@ -339,7 +360,7 @@ describe('story graph analysis boundary and cache', () => {
       return graphReply(request)
     })
     await expect(generateStoryGraph(t.db, opts)).rejects.toMatchObject({ code: 'conflict' })
-    expect((await t.db.query('SELECT * FROM novel_story_graphs')).rows).toHaveLength(0)
+    expect((await t.db.query('SELECT * FROM novel_story_graph_ranges')).rows).toHaveLength(0)
   })
   it('rejects a graph generated against an older report revision even when text is identical', async () => {
     await prepare()
@@ -348,7 +369,7 @@ describe('story graph analysis boundary and cache', () => {
       return graphReply(request)
     })
     await expect(generateStoryGraph(t.db, opts)).rejects.toMatchObject({ code: 'conflict' })
-    expect((await t.db.query('SELECT * FROM novel_story_graphs')).rows).toHaveLength(0)
+    expect((await t.db.query('SELECT * FROM novel_story_graph_ranges')).rows).toHaveLength(0)
   })
   it('rejects invented evidence, chapter links, dangling endpoints and duplicate people', async () => {
     await prepare()
