@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { generateImage } from './image'
+import { editImage, generateImage } from './image'
 
 const envKeys = ['AI_IMAGE_BASE_URL', 'AI_IMAGE_API_KEY', 'AI_IMAGE_MODEL'] as const
 const previousEnv = new Map<string, string | undefined>()
@@ -54,6 +54,21 @@ describe('closed-network image client and refusal handling', () => {
       ),
     )
     expect((await generateImage({ prompt: 'safe test prompt' })).cost).toBe(0.00321)
+  })
+
+  it('retains exact edit billing when the gateway returns no usable image', async () => {
+    const fetchMock = vi.fn(async (input: unknown) => {
+      if (String(input).endsWith('/api/status')) return Response.json({ success: true, data: { quota_per_unit: 500000, quota_display_type: 'USD' } })
+      if (String(input).endsWith('/api/log/token')) return Response.json({ success: true, data: [{ request_id: 'edit-bill', type: 2, quota: 10 }] })
+      return Response.json({ usage: { prompt_tokens: 9 } }, { headers: { 'x-oneapi-request-id': 'edit-bill' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const onIncomplete = vi.fn()
+    const image = Buffer.from(pngB64, 'base64')
+    await expect(editImage({ prompt: 'safe test edit', image, mask: image, onIncomplete })).rejects.toMatchObject({ code: 'invalid' })
+    expect(onIncomplete).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ promptTokens: 9, cost: 0.00002,
+      costReported: true, upstreamRequestId: 'edit-bill' }))
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/images/edits'))).toHaveLength(1)
   })
   it('maps structured image refusal without retrying or decoding a candidate', async () => {
     const fetchMock = vi.fn(

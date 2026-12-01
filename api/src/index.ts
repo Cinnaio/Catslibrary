@@ -14,6 +14,7 @@ import { getDb } from './db/pool'
 import { getAiSettings } from './services/ai/settings'
 import { AI_TASK_RECLAIM_INTERVAL_MS, claimInterruptedCoverPromptTask, failInterruptedAiTasks, pruneFinishedAiTasks, reclaimStaleAiTasks, updateAiTask } from './services/ai/tasks'
 import { generateCoverPromptTask } from './services/ai/cover'
+import { pruneProviderCallResponses } from './services/ai/provider-call-journal'
 import { COVER_PROMPT_PIPELINE_VERSION } from './services/ai/cover-brief'
 import { resolveStoredPipelineVersion } from './services/ai/prompt-version'
 import { ensureRuntimeSalts } from './runtime-config'
@@ -151,6 +152,7 @@ async function start() {
         if (reclaimed) console.log(`[zhi-zhou api] reclaimed ${reclaimed} stale AI task(s)`)
         const resumed = await resumeInterruptedCoverPromptTasks()
         if (resumed) console.log(`[zhi-zhou api] resumed ${resumed} expired cover prompt task(s)`)
+        await pruneProviderCallResponses(getDb())
       })
     } catch (err) { console.error('[zhi-zhou api] AI task maintenance failed:', err) }
     finally { aiTaskMaintenanceRunning = false }

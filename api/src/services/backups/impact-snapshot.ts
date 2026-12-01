@@ -28,7 +28,7 @@ export const volatileTables = new Set([
   'mail_delivery_events',
   'mail_worker_status',
 ])
-const assets = new Set(['novel_covers', 'user_avatars', 'novel_cover_history', 'thought_images', 'chapter_illustration_assets'])
+const assets = new Set(['novel_covers', 'user_avatars', 'novel_cover_history', 'thought_images', 'chapter_illustration_assets', 'media_blobs'])
 const safeFields: Record<string, Record<string, string>> = {
   novels: { title: '书名', author: '作者', status: '连载状态', chapter_count: '章节数量', categories: '分类' },
   chapters: { title: '章节标题', novel_id: '所属小说', sort_order: '章节顺序', word_count: '字数' },

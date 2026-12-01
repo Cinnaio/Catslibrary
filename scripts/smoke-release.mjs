@@ -11,6 +11,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 const root = resolve(process.argv[2] || '')
 if (!process.argv[2]) throw new Error('用法：node scripts/smoke-release.mjs <发布目录>')
 const info = JSON.parse(await readFile(join(root, 'api/dist/release.json'), 'utf8'))
+const businessRequested = process.env.RELEASE_SMOKE_BUSINESS === '1'
+const supportsBusiness = info.migrations.some(migration => migration.version === 112)
+const business = businessRequested && supportsBusiness ? await import('./smoke-release-business.mjs') : undefined
+if (businessRequested && !supportsBusiness) console.log('历史发布包未包含追更追踪迁移，执行基础发布冒烟')
+if (business) await business.seedReleaseBusinessFixture(root, process.env.RELEASE_SMOKE_DATABASE_URL || '')
 const temporary = await mkdtemp(join(tmpdir(), 'zhi-zhou-release-smoke-'))
 const listener = createServer()
 listener.listen(0, '127.0.0.1')
@@ -24,7 +29,13 @@ Object.assign(env, {
   BACKUP_CONFIG_FILE: join(temporary, 'backups.json'), MAIL_CONFIG_FILE: join(temporary, 'mail.json'), MAIL_SECURITY_CONFIG_FILE: join(temporary, 'mail-security.json'),
   DATABASE_URL: process.env.RELEASE_SMOKE_DATABASE_URL || '',
 })
-const child = spawn(join(root, info.executable), [join(root, 'api/dist/index.js')], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+const args = [join(root, 'api/dist/index.js')]
+if (business) {
+  Object.assign(env, { CATSLIBRARY_RELEASE_FIXTURE: '1', AI_TEXT_BASE_URL: 'https://model-release.invalid/v1',
+    AI_TEXT_API_KEY: 'release-fixture-key', AI_TEXT_MODEL: 'release-fixture' })
+  args.unshift('--import', new URL('./smoke-release-fixtures.mjs', import.meta.url).href)
+}
+const child = spawn(join(root, info.executable), args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
 const stopped = new Promise(resolveStop => { child.once('exit', resolveStop); child.once('error', resolveStop) })
 const running = () => Boolean(child.pid) && child.exitCode === null && child.signalCode === null
 let output = ''
@@ -75,6 +86,7 @@ try {
   assert.doesNotMatch(missingFont.headers.get('Content-Type') ?? '', /^text\/html/i)
   assert.equal((await get('/api/novels?limit=1')).status, env.DATABASE_URL ? 200 : 503)
   console.log(`隔离发布包启动、版本、页面、iOS 字体下载与业务就绪检查通过 (${env.DATABASE_URL ? 'PostgreSQL' : '未配置数据库明确返回 503'})`)
+  if (business) await business.checkReleaseBusiness(base)
 } finally {
   if (running()) {
     child.kill('SIGTERM')

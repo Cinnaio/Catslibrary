@@ -5,6 +5,7 @@ import { chapterEditSource, chapterEditHistory } from '../services/ai/chapter-ed
 import { reviewChapterImpact } from '../services/ai/chapter-impact'
 import { continuePublishedChapter, currentContinuationNotes, readAgentContinuation, reviewAgentContinuation } from '../services/ai/agent-continuation'
 import { Hono } from 'hono'
+import { readCoverCandidate } from '../services/covers'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AgentActionKind } from '@shared/ai-agent'
 import { getDb } from '../db/pool'
@@ -354,11 +355,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
   })
   routes.get('/sessions/:id/covers/:candidateId', async (c) => {
     const session = await getAgentSession(getDb(), c.get('user').id, c.req.param('id'))
-    const image = await first<{ data: Buffer; content_type: string }>(
-      getDb(),
-      'SELECT data,content_type FROM ai_cover_candidates WHERE id=$1 AND novel_id=$2',
-      [c.req.param('candidateId'), session.novelId],
-    )
+    const image = await readCoverCandidate(getDb(), session.novelId, c.req.param('candidateId'))
     if (!image) throw new AiError('invalid', '封面候选已被采纳或移除', 404)
     return new Response(new Uint8Array(image.data), {
       headers: { 'Content-Type': image.content_type, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },

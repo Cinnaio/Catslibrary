@@ -91,7 +91,12 @@ export default function CoverCandidateTools({ novelId, title, author, candidate,
         <SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="default">默认文本模型</SelectItem>{presets.map(item => <SelectItem key={item.id} value={item.id}>{item.name} · {item.model}</SelectItem>)}</SelectContent>
       </Select></FormField>
       <FormField label="想请助手看什么（选填）"><Input maxLength={800} value={question} disabled={blocked} onChange={event => { setQuestion(event.target.value); setReview('') }} /></FormField>
-      <Button variant="outline" size="sm" disabled={blocked} onClick={() => void run(async () => { const result = await aiApi.inspectCoverImages(novelId, [candidate.id, ...(comparison ? [comparison] : [])], question, preset); if (alive.current) setReview(result.review) })}>查看图片并给出建议</Button>
+      <Button variant="outline" size="sm" disabled={blocked} onClick={() => void run(async () => {
+        const key = `inspect:${JSON.stringify([candidate.id, comparison, question, preset])}`
+        const result = await aiApi.inspectCoverImages(novelId, [candidate.id, ...(comparison ? [comparison] : [])], question, preset, receipt(key))
+        delete receipts.current[key]
+        if (alive.current) setReview(result.review)
+      })}>查看图片并给出建议</Button>
       {review && <p className={styles.review}>{review}</p>}
     </>}
     {mode === 'edit' && <>

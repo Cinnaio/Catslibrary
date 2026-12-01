@@ -1,4 +1,5 @@
 import { saveBatchFollowups } from '../services/novel-followup-batch'
+import { getFollowupTrace } from '../services/followup-trace'
 /**
  * /api/scrape —— 爬虫动作分发（由 Novel-KV api/scrape.js 平移为 Hono 路由）。
  * 管理员可查询已安装书源的搜索、榜单和账号能力。
@@ -187,6 +188,10 @@ scrapeRoutes.get('/', async (c) => {
       recentLogs: await store.getJobLogs(jobId, { limit: 30 }),
       failedItems: await store.getJobItems(jobId, { status: 'failed', limit: 12 }),
     })
+  }
+  if (action === 'job-trace' && jobId) {
+    const result = await getFollowupTrace(db, jobId)
+    return result ? c.json(result, 200, { 'Cache-Control': 'no-store' }) : c.json({ error: '任务不存在或已清理' }, 404)
   }
   if (action === 'items' && jobId) {
     return c.json({ items: await store.getJobItems(jobId, { status: c.req.query('status') || '', limit: Number(c.req.query('limit')) || 80 }) })

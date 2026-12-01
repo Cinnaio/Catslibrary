@@ -26,7 +26,8 @@ const metadata = {
 }
 
 export default defineConfig({
-  entry: { index: 'src/index.ts', 'recover-super-admin': 'scripts/recover-super-admin.ts', 'build-info': 'src/services/build-info.ts' },
+  entry: { index: 'src/index.ts', 'recover-super-admin': 'scripts/recover-super-admin.ts', 'build-info': 'src/services/build-info.ts',
+    'media-storage': 'scripts/media-storage.ts' },
   format: ['esm'],
   platform: 'node',
   target: 'node22',

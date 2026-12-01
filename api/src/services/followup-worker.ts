@@ -3,6 +3,7 @@ import { getDb, type Db, type DbClient, type DbConnection } from '../db/pool'
 import { all, first } from '../db/query'
 import { withBusinessActivity } from '../middlewares/backup-maintenance'
 import { runFollowupTick } from './novel-followup'
+import { appendFollowupTrace } from './followup-trace'
 import { executeScrapeJob, makeDeps } from './scraper/runtime'
 
 const SLOT_LOCK = 0x5a4601
@@ -40,7 +41,8 @@ async function acquire(db: DbConnection, namespace: number, key: number | string
 }
 
 type Executor = (db: Db, jobId: string) => Promise<void>
-const execute: Executor = (db, jobId) => executeScrapeJob(jobId, { ...makeDeps(db), recoverSavedItems: true }, db)
+const execute: Executor = (db, jobId) => executeScrapeJob(jobId, { ...makeDeps(db), recoverSavedItems: true,
+  traceDirectory: (id, detail) => appendFollowupTrace(db, id, 'directory', detail) }, db)
 
 /** A PostgreSQL session owns a slot and one job. Killing its process releases both locks. */
 export async function tryFollowupJob(db: Db, jobId: string, run: Executor = execute) {
@@ -61,7 +63,10 @@ export async function tryFollowupJob(db: Db, jobId: string, run: Executor = exec
     let ran = false
     await withBusinessActivity(db, async () => {
       ran = true
-      try { await run(jobDb, jobId) }
+      try {
+        await appendFollowupTrace(jobDb, jobId, 'claimed', { slot })
+        await run(jobDb, jobId)
+      }
       finally { await jobDb.end() }
     })
     return ran

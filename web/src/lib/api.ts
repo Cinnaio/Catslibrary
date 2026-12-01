@@ -2527,8 +2527,8 @@ export const aiApi = {
   saveCoverLettering(novelId: string, id: string, lettering: import('@shared/cover-workspace').CoverLettering, operationId: string) {
     return request<{ candidateId: string }>('POST', `/ai/cover/candidates/${encodeURIComponent(id)}/lettering`, { novelId, lettering, save: true, operationId }, true)
   },
-  inspectCoverImages(novelId: string, candidateIds: string[], question: string, providerPresetId: string) {
-    return request<{ review: string; candidateIds: string[] }>('POST', '/ai/cover/inspect', { novelId, candidateIds, question, providerPresetId }, true, {}, 110_000)
+  inspectCoverImages(novelId: string, candidateIds: string[], question: string, providerPresetId: string, operationId?: string) {
+    return request<{ review: string; candidateIds: string[] }>('POST', '/ai/cover/inspect', { novelId, candidateIds, question, providerPresetId, operationId }, true, {}, 110_000)
   },
   editCoverRegion(novelId: string, id: string, area: import('@shared/cover-workspace').CoverEditArea, instruction: string, operationId: string) {
     return request<{ candidateId: string }>('POST', `/ai/cover/candidates/${encodeURIComponent(id)}/edit`, { novelId, area, instruction, operationId }, true, {}, 145_000)

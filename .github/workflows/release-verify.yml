@@ -130,6 +130,7 @@ jobs:
       - name: Smoke test the extracted release with PostgreSQL
         env:
           RELEASE_SMOKE_DATABASE_URL: postgres://release_smoke:release_smoke@127.0.0.1:5432/release_smoke
+          RELEASE_SMOKE_BUSINESS: '1'
         run: npm run release:smoke -- "$RUNNER_TEMP/zhizhou-release-verified"
 
       - name: Confirm the tested archive is unchanged

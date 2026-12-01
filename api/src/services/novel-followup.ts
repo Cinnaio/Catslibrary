@@ -1,4 +1,5 @@
 import { notifyFollowupReaders } from './notification-followups'
+import { appendFollowupTrace } from './followup-trace'
 import { getPendingChapterCounts } from './novel-update-summary'
 import type { Db } from '../db/pool'
 import { all, first, withTx } from '../db/query'
@@ -170,6 +171,7 @@ export async function enqueueFollowup(db: Db, novelId: string, dueOnly = false) 
     const jobId = newId('upd')
     await q(`INSERT INTO scrape_jobs (id,novel_id,status,update_mode,started_at,updated_at,followup_worker)
       VALUES ($1,$2,'starting',1,$3,$3,true)`, [jobId, novelId, now])
+    await appendFollowupTrace({ query: q }, jobId, 'queued', { trigger: dueOnly ? 'scheduled' : 'manual' })
     await q(
       `INSERT INTO novel_followups (novel_id,last_job_id,result,message,next_check_at)
       VALUES ($1,$2,'running','正在检查目录并抓取新章节…',$3)
@@ -244,6 +246,7 @@ export async function finishFollowup(db: Db, jobId: string) {
       next_check_at=CASE WHEN enabled THEN $8::bigint ELSE 0 END WHERE novel_id=$1`,
       [row.novel_id, result, message, added, now, empty, failures, nextCheck],
     )
+    await appendFollowupTrace({ query: q }, jobId, 'finished', { result, jobStatus: job.status, added })
     await notifyFollowupReaders(q, row.novel_id, jobId, now)
   })
 }

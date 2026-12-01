@@ -378,7 +378,7 @@ export async function executeAgentTool(
   if (name === 'inspect_cover_images') {
     const task = currentTaskId ? await getAiTask(db, currentTaskId) : undefined
     const preset = agentTaskParams(task).providerPresetId
-    return api('/api/ai/cover/inspect', 'POST', { novelId: session.novelId,
+    return api('/api/ai/cover/inspect', 'POST', { novelId: session.novelId, operationId,
       candidateIds: [a.candidateId, ...(a.comparisonId ? [a.comparisonId] : [])], question: a.question, ...(preset ? { providerPresetId: preset } : {}) })
   }
   if (name === 'list_chapter_edits') return chapterEditHistory(db, session, String(a.chapterId), Number(a.offset || 0))

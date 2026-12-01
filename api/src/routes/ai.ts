@@ -70,6 +70,7 @@ import { reviewWritingDraft, getWritingReview, reviewRewriteSelection } from '..
 import { scopedAgentDraft } from '../services/ai/agent-actions'
 import { getAgentSession, trackAgentArtifact } from '../services/ai/agent-store'
 import { editCoverCandidate, inspectCoverImages, letterCoverCandidate, verifiedCoverExcerpt } from '../services/ai/cover-workspace'
+import { listProviderCalls } from '../services/ai/provider-call-journal'
 import { withAnalysisProvider as withCoverReviewProvider } from '../services/ai/novel-analysis-provider'
 import type { CoverExcerpt } from '@shared/cover-workspace'
 import { retrieveWritingHistory, writingMaterialRevision } from '../services/ai/writing-history'
@@ -93,7 +94,7 @@ import {
   MAX_COVER_BYTES,
 } from '../services/covers'
 import { clientIpFromContext } from '../services/ai/audit-context'
-import { idempotencyKeyFromRequest, requestHash, withIdempotency } from '../services/idempotency'
+import { existingIdempotencyResponse, idempotencyKeyFromRequest, requestHash, withIdempotency } from '../services/idempotency'
 import {
   buildRewriteTaskParams,
   parseRewriteSuggestion,
@@ -1129,7 +1130,8 @@ aiRoutes.post('/cover/inspect', requireAdmin(), async (c) => {
   const body = await c.req.json().catch(() => null)
   try {
     return await withCoverReviewProvider(body?.providerPresetId, async () => c.json(await inspectCoverImages(getDb(), c.get('user').id,
-      String(body?.novelId || ''), body?.candidateIds, body?.question, c.req.raw.signal), 200, { 'Cache-Control': 'no-store' }))
+      String(body?.novelId || ''), body?.candidateIds, body?.question, c.req.raw.signal,
+      idempotencyKeyFromRequest(c, body), String(body?.providerPresetId || '')), 200, { 'Cache-Control': 'no-store' }))
   } catch (err) { return aiErrorResponse(c, err) }
 })
 
@@ -1139,10 +1141,17 @@ aiRoutes.post('/cover/candidates/:id/edit', requireAdmin(), async (c) => {
   const operationKey = idempotencyKeyFromRequest(c, body)
   if (!operationKey) return c.json({ error: '缺少封面编辑操作标识' }, 422)
   try {
-    return await withIdempotency(db, { scope: `ai.cover.edit.${userId}.${id}`, operationKey,
-      payload: { novelId, area: body?.area, instruction: body?.instruction } }, async () =>
-      c.json(await editCoverCandidate(db, userId, novelId, id, body?.area, body?.instruction, c.req.raw.signal)))
+    const legacy = await existingIdempotencyResponse(db, `ai.cover.edit.${userId}.${id}`, operationKey,
+      { novelId, area: body?.area, instruction: body?.instruction })
+    return legacy ?? c.json(await editCoverCandidate(db, userId, novelId, id, body?.area, body?.instruction, c.req.raw.signal, operationKey),
+      200, { 'Cache-Control': 'no-store' })
   } catch (err) { return aiErrorResponse(c, err) }
+})
+
+aiRoutes.get('/cover/provider-calls', requireAdmin(), async c => {
+  const novelId = c.req.query('novelId')?.trim()
+  if (!novelId) return c.json({ error: '请选择作品' }, 422)
+  return c.json({ items: await listProviderCalls(getDb(), c.get('user').id, novelId) }, 200, { 'Cache-Control': 'no-store' })
 })
 
 aiRoutes.get('/cover/candidates', requireAdmin(), async (c) => {

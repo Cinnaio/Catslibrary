@@ -64,6 +64,15 @@ function replay(row: IdempotencyRow): Response {
   })
 }
 
+/** Replay an older receipt before a request moves to a dedicated operation journal. */
+export async function existingIdempotencyResponse(db: Db, scope: string, operationKey: string, payload: unknown) {
+  const row = await first<IdempotencyRow>(db,
+    'SELECT * FROM api_idempotency WHERE scope=$1 AND operation_key=$2', [scope.slice(0, 240), operationKey])
+  if (!row) return undefined
+  if (row.request_hash !== requestHash(payload)) return Response.json({ error: '同一操作 ID 携带了不同参数', code: 'idempotency_conflict' }, { status: 409 })
+  return row.status === 'completed' ? replay(row) : Response.json({ error: '旧操作的上游结果待确认', code: 'conflict' }, { status: 409 })
+}
+
 /**
  * 对带操作 ID 的副作用请求做一次性提交与响应重放。
  * - 首个请求持有 pending 记录并执行 handler；

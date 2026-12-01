@@ -159,8 +159,11 @@ struct AdminCoverCandidateTools: View {
     private func inspect() async {
         await run {
             guard let token else { throw CancellationError() }
+            let key = "inspect|\(comparison)|\(question)|\(presetID)"
             let result: AdminCoverVisualReview = try await AdminAPI.coverWorkspacePost("inspect", body: ["novelId": candidate.novelId,
-                "candidateIds": [candidate.id] + (comparison.isEmpty ? [] : [comparison]), "question": question, "providerPresetId": presetID], token: token, timeout: 110)
+                "candidateIds": [candidate.id] + (comparison.isEmpty ? [] : [comparison]), "question": question, "providerPresetId": presetID],
+                token: token, operationID: receipt(key), timeout: 110)
+            operationIDs.removeValue(forKey: key)
             review = result.review
         }
     }

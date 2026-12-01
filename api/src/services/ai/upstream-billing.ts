@@ -32,7 +32,7 @@ export async function resolveUpstreamBilling(
   if (!gatewayRequestId || !requestId || requestId.length > 200) return unknown
   try {
     const url = new URL(endpoint)
-    const prefix = url.pathname.replace(/\/(?:v\d+\/)?(?:chat\/completions|images\/generations)\/?$/, '')
+    const prefix = url.pathname.replace(/\/(?:v\d+\/)?(?:chat\/completions|images\/(?:generations|edits))\/?$/, '')
     if (prefix === url.pathname) return unknown
     const root = url.origin + prefix
     const timeout = AbortSignal.timeout(5000)

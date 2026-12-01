@@ -11,6 +11,7 @@ import { outboundFetch } from './outbound-fetch'
 import { DEFAULT_COVER_PATH, isDefaultCoverSource } from '@shared/covers'
 import { getDefaultCoverImage } from '../default-cover'
 import { getCoverDisplay, prepareCoverDisplays } from './cover-display'
+import { storeMediaBlob } from './media-storage'
 import { isAiTaskActive } from './ai/tasks'
 import type { CoverLettering } from '@shared/cover-workspace'
 
@@ -267,40 +268,49 @@ export interface CoverCandidateMetadata {
 /** 存一张 AI 封面候选，返回候选 id。不触碰当前封面（novel_covers）。 */
 export async function storeCoverCandidate(
   db: Db,
-  opts: { novelId: string; data: Uint8Array; contentType: string; prompt?: string; taskId?: string; metadata?: CoverCandidateMetadata },
+  opts: CoverCandidateInput,
 ): Promise<string> {
-  const id = newId('cc')
-  await withTx(db, async query => {
-    if (opts.taskId) {
-      await query('SELECT id FROM ai_tasks WHERE id=$1 FOR UPDATE', [opts.taskId])
-      if (!await isAiTaskActive({ query }, opts.taskId)) throw new AiError('invalid', '任务租约已失效，未保存封面')
-    }
-    if (opts.metadata?.letteringBaseId) {
-      const base = await first({ query }, 'SELECT id FROM ai_cover_candidates WHERE id=$1 AND novel_id=$2 FOR SHARE', [opts.metadata.letteringBaseId, opts.novelId])
-      if (!base) throw new AiError('conflict', '排版底图已移除，请重新选择候选', 409)
-    }
-    await query(
-      `INSERT INTO ai_cover_candidates (id, novel_id, data, content_type, prompt, task_id, metadata, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [id, opts.novelId, opts.data, opts.contentType || 'image/png', opts.prompt || '', opts.taskId || '', JSON.stringify(opts.metadata || {}), Date.now()],
-    )
-  })
+  const id = await withTx(db, query => insertCoverCandidate({ query }, opts))
   await prepareCoverDisplays(db, opts.novelId, { data: opts.data, contentType: opts.contentType || 'image/png' })
   return id
 }
 
+interface CoverCandidateInput {
+  novelId: string; data: Uint8Array; contentType: string; prompt?: string; taskId?: string; metadata?: CoverCandidateMetadata
+}
+
+/** Writes a candidate inside the caller's transaction, for atomic provider receipts. */
+export async function insertCoverCandidate({ query }: DbClient, opts: CoverCandidateInput): Promise<string> {
+  const id = newId('cc')
+  if (opts.taskId) {
+    await query('SELECT id FROM ai_tasks WHERE id=$1 FOR UPDATE', [opts.taskId])
+    if (!await isAiTaskActive({ query }, opts.taskId)) throw new AiError('invalid', '任务租约已失效，未保存封面')
+  }
+  if (opts.metadata?.letteringBaseId) {
+    const base = await first({ query }, 'SELECT id FROM ai_cover_candidates WHERE id=$1 AND novel_id=$2 FOR SHARE', [opts.metadata.letteringBaseId, opts.novelId])
+    if (!base) throw new AiError('conflict', '排版底图已移除，请重新选择候选', 409)
+  }
+  const mediaHash = process.env.CATSLIBRARY_COVER_MEDIA === 'shared' && opts.data.byteLength ? await storeMediaBlob({ query }, opts.data) : null
+  await query(
+    `INSERT INTO ai_cover_candidates (id,novel_id,data,content_type,prompt,task_id,metadata,created_at,media_sha256)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [id, opts.novelId, mediaHash ? null : opts.data, opts.contentType || 'image/png', opts.prompt || '', opts.taskId || '',
+      JSON.stringify(opts.metadata || {}), Date.now(), mediaHash],
+  )
+  return id
+}
+
+interface CandidateRow { id: string; novel_id: string; data: Buffer; content_type: string; prompt: string; task_id: string; metadata: string; created_at: number }
+const CANDIDATE_WITH_MEDIA = `SELECT c.id,c.novel_id,COALESCE(c.data,m.data) AS data,c.content_type,c.prompt,c.task_id,c.metadata,c.created_at
+  FROM ai_cover_candidates c LEFT JOIN media_blobs m ON m.sha256=c.media_sha256`
+
+export function readCoverCandidate(db: DbClient, novelId: string, candidateId: string, lock = false) {
+  return first<CandidateRow>(db, `${CANDIDATE_WITH_MEDIA} WHERE c.novel_id=$1 AND c.id=$2${lock ? ' FOR UPDATE OF c' : ''}`, [novelId, candidateId])
+}
+
 /** 列出一本小说的全部候选（新的在前），含压缩预览 dataUrl；采纳仍使用原图。 */
 export async function listCoverCandidates(db: Db, novelId: string): Promise<Array<CoverCandidate & { dataUrl: string }>> {
-  const rows = await db.query<{
-    id: string
-    novel_id: string
-    data: Buffer
-    content_type: string
-    prompt: string
-    task_id: string
-    metadata: string
-    created_at: number
-  }>('SELECT id, novel_id, data, content_type, prompt, task_id, metadata, created_at FROM ai_cover_candidates WHERE novel_id = $1 ORDER BY created_at DESC', [
+  const rows = await db.query<CandidateRow>(`${CANDIDATE_WITH_MEDIA} WHERE c.novel_id=$1 ORDER BY c.created_at DESC`, [
     novelId,
   ])
   const items: Array<CoverCandidate & { dataUrl: string }> = []
@@ -481,12 +491,8 @@ export async function replaceCoverForAdmin(db: Db, input: CoverReplacementInput)
     let replacementSource = input.source || ''
 
     if (input.candidateId) {
-      const candidate = await q<{ id: string; novel_id: string; data: unknown; content_type: string; prompt: string; task_id: string; metadata: string }>(
-        'SELECT id, novel_id, data, content_type, prompt, task_id, metadata FROM ai_cover_candidates WHERE id = $1 FOR UPDATE',
-        [input.candidateId],
-      )
-      const row = candidate.rows[0]
-      if (!row || row.novel_id !== novelId) throw new AiError('invalid', '候选封面不存在或不属于当前小说', 404)
+      const row = await readCoverCandidate({ query: q }, novelId, input.candidateId, true)
+      if (!row) throw new AiError('invalid', '候选封面不存在或不属于当前小说', 404)
       data = coverDataToBody(row.data) || undefined
       contentType = row.content_type || 'image/png'
       prompt = row.prompt || ''

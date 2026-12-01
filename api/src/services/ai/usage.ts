@@ -30,7 +30,7 @@ export interface UsageRecord extends UpstreamUsage {
   userAgent?: string
 }
 
-export async function recordUsage(db: Db, rec: UsageRecord): Promise<void> {
+export async function recordUsage(db: DbClient, rec: UsageRecord): Promise<void> {
   await run(
     db,
     `INSERT INTO ai_usage (id, user_id, model, provider, prompt_tokens, completion_tokens, image_count, cost_millicents, novel_id, chapter_id, generation_type, ip_address, user_agent, created_at, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_reported, upstream_request_id, cost_source, cost_currency, task_id, token_usage_reported)

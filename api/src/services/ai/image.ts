@@ -25,12 +25,15 @@ export interface AiImageOptions {
 export interface AiImageResult extends UpstreamUsage {
   promptTokens?: number
   completionTokens?: number
+  tokenUsageReported?: boolean
   data: Uint8Array
   contentType: string
   model: string
   /** 上游 usage.cost / cost（货币单位），缺失或无效时为 0 */
   cost: number
 }
+
+type ImageUsage = Omit<AiImageResult, 'data' | 'contentType'>
 
 const DEFAULT_TIMEOUT_MS = 120_000
 const MAX_ATTEMPTS = 3
@@ -102,7 +105,9 @@ export async function generateImage(opts: AiImageOptions): Promise<AiImageResult
   throw lastError || new AiError('upstream', 'AI 图像请求失败')
 }
 
-export async function editImage(opts: Pick<AiImageOptions, 'prompt' | 'signal'> & { image: Uint8Array; mask: Uint8Array }): Promise<AiImageResult> {
+export async function editImage(opts: Pick<AiImageOptions, 'prompt' | 'signal'> & {
+  image: Uint8Array; mask: Uint8Array; onIncomplete?: (usage: ImageUsage) => void
+}): Promise<AiImageResult> {
   const provider = imageProvider()
   if (!isImageAiConfigured()) throw new AiError('disabled', 'AI 图像服务未配置', 503)
   const endpoint = imageEndpoint(provider.baseUrl).replace(/\/generations$/i, '/edits')
@@ -112,10 +117,11 @@ export async function editImage(opts: Pick<AiImageOptions, 'prompt' | 'signal'> 
   body.set('n', '1')
   body.set('image', new Blob([Uint8Array.from(opts.image).buffer], { type: 'image/png' }), 'cover.png')
   body.set('mask', new Blob([Uint8Array.from(opts.mask).buffer], { type: 'image/png' }), 'mask.png')
-  return once(endpoint, provider.apiKey, body, provider.model, opts)
+  return once(endpoint, provider.apiKey, body, provider.model, opts, opts.onIncomplete)
 }
 
-async function once(endpoint: string, apiKey: string, body: string | FormData, model: string, opts: AiImageOptions): Promise<AiImageResult> {
+async function once(endpoint: string, apiKey: string, body: string | FormData, model: string, opts: AiImageOptions,
+  onIncomplete?: (usage: ImageUsage) => void): Promise<AiImageResult> {
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS)
   const signal = opts.signal ? anySignal([timeout, opts.signal]) : timeout
 
@@ -148,32 +154,26 @@ async function once(endpoint: string, apiKey: string, body: string | FormData, m
   }
 
   const data = (await res.json().catch(() => null)) as ImageGenerationResponse | null
-  const refusal = detectStructuredContentRefusal(data)
-  if (refusal) throw new AiError('invalid', contentRefusalMessage(refusal), 422)
-  const b64 = await extractB64(data)
-  if (!b64) {
-    console.error('[ai-image] 空响应 %o', data || null)
-    throw new AiError('invalid', 'AI 图像服务未返回图片数据')
+  const readUsage = async (): Promise<ImageUsage> => {
+    const usage = upstreamUsage(data)
+    return { model: String(data?.model || model), ...await resolveUpstreamBilling(endpoint, apiKey, res.headers, upstreamCost(data)),
+      ...usage, promptTokens: usage.promptTokens ?? 0, completionTokens: usage.completionTokens ?? 0,
+      tokenUsageReported: usage.promptTokens !== null || usage.completionTokens !== null }
   }
-
-  let buf: Buffer
   try {
-    buf = Buffer.from(b64, 'base64')
-  } catch {
-    throw new AiError('invalid', 'AI 图像服务返回的 base64 数据无效')
-  }
-  if (!buf.byteLength) throw new AiError('invalid', 'AI 图像服务返回空图片')
-
-  const usage = upstreamUsage(data)
-  const cost = upstreamCost(data)
-  return {
-    data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
-    contentType: 'image/png',
-    model: String(data?.model || model),
-    ...await resolveUpstreamBilling(endpoint, apiKey, res.headers, cost),
-    ...usage,
-    promptTokens: usage.promptTokens ?? 0,
-    completionTokens: usage.completionTokens ?? 0,
+    const refusal = detectStructuredContentRefusal(data)
+    if (refusal) throw new AiError('invalid', contentRefusalMessage(refusal), 422)
+    const b64 = await extractB64(data)
+    if (!b64) throw new AiError('invalid', 'AI 图像服务未返回图片数据')
+    const buf = Buffer.from(b64, 'base64')
+    if (!buf.byteLength) throw new AiError('invalid', 'AI 图像服务返回空图片')
+    return { data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), contentType: 'image/png', ...await readUsage() }
+  } catch (error) {
+    if (onIncomplete) {
+      const usage = await readUsage()
+      if (usage.costReported || usage.tokenUsageReported || usage.upstreamRequestId) onIncomplete(usage)
+    }
+    throw error
   }
 }
 

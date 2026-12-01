@@ -11,12 +11,14 @@ import { cleanHtml, cleanText, cleanTitle, extractContent, extractLinkHref, extr
 import type { JobData, ScrapeLink, ScrapeStore } from './store'
 import { simplifyChapterForSource } from '../zh-convert'
 import { randomUUID } from 'node:crypto'
+import { followupChapterKey } from '../followup-trace'
 
 export interface ScrapeDeps {
   store: ScrapeStore
   fetchHtml: (url: string, opts?: FetchHtmlOptions) => Promise<FetchResult>
   log: (job: JobData, message: string, level?: 'log' | 'warn' | 'error') => void
   recoverSavedItems?: boolean
+  traceDirectory?: (jobId: string, detail: object) => Promise<void>
 }
 
 // ---------- 运行参数（可配置化；默认与自托管 Node 场景一致） ----------
@@ -314,6 +316,7 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     // 即使目录全为受保护章节，也保存完整检查结果，不误报目录解析失败。
     if (job.novelId && candidates && !retryLinks) await store.saveCheckResult(job.novelId, candidates.length, candidates)
     if (links.length === 0 && !candidates?.length) {
+      await deps.traceDirectory?.(jobId, { recognized: 0, readable: 0, pending: 0 })
       const message = reader ? '未找到可抓取的章节，请检查书源账号及章节权限' : '未找到任何章节链接，请检查章节列表选择器是否正确'
       log(job, `${message}: selector="${job.selectors?.chapterList}" (${extractMs}ms)`, 'warn')
       await updateStatus('failed', {
@@ -350,20 +353,32 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     }
 
     let newLinks = savedUrls?.size ? links.filter(link => !savedUrls.has(link.href)) : links
-    if (job.novelId) {
-      const existing = await store.getExistingChapterKeys(job.novelId)
+    const existing = job.novelId ? await store.getExistingChapterKeys(job.novelId) : undefined
+    if (existing) {
       newLinks = newLinks.filter((l) => {
         if (existing.urls.has(l.href)) return false
         if (existing.titles.has(l.text.trim())) return false
         return true
       })
       job.skippedCount = links.length - newLinks.length
-      if (job.updateMode && !retryLinks && newLinks.length && (existing.urls.size || existing.titles.size) && await store.hasFileImport?.(job.novelId)) {
-        if (!job.skippedCount) throw new Error('网页目录与已导入文件尚无可靠章节对应关系，请先在「更新与来源」中读取参考目录并确认融合')
-        const lastMatched = links.reduce((last, link, index) => existing.urls.has(link.href) || existing.titles.has(link.text.trim()) ? index : last, -1)
-        if (links.slice(0, lastMatched).some(link => !existing.urls.has(link.href) && !existing.titles.has(link.text.trim()))) {
-          throw new Error('网页目录存在中间未匹配章节，请先核对参考目录和本地章节映射，再检查更新')
-        }
+    }
+    if (deps.traceDirectory) {
+      const pending = new Set(newLinks.map(link => link.href))
+      const omitted = links.length - newLinks.length
+      const existingSample = links.filter(link => !pending.has(link.href)).slice(0, 40).map(link => ({
+        chapterKey: followupChapterKey(link.href), title: link.text.trim().slice(0, 160),
+        reason: savedUrls?.has(link.href) ? 'saved_checkpoint' : 'already_in_library',
+      }))
+      await deps.traceDirectory(jobId, { recognized: candidates?.length ?? originalLinkCount, readable: links.length,
+        duplicateLinks: duplicateCount, protected: protectedChapterCount, pending: newLinks.length, alreadyKnown: omitted,
+        existingSample, sampleTruncated: omitted > existingSample.length })
+    }
+    if (job.novelId && existing && job.updateMode && !retryLinks && newLinks.length && (existing.urls.size || existing.titles.size)
+      && await store.hasFileImport?.(job.novelId)) {
+      if (!job.skippedCount) throw new Error('网页目录与已导入文件尚无可靠章节对应关系，请先在「更新与来源」中读取参考目录并确认融合')
+      const lastMatched = links.reduce((last, link, index) => existing.urls.has(link.href) || existing.titles.has(link.text.trim()) ? index : last, -1)
+      if (links.slice(0, lastMatched).some(link => !existing.urls.has(link.href) && !existing.titles.has(link.text.trim()))) {
+        throw new Error('网页目录存在中间未匹配章节，请先核对参考目录和本地章节映射，再检查更新')
       }
     }
 

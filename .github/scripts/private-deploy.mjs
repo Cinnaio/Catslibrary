@@ -190,7 +190,8 @@ async function buildPhase(env, phase) {
   ].join('\n')
   await run('重新解包并验证归档清单', 'python3', ['-c', verifyCode, directory])
   await run('检查包内原生依赖', join(directory, 'verified/api/dist/runtime/node'), [join(directory, 'verified/api/dist/check-release-runtime.mjs')])
-  await run('隔离 PostgreSQL 发布冒烟', 'npm', ['run', 'release:smoke', '--', join(directory, 'verified')], { env: { ...buildEnv, RELEASE_SMOKE_DATABASE_URL: 'postgres://release_smoke:release_smoke@127.0.0.1:5432/release_smoke' } })
+  await run('隔离 PostgreSQL 发布冒烟', 'npm', ['run', 'release:smoke', '--', join(directory, 'verified')], { env: { ...buildEnv,
+    RELEASE_SMOKE_DATABASE_URL: 'postgres://release_smoke:release_smoke@127.0.0.1:5432/release_smoke', RELEASE_SMOKE_BUSINESS: '1' } })
   assert.equal(await hashFile(join(directory, 'release.tgz')), digest)
   const manifest = await verifyArtifact(directory, { core: plan.coreSha, adapter: plan.adapterSha, digest })
   await writeFile(join(directory, 'verified.json'), JSON.stringify({ digest }), { mode: 0o600 })
