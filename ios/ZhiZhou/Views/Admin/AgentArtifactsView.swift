@@ -458,6 +458,8 @@ private struct AgentDraftReviewContent: View {
     @State private var checking = false
     @State private var error: String?
     @State private var requestVersion = 0
+    @State private var rewritingIndex: Int?
+    @State private var rewriteTaskID: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -465,8 +467,14 @@ private struct AgentDraftReviewContent: View {
             Button { Task { await load(run: true) } } label: {
                 HStack(spacing: 8) { Text(checking ? "正在检查…" : "检查草稿"); if checking { ProgressView() } }
             }
-            .buttonStyle(AgentPanelButtonStyle()).disabled(checking || model.working)
+            .buttonStyle(AgentPanelButtonStyle()).disabled(checking || model.working || rewritingIndex != nil)
             if let error { AgentPanelNotice(error, isError: true) }
+            if let rewriteTaskID {
+                NavigationLink("查看局部改写建议") {
+                    AnyView(AgentArtifactDetail(model: model, artifactID: rewriteTaskID, returnToConversation: returnToConversation))
+                }
+                .buttonStyle(AgentPanelButtonStyle(prominent: true))
+            }
             if let report {
                 let stale = report.stale == true || report.draftRevision != draft.revision
                 if stale { AgentPanelNotice("草稿或来源已变化，请重新检查。") }
@@ -499,6 +507,10 @@ private struct AgentDraftReviewContent: View {
                             }
                         }
                         if !stale && !finding.draftQuote.isEmpty {
+                            if let hash = report.inputHash {
+                                Button(rewritingIndex == index ? "正在提交…" : "为这一段生成改写") { Task { await rewrite(index: index, hash: hash) } }
+                                    .buttonStyle(AgentPanelButtonStyle()).disabled(model.working || checking || rewritingIndex != nil)
+                            }
                             Button("带到对话中修改") {
                                 let prompt = "请读取草稿 \(draft.id)。质量检查指出：\(finding.description)\n对应原文：“\(finding.draftQuote)”\n请核对原文与作者要求。若问题确实存在，请只针对这一点提出改写建议。"
                                 let input = model.localDraft.input
@@ -516,6 +528,21 @@ private struct AgentDraftReviewContent: View {
         }
         .padding(.top, 16)
         .task { await load(run: false) }
+    }
+
+    private func rewrite(index: Int, hash: String) async {
+        guard model.isCurrentAccount, rewritingIndex == nil else { return }
+        rewritingIndex = index
+        error = nil
+        defer { rewritingIndex = nil }
+        do {
+            let taskID = try await model.api.rewriteReviewFinding(draft, sessionID: model.sessionID, inputHash: hash, index: index)
+            guard model.isCurrentAccount, !Task.isCancelled else { return }
+            rewriteTaskID = taskID
+            await model.refresh()
+        } catch {
+            if model.isCurrentAccount, !Task.isCancelled { self.error = AppCopy.friendlyError(error) }
+        }
     }
 
     private func load(run: Bool) async {
@@ -695,6 +722,7 @@ private struct AgentContinuationView: View {
     @State private var selected: Set<String> = []
     @State private var note = ""
     @State private var loading = true
+    @State private var reviewing = false
     @State private var error: String?
     @FocusState private var noteFocused: Bool
 
@@ -705,7 +733,7 @@ private struct AgentContinuationView: View {
             if let error {
                 AgentPanelNotice(error, isError: true)
                 Button("重新读取") { Task { await load() } }
-                    .buttonStyle(AgentPanelButtonStyle()).disabled(loading || model.working)
+                    .buttonStyle(AgentPanelButtonStyle()).disabled(loading || reviewing || model.working)
             }
             if let preview {
                 AgentPanelFact(title: "续写起点", value: preview.chapter.title)
@@ -718,22 +746,38 @@ private struct AgentContinuationView: View {
                     Task { await open(preview) }
                 }
                 .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                .disabled(loading || model.working || note.utf16.count > AIAgentContinuationPreview.noteLimit)
+                .disabled(loading || reviewing || model.working || note.utf16.count > AIAgentContinuationPreview.noteLimit)
             }
         }
-        .navigationBarBackButtonHidden(model.working)
+        .navigationBarBackButtonHidden(model.working || reviewing)
         .task { await load() }
     }
 
     private func options(_ preview: AIAgentContinuationPreview) -> some View {
         VStack(alignment: .leading, spacing: 20) {
+            if preview.reviewAvailable == true && preview.reviewed != true {
+                Button(reviewing ? "正在核对正文…" : "核对本章变化与下一章计划") { Task { await review(preview) } }
+                    .buttonStyle(AgentPanelButtonStyle())
+                if preview.reviewStale == true { AgentPanelNotice("正文或大纲已更新，请重新核对。") }
+            }
+            if preview.reviewed == true && !preview.candidates.contains(where: { $0.checkKind != nil }) {
+                AgentPanelNotice("本次没有可加入的正文变化或计划调整。")
+            }
             if !preview.candidates.isEmpty {
                 AgentPanelSection("要带进新对话的事项（选填）") {
                     ForEach(Array(preview.candidates.enumerated()), id: \.element.id) { index, item in
                         Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: { enabled in
                             if enabled { selected.insert(item.id) } else { selected.remove(item.id) }
                         })) {
-                            AgentPanelFact(title: item.kind.title, value: item.text)
+                            VStack(alignment: .leading, spacing: 4) {
+                                AgentPanelFact(title: item.title, value: item.text)
+                                if let source = item.source {
+                                    Text("本章原文「\(source.quote)」").font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                                }
+                                if item.checkKind == "outline_adjustment" {
+                                    Text("勾选后用作新对话的章节计划。 ").font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                                }
+                            }
                         }
                         .frame(minHeight: 44)
                         .disabled(!selected.contains(item.id) && selected.count >= AIAgentContinuationPreview.selectionLimit)
@@ -751,7 +795,22 @@ private struct AgentContinuationView: View {
                 AgentPanelNotice("补充内容最多 \(AIAgentContinuationPreview.noteLimit) 字。", isError: true)
             }
         }
-        .disabled(model.working)
+        .disabled(model.working || reviewing)
+    }
+
+    private func review(_ preview: AIAgentContinuationPreview) async {
+        guard model.isCurrentAccount, !reviewing, !loading else { return }
+        reviewing = true
+        error = nil
+        defer { reviewing = false }
+        do {
+            let updated = try await model.api.reviewContinuation(model.sessionID, actionID: action.id, revision: preview.revision)
+            guard model.isCurrentAccount, !Task.isCancelled else { return }
+            selected.formIntersection(updated.candidates.map(\.id))
+            self.preview = updated
+        } catch {
+            if model.isCurrentAccount, !Task.isCancelled { self.error = AppCopy.friendlyError(error) }
+        }
     }
 
     private func load() async {

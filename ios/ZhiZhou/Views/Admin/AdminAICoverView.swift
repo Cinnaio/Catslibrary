@@ -76,6 +76,9 @@ struct AdminAICoverView: View {
     @State private var pendingDiscard: AiCoverCandidate?
     @State private var previewCandidate: AiCoverCandidate?
     @State private var promptCandidate: AiCoverCandidate?
+    @State private var editingCandidate: AiCoverCandidate?
+    @State private var coverExcerpt: AdminCoverExcerpt?
+    @State private var showCoverExcerpt = false
     @State private var showPromptEditor = false
     @State private var compareCandidateIDs: [String] = []
     @State private var coverHistory: [AiCoverHistoryItem] = []
@@ -186,7 +189,7 @@ struct AdminAICoverView: View {
     ]
 
     private var promptConfigSignature: String {
-        "\(selectedNovelId)|\(renderTitle ? "1" : "0")|\(platform)|\(stylePreset)|\(composition)|\(variationId)"
+        "\(selectedNovelId)|\(renderTitle ? "1" : "0")|\(platform)|\(stylePreset)|\(composition)|\(variationId)|\(coverExcerpt?.signature ?? "")"
     }
 
     private var promptConfigurationChanged: Bool {
@@ -257,6 +260,7 @@ struct AdminAICoverView: View {
                     prompt = ""
                     promptMode = "auto"
                     promptSourceSignature = ""
+                    coverExcerpt = nil
                     variationId = ""
                     promptMetadata = nil
                     compareCandidateIDs = []
@@ -323,6 +327,14 @@ struct AdminAICoverView: View {
                     promptCandidate = nil
                 }
             )
+        }
+        .sheet(item: $editingCandidate) { candidate in
+            AdminCoverCandidateTools(candidate: candidate, candidates: candidates, title: selectedNovel?.title ?? "", author: selectedNovel?.author ?? "") {
+                Task { await loadCandidates() }
+            }
+        }
+        .sheet(isPresented: $showCoverExcerpt) {
+            AdminCoverExcerptSheet(novelID: selectedNovelId, initial: coverExcerpt) { coverExcerpt = $0 }
         }
         .sheet(isPresented: $showPromptEditor) {
             AdminCoverPromptEditorSheet(
@@ -465,6 +477,9 @@ struct AdminAICoverView: View {
                 .disabled(selectedNovelId.isEmpty || promptTaskInFlight || coverTaskInFlight || usesExactPrompt)
             }
             AccountSettingsNote("控制主体位置、镜头关系和留白方式。")
+            Button(coverExcerpt == nil ? "引用章节原文（选填）" : "调整封面取材原文", systemImage: "quote.opening") { showCoverExcerpt = true }
+                .buttonStyle(AgentPanelButtonStyle()).disabled(selectedNovelId.isEmpty || promptTaskInFlight || coverTaskInFlight)
+            if let coverExcerpt { Text(coverExcerpt.quote).font(.caption).lineLimit(2).foregroundStyle(ReadingSpace.profileMuted) }
             promptControls
             Button { showPhotoPicker = true } label: {
                 HStack(spacing: 8) {
@@ -943,6 +958,8 @@ struct AdminAICoverView: View {
                 ProgressView("处理中…")
                     .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
             } else {
+                Button("封面精修", systemImage: "slider.horizontal.3") { editingCandidate = candidate }
+                    .buttonStyle(AgentPanelButtonStyle()).disabled(!candidateBusy.isEmpty)
                 promptActionLayout {
                     Button {
                         toggleCompare(candidate)
@@ -1097,11 +1114,13 @@ struct AdminAICoverView: View {
         let frozenStylePreset = stylePreset
         let frozenComposition = composition
         let frozenVariationID = forceNewVariation ? UUID().uuidString : variationId
+        let frozenExcerpt = coverExcerpt
         generatingPrompt = true
         activeTask = nil
         taskStatusText = "提示词任务已提交，等待队列…"
         do {
-            let requestPayload: [String: Any] = ["novelId": frozenNovelID, "renderTitle": frozenRenderTitle, "platform": frozenPlatform, "stylePreset": frozenStylePreset, "composition": frozenComposition, "variationId": frozenVariationID]
+            var requestPayload: [String: Any] = ["novelId": frozenNovelID, "renderTitle": frozenRenderTitle, "platform": frozenPlatform, "stylePreset": frozenStylePreset, "composition": frozenComposition, "variationId": frozenVariationID]
+            if let frozenExcerpt { requestPayload["excerpt"] = frozenExcerpt.payload }
             let requestPayloadJSON = (try? JSONSerialization.data(withJSONObject: requestPayload, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }
             let launch = try await AdminAITaskCoordinator.shared.start(
                 key: AdminAITaskCoordinator.OperationKey.coverPrompt,
@@ -1117,7 +1136,8 @@ struct AdminAICoverView: View {
                     stylePreset: frozenStylePreset,
                     composition: frozenComposition,
                     variationId: frozenVariationID,
-                    clientRequestId: clientRequestID
+                    clientRequestId: clientRequestID,
+                    excerpt: frozenExcerpt
                 )
                 return result.taskId
             }
@@ -1362,12 +1382,14 @@ struct AdminAICoverView: View {
         let frozenStylePreset = stylePreset
         let frozenComposition = composition
         let frozenVariationID = variationId
+        let frozenExcerpt = coverExcerpt
         generating = true
         activeTask = nil
         taskStatusText = "任务已提交，等待队列…"
         defer { generating = false }
         do {
-            let requestPayload: [String: Any] = ["novelId": frozenNovelID, "prompt": frozenPrompt, "promptMode": frozenPromptMode, "renderTitle": frozenRenderTitle, "platform": frozenPlatform, "stylePreset": frozenStylePreset, "composition": frozenComposition, "variationId": frozenVariationID]
+            var requestPayload: [String: Any] = ["novelId": frozenNovelID, "prompt": frozenPrompt, "promptMode": frozenPromptMode, "renderTitle": frozenRenderTitle, "platform": frozenPlatform, "stylePreset": frozenStylePreset, "composition": frozenComposition, "variationId": frozenVariationID]
+            if let frozenExcerpt { requestPayload["excerpt"] = frozenExcerpt.payload }
             let requestPayloadJSON = (try? JSONSerialization.data(withJSONObject: requestPayload, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }
             let launch = try await AdminAITaskCoordinator.shared.start(
                 key: AdminAITaskCoordinator.OperationKey.coverImage,
@@ -1385,7 +1407,8 @@ struct AdminAICoverView: View {
                     stylePreset: frozenStylePreset,
                     composition: frozenComposition,
                     variationId: frozenVariationID,
-                    clientRequestID: clientRequestID
+                    clientRequestID: clientRequestID,
+                    excerpt: frozenExcerpt
                 )
                 return result.taskId
             }

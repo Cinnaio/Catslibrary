@@ -46,6 +46,11 @@ export interface AiMessage {
   reasoning_content?: string
 }
 
+export interface AiVisionMessage {
+  role: 'user'
+  content: Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>
+}
+
 export interface AiToolCall {
   id: string
   type: 'function'
@@ -63,6 +68,7 @@ export type AiResponseFormat =
 
 export interface AiChatOptions {
   messages: AiMessage[]
+  visionMessage?: AiVisionMessage
   tools?: AiFunctionTool[]
   /** Explicitly close a tool conversation without relying on a prompt or omitted definitions. */
   toolChoice?: 'auto' | 'none'
@@ -164,7 +170,7 @@ export async function chat(opts: AiChatOptions): Promise<AiChatResult> {
   const model = opts.model || provider.model
   const body = JSON.stringify({
     model,
-    messages: opts.messages,
+    messages: opts.visionMessage ? [...opts.messages, opts.visionMessage] : opts.messages,
     temperature: opts.temperature ?? 0.3,
     max_tokens: opts.maxTokens ?? 800,
     stream: false,

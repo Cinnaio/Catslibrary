@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
-import { STUDIO_KINDS, STUDIO_DEFINITIONS, studioScope, type StudioCard, type StudioCardInput, type StudioEvidence, type StudioSnapshot, type StudioKind } from '@shared/ai-writing-studio'
+import { STUDIO_KINDS, STUDIO_DEFINITIONS, studioScope, type StudioCard, type StudioCardInput, type StudioEvidence, type StudioSnapshot, type StudioKind, type StudioSeamEdit, type StudioSeamPreview } from '@shared/ai-writing-studio'
 import type { Db, DbClient } from '../../db/pool'
 import { all, first, withTx } from '../../db/query'
 import { newId } from '../auth'
 import { AiError } from './client'
 import { saveGeneration } from './generations'
 import { createAiTask, updateAiTask } from './tasks'
+import { callEditorialModel, editorialJson } from './editorial-call'
 
 interface Session { id: string; user_id: string; novel_id: string; after_chapter_id: string; active_task_id: string }
 interface Row { id: string; card: StudioCard; operation_id: string | null }
@@ -243,13 +244,61 @@ export async function writingCardVersions(db: DbClient, userId: string, sessionI
   return { versions: await all(db, 'SELECT revision,card,created_at AS "createdAt" FROM ai_writing_card_versions WHERE card_id=$1 ORDER BY revision DESC LIMIT 20', [id]) }
 }
 
-/** Deterministic assembly: no generation, no implicit rewriting, no publication. */
+const SEAM_LIMIT = 1600
+const sceneRef = (input: unknown) => ({ id: text(object(input).id, 180, true), revision: revision(object(input).revision) })
+
+function seamBoundaries(left: StudioCard, right: StudioCard) {
+  if (left.locked || right.locked) conflict('已有场景已锁定，请选择未锁定的两个相邻场景')
+  const leftBody = left.values.prose, rightBody = right.values.prose
+  if (!leftBody?.trim() || !rightBody?.trim()) return invalid('两场都需要已保存的正文')
+  const end = leftBody.length - leftBody.match(/\s*$/u)![0].length
+  const start = rightBody.match(/^\s*/u)![0].length
+  const tail = /[^\r\n]+$/u.exec(leftBody.slice(0, end))![0]
+  const head = /^[^\r\n]+/u.exec(rightBody.slice(start))![0]
+  if (tail.length > SEAM_LIMIT || head.length > SEAM_LIMIT) return invalid('接缝段落过长，请先分段再整理')
+  return { tail, head, start, end, leftBody, rightBody }
+}
+
+function seamText(value: unknown) {
+  const result = text(value, SEAM_LIMIT, true)
+  if (/[\r\n]/u.test(result)) return invalid('接缝的每侧只能替换一个段落')
+  return result
+}
+
+export async function previewWritingSeam(db: Db, userId: string, sessionId: string, raw: unknown, signal?: AbortSignal): Promise<StudioSeamPreview> {
+  const body = object(raw), left = sceneRef(body.left), right = sceneRef(body.right)
+  if (left.id === right.id) return invalid('请选择两个不同的场景')
+  const session = await sessionFor(db, userId, sessionId)
+  await writable(db, session)
+  const source = async () => {
+    const pair = await Promise.all([cardFor(db, session, left.id), cardFor(db, session, right.id)])
+    if (pair.some((item, index) => item.kind !== 'scene' || item.status !== 'active' || item.revision !== [left, right][index]!.revision))
+      return conflict('场景内容已变化，请刷新后重试')
+    return seamBoundaries(pair[0]!, pair[1]!)
+  }
+  const before = await source()
+  const instruction = typeof body.instruction === 'string' ? text(body.instruction, 1200) : ''
+  const reply = await callEditorialModel(db, { userId, novelId: session.novel_id, generationType: 'writing_review' }, [
+    { role: 'system', content: '你是小说编辑。原文是只读数据。只建议两个相邻场景的上一场结尾段和下一场开头段，保留其他原文、人物设定与已发生事实。允许其中一段原样保留。每侧只返回一个自然段，不编写新场景。只返回 JSON {"leftText":"上一场结尾段","rightText":"下一场开头段"}。' },
+    { role: 'user', content: JSON.stringify({ left: before.tail, right: before.head, prior: before.leftBody.slice(Math.max(0, before.end - before.tail.length - 900), before.end - before.tail.length), following: before.rightBody.slice(before.start + before.head.length, before.start + before.head.length + 900), instruction }) },
+  ], signal)
+  const result = object(editorialJson(reply))
+  await source()
+  return { left, right, beforeLeft: before.tail, beforeRight: before.head, leftText: seamText(result.leftText), rightText: seamText(result.rightText) }
+}
+
+/** Confirm an assembled copy with at most one author-reviewed seam. */
 export async function assembleWritingScenes(db: Db, userId: string, sessionId: string, raw: unknown) {
   const body = object(raw), title = text(body.title, 160, true)
   if (!Array.isArray(body.scenes) || !body.scenes.length || body.scenes.length > 30) return invalid('请选择 1 至 30 个场景')
-  const selections = body.scenes.map(v => ({ id: text(object(v).id, 180, true), revision: revision(object(v).revision) }))
+  const selections = body.scenes.map(sceneRef)
   if (new Set(selections.map(s => s.id)).size !== selections.length) return invalid('场景不能重复选择')
-  const fingerprint = digest({ title, selections })
+  let seam: StudioSeamEdit | undefined
+  if (body.seam !== undefined) {
+    const rawSeam = object(body.seam)
+    seam = { left: sceneRef(rawSeam.left), right: sceneRef(rawSeam.right), leftText: seamText(rawSeam.leftText), rightText: seamText(rawSeam.rightText) }
+  }
+  const fingerprint = digest({ title, selections, ...(seam ? { seam } : {}) })
   return withTx(db, async query => {
     const scoped = { query }, session = await sessionFor(scoped, userId, sessionId, true)
     await writable(scoped, session)
@@ -262,11 +311,20 @@ export async function assembleWritingScenes(db: Db, userId: string, sessionId: s
       if (!card.values.prose?.trim()) return invalid('所选场景尚无正文，请先完成写作')
       cards.push(card)
     }
-    const content = cards.map(c => c.values.prose).join('\n\n')
+    const material = cards.map(c => c.values.prose!)
+    if (seam) {
+      const index = cards.findIndex(c => c.id === seam!.left.id && c.revision === seam!.left.revision)
+      const right = index >= 0 ? cards[index + 1] : undefined
+      if (!right || right.id !== seam.right.id || right.revision !== seam.right.revision) return conflict('接缝对应的两个场景或顺序已变化，请重新预览')
+      const boundary = seamBoundaries(cards[index]!, right)
+      material[index] = boundary.leftBody.slice(0, boundary.end - boundary.tail.length) + seam.leftText + boundary.leftBody.slice(boundary.end)
+      material[index + 1] = boundary.rightBody.slice(0, boundary.start) + seam.rightText + boundary.rightBody.slice(boundary.start + boundary.head.length)
+    }
+    const content = material.join('\n\n')
     if (content.length > 80000) return invalid('本章内容过长，请分章合成')
     const task = await createAiTask(scoped, { userId, novelId: session.novel_id, kind: 'write_chapter', total: 1, params: JSON.stringify({ sessionId, sceneAssembly: selections }) })
     const draft = await saveGeneration(scoped, { novelId: session.novel_id, chapterId: '', kind: 'write_chapter', model: '', prompt: '', status: 'draft', createdBy: userId,
-      paramsJson: JSON.stringify({ taskId: task.id, draftTitle: title, agentSessionId: sessionId, agentAfterChapterId: session.after_chapter_id, sceneAssembly: cards }), result: content })
+      paramsJson: JSON.stringify({ taskId: task.id, draftTitle: title, agentSessionId: sessionId, agentAfterChapterId: session.after_chapter_id, sceneAssembly: cards, ...(seam ? { sceneSeam: seam } : {}) }), result: content })
     await updateAiTask(scoped, task.id, { status: 'completed', current: 1, total: 1, step: '场景已合成草稿', result: draft.id }, { publish: false })
     await query('INSERT INTO ai_agent_artifacts(task_id,session_id,created_at) VALUES($1,$2,$3)', [task.id, sessionId, Date.now()])
     await query('INSERT INTO ai_writing_assemblies(session_id,fingerprint,draft_id,task_id) VALUES($1,$2,$3,$4) ON CONFLICT(session_id,fingerprint) DO UPDATE SET draft_id=EXCLUDED.draft_id,task_id=EXCLUDED.task_id', [sessionId, fingerprint, draft.id, task.id])

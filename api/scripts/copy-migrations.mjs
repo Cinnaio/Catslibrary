@@ -16,3 +16,10 @@ const assets = resolve(root, 'dist/assets')
 await mkdir(assets, { recursive: true })
 await cp(resolve(root, '../web/public/images/default-cover-flower.webp'), resolve(assets, 'default-cover-flower.webp'))
 console.log('[build] copied default cover artwork')
+
+const fonts = resolve(assets, 'cover-fonts')
+await mkdir(fonts, { recursive: true })
+for (const name of ['NotoSerifSC-Regular.otf', 'NotoSerifSC-Bold.otf']) {
+  await cp(resolve(root, '../web/fonts/source', name), resolve(fonts, name))
+}
+await cp(resolve(root, '../web/fonts/OFL.txt'), resolve(fonts, 'OFL.txt'))

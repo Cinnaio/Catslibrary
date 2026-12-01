@@ -2,8 +2,9 @@ import { AGENT_CHAPTER_PLAN_LIMITS, type AgentChapterPlan, type AgentChapterPlan
 import type { Db, DbClient } from '../../db/pool'
 import { first, withTx } from '../../db/query'
 import { AiError } from './client'
+import { generationContentRevision } from './generations'
 
-interface PlanRow { chapter_plan: AgentChapterPlan | null; chapter_plan_operation_id: string; active_task_id: string }
+interface PlanRow { chapter_plan: AgentChapterPlan | null; chapter_plan_operation_id: string; active_task_id: string; novel_id: string }
 
 export function parseChapterPlan(value: unknown): AgentChapterPlanInput {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AiError('invalid', '章节计划格式无效', 422)
@@ -20,9 +21,18 @@ export function parseChapterPlan(value: unknown): AgentChapterPlanInput {
 }
 
 export async function readChapterPlan(db: DbClient, userId: string, sessionId: string) {
-  const row = await first<PlanRow>(db, 'SELECT chapter_plan FROM ai_agent_sessions WHERE id=$1 AND user_id=$2', [sessionId, userId])
+  const row = await first<PlanRow>(db, 'SELECT chapter_plan,novel_id FROM ai_agent_sessions WHERE id=$1 AND user_id=$2', [sessionId, userId])
   if (!row) throw new AiError('invalid', '创作对话不存在', 404)
+  if (row.chapter_plan && !(await handoffPlanCurrent(db, userId, row.novel_id, row.chapter_plan))) return { ...row.chapter_plan, handoffStale: true }
   return row.chapter_plan
+}
+
+export async function handoffPlanCurrent(db: DbClient, userId: string, novelId: string, plan: AgentChapterPlan, lock = false) {
+  if (!plan.handoffSource) return true
+  const chapter = await first<{ content: string }>(db, `SELECT content FROM chapters WHERE id=$1 AND novel_id=$2${lock ? ' FOR SHARE' : ''}`,
+    [plan.handoffSource.chapterId, novelId])
+  const outline = await first<{ revision: number }>(db, `SELECT revision FROM ai_agent_outlines WHERE user_id=$1 AND novel_id=$2${lock ? ' FOR SHARE' : ''}`, [userId, novelId])
+  return !!chapter && generationContentRevision(chapter.content) === plan.handoffSource.revision && outline?.revision === plan.sourceOutline?.revision
 }
 
 export function snapshotChapterPlan(plan: AgentChapterPlan | null, revision: unknown) {
@@ -34,7 +44,7 @@ export function snapshotChapterPlan(plan: AgentChapterPlan | null, revision: unk
 
 export async function saveChapterPlan(db: Db, userId: string, sessionId: string, value: unknown, expectedRevision: unknown,
   proposal?: { taskId: string; operationId: string },
-  attach?: (db: DbClient) => Promise<Pick<AgentChapterPlan, 'sourceOutline' | 'storyThreads'>>) {
+  attach?: (db: DbClient) => Promise<Pick<AgentChapterPlan, 'sourceOutline' | 'storyThreads' | 'handoffSource'>>) {
   const content = parseChapterPlan(value)
   if (typeof expectedRevision !== 'number' || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0)
     throw new AiError('invalid', '请提供章节计划的当前版本', 422)

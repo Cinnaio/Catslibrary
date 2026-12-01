@@ -104,6 +104,8 @@ export const AGENT_TOOLS: AiFunctionTool[] = [
   }),
   tool('read_draft', '读取指定草稿的正文和 revision。已发布稿是发布时的快照，publishedChapter 指向正式章节；用 read_chapter（scope=edit）核对当前正文。', { draftId: id }),
   tool('list_covers', '列出本书封面候选的描述词与 ID。只提供文本材料，不代表你看到了图像。'),
+  tool('inspect_cover_images', '只有作者明确提出看图或比较封面时使用。把本书一张或两张候选的实际图片送视觉模型检查，结果是视觉意见。',
+    { candidateId: id, comparisonId: id, question: { type: 'string', maxLength: 800 } }, ['candidateId']),
   tool('read_task', '读取本对话生成任务的真实进度和产出。改写任务的 version 是应用建议后拼接的整章，按 nextOffset 继续读取；rewrite 和 chapterEdit 描述改动段，章改前后对照省略时可从 chapterEdit.startUTF16 读取建议正文。任务未完成时不反复轮询。', {
     taskId: id, offset: { type: 'integer', minimum: 0, maximum: 1000000 },
   }, ['taskId']),
@@ -238,6 +240,7 @@ export const AGENT_TOOL_LABELS: Record<string, string> = {
   find_draft_version: '定位草稿版本',
   read_draft: '读取草稿',
   list_covers: '查看封面候选',
+  inspect_cover_images: '查看封面实际图片',
   read_task: '读取任务结果',
   read_conversation: '查阅早前对话',
   read_conversation_sources: '核对作者原话',
@@ -256,7 +259,7 @@ export const AGENT_TOOL_LABELS: Record<string, string> = {
   propose_memory: '提出创作记忆',
   prepare_action: '准备采纳预览',
 }
-export const AGENT_GENERATION_TOOLS = new Set(['generate_draft', 'rewrite_chapter', 'refine_chapter_edit', 'rewrite_draft', 'refine_rewrite', 'generate_cover', 'analyze_novel'])
+export const AGENT_GENERATION_TOOLS = new Set(['generate_draft', 'rewrite_chapter', 'refine_chapter_edit', 'rewrite_draft', 'refine_rewrite', 'generate_cover', 'inspect_cover_images', 'analyze_novel'])
 
 export async function executeAgentTool(
   db: Db,
@@ -372,6 +375,12 @@ export async function executeAgentTool(
         session.novelId,
       ]),
     }
+  if (name === 'inspect_cover_images') {
+    const task = currentTaskId ? await getAiTask(db, currentTaskId) : undefined
+    const preset = agentTaskParams(task).providerPresetId
+    return api('/api/ai/cover/inspect', 'POST', { novelId: session.novelId,
+      candidateIds: [a.candidateId, ...(a.comparisonId ? [a.comparisonId] : [])], question: a.question, ...(preset ? { providerPresetId: preset } : {}) })
+  }
   if (name === 'list_chapter_edits') return chapterEditHistory(db, session, String(a.chapterId), Number(a.offset || 0))
   if (name === 'read_task') {
     const artifact = await readAgentArtifact(db, session, String(a.taskId))

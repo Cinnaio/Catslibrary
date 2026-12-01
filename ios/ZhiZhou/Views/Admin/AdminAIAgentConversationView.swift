@@ -242,6 +242,9 @@ private struct AgentMessagesView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }.disabled(model.loadingEarlier)
             }
+            if model.session.continuationNotesStale == true {
+                AgentPanelNotice("起点正文已更新，旧的正文交接事项暂不带入写作。")
+            }
             if let notes = model.session.continuationNotes, !notes.isEmpty {
                 DisclosureGroup("承接的创作事项") {
                     VStack(alignment: .leading, spacing: 12) {

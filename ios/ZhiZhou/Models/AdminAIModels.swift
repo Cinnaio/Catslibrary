@@ -269,6 +269,7 @@ struct AiAuditTrendResponse: Codable {
 // MARK: 封面候选（GET /api/ai/cover/candidates 等）
 
 struct AiCoverMetadata: Codable, Hashable {
+    var lettering: AdminCoverLettering? = nil
     let genre: String?
     let genres: [String]?
     let stylePreset: String?
@@ -281,6 +282,22 @@ struct AiCoverMetadata: Codable, Hashable {
     let visualConcept: String?
     let visualAnchor: String?
     let storySetting: String?
+}
+
+struct AdminCoverLettering: Codable, Hashable {
+    var title: String
+    var author: String
+    var layout = "bottom"
+    var style = "bold"
+    var ink = "light"
+    var size = 100
+}
+
+struct AdminCoverExcerpt: Codable, Equatable {
+    let chapterId: String
+    let quote: String
+    var payload: [String: String] { ["chapterId": chapterId, "quote": quote] }
+    var signature: String { "\(chapterId)|\(quote)" }
 }
 
 struct AiCoverCandidate: Codable, Identifiable, Hashable {

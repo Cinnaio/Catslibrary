@@ -65,6 +65,8 @@ export interface AgentChapterPlan extends AgentChapterPlanInput {
   updatedAt: number
   sourceBranch?: { id: string; name: string }
   sourceOutline?: { chapterId: string; revision: number }
+  handoffSource?: { chapterId: string; revision: string }
+  handoffStale?: boolean
   storyThreads?: AgentStoryThreadPlan[]
 }
 
@@ -146,11 +148,21 @@ export interface AgentStoryThreadState {
 export interface AgentOutline { revision: number; chapters: AgentOutlineChapter[] }
 
 export type AgentContinuationNoteKind = 'question' | 'next_step' | 'author_message' | 'note'
-export interface AgentContinuationNote { kind: AgentContinuationNoteKind; text: string }
+export type AgentContinuationCheckKind = 'chapter_change' | 'outline_adjustment'
+export interface AgentContinuationNote {
+  kind: AgentContinuationNoteKind
+  text: string
+  source?: { chapterId: string; revision: string; quote: string }
+  checkKind?: AgentContinuationCheckKind
+}
 export interface AgentContinuationPreview {
   chapter: { id: string; title: string }
   candidates: Array<AgentContinuationNote & { id: string }>
   revision: string
+  reviewAvailable?: boolean
+  reviewed?: boolean
+  reviewStale?: boolean
+  reviewSourceRevision?: string
   existingSession?: AgentSession
 }
 export interface AgentContinuationInput { expectedRevision: string; selectedIds: string[]; note: string }
@@ -159,6 +171,7 @@ export const AGENT_CONTINUATION_NOTE_LIMIT = 1200
 export const AGENT_CONTINUATION_LABELS: Record<AgentContinuationNoteKind, string> = {
   question: '摘要里的待讨论问题', next_step: '摘要里的后续安排', author_message: '作者原话', note: '补充给下一章',
 }
+export const AGENT_CONTINUATION_CHECK_LABELS = { chapter_change: '本章已发生的变化', outline_adjustment: '下一章计划调整' } as const
 
 export interface AgentSession {
   id: string
@@ -172,6 +185,7 @@ export interface AgentSession {
   writingReferenceIds?: string[]
   bookSettingsRevision?: number
   continuationNotes?: AgentContinuationNote[]
+  continuationNotesStale?: boolean
   activeTaskId: string
   createdAt: number
   updatedAt: number

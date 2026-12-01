@@ -6,6 +6,7 @@ import { readAgentChapter } from './agent-retrieval'
 import { WRITING_REFERENCE_GUIDANCE } from './agent-writing-references'
 import { agentTaskParams } from './agent-recovery'
 import { activeAgentMemories } from './agent-memory'
+import { currentContinuationNotes } from './agent-continuation'
 import { getAgentSession } from './agent-store'
 import { AiError } from './client'
 import { generationContentRevision, getGeneration } from './generations'
@@ -187,7 +188,7 @@ export async function resolveAgentWritingContext(
   return {
     ...(authorTask && agentTaskParams(authorTask).writingStudio ? { writingStudio: agentTaskParams(authorTask).writingStudio } : previous?.writingStudio ? { writingStudio: previous.writingStudio } : {}),
     ...(chapterPlan ? { chapterPlan } : {}),
-    ...(!scope.rewrite && session.continuationNotes?.length ? { continuationNotes: session.continuationNotes } : {}),
+    ...(!scope.rewrite && session.continuationNotes?.length ? { continuationNotes: await currentContinuationNotes(db, session) } : {}),
     sessionId: session.id, afterChapterId: session.afterChapterId, sources: passages, authorMessages, agreements, writingReferences,
     brief: session.brief, ...(priorDraft ? { priorDraft } : {}), ...(length ? { length } : {}),
   }

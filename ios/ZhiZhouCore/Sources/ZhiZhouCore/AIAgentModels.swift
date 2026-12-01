@@ -29,6 +29,7 @@ public struct AIAgentSession: Codable, Identifiable, Equatable, Sendable {
     public let contentPreferences: AIAgentPreferences
     public let bookSettingsRevision: Int?
     public let continuationNotes: [AIAgentContinuationNote]?
+    public var continuationNotesStale: Bool? = nil
     public let activeTaskId: String
     public let createdAt: Int64
     public let updatedAt: Int64
@@ -61,9 +62,20 @@ public struct AIAgentContinuationPreview: Decodable, Sendable {
     }
 
     public struct Candidate: Decodable, Identifiable, Sendable {
+        public struct Source: Decodable, Sendable { public let quote: String }
         public let id: String
         public let kind: AIAgentContinuationNoteKind
         public let text: String
+        public let checkKind: String?
+        public let source: Source?
+
+        public var title: String {
+            switch checkKind {
+            case "chapter_change": "本章已发生的变化"
+            case "outline_adjustment": "下一章计划调整"
+            default: kind.title
+            }
+        }
     }
 
     public static let selectionLimit = 6
@@ -72,6 +84,9 @@ public struct AIAgentContinuationPreview: Decodable, Sendable {
     public let candidates: [Candidate]
     public let revision: String
     public let existingSession: AIAgentSession?
+    public let reviewAvailable: Bool?
+    public let reviewed: Bool?
+    public let reviewStale: Bool?
 }
 
 public struct AIAgentTask: Codable, Identifiable, Equatable, Sendable {

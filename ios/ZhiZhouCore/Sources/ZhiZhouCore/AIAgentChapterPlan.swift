@@ -22,8 +22,9 @@ public struct AIAgentChapterPlan: Decodable, Sendable {
     public let sourceBranch: SourceBranch?
     public let sourceOutline: AIAgentOutlineSource?
     public let storyThreads: [AIAgentStoryThreadPlan]?
+    public let handoffStale: Bool?
 
-    private enum CodingKeys: String, CodingKey { case revision, sourceBranch, sourceOutline, storyThreads }
+    private enum CodingKeys: String, CodingKey { case revision, sourceBranch, sourceOutline, storyThreads, handoffStale }
 
     public init(from decoder: Decoder) throws {
         input = try AIAgentChapterPlanInput(from: decoder)
@@ -32,6 +33,7 @@ public struct AIAgentChapterPlan: Decodable, Sendable {
         sourceBranch = try values.decodeIfPresent(SourceBranch.self, forKey: .sourceBranch)
         sourceOutline = try values.decodeIfPresent(AIAgentOutlineSource.self, forKey: .sourceOutline)
         storyThreads = try values.decodeIfPresent([AIAgentStoryThreadPlan].self, forKey: .storyThreads)
+        handoffStale = try values.decodeIfPresent(Bool.self, forKey: .handoffStale)
     }
 }
 

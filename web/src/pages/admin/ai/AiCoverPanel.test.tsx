@@ -1,11 +1,14 @@
 vi.mock('@/lib/ai-task-stream', () => ({ watchAiTask: () => () => {} }))
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   listNovels: vi.fn(),
   settings: vi.fn(),
   tasks: vi.fn(),
+  coverCandidates: vi.fn(),
+  previewCoverLettering: vi.fn(),
+  saveCoverLettering: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -14,7 +17,9 @@ vi.mock('@/lib/api', () => ({
   aiApi: {
     settings: api.settings,
     tasks: api.tasks,
-    coverCandidates: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    coverCandidates: api.coverCandidates,
+    previewCoverLettering: api.previewCoverLettering,
+    saveCoverLettering: api.saveCoverLettering,
   },
   newOperationId: (prefix: string) => `${prefix}-test`,
 }))
@@ -65,6 +70,7 @@ describe('AiCoverPanel', () => {
     })
     api.settings.mockResolvedValue({ imageProvider: { configured: true }, settings: {} })
     api.tasks.mockResolvedValue({ items: [] })
+    api.coverCandidates.mockResolvedValue({ items: [], total: 0 })
   })
 
   it('最近更新列表使用当前封面端点，而不是原始入库封面 URL', async () => {
@@ -87,5 +93,25 @@ describe('AiCoverPanel', () => {
       const target = screen.getAllByLabelText('目标小说').some((element) => (element as HTMLSelectElement).value === 'novel_1')
       expect(target).toBe(true)
     })
+  })
+
+  it('预览书架小图后才能保存排版候选，修改文字会使旧预览失效', async () => {
+    const dataUrl = 'data:image/webp;base64,AA=='
+    api.coverCandidates.mockResolvedValue({ items: [{ id: 'base', novelId: 'novel_1', dataUrl, metadata: {}, createdAt: 1 }], total: 1 })
+    api.previewCoverLettering.mockResolvedValue({ dataUrl, thumbnailUrl: dataUrl })
+    api.saveCoverLettering.mockResolvedValue({ candidateId: 'lettered' })
+    render(<AiCoverPanel initialNovelId="novel_1" />)
+    fireEvent.click(await screen.findByRole('button', { name: /^排版$/ }))
+    const save = screen.getByRole('button', { name: '保存排版候选' })
+    const preview = screen.getByRole('button', { name: '预览排版' })
+    expect(save).toBeDisabled()
+    fireEvent.click(preview)
+    expect(await screen.findByRole('img', { name: '书架小尺寸的封面' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('封面书名'), { target: { value: '重排的书名' } })
+    expect(save).toBeDisabled()
+    fireEvent.click(preview)
+    await waitFor(() => expect(save).toBeEnabled())
+    fireEvent.click(save)
+    await waitFor(() => expect(api.saveCoverLettering).toHaveBeenCalledWith('novel_1', 'base', expect.objectContaining({ title: '重排的书名' }), 'cover-candidate-test'))
   })
 })

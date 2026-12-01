@@ -17,6 +17,7 @@ import { withAiStreamObserver } from './stream-context'
 import { publishAiTask } from './task-events'
 import { createAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask, getAiTask } from './tasks'
 import { storeCoverCandidate, MAX_COVER_BYTES } from '../covers'
+import type { CoverExcerpt } from '@shared/cover-workspace'
 import {
   GENRE_PRIORITY,
   GENRE_STYLES,
@@ -78,6 +79,7 @@ const HARD_MAX_COVER_PROMPT_CHARS = 10_000
 
 /** buildImagePrompt 的封面选项：文字层、平台风格、主视觉和构图均由调用方透传。 */
 export interface CoverPromptOptions {
+  excerpt?: CoverExcerpt
   /** auto 由选择器组装完整描述词；exact 原样使用调用方 prompt。 */
   promptMode?: CoverPromptMode
   /** 渲染书名+作者名文字层：默认 true（story-cover 核心——书名与作者名是封面必需信息），显式 false 才关闭 */
@@ -356,6 +358,9 @@ export interface BuildPromptResult {
  */
 /** 当前版本的封面提示词编译器：资料 brief → visual concept → 四层 renderer。 */
 export async function buildImagePrompt(meta: NovelMeta, opts: CoverPromptOptions): Promise<BuildPromptResult> {
+  if (opts.excerpt) {
+    meta = { ...meta, description: `作者选定的封面取材原文：${opts.excerpt.quote}\n作品简介：${meta.description}` }
+  }
   const pipelineVersion = opts.promptPipelineVersion === undefined ? COVER_PROMPT_PIPELINE_VERSION : Number(opts.promptPipelineVersion)
   if (!Number.isInteger(pipelineVersion) || (pipelineVersion !== 2 && pipelineVersion !== COVER_PROMPT_PIPELINE_VERSION)) {
     throw new AiError('invalid', `不支持的 AI 提示词流水线版本：${String(opts.promptPipelineVersion)}`, 422)
@@ -962,6 +967,7 @@ export async function generateNovelCover(
     variationId?: string
     promptMode?: CoverPromptMode
     prompt?: string
+    excerpt?: CoverExcerpt
     /** 仅当 exact prompt 来自本服务自动方向预览时保留可供比较的展示摘要。 */
     promptMetadata?: unknown
     /** 新任务使用资料 brief 流水线；旧任务由重试编排器显式传 2。 */
@@ -999,6 +1005,7 @@ export async function generateNovelCover(
           variationId,
           prompt: customPrompt,
           promptMode,
+          ...(opts.excerpt ? { excerpt: opts.excerpt } : {}),
           coverPromptMaxChars: settings.coverPromptMaxChars,
           promptPipelineVersion: opts.promptPipelineVersion || COVER_PROMPT_PIPELINE_VERSION,
         }),
@@ -1029,6 +1036,7 @@ export async function generateNovelCover(
           maxPromptChars: settings.coverPromptMaxChars,
           imageSize: settings.coverImageSize || settings.imageSize,
           promptPipelineVersion: opts.promptPipelineVersion,
+          excerpt: opts.excerpt,
         }))
     const { prompt, metadata, textUsage } = built
     if (!(await isAiTaskActive(db, taskId))) throw new AiError('invalid', '任务已停止')

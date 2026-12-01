@@ -22,6 +22,9 @@ import { Switch } from '@/components/ui/switch'
 import SearchSelect from "@/components/shared/SearchSelect"
 import CoverHistory from './CoverHistory'
 import CoverStyleGallery from './CoverStyleGallery'
+import CoverCandidateTools from './CoverCandidateTools'
+import CoverExcerptPicker from './CoverExcerptPicker'
+import type { CoverExcerpt } from '@shared/cover-workspace'
 import { taskStatusLabel } from './labels'
 import { BookOpen, CircleAlert, Loader2, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react'
 
@@ -96,7 +99,7 @@ function coverPromptCharCount(value: string): number {
 /** 平台版式选项：只影响平台调性、尺寸和文字安全区，不决定主视觉画风。 */
 const PLATFORM_OPTIONS = [
   { value: 'default', label: '通用（竖版 2:3）' },
-  { value: 'legacySource', label: '扩展书源小说' },
+  { value: 'fanqie', label: '番茄小说' },
   { value: 'qidian', label: '起点' },
   { value: 'jinjiang', label: '晋江' },
   { value: 'zhihu', label: '知乎盐言' },
@@ -254,6 +257,7 @@ export default function AiCoverPanel({
   const [novelsLoading, setNovelsLoading] = useState(true)
   const [novelsLoadError, setNovelsLoadError] = useState('')
   const [focusedCandidateId, setFocusedCandidateId] = useState('')
+  const [excerpt, setExcerpt] = useState<CoverExcerpt>()
   const [novelId, setNovelId] = useState(initialNovelId || '')
   const [busy, setBusy] = useState(false)
   /** 当前封面生成任务；null 表示未启动过 */
@@ -308,7 +312,8 @@ export default function AiCoverPanel({
     novelIdRef.current = novelId
   }, [novelId])
   const taskActive = !!task && (task.status === 'queued' || task.status === 'running')
-  const configSignature = `${novelId}|${renderTitle ? '1' : '0'}|${platform}|${stylePreset}|${composition}|${variationId}`
+  const excerptSignature = excerpt?.quote.trim() ? JSON.stringify(excerpt) : ''
+  const configSignature = `${novelId}|${renderTitle ? '1' : '0'}|${platform}|${stylePreset}|${composition}|${variationId}|${excerptSignature}`
   const promptConfigMismatch = !!promptSourceSignature && promptSourceSignature !== configSignature
   const usesExactPrompt = promptMode === 'exact' && !!prompt.trim() && !promptSourceSignature
 
@@ -342,6 +347,7 @@ export default function AiCoverPanel({
 
   function clearNovelContext() {
     setPrompt('')
+    setExcerpt(undefined)
     setPromptMode('auto')
     setPromptSourceSignature('')
     setVariationId('')
@@ -463,6 +469,7 @@ export default function AiCoverPanel({
         stylePreset,
         composition,
         variationId,
+        ...(excerpt?.quote.trim() ? { excerpt } : {}),
         ...(!usesExactPrompt && promptMetadata ? { promptMetadata } : {}),
         operationId: newOperationId('ai-cover-generate'),
       })
@@ -490,6 +497,7 @@ export default function AiCoverPanel({
         stylePreset,
         composition,
         variationId: requestedVariationId,
+        ...(excerpt?.quote.trim() ? { excerpt } : {}),
         operationId: newOperationId('ai-cover-prompt'),
       }, (next) => { if (current === promptRequest.current && requestBook === novelIdRef.current) setPromptProgress(next) })
       if (current !== promptRequest.current || requestBook !== novelIdRef.current) return
@@ -498,7 +506,7 @@ export default function AiCoverPanel({
       setPromptMetadata(result.metadata)
       setPromptMode('exact')
       setPromptSourceSignature(
-        `${novelId}|${renderTitle ? '1' : '0'}|${platform}|${stylePreset}|${composition}|${result.metadata?.variationId || requestedVariationId}`,
+        `${novelId}|${renderTitle ? '1' : '0'}|${platform}|${stylePreset}|${composition}|${result.metadata?.variationId || requestedVariationId}|${excerptSignature}`,
       )
       toast('已生成封面描述词，可继续编辑', 'success')
     } catch (err) {
@@ -771,6 +779,7 @@ export default function AiCoverPanel({
                     }}
                     disabled={busy || generatingPrompt || taskActive || usesExactPrompt}
                   />
+                  <CoverExcerptPicker key={novelId} novelId={novelId} value={excerpt} onChange={setExcerpt} disabled={busy || generatingPrompt} />
                   {!renderTitle &&
                     ['doodle_journal', 'dreamy_cloud', 'warm_apricot', 'minimal_typographic', 'pink_collage', 'floral_handwriting'].includes(stylePreset) && (
                       <p className="text-xs leading-relaxed text-muted-foreground">当前仅生成背景；开启「渲染书名与作者」后可生成示意中的题字效果。</p>
@@ -1126,6 +1135,9 @@ export default function AiCoverPanel({
                           {focusedCandidate.metadata?.visualSummary && (
                             <p className="line-clamp-3 text-xs leading-relaxed text-foreground/90">{focusedCandidate.metadata.visualSummary}</p>
                           )}
+                          <CoverCandidateTools key={focusedCandidate.id} novelId={novelId} title={selected.title} author={selected.author || ''}
+                            candidate={focusedCandidate} candidates={candidates} disabled={!!candidateBusy}
+                            onSaved={async id => { await loadCandidates(novelId); if (novelIdRef.current === novelId) setFocusedCandidateId(id) }} />
                           <div className="flex gap-2">
                             <Button
                               size="sm"

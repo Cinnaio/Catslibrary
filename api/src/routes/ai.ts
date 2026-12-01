@@ -66,7 +66,12 @@ import {
 import { WRITING_PROMPT_PIPELINE_VERSION } from '../services/ai/writing-prompt'
 import { resolveAgentWritingContext, type AgentWritingContext } from '../services/ai/agent-writing'
 import { COVER_PROMPT_PIPELINE_VERSION } from '../services/ai/cover-brief'
-import { reviewWritingDraft, getWritingReview } from '../services/ai/writing-review'
+import { reviewWritingDraft, getWritingReview, reviewRewriteSelection } from '../services/ai/writing-review'
+import { scopedAgentDraft } from '../services/ai/agent-actions'
+import { getAgentSession, trackAgentArtifact } from '../services/ai/agent-store'
+import { editCoverCandidate, inspectCoverImages, letterCoverCandidate, verifiedCoverExcerpt } from '../services/ai/cover-workspace'
+import { withAnalysisProvider as withCoverReviewProvider } from '../services/ai/novel-analysis-provider'
+import type { CoverExcerpt } from '@shared/cover-workspace'
 import { retrieveWritingHistory, writingMaterialRevision } from '../services/ai/writing-history'
 import { compileWritingPrompt } from '../services/ai/writing-prompt'
 import type { WritingBriefV1 } from '../services/ai/writing'
@@ -588,6 +593,7 @@ function coverPromptTaskParams(args: {
   variationId: string
   clientRequestId?: string
   promptPipelineVersion?: number
+  excerpt?: CoverExcerpt
 }): string {
   return JSON.stringify({
     novelId: args.novelId,
@@ -598,6 +604,7 @@ function coverPromptTaskParams(args: {
     variationId: args.variationId,
     ...(args.clientRequestId ? { clientRequestId: args.clientRequestId } : {}),
     promptPipelineVersion: args.promptPipelineVersion === 2 ? 2 : COVER_PROMPT_PIPELINE_VERSION,
+    ...(args.excerpt ? { excerpt: args.excerpt } : {}),
   })
 }
 
@@ -938,8 +945,10 @@ aiRoutes.post('/cover/generate', requireAdmin(), async (c) => {
   if (!novel) return c.json({ error: '小说不存在' }, 404)
   const settings = await getAiSettings(db)
   let prompt = ''
+  let excerpt: CoverExcerpt | undefined
   try {
     prompt = normalizeCoverPrompt(body.prompt, settings.coverPromptMaxChars)
+    excerpt = await verifiedCoverExcerpt(db, novelId, body.excerpt)
   } catch (err) {
     return aiErrorResponse(c, err)
   }
@@ -963,7 +972,7 @@ aiRoutes.post('/cover/generate', requireAdmin(), async (c) => {
     {
       scope: `ai.cover.generate.${c.get('user').id}`,
       operationKey,
-      payload: { novelId, prompt, promptMode, renderTitle, platform, stylePreset, composition, variationId: requestedVariationId || '(generated-once)' },
+      payload: { novelId, prompt, promptMode, renderTitle, platform, stylePreset, composition, variationId: requestedVariationId || '(generated-once)', ...(excerpt ? { excerpt } : {}) },
       audit: { actorUserId: c.get('user').id, action: 'ai.cover.generate', targetCount: 1 },
     },
     async () => {
@@ -985,6 +994,7 @@ aiRoutes.post('/cover/generate', requireAdmin(), async (c) => {
           composition,
           variationId,
           promptPipelineVersion: COVER_PROMPT_PIPELINE_VERSION,
+          ...(excerpt ? { excerpt } : {}),
           ...(operationKey ? { clientRequestId: operationKey } : {}),
         }),
       })
@@ -998,6 +1008,7 @@ aiRoutes.post('/cover/generate', requireAdmin(), async (c) => {
         variationId,
         promptMode,
         prompt,
+        excerpt,
         ...(promptMode === 'exact' && body.promptMetadata ? { promptMetadata: body.promptMetadata } : {}),
         promptPipelineVersion: COVER_PROMPT_PIPELINE_VERSION,
         taskId: task.id,
@@ -1027,6 +1038,9 @@ aiRoutes.post('/cover/prompt', requireAdmin(), withAiResponseStream(async (c) =>
   const variationId = typeof body.variationId === 'string' && body.variationId.trim() ? body.variationId.trim() : newCoverVariationId()
   const promptPipelineVersion = COVER_PROMPT_PIPELINE_VERSION
   const operationKey = idempotencyKeyFromRequest(c, body)
+  let excerpt: CoverExcerpt | undefined
+  try { excerpt = await verifiedCoverExcerpt(db, novelId, body.excerpt) }
+  catch (err) { return aiErrorResponse(c, err) }
 
   // iOS 端请求后台模式：先落任务，再异步执行，App 被挂起后可凭 taskId 恢复结果。
   if (body.async === true) {
@@ -1035,7 +1049,7 @@ aiRoutes.post('/cover/prompt', requireAdmin(), withAiResponseStream(async (c) =>
       {
         scope: `ai.cover.prompt.${c.get('user').id}`,
         operationKey,
-        payload: { novelId, renderTitle, platform, stylePreset, composition, variationId, async: true },
+        payload: { novelId, renderTitle, platform, stylePreset, composition, variationId, async: true, ...(excerpt ? { excerpt } : {}) },
         audit: { actorUserId: c.get('user').id, action: 'ai.cover.prompt', targetCount: 1 },
       },
       async () => {
@@ -1054,6 +1068,7 @@ aiRoutes.post('/cover/prompt', requireAdmin(), withAiResponseStream(async (c) =>
             variationId,
             clientRequestId: operationKey,
             promptPipelineVersion,
+            excerpt,
           }),
         })
         const audit = await auditRequestContext(c, db)
@@ -1066,6 +1081,7 @@ aiRoutes.post('/cover/prompt', requireAdmin(), withAiResponseStream(async (c) =>
           composition,
           variationId,
           promptPipelineVersion,
+          excerpt,
           taskId: task.id,
           ...audit,
         })
@@ -1079,12 +1095,12 @@ aiRoutes.post('/cover/prompt', requireAdmin(), withAiResponseStream(async (c) =>
     {
       scope: `ai.cover.prompt.${c.get('user').id}`,
       operationKey,
-      payload: { novelId, renderTitle, platform, stylePreset, composition, variationId, async: false },
+      payload: { novelId, renderTitle, platform, stylePreset, composition, variationId, async: false, ...(excerpt ? { excerpt } : {}) },
       audit: { actorUserId: c.get('user').id, action: 'ai.cover.prompt', targetCount: 1 },
     },
     async () => {
       try {
-        const result = await generateCoverPrompt(db, novelId, { renderTitle, platform, stylePreset, composition, variationId, promptPipelineVersion })
+        const result = await generateCoverPrompt(db, novelId, { renderTitle, platform, stylePreset, composition, variationId, promptPipelineVersion, excerpt })
         return c.json({ prompt: result.prompt, metadata: result.metadata })
       } catch (err) {
         return aiErrorResponse(c, err)
@@ -1095,7 +1111,40 @@ aiRoutes.post('/cover/prompt', requireAdmin(), withAiResponseStream(async (c) =>
 
 // ---------- AI 封面候选管理：生成结果先落候选，采纳/弃用由管理员决定 ----------
 
-/** 列出一本小说的 AI 封面候选（含 dataUrl，前端 <img> 直接展示；不返回二进制经网络）。 */
+/** 由服务端合成书名与作者，预览两种尺寸或保存候选。 */
+aiRoutes.post('/cover/candidates/:id/lettering', requireAdmin(), async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const db = getDb(), novelId = String(body?.novelId || ''), id = c.req.param('id')
+  const save = body?.save === true
+  try {
+    if (!save) return c.json(await letterCoverCandidate(db, novelId, id, body?.lettering, false), 200, { 'Cache-Control': 'no-store' })
+    const operationKey = idempotencyKeyFromRequest(c, body)
+    if (!operationKey) return c.json({ error: '缺少保存排版操作标识' }, 422)
+    return await withIdempotency(db, { scope: `ai.cover.lettering.${c.get('user').id}.${id}`, operationKey,
+      payload: { novelId, lettering: body?.lettering } }, async () => c.json(await letterCoverCandidate(db, novelId, id, body?.lettering, true)))
+  } catch (err) { return aiErrorResponse(c, err) }
+})
+
+aiRoutes.post('/cover/inspect', requireAdmin(), async (c) => {
+  const body = await c.req.json().catch(() => null)
+  try {
+    return await withCoverReviewProvider(body?.providerPresetId, async () => c.json(await inspectCoverImages(getDb(), c.get('user').id,
+      String(body?.novelId || ''), body?.candidateIds, body?.question, c.req.raw.signal), 200, { 'Cache-Control': 'no-store' }))
+  } catch (err) { return aiErrorResponse(c, err) }
+})
+
+aiRoutes.post('/cover/candidates/:id/edit', requireAdmin(), async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const db = getDb(), userId = c.get('user').id, id = c.req.param('id'), novelId = String(body?.novelId || '')
+  const operationKey = idempotencyKeyFromRequest(c, body)
+  if (!operationKey) return c.json({ error: '缺少封面编辑操作标识' }, 422)
+  try {
+    return await withIdempotency(db, { scope: `ai.cover.edit.${userId}.${id}`, operationKey,
+      payload: { novelId, area: body?.area, instruction: body?.instruction } }, async () =>
+      c.json(await editCoverCandidate(db, userId, novelId, id, body?.area, body?.instruction, c.req.raw.signal)))
+  } catch (err) { return aiErrorResponse(c, err) }
+})
+
 aiRoutes.get('/cover/candidates', requireAdmin(), async (c) => {
   const db = getDb()
   const novelId = String(c.req.query('novelId') || '').trim()
@@ -1133,9 +1182,11 @@ aiRoutes.post('/cover/candidates/:id/adopt', requireAdmin(), async (c) => {
 aiRoutes.delete('/cover/candidates/:id', requireAdmin(), async (c) => {
   const db = getDb()
   const id = String(c.req.param('id') || '').trim()
-  const ok = await deleteCoverCandidate(db, id)
-  if (!ok) return c.json({ error: '候选封面不存在或已被处理' }, 404)
-  return c.json({ ok: true }, 200, { 'Cache-Control': 'no-store' })
+  try {
+    const ok = await deleteCoverCandidate(db, id)
+    if (!ok) return c.json({ error: '候选封面不存在或已被处理' }, 404)
+    return c.json({ ok: true }, 200, { 'Cache-Control': 'no-store' })
+  } catch (err) { return aiErrorResponse(c, err) }
 })
 
 /** upload 之前就按 multipart 上限拒绝，避免 c.req.formData() 把任意大小请求体读进内存。 */
@@ -1475,6 +1526,19 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
   const baseRevision = String(body.baseRevision || '').trim()
   if (!baseRevision) return c.json({ error: 'baseRevision 必填' }, 422)
   if (generationContentRevision(draft.result) !== baseRevision) return c.json({ error: '草稿正文已变化，请重新选择选段', code: 'content_changed' }, 409)
+  const userId = c.get('user').id
+  let findingSelection: Awaited<ReturnType<typeof reviewRewriteSelection>> | undefined
+  let reviewSessionId = ''
+  if (body.reviewFinding !== undefined) {
+    try {
+      if (body.sessionId !== undefined) {
+        const session = await getAgentSession(db, userId, String(body.sessionId))
+        await scopedAgentDraft(db, session, id)
+        reviewSessionId = session.id
+      }
+      findingSelection = await reviewRewriteSelection(db, draft, body.reviewFinding)
+    } catch (err) { return aiErrorResponse(c, err) }
+  }
   const validation = validateRewriteSelection(draft.result, {
     baseRevision,
     startUTF16: body.startUTF16 as number,
@@ -1482,6 +1546,7 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
     selectedText: body.selectedText as string,
     mode: body.mode as RewriteMode,
     instruction: body.instruction as string,
+    ...findingSelection,
   })
   if (validation.error || !validation.value) return c.json({ error: validation.error || '选区无效' }, 422)
   const operationKey = idempotencyKeyFromRequest(c, body, ['clientRequestId'])
@@ -1505,7 +1570,7 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
     {
       scope: `ai.writing.rewrite.${c.get('user').id}.${id}`,
       operationKey,
-      payload: { ...params, ...(body.agentWriting === undefined ? {} : { agentWriting: body.agentWriting }) },
+      payload: { ...params, ...(body.agentWriting === undefined ? {} : { agentWriting: body.agentWriting }), ...(reviewSessionId ? { reviewSessionId } : {}) },
       audit: { actorUserId: c.get('user').id, action: 'ai.writing.rewrite', targetCount: 1 },
     },
     async () => {
@@ -1528,13 +1593,14 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
         prompt: `改写草稿 ${id} 的选段`,
         params: JSON.stringify({ ...params, ...(operationKey ? { clientRequestId: operationKey } : {}) }),
       })
+      if (reviewSessionId) await trackAgentArtifact(db, reviewSessionId, task.id)
       const audit = await auditRequestContext(c, db)
       void runRewriteTask(db, { taskId: task.id, userId: c.get('user').id, params, ...audit }).catch(async (err) => {
         console.error('[ai] 选段改写任务失败', err)
         const message = err instanceof AiError ? err.message : '改写建议生成失败'
         await updateAiTask(db, task.id, { status: 'failed', error: message }).catch(() => {})
       })
-      return c.json({ ok: true, taskId: task.id, total: 1 }, 202)
+      return c.json({ ok: true, taskId: task.id, total: 1, ...(findingSelection ? { selectedText: params.selectedText } : {}) }, 202)
     },
   )
 })
@@ -2048,6 +2114,7 @@ aiRoutes.post('/tasks/:id/retry', requireAdmin(), async (c) => {
         const stylePreset = typeof body.stylePreset === 'string' && body.stylePreset ? body.stylePreset : 'auto'
         const composition = typeof body.composition === 'string' && body.composition ? body.composition : 'auto'
         const variationId = typeof body.variationId === 'string' && body.variationId.trim() ? body.variationId.trim() : newCoverVariationId()
+        const excerpt = body.excerpt as CoverExcerpt | undefined
         const resolvedCoverPipeline = resolveStoredPipelineVersion(body.promptPipelineVersion, COVER_PROMPT_PIPELINE_VERSION, 2)
         if (resolvedCoverPipeline.error || !resolvedCoverPipeline.version) return c.json({ error: resolvedCoverPipeline.error || '提示词流水线版本无效' }, 422)
         const promptPipelineVersion = resolvedCoverPipeline.version
@@ -2067,6 +2134,7 @@ aiRoutes.post('/tasks/:id/retry', requireAdmin(), async (c) => {
             composition,
             variationId,
             promptPipelineVersion,
+            ...(excerpt ? { excerpt } : {}),
             ...(operationKey ? { clientRequestId: operationKey } : {}),
           }),
         })
@@ -2082,6 +2150,7 @@ aiRoutes.post('/tasks/:id/retry', requireAdmin(), async (c) => {
           promptMode,
           prompt,
           promptPipelineVersion,
+          excerpt,
           taskId: task.id,
           ...audit,
         })
@@ -2102,6 +2171,7 @@ aiRoutes.post('/tasks/:id/retry', requireAdmin(), async (c) => {
         const stylePreset = typeof body.stylePreset === 'string' && body.stylePreset ? body.stylePreset : 'auto'
         const composition = typeof body.composition === 'string' && body.composition ? body.composition : 'auto'
         const variationId = typeof body.variationId === 'string' && body.variationId.trim() ? body.variationId.trim() : newCoverVariationId()
+        const excerpt = body.excerpt as CoverExcerpt | undefined
         const resolvedCoverPipeline = resolveStoredPipelineVersion(body.promptPipelineVersion, COVER_PROMPT_PIPELINE_VERSION, 2)
         if (resolvedCoverPipeline.error || !resolvedCoverPipeline.version) return c.json({ error: resolvedCoverPipeline.error || '提示词流水线版本无效' }, 422)
         const promptPipelineVersion = resolvedCoverPipeline.version
@@ -2120,6 +2190,7 @@ aiRoutes.post('/tasks/:id/retry', requireAdmin(), async (c) => {
             variationId,
             clientRequestId: operationKey || newCoverVariationId(),
             promptPipelineVersion,
+            excerpt,
           }),
         })
         const audit = await auditRequestContext(c, db)
@@ -2132,6 +2203,7 @@ aiRoutes.post('/tasks/:id/retry', requireAdmin(), async (c) => {
           composition,
           variationId,
           promptPipelineVersion,
+          excerpt,
           taskId: task.id,
           ...audit,
         })

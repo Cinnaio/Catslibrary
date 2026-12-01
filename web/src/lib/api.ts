@@ -2148,6 +2148,9 @@ export interface AiTaskInfo {
 
 /** AI 封面候选：生成结果先落候选，采纳后才覆盖当前封面。 */
 export interface AiCoverMetadata {
+  letteringBaseId?: string
+  lettering?: import('@shared/cover-workspace').CoverLettering
+  editedFrom?: string
   genre?: string
   genres?: string[]
   stylePreset?: string
@@ -2470,6 +2473,7 @@ export const aiApi = {
       composition?: string
       variationId?: string
       promptMetadata?: AiCoverMetadata
+      excerpt?: import('@shared/cover-workspace').CoverExcerpt
       operationId?: string
     } = {},
   ): Promise<{ ok: boolean; taskId: string; batchId: string; total: number }> {
@@ -2487,6 +2491,7 @@ export const aiApi = {
         composition: opts.composition,
         variationId: opts.variationId,
         promptMetadata: opts.promptMetadata,
+        excerpt: opts.excerpt,
         operationId,
       },
       true,
@@ -2495,7 +2500,7 @@ export const aiApi = {
   },
   generateCoverPrompt(
     novelId: string,
-    opts: { renderTitle?: boolean; platform?: string; stylePreset?: string; composition?: string; variationId?: string; operationId?: string } = {},
+    opts: { renderTitle?: boolean; platform?: string; stylePreset?: string; composition?: string; variationId?: string; operationId?: string; excerpt?: import('@shared/cover-workspace').CoverExcerpt } = {},
     onProgress?: AiProgressHandler,
   ): Promise<{ prompt: string; metadata?: AiCoverMetadata }> {
     const operationId = opts.operationId || newOperationId('ai-cover-prompt')
@@ -2509,6 +2514,7 @@ export const aiApi = {
         stylePreset: opts.stylePreset,
         composition: opts.composition,
         variationId: opts.variationId,
+        excerpt: opts.excerpt,
         operationId,
       },
       true,
@@ -2520,6 +2526,18 @@ export const aiApi = {
   /** AI 封面候选列表（含 dataUrl，供 <img> 直接展示）。 */
   coverCandidates(novelId: string): Promise<{ items: AiCoverCandidate[]; total: number }> {
     return request('GET', `/ai/cover/candidates?novelId=${encodeURIComponent(novelId)}`, null, true)
+  },
+  previewCoverLettering(novelId: string, id: string, lettering: import('@shared/cover-workspace').CoverLettering) {
+    return request<import('@shared/cover-workspace').CoverLetteringPreview>('POST', `/ai/cover/candidates/${encodeURIComponent(id)}/lettering`, { novelId, lettering }, true)
+  },
+  saveCoverLettering(novelId: string, id: string, lettering: import('@shared/cover-workspace').CoverLettering, operationId: string) {
+    return request<{ candidateId: string }>('POST', `/ai/cover/candidates/${encodeURIComponent(id)}/lettering`, { novelId, lettering, save: true, operationId }, true)
+  },
+  inspectCoverImages(novelId: string, candidateIds: string[], question: string, providerPresetId: string) {
+    return request<{ review: string; candidateIds: string[] }>('POST', '/ai/cover/inspect', { novelId, candidateIds, question, providerPresetId }, true, {}, 110_000)
+  },
+  editCoverRegion(novelId: string, id: string, area: import('@shared/cover-workspace').CoverEditArea, instruction: string, operationId: string) {
+    return request<{ candidateId: string }>('POST', `/ai/cover/candidates/${encodeURIComponent(id)}/edit`, { novelId, area, instruction, operationId }, true, {}, 145_000)
   },
   /** 采纳候选：覆盖为当前封面并删除候选。 */
   adoptCoverCandidate(
@@ -2782,6 +2800,11 @@ export const aiApi = {
     ): Promise<{ ok: boolean; taskId: string; total: number }> {
       const clientRequestId = data.clientRequestId || newOperationId('ai-rewrite')
       return request('POST', `/ai/writing/drafts/${encodeURIComponent(id)}/rewrite`, { ...data, clientRequestId }, true)
+    },
+    rewriteDraftFinding(id: string, baseRevision: string, inputHash: string, index: number, sessionId?: string) {
+      return request<{ taskId: string; selectedText: string }>('POST', `/ai/writing/drafts/${encodeURIComponent(id)}/rewrite`, {
+        baseRevision, reviewFinding: { inputHash, index }, ...(sessionId ? { sessionId } : {}), clientRequestId: newOperationId('ai-review-rewrite'),
+      }, true)
     },
     /**
      * 应用改写建议：服务端在事务内重新校验草稿仍是 draft 且正文版本未变，

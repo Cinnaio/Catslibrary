@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { Db, DbClient } from '../db/pool'
-import { first, run, withTx } from '../db/query'
+import { first, withTx } from '../db/query'
 import { AiError } from './ai/client'
 import { newId } from './auth'
 import { outboundFetch } from './outbound-fetch'
@@ -12,6 +12,7 @@ import { DEFAULT_COVER_PATH, isDefaultCoverSource } from '@shared/covers'
 import { getDefaultCoverImage } from '../default-cover'
 import { getCoverDisplay, prepareCoverDisplays } from './cover-display'
 import { isAiTaskActive } from './ai/tasks'
+import type { CoverLettering } from '@shared/cover-workspace'
 
 export const DEFAULT_COVER_URL = DEFAULT_COVER_PATH
 export const MAX_COVER_BYTES = 5 * 1024 * 1024
@@ -246,6 +247,9 @@ export interface CoverCandidate {
 }
 
 export interface CoverCandidateMetadata {
+  letteringBaseId?: string
+  lettering?: CoverLettering
+  editedFrom?: string
   genre?: string
   genres?: string[]
   stylePreset?: string
@@ -270,6 +274,10 @@ export async function storeCoverCandidate(
     if (opts.taskId) {
       await query('SELECT id FROM ai_tasks WHERE id=$1 FOR UPDATE', [opts.taskId])
       if (!await isAiTaskActive({ query }, opts.taskId)) throw new AiError('invalid', '任务租约已失效，未保存封面')
+    }
+    if (opts.metadata?.letteringBaseId) {
+      const base = await first({ query }, 'SELECT id FROM ai_cover_candidates WHERE id=$1 AND novel_id=$2 FOR SHARE', [opts.metadata.letteringBaseId, opts.novelId])
+      if (!base) throw new AiError('conflict', '排版底图已移除，请重新选择候选', 409)
     }
     await query(
       `INSERT INTO ai_cover_candidates (id, novel_id, data, content_type, prompt, task_id, metadata, created_at)
@@ -319,6 +327,9 @@ function parseCoverCandidateMetadata(value: unknown): CoverCandidateMetadata | u
     if (!parsed || typeof parsed !== 'object') return undefined
     const obj = parsed as Record<string, unknown>
     const metadata: CoverCandidateMetadata = {}
+    if (typeof obj.letteringBaseId === 'string') metadata.letteringBaseId = obj.letteringBaseId
+    if (obj.lettering && typeof obj.lettering === 'object') metadata.lettering = obj.lettering as CoverLettering
+    if (typeof obj.editedFrom === 'string') metadata.editedFrom = obj.editedFrom
     if (typeof obj.genre === 'string' && obj.genre) metadata.genre = obj.genre
     if (Array.isArray(obj.genres)) {
       const genres = obj.genres.filter((genre): genre is string => typeof genre === 'string' && !!genre)
@@ -537,7 +548,9 @@ export async function replaceCoverForAdmin(db: Db, input: CoverReplacementInput)
       [novelId, data, contentType || 'image/jpeg', replacementSource, prompt, metadata, now],
     )
     await q('UPDATE novels SET updated_at = $2 WHERE id = $1', [novelId, now])
-    if (input.candidateId) await q('DELETE FROM ai_cover_candidates WHERE id = $1 AND novel_id = $2', [input.candidateId, novelId])
+    if (input.candidateId && !(await hasCoverLetteringDependents({ query: q }, novelId, input.candidateId))) {
+      await q('DELETE FROM ai_cover_candidates WHERE id = $1 AND novel_id = $2', [input.candidateId, novelId])
+    }
     await pruneCoverHistory(q, novelId)
 
     return {
@@ -560,8 +573,20 @@ export async function adoptCoverCandidate(db: Db, id: string, opts: { actorId: s
   return replaceCoverForAdmin(db, { novelId: candidate.novel_id, candidateId: id, actorId: opts.actorId, source: 'ai', reason: 'adopt', expectedCoverVersion: opts.expectedCoverVersion })
 }
 
-/** 弃用候选：删除，不触碰当前封面。返回是否删除成功。 */
+async function hasCoverLetteringDependents(db: DbClient, novelId: string, candidateId: string) {
+  const result = await db.query<{ metadata: string }>('SELECT metadata FROM ai_cover_candidates WHERE novel_id=$1 AND id<>$2', [novelId, candidateId])
+  return result.rows.some(row => parseStoredCoverMetadata(row.metadata)?.letteringBaseId === candidateId)
+}
+
+/** 供其他候选排版的底图需要保留到那些候选移除为止。 */
 export async function deleteCoverCandidate(db: Db, id: string): Promise<boolean> {
-  const rowCount = await run(db, 'DELETE FROM ai_cover_candidates WHERE id = $1', [id])
-  return rowCount > 0
+  return withTx(db, async query => {
+    const tx = { query }
+    const candidate = await first<{ novel_id: string }>(tx, 'SELECT novel_id FROM ai_cover_candidates WHERE id=$1 FOR UPDATE', [id])
+    if (!candidate) return false
+    if (await hasCoverLetteringDependents(tx, candidate.novel_id, id))
+      throw new AiError('conflict', '仍有排版候选使用这张底图，请先处理这些排版候选', 409)
+    await query('DELETE FROM ai_cover_candidates WHERE id = $1', [id])
+    return true
+  })
 }

@@ -1,4 +1,4 @@
-import type { StudioCard, StudioCardInput, StudioState, StudioVersion } from '@shared/ai-writing-studio'
+import type { StudioCard, StudioCardInput, StudioState, StudioVersion, StudioSeamEdit, StudioSeamPreview, StudioSceneRef } from '@shared/ai-writing-studio'
 import type { AgentChapterEditSource, AgentChapterHistory } from '@shared/ai-agent'
 import type {
   AgentChapterPlan,
@@ -34,7 +34,9 @@ export const agentApi = {
   saveWritingCard: (id: string, card: StudioCardInput, existing?: StudioCard) => request<{ card: StudioCard }>(existing ? 'PATCH' : 'POST', path(id) + '/writing-studio/cards' + (existing ? '/' + encodeURIComponent(existing.id) : ''), { card, ...(existing ? { expectedRevision: existing.revision } : {}) }, true),
   changeWritingCard: (id: string, card: StudioCard, operation: 'accept' | 'archive' | 'lock' | 'unlock' | 'restore', version?: number) => request<{ card: StudioCard }>('POST', path(id) + '/writing-studio/cards/' + encodeURIComponent(card.id) + '/change', { operation, expectedRevision: card.revision, ...(version ? { version } : {}) }, true),
   writingCardVersions: (id: string, cardId: string) => request<{ versions: StudioVersion[] }>('GET', path(id) + '/writing-studio/cards/' + encodeURIComponent(cardId) + '/versions', null, true),
-  assembleScenes: (id: string, title: string, scenes: Array<{ id: string; revision: number }>) => request<{ draftId: string; taskId: string }>('POST', path(id) + '/writing-studio/assemble', { title, scenes }, true),
+  assembleScenes: (id: string, title: string, scenes: StudioSceneRef[], seam?: StudioSeamEdit) => request<{ draftId: string; taskId: string }>('POST', path(id) + '/writing-studio/assemble', { title, scenes, ...(seam ? { seam } : {}) }, true),
+  previewSeam: (id: string, left: StudioSceneRef, right: StudioSceneRef, instruction: string) =>
+    request<StudioSeamPreview>('POST', path(id) + '/writing-studio/seam', { left, right, instruction }, true, {}, 110_000),
   outline: (id: string) => request<{ outline: AgentOutline | null }>('GET', path(id) + '/outline', null, true),
   saveOutline: (id: string, chapters: AgentOutlineChapter[], expectedRevision: number) =>
     request<{ outline: AgentOutline }>('PATCH', path(id) + '/outline', { chapters, expectedRevision }, true),
@@ -90,6 +92,8 @@ export const agentApi = {
     request<{ report: AgentChapterImpactReport }>('POST', `${path(id)}/actions/${encodeURIComponent(actionId)}/impact`, { chapterCount }, true, {}, 150_000),
   continuation: (id: string, actionId: string) =>
     request<AgentContinuationPreview>('GET', `${path(id)}/actions/${encodeURIComponent(actionId)}/continuation`, null, true),
+  reviewContinuation: (id: string, actionId: string, expectedRevision: string) =>
+    request<AgentContinuationPreview>('POST', `${path(id)}/actions/${encodeURIComponent(actionId)}/continuation/review`, { expectedRevision }, true, {}, 110_000),
   continueChapter: (id: string, actionId: string, input: AgentContinuationInput) =>
     request<{ session: AgentSession }>('POST', `${path(id)}/actions/${encodeURIComponent(actionId)}/continuation`, input, true),
   confirm: (id: string, actionId: string) => request<{ action: AgentAction }>('POST', `${path(id)}/actions/${encodeURIComponent(actionId)}/confirm`, {}, true),

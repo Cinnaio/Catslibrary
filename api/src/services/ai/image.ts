@@ -63,7 +63,7 @@ function imageEndpoint(baseUrl: string): string {
     .trim()
     .replace(/\/+$/, '')
   if (!base) return ''
-  if (/\/images\/generations$/i.test(base)) return base
+  if (/\/images\/(generations|edits)$/i.test(base)) return base.replace(/\/edits$/i, '/generations')
   return base + '/images/generations'
 }
 
@@ -102,7 +102,20 @@ export async function generateImage(opts: AiImageOptions): Promise<AiImageResult
   throw lastError || new AiError('upstream', 'AI 图像请求失败')
 }
 
-async function once(endpoint: string, apiKey: string, body: string, model: string, opts: AiImageOptions): Promise<AiImageResult> {
+export async function editImage(opts: Pick<AiImageOptions, 'prompt' | 'signal'> & { image: Uint8Array; mask: Uint8Array }): Promise<AiImageResult> {
+  const provider = imageProvider()
+  if (!isImageAiConfigured()) throw new AiError('disabled', 'AI 图像服务未配置', 503)
+  const endpoint = imageEndpoint(provider.baseUrl).replace(/\/generations$/i, '/edits')
+  const body = new FormData()
+  body.set('model', provider.model)
+  body.set('prompt', opts.prompt)
+  body.set('n', '1')
+  body.set('image', new Blob([Uint8Array.from(opts.image).buffer], { type: 'image/png' }), 'cover.png')
+  body.set('mask', new Blob([Uint8Array.from(opts.mask).buffer], { type: 'image/png' }), 'mask.png')
+  return once(endpoint, provider.apiKey, body, provider.model, opts)
+}
+
+async function once(endpoint: string, apiKey: string, body: string | FormData, model: string, opts: AiImageOptions): Promise<AiImageResult> {
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS)
   const signal = opts.signal ? anySignal([timeout, opts.signal]) : timeout
 
@@ -112,7 +125,7 @@ async function once(endpoint: string, apiKey: string, body: string, model: strin
       endpoint,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        headers: { ...(typeof body === 'string' ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${apiKey}` },
         body,
         signal,
       },
@@ -129,6 +142,8 @@ async function once(endpoint: string, apiKey: string, body: string, model: strin
     console.error('[ai-image] upstream %d %s', res.status, detail)
     const refusal = detectStructuredContentRefusalFromDetail(detail)
     if (refusal) throw new AiError('invalid', contentRefusalMessage(refusal), 422)
+    if (typeof body !== 'string' && [404, 405, 501].includes(res.status))
+      throw new AiError('disabled', '当前图像服务未提供图片编辑接口，请选择支持图片编辑的图像模型', 422)
     throw new AiError('upstream', describeUpstreamError(res.status, detail), res.status)
   }
 

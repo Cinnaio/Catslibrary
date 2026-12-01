@@ -1,0 +1,11 @@
+.panel { display: grid; gap: 0.75rem; margin-block: 0.5rem; }
+.actions, .previews { display: flex; flex-wrap: wrap; align-items: start; gap: 0.5rem; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 0.75rem; }
+.previews figure { display: grid; gap: 0.25rem; font-size: 0.75rem; color: var(--text-muted); }
+.previews img, .editCanvas { border-radius: var(--radius); }
+.previews figure:first-child img { width: min(100%, 13rem); }
+.previews figure:last-child img { width: 4.5rem; }
+.editCanvas { position: relative; width: fit-content; max-width: 100%; overflow: hidden; touch-action: none; cursor: crosshair; }
+.editCanvas img { display: block; max-height: 21rem; max-width: 100%; width: auto; height: auto; user-select: none; }
+.region { position: absolute; border: 2px solid #fff9e8; box-shadow: 0 0 0 1px var(--accent), 0 0 0 150vmax rgb(0 0 0 / 25%); pointer-events: none; }
+.review { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; }

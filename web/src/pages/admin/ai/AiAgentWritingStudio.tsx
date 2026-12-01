@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
-import { STUDIO_DEFINITIONS, STUDIO_KINDS, studioBlank, type StudioCard, type StudioCardInput, type StudioKind, type StudioState, type StudioVersion } from '@shared/ai-writing-studio'
+import { STUDIO_DEFINITIONS, STUDIO_KINDS, studioBlank, type StudioCard, type StudioCardInput, type StudioKind, type StudioState, type StudioVersion, type StudioSeamPreview } from '@shared/ai-writing-studio'
 import { agentApi } from '@/lib/ai-agent-api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
@@ -34,7 +34,8 @@ export default function AiAgentWritingStudio({ sessionId, disabled, onChanged, o
   const [notice, setNotice] = useState('')
   const [instruction, setInstruction] = useState('')
   const [versions, setVersions] = useState<StudioVersion[] | null>(null)
-  const [assembly, setAssembly] = useState<{ title: string; scenes: StudioCard[] } | null>(null)
+  const [assembly, setAssembly] = useState<{ title: string; scenes: StudioCard[]; seam?: StudioSeamPreview; accepted?: boolean } | null>(null)
+  const [seamIndex, setSeamIndex] = useState('0')
   const alive = useRef(true), locked = useRef(false), readRequest = useRef(0)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   async function refresh() {
@@ -59,6 +60,11 @@ export default function AiAgentWritingStudio({ sessionId, disabled, onChanged, o
   const blocked = busy || disabled || loading || !loaded
   const definition = STUDIO_DEFINITIONS[kind]
   const scenes = state.cards.filter(c => c.kind === 'scene' && c.status === 'active')
+  const pairs = assembly?.scenes.flatMap((left, index, cards) => {
+    const right = cards[index + 1]
+    return right && !left.locked && !right.locked && left.values.prose && right.values.prose ? [{ index, left, right }] : []
+  }) || []
+  const pair = pairs.find(item => String(item.index) === seamIndex) || pairs[0]
   const valid = !!editor && !!editor.input.title.trim() && STUDIO_DEFINITIONS[editor.input.kind].fields.every(f =>
     (editor.input.values[f.key] || '').length <= f.limit && (!f.required || !!editor.input.values[f.key]?.trim()))
   function switchKind(value: StudioKind) { setKind(value); setQuery(''); setSelectedId(''); setVersions(null); setAssembly(null); setNotice('') }
@@ -95,10 +101,25 @@ export default function AiAgentWritingStudio({ sessionId, disabled, onChanged, o
         </section> : assembly ? <section className={styles.editor} aria-label="合成草稿预览">
           <FormField label="章节标题"><Input value={assembly.title} maxLength={160} disabled={blocked} onChange={e => setAssembly({ ...assembly, title: e.target.value })} /></FormField>
           <p>勾选的场景按当前顺序合成，正文之间保留空行。可先检查场景衔接，再到产出区审阅草稿。</p>
-          {scenes.map(scene => <label key={scene.id} className={styles.choice}><Checkbox disabled={blocked} checked={assembly.scenes.some(c => c.id === scene.id)} onCheckedChange={checked => setAssembly({ ...assembly, scenes: checked ? scenes.filter(c => c.id === scene.id || assembly.scenes.some(a => a.id === c.id)) : assembly.scenes.filter(c => c.id !== scene.id) })} /><span>{scene.title}{scene.values.prose ? '' : ' · 尚无正文'}</span></label>)}
-          <div className={styles.prose}>{assembly.scenes.map(c => c.values.prose).join('\n\n')}</div>
+          {scenes.map(scene => <label key={scene.id} className={styles.choice}><Checkbox disabled={blocked} checked={assembly.scenes.some(c => c.id === scene.id)} onCheckedChange={checked => setAssembly({ title: assembly.title, scenes: checked ? scenes.filter(c => c.id === scene.id || assembly.scenes.some(a => a.id === c.id)) : assembly.scenes.filter(c => c.id !== scene.id) })} /><span>{scene.title}{scene.values.prose ? '' : ' · 尚无正文'}</span></label>)}
+          <MotionDetails><summary>查看合成前的正文</summary><div className={styles.prose}>{assembly.scenes.map(c => c.values.prose).join('\n\n')}</div></MotionDetails>
+          {pair && <div className={styles.editor}>
+            <FormField label="要调整的场景接缝"><Select value={String(pair.index)} disabled={blocked} onValueChange={value => { setSeamIndex(value); setAssembly({ title: assembly.title, scenes: assembly.scenes }) }}>
+              <SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{pairs.map(item => <SelectItem key={item.index} value={String(item.index)}>{item.left.title} → {item.right.title}</SelectItem>)}</SelectContent>
+            </Select></FormField>
+            <Button variant="outline" disabled={blocked} onClick={() => void perform(async () => {
+              const seam = await agentApi.previewSeam(sessionId, { id: pair.left.id, revision: pair.left.revision }, { id: pair.right.id, revision: pair.right.revision }, '')
+              if (alive.current) setAssembly(current => current && { ...current, seam, accepted: false })
+            })}>生成接缝修改建议</Button>
+          </div>}
+          {assembly.seam && <div className={styles.editor}>
+            <MotionDetails><summary>对照两个原段</summary><div className={styles.prose}>{assembly.seam.beforeLeft + '\n\n' + assembly.seam.beforeRight}</div></MotionDetails>
+            <FormField label="上一场的结尾"><Textarea maxLength={1600} disabled={blocked} value={assembly.seam.leftText} onChange={e => setAssembly({ ...assembly, seam: { ...assembly.seam!, leftText: e.target.value } })} /></FormField>
+            <FormField label="下一场的开头"><Textarea maxLength={1600} disabled={blocked} value={assembly.seam.rightText} onChange={e => setAssembly({ ...assembly, seam: { ...assembly.seam!, rightText: e.target.value } })} /></FormField>
+            <label className={styles.choice}><Checkbox disabled={blocked} checked={!!assembly.accepted} onCheckedChange={value => setAssembly({ ...assembly, accepted: value === true })} />合成时应用这两处修改</label>
+          </div>}
           <div className={styles.actions}><Button variant="ghost" disabled={busy} onClick={() => setAssembly(null)}>返回</Button>
-            <Button disabled={blocked || !assembly.title.trim() || !assembly.scenes.length || assembly.scenes.some(c => !c.values.prose?.trim())} onClick={() => void perform(async () => { await agentApi.assembleScenes(sessionId, assembly.title, assembly.scenes.map(c => ({ id: c.id, revision: c.revision }))); if (alive.current) { setAssembly(null); setNotice('草稿已合成，请在「产出与采纳」中查看。') } })}>确认合成草稿</Button></div>
+            <Button disabled={blocked || !assembly.title.trim() || !assembly.scenes.length || assembly.scenes.some(c => !c.values.prose?.trim())} onClick={() => void perform(async () => { await agentApi.assembleScenes(sessionId, assembly.title, assembly.scenes.map(c => ({ id: c.id, revision: c.revision })), assembly.accepted ? assembly.seam : undefined); if (alive.current) { setAssembly(null); setNotice('草稿已合成，请在「产出与采纳」中查看。') } })}>确认合成草稿</Button></div>
         </section> : <>
           <div className={styles.actions}><Input aria-label="搜索写作资料" placeholder="搜索当前分类" value={query} onChange={e => setQuery(e.target.value)} />
             {kind !== 'reading' && <Button variant="outline" disabled={blocked} onClick={() => edit()}>手动添加</Button>}

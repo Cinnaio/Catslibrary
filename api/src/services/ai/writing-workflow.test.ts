@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestDb, type TestDb } from '../../test/db'
 import { retrieveWritingHistory, writingMaterialRevision } from './writing-history'
-import { reviewWritingDraft, reviewSourcesCurrent, parseReview, getWritingReview } from './writing-review'
+import { reviewWritingDraft, reviewSourcesCurrent, parseReview, getWritingReview, reviewRewriteSelection } from './writing-review'
 import { AiError, chat } from './client'
 import { recordUsage } from './usage'
 import { generationContentRevision, type GenerationRow } from './generations'
@@ -123,6 +123,24 @@ describe('writing history and quality workflow', () => {
     await editAnalysis(t.db, 'book', report.id, '修订后的情节分析。', report.revision)
     expect((await getWritingReview(t.db, row)).report?.stale).toBe(true)
     expect(chat).toHaveBeenCalledTimes(1)
+  })
+  it('converts a current finding into only its paragraph and rejects stale or ambiguous references', async () => {
+    const result = '上一段的正文。\n🗝️钥匙在林舟手里，他并不知道来人身份。\n下一段的正文。'
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [result])
+    const row = await draft()
+    const snap = { ...snapshot, historicalPassages: await retrieveWritingHistory(t.db, 'book', snapshot.anchor, brief) }
+    const report = await reviewWritingDraft(t.db, row, snap, { userId: 'test', expectedRevision: generationContentRevision(result) })
+    const selection = { inputHash: report.inputHash, index: 0 }
+    const segment = await reviewRewriteSelection(t.db, row, selection)
+    expect(segment.selectedText).toBe('🗝️钥匙在林舟手里，他并不知道来人身份。')
+    expect(result.slice(segment.startUTF16, segment.endUTF16)).toBe(segment.selectedText)
+    expect(segment.instruction).toContain(findings[0]!.description)
+    await expect(reviewRewriteSelection(t.db, { ...row, result: result + '已修改。' }, selection)).rejects.toMatchObject({ status: 409 })
+    const ambiguous = result + '\n钥匙在林舟手里。'
+    const ambiguousRow = { ...row, result: ambiguous }
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [ambiguous])
+    const duplicate = await reviewWritingDraft(t.db, ambiguousRow, snap, { userId: 'test', expectedRevision: generationContentRevision(ambiguous) })
+    await expect(reviewRewriteSelection(t.db, ambiguousRow, { inputHash: duplicate.inputHash, index: 0 })).rejects.toThrow('无法唯一定位')
   })
   it('omits unverifiable findings, marks even an empty result partial, and accounts for invalid replies', async () => {
     const row = await draft()

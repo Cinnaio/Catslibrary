@@ -93,6 +93,7 @@ export default function DraftRewrite(props: {
   disabled?: boolean
   /** Present only for a draft whose current body substantially exceeds its target. */
   shortenTargetWords?: number
+  findingTask?: { id: string; selected: string; revision: string }
   /** 应用成功后把权威正文与新版版本号交回父级 */
   onApplied: (result: { result: string; contentRevision: string }) => void
   /** 正文已变（他人编辑或保存过），父级需要重新读取 */
@@ -118,6 +119,12 @@ export default function DraftRewrite(props: {
     setProgress(null)
     return () => { generation.current++ }
   }, [props.draftId, props.contentRevision])
+  useEffect(() => {
+    if (!props.findingTask || props.findingTask.revision !== props.contentRevision) return
+    setSuggestion(null)
+    setGenerating(true)
+    setActiveTask(props.findingTask)
+  }, [props.findingTask, props.contentRevision])
   useEffect(() => {
     if (!activeTask) return
     return watchAiTask(activeTask.id, (task) => {

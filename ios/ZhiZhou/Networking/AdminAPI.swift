@@ -759,7 +759,8 @@ enum AdminAPI {
         stylePreset: String = "auto",
         composition: String = "auto",
         variationId: String = "",
-        clientRequestID: String = ""
+        clientRequestID: String = "",
+        excerpt: AdminCoverExcerpt? = nil
     ) async throws -> AiTaskStartResponse {
         var payload: [String: Any] = [
             "novelId": novelId,
@@ -772,6 +773,7 @@ enum AdminAPI {
             "variationId": variationId,
         ]
         if let promptMode { payload["promptMode"] = promptMode }
+        if let excerpt { payload["excerpt"] = excerpt.payload }
         return try await APIClient.shared.post("/api/ai/cover/generate", body: try jsonBody(payload), auth: true, idempotencyKey: clientRequestID.isEmpty ? nil : clientRequestID)
     }
 
@@ -783,9 +785,10 @@ enum AdminAPI {
         stylePreset: String = "auto",
         composition: String = "auto",
         variationId: String = "",
-        clientRequestId: String = ""
+        clientRequestId: String = "",
+        excerpt: AdminCoverExcerpt? = nil
     ) async throws -> AiTaskStartResponse {
-        try await APIClient.shared.post("/api/ai/cover/prompt", body: try jsonBody([
+        var payload: [String: Any] = [
             "novelId": novelId,
             "async": true,
             "clientRequestId": clientRequestId,
@@ -794,7 +797,9 @@ enum AdminAPI {
             "stylePreset": stylePreset,
             "composition": composition,
             "variationId": variationId,
-        ]), auth: true, idempotencyKey: clientRequestId.isEmpty ? nil : clientRequestId)
+        ]
+        if let excerpt { payload["excerpt"] = excerpt.payload }
+        return try await APIClient.shared.post("/api/ai/cover/prompt", body: try jsonBody(payload), auth: true, idempotencyKey: clientRequestId.isEmpty ? nil : clientRequestId)
     }
 
     /// GET /api/ai/cover/candidates：某部小说的封面候选列表（含 dataUrl）。

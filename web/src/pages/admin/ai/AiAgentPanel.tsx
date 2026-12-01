@@ -20,7 +20,7 @@ import {
   type AgentSessionDetail,
 } from '@shared/ai-agent'
 import { agentApi } from '@/lib/ai-agent-api'
-import { chaptersApi, newOperationId, url } from '@/lib/api'
+import { aiApi, chaptersApi, newOperationId, url } from '@/lib/api'
 import { loadAdminNovelIndex } from '@/lib/admin-novel-index'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -807,6 +807,7 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
                   读取更早的对话
                 </Button>
               )}
+              {data.session.continuationNotesStale && <p role="status" className={styles.muted}>起点正文已更新，旧的正文交接事项暂不带入写作。</p>}
               {!!data.session.continuationNotes?.length && <MotionDetails className={styles.continuationNotes}>
                 <summary>承接的创作事项</summary>
                 <ul>{data.session.continuationNotes.map((note, index) => <li key={index}>
@@ -895,6 +896,10 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
                 busy={busy}
                 onStop={() => void perform(() => agentApi.stop(sessionId, artifact.task.id))}
                 onPrepare={prepare}
+                onRewriteFinding={async (draftId, revision, hash, index) => {
+                  const { taskId } = await aiApi.writing.rewriteDraftFinding(draftId, revision, hash, index, sessionId)
+                  if (mounted.current) await showArtifact(taskId)
+                }}
                 onReviewFinding={(prompt) => {
                   setInput(current => current.trim() ? `${current}\n\n${prompt}` : prompt)
                   setMobileView('chat')
@@ -966,6 +971,7 @@ function AgentArtifactView({
   onPrepare,
   onDiscuss,
   onReviewFinding,
+  onRewriteFinding,
 }: {
   artifact: AgentArtifact
   actions: AgentAction[]
@@ -975,6 +981,7 @@ function AgentArtifactView({
   onPrepare: (kind: AgentActionKind, targetId: string, title?: string, selection?: AgentRewriteSelection) => Promise<void>
   onDiscuss: () => void
   onReviewFinding: (prompt: string) => void
+  onRewriteFinding: (draftId: string, revision: string, hash: string, index: number) => Promise<void>
 }) {
   const [editedTitle, setChapterTitle] = useState<string | null>(null)
   const [openedReviews, setOpenedReviews] = useState<string[]>([])
@@ -1029,6 +1036,7 @@ function AgentArtifactView({
             }}>
               <summary>核对草稿</summary>
               {openedReviews.includes(draft.id) && <DraftReview draftId={draft.id} contentRevision={draft.revision} disabled={busy}
+                onRewriteFinding={(review, index) => onRewriteFinding(draft.id, draft.revision, review.inputHash, index)}
                 onDiscussFinding={(finding) => onReviewFinding(
                   `请读取草稿 ${draft.id}。质量检查指出：${finding.description}\n对应原文：“${finding.draftQuote}”\n请核对原文与作者要求。若问题确实存在，请只针对这一点提出改写建议。`,
                 )} />}

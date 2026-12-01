@@ -9,16 +9,19 @@ export default function DraftReview(props: {
   contentRevision: string
   disabled?: boolean
   onDiscussFinding?: (finding: AiWritingReview['findings'][number]) => void
+  onRewriteFinding?: (report: AiWritingReview, index: number) => Promise<void>
 }) {
   const [report, setReport] = useState<AiWritingReview | null>(null)
   const [attempt, setAttempt] = useState<AiWritingReviewAttempt | null>(null)
   const [busy, setBusy] = useState(false)
+  const [rewriting, setRewriting] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<AiTextProgress | null>(null)
   const version = useRef(0)
   useEffect(() => {
     const current = ++version.current
     setBusy(false)
+    setRewriting(null)
     setProgress(null)
     setReport(null)
     setAttempt(null)
@@ -56,6 +59,15 @@ export default function DraftReview(props: {
       if (current === version.current) setBusy(false)
     }
   }
+  async function rewrite(input: AiWritingReview, index: number) {
+    if (!props.onRewriteFinding || rewriting !== null || busy) return
+    const current = version.current
+    setRewriting(index)
+    setError('')
+    try { await props.onRewriteFinding(input, index) }
+    catch (err) { if (current === version.current) setError((err as Error).message) }
+    finally { if (current === version.current) setRewriting(null) }
+  }
   return (
     <section className="grid gap-3 pt-4" aria-label="草稿质量检查">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -66,7 +78,7 @@ export default function DraftReview(props: {
               : '检查连续性、未解伏笔与关系发展。完整结果按正文与材料版本复用；重试失败或不完整的检查会再次调用模型。'}
           </p>
         </div>
-        <Button type="button" size="sm" variant="outline" disabled={props.disabled || busy} onClick={() => void check()}>
+        <Button type="button" size="sm" variant="outline" disabled={props.disabled || busy || rewriting !== null} onClick={() => void check()}>
           {busy ? '检查中…' : error || failedAttempt || partial ? '重试检查' : report ? '重新检查' : '检查草稿'}
         </Button>
       </div>
@@ -104,11 +116,14 @@ export default function DraftReview(props: {
                   来源 {report.sources.find((s) => s.id === e.sourceId)?.title || e.sourceId}：“{e.quote}”
                 </p>
               ))}
-              {props.onDiscussFinding && !stale && finding.draftQuote && (
-                <div>
-                  <Button size="sm" variant="outline" disabled={props.disabled || busy} onClick={() => props.onDiscussFinding?.(finding)}>
+              {!stale && finding.draftQuote && (
+                <div className="flex flex-wrap gap-2">
+                  {props.onRewriteFinding && <Button size="sm" variant="outline" disabled={props.disabled || busy || rewriting !== null} onClick={() => void rewrite(report, i)}>
+                    {rewriting === i ? '正在提交…' : '为这一段生成改写'}
+                  </Button>}
+                  {props.onDiscussFinding && <Button size="sm" variant="ghost" disabled={props.disabled || busy || rewriting !== null} onClick={() => props.onDiscussFinding?.(finding)}>
                     带到对话中修改
-                  </Button>
+                  </Button>}
                 </div>
               )}
             </div>

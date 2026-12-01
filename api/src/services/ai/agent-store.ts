@@ -10,7 +10,7 @@ import { publishAiTask } from './task-events'
 import { DEFAULT_WRITING_CONTENT_PREFERENCES, validateWritingContentPreferences } from './writing-preferences'
 
 import { agentTaskParams } from './agent-recovery'
-import { snapshotChapterPlan } from './agent-chapter-plan'
+import { handoffPlanCurrent, snapshotChapterPlan } from './agent-chapter-plan'
 import type { AgentChapterPlan } from '@shared/ai-agent'
 import { referenceSelection, snapshotWritingReferences } from './agent-writing-references'
 
@@ -264,7 +264,11 @@ export async function beginAgentTurn(
     if (active) throw new AiError('conflict', '助手正在处理上一条消息，请等待或停止后继续', 409)
     // Serialize per-account admission as well as the conversation.
     await query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [userId])
-    if (chapterPlan) await validateStoryThreadSnapshot(scoped, userId, sessionId, chapterPlan)
+    if (chapterPlan) {
+      if (!(await handoffPlanCurrent(scoped, userId, session.novel_id, chapterPlan, true)))
+        throw new AiError('conflict', '交接所用的正文或大纲已变化，请核对并重新保存本章计划', 409)
+      await validateStoryThreadSnapshot(scoped, userId, sessionId, chapterPlan)
+    }
     const running = await first<{ count: number }>(
       scoped,
       "SELECT COUNT(*)::int AS count FROM ai_tasks WHERE user_id=$1 AND kind='agent_chat' AND status IN ('queued','running')",

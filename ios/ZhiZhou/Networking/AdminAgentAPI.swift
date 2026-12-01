@@ -177,6 +177,14 @@ struct AdminAgentAPI {
         return value.report
     }
 
+    func rewriteReviewFinding(_ draft: AIAgentArtifact.Draft, sessionID: String, inputHash: String, index: Int) async throws -> String {
+        struct Response: Decodable { let taskId: String }
+        let response: Response = try await AdminAPI.parityRequest("POST", "/api/ai/writing/drafts/" + ReaderMediaAPI.pathSegment(draft.id) + "/rewrite",
+            body: ["baseRevision": draft.revision, "sessionId": sessionID, "reviewFinding": ["inputHash": inputHash, "index": index] as [String: Any],
+                   "clientRequestId": UUID().uuidString], token: token)
+        return response.taskId
+    }
+
     func prepare(_ id: String, kind: AIAgentActionKind, targetID: String, title: String = "", selection: AIAgentRewriteSelection? = nil) async throws -> AIAgentAction {
         var body: [String: Any] = ["kind": kind.rawValue, "targetId": targetID, "title": title]
         if let selection { body["selection"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(selection)) }
@@ -201,6 +209,11 @@ struct AdminAgentAPI {
     func continuation(_ id: String, actionID: String) async throws -> AIAgentContinuationPreview {
         try await AdminAPI.parityRequest("GET", Self.path(id) + "/actions/" + ReaderMediaAPI.pathSegment(actionID) + "/continuation",
                                          token: token)
+    }
+
+    func reviewContinuation(_ id: String, actionID: String, revision: String) async throws -> AIAgentContinuationPreview {
+        let path = Self.path(id) + "/actions/" + ReaderMediaAPI.pathSegment(actionID) + "/continuation/review"
+        return try await AdminAPI.parityRequest("POST", path, body: ["expectedRevision": revision], token: token, timeout: 110)
     }
 
     func continueChapter(_ id: String, actionID: String, revision: String, selectedIDs: [String], note: String) async throws -> AIAgentSession {
@@ -313,6 +326,7 @@ struct AgentDraftReview: Decodable {
         }
     }
     let draftRevision: String
+    let inputHash: String?
     let stale: Bool?
     let completeness: String?
     let sources: [Source]

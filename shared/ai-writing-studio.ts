@@ -70,6 +70,17 @@ export interface StudioCard extends StudioCardInput {
 export interface StudioSnapshot { cards: StudioCard[]; omitted: string[] }
 export interface StudioState { cards: StudioCard[]; contextOmitted: string[] }
 export interface StudioVersion { revision: number; card: StudioCard; createdAt: number }
+export interface StudioSceneRef { id: string; revision: number }
+export interface StudioSeamEdit {
+  left: StudioSceneRef
+  right: StudioSceneRef
+  leftText: string
+  rightText: string
+}
+export interface StudioSeamPreview extends StudioSeamEdit {
+  beforeLeft: string
+  beforeRight: string
+}
 export const studioScope = (kind: StudioKind): StudioScope => ['scene', 'reading'].includes(kind) ? 'session' : 'book'
 export const studioBlank = (kind: StudioKind): StudioCardInput => ({ kind, title: '', scope: studioScope(kind),
   values: Object.fromEntries(STUDIO_DEFINITIONS[kind].fields.map(f => [f.key, f.options?.[0] || ''])), evidence: [], position: 0 })

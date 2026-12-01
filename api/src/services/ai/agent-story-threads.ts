@@ -95,7 +95,7 @@ export async function applyStoryThreadPlans(db: Db, userId: string, sessionId: s
     const selected = ids.map((id, i) => state.plans.find(plan => plan.id === id && plan.revision === revisions[i]))
     if (selected.some(plan => !plan || plan.stale || plan.disposition === 'resolved'))
       throw new AiError('conflict', '线索版本或来源已变化，或已回收，请刷新核对后重选', 409)
-    return { sourceOutline: row.chapter_plan!.sourceOutline, storyThreads: selected as AgentStoryThreadPlan[] }
+    return { sourceOutline: row.chapter_plan!.sourceOutline, handoffSource: row.chapter_plan!.handoffSource, storyThreads: selected as AgentStoryThreadPlan[] }
   })
 }
 

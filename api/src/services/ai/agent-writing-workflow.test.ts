@@ -7,10 +7,12 @@ import { readChapterPlan, saveChapterPlan } from './agent-chapter-plan'
 import { readStoryThreadPlans, changeStoryThreadPlan, applyStoryThreadPlans, validateStoryThreadSnapshot } from './agent-story-threads'
 import { getStoryGraph } from './story-graph'
 import { executeAgentTool } from './agent-tools'
-import { readAgentContinuation, continuePublishedChapter } from './agent-continuation'
+import { readAgentContinuation, continuePublishedChapter, currentContinuationNotes, reviewAgentContinuation } from './agent-continuation'
+import { callEditorialModel } from './editorial-call'
 import type { AgentSession } from '@shared/ai-agent'
 
 vi.mock('./story-graph', () => ({ getStoryGraph: vi.fn() }))
+vi.mock('./editorial-call', async original => ({ ...await original<typeof import('./editorial-call')>(), callEditorialModel: vi.fn() }))
 let t: TestDb
 let session: AgentSession
 const chapters = [1,2,3].map(i => ({ title: `安排${i}`, goal: `推进${i}`, beats: `步骤${i}` }))
@@ -120,6 +122,32 @@ it('continues from the actual publication with the next uncompleted outline prop
   expect(await readChapterPlan(t.db, 'author', next.id)).toMatchObject({ title: chapters[1]!.title, sourceOutline: { chapterId: outline.chapters[1]!.id } })
   expect((await continuePublishedChapter(t.db, 'author', session.id, 'publication', body)).id).toBe(next.id)
   expect((await first<{ count: number }>(t.db, 'SELECT count(*)::int AS count FROM ai_tasks'))?.count).toBe(0)
+})
+
+it('reviews published facts and a conflicting next plan, reuses the review, and invalidates stale handoff material', async () => {
+  const initial = (await saveAgentOutline(t.db, 'author', session.id, { expectedRevision: 0, chapters }))!
+  const plan = await applyAgentOutlineChapter(t.db, 'author', session.id, { index: 0, expectedOutlineRevision: 1, expectedPlanRevision: 0 })
+  await t.db.query("INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES('published','book','正式章','她已拿到铜钥匙。',2,1)")
+  await t.db.query("INSERT INTO ai_generations(id,novel_id,chapter_id,kind,result,status,params_json,created_by,created_at) VALUES('draft','book','published','write_chapter','她已拿到铜钥匙。','published',$1,'author',1)", [JSON.stringify({ agentChapterPlan: plan })])
+  await t.db.query(`INSERT INTO ai_agent_actions(id,session_id,kind,title,payload,preview,status,result,created_at,updated_at)
+    VALUES('publication',$1,'publish_draft','发布','{"draftId":"draft"}','{}','completed','{"chapterId":"published"}',1,1)`, [session.id])
+  const before = await readAgentContinuation(t.db, 'author', session.id, 'publication')
+  vi.mocked(callEditorialModel).mockClear().mockResolvedValueOnce(JSON.stringify({ changes: [{ text: '编造', quote: '找不到的原文' }] }))
+  await expect(reviewAgentContinuation(t.db, 'author', session.id, 'publication', before.revision)).rejects.toMatchObject({ status: 502 })
+  vi.mocked(callEditorialModel).mockResolvedValueOnce(JSON.stringify({ changes: [{ text: '铜钥匙归她保管', quote: '她已拿到铜钥匙。' }],
+    adjustment: { text: '无需再安排寻找钥匙', quote: '她已拿到铜钥匙。', goal: '查清钥匙来源', beats: '她对照钥匙上的纹样' } }))
+  const review = await reviewAgentContinuation(t.db, 'author', session.id, 'publication', before.revision)
+  expect(review.candidates.map(item => item.checkKind)).toEqual(['chapter_change', 'outline_adjustment'])
+  expect(await reviewAgentContinuation(t.db, 'author', session.id, 'publication', review.revision)).toEqual(review)
+  expect(callEditorialModel).toHaveBeenCalledTimes(2)
+  await expect(continuePublishedChapter(t.db, 'author', session.id, 'publication', { expectedRevision: before.revision, selectedIds: [], note: '' })).rejects.toMatchObject({ status: 409 })
+  const next = await continuePublishedChapter(t.db, 'author', session.id, 'publication', { expectedRevision: review.revision, selectedIds: review.candidates.map(item => item.id), note: '' })
+  expect(await readChapterPlan(t.db, 'author', next.id)).toMatchObject({ goal: '查清钥匙来源', sourceOutline: { chapterId: initial.chapters[1]!.id } })
+  expect((await readAgentOutline(t.db, 'author', session.id))?.chapters[1]?.goal).toBe(chapters[1]!.goal)
+  await t.db.query("UPDATE chapters SET content='改写了这一章。' WHERE id='published'")
+  expect(await currentContinuationNotes(t.db, next)).toEqual([])
+  expect(await readChapterPlan(t.db, 'author', next.id)).toMatchObject({ handoffStale: true })
+  await expect(beginAgentTurn(t.db, 'author', next.id, '写下一章', 'stale_handoff', undefined, '', undefined, 1)).rejects.toMatchObject({ status: 409 })
 })
 
 

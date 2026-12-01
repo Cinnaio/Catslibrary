@@ -1,9 +1,9 @@
-import { assembleWritingScenes, changeWritingCard, readWritingStudio, readStudioSource, saveWritingCard, writingCardVersions } from '../services/ai/agent-writing-studio'
+import { assembleWritingScenes, changeWritingCard, readWritingStudio, readStudioSource, saveWritingCard, writingCardVersions, previewWritingSeam } from '../services/ai/agent-writing-studio'
 import type { StudioEvidence } from '@shared/ai-writing-studio'
 import { readStoryThreadPlans, changeStoryThreadPlan, removeStoryThreadPlan, applyStoryThreadPlans } from '../services/ai/agent-story-threads'
 import { chapterEditSource, chapterEditHistory } from '../services/ai/chapter-edit'
 import { reviewChapterImpact } from '../services/ai/chapter-impact'
-import { continuePublishedChapter, readAgentContinuation } from '../services/ai/agent-continuation'
+import { continuePublishedChapter, currentContinuationNotes, readAgentContinuation, reviewAgentContinuation } from '../services/ai/agent-continuation'
 import { Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AgentActionKind } from '@shared/ai-agent'
@@ -128,8 +128,10 @@ export function createAgentRoutes(dispatch: Dispatch) {
     if (requestId && !/^[a-zA-Z0-9_-]{8,160}$/.test(requestId)) throw new AiError('invalid', '消息标识无效', 422)
     const messageReceipt = requestId ? await first<{ requestId: string; taskId: string }>(db,
       'SELECT request_id AS "requestId",task_id AS "taskId" FROM ai_agent_events WHERE session_id=$1 AND request_id=$2', [session.id, requestId]) : null
+    const currentNotes = await currentContinuationNotes(db, session)
     return c.json({
-      session,
+      session: { ...session, continuationNotes: currentNotes,
+        ...(session.continuationNotes?.length !== currentNotes?.length ? { continuationNotesStale: true } : {}) },
       chapterPlan: await readChapterPlan(db, c.get('user').id, session.id),
       chapterPlanBranchesAvailable: true,
       outlineAvailable: true,
@@ -155,6 +157,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
   routes.post('/sessions/:id/writing-studio/cards/:cardId/change', async c => c.json({ card: await changeWritingCard(getDb(), c.get('user').id, c.req.param('id'), c.req.param('cardId'), await c.req.json().catch(() => null)) }))
   routes.get('/sessions/:id/writing-studio/cards/:cardId/versions', async c => c.json(await writingCardVersions(getDb(), c.get('user').id, c.req.param('id'), c.req.param('cardId'))))
   routes.post('/sessions/:id/writing-studio/assemble', async c => c.json(await assembleWritingScenes(getDb(), c.get('user').id, c.req.param('id'), await c.req.json().catch(() => null))))
+  routes.post('/sessions/:id/writing-studio/seam', async c => c.json(await previewWritingSeam(getDb(), c.get('user').id, c.req.param('id'), await c.req.json().catch(() => null), c.req.raw.signal)))
   routes.get('/sessions/:id/writing-studio/source', async c => c.json(await readStudioSource(getDb(), c.get('user').id, c.req.param('id'), c.req.query('kind') as StudioEvidence['kind'], c.req.query('sourceId') || '', numberParam(c.req.query('offset'), 1000000))))
   routes.patch('/sessions/:id/chapter-plan', async c => {
     const body = await c.req.json().catch(() => ({}))
@@ -325,6 +328,10 @@ export function createAgentRoutes(dispatch: Dispatch) {
   routes.get('/sessions/:id/actions/:actionId/continuation', async c => c.json(
     await readAgentContinuation(getDb(), c.get('user').id, c.req.param('id'), c.req.param('actionId')),
   ))
+  routes.post('/sessions/:id/actions/:actionId/continuation/review', async c => {
+    const body = await c.req.json().catch(() => null)
+    return c.json(await reviewAgentContinuation(getDb(), c.get('user').id, c.req.param('id'), c.req.param('actionId'), body?.expectedRevision, c.req.raw.signal))
+  })
   routes.post('/sessions/:id/actions/:actionId/continuation', async c => {
     const body = await c.req.json().catch(() => null)
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AiError('invalid', '续写请求无效', 422)

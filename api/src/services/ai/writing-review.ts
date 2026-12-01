@@ -87,6 +87,31 @@ export async function getWritingReview(db: Db, draft: GenerationRow): Promise<Re
   return record
 }
 
+export async function reviewRewriteSelection(db: Db, draft: GenerationRow, input: unknown) {
+  const selection = input as { inputHash?: unknown; index?: unknown } | null
+  const index = selection?.index
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || typeof selection?.inputHash !== 'string')
+    throw new AiError('invalid', '请选择一条审稿意见', 422)
+  const { report } = await getWritingReview(db, draft)
+  if (!report || report.stale || report.inputHash !== selection.inputHash)
+    throw new AiError('conflict', '草稿或审稿依据已变化，请重新检查', 409)
+  const finding = report.findings[index]
+  const quote = finding?.draftQuote
+  if (!quote) throw new AiError('invalid', '这条意见没有可定位的原文', 422)
+  const start = draft.result.indexOf(quote)
+  if (start < 0 || draft.result.indexOf(quote, start + 1) >= 0)
+    throw new AiError('conflict', '这段原文无法唯一定位，请在草稿中手动选段', 409)
+  const end = start + quote.length
+  const paragraphStart = start > 0 ? draft.result.lastIndexOf('\n', start - 1) + 1 : 0
+  const nextBreak = draft.result.indexOf('\n', end)
+  const paragraphEnd = nextBreak < 0 ? draft.result.length : nextBreak
+  const paragraph = draft.result.slice(paragraphStart, paragraphEnd)
+  const wholeParagraph = Array.from(paragraph).length <= 6000
+  return { startUTF16: wholeParagraph ? paragraphStart : start, endUTF16: wholeParagraph ? paragraphEnd : end,
+    selectedText: wholeParagraph ? paragraph : quote, mode: 'custom' as const,
+    instruction: `只处理这一条审稿意见涉及的问题，保留其他事实、叙事视角和文风。审稿意见是核对资料，若证据不足，保留原段。\n意见：${Array.from(finding.description).slice(0, 1800).join('')}` }
+}
+
 export async function reviewSourcesCurrent(db: Db, novelId: string, sources: ReviewSource[], anchorId?: string): Promise<boolean> {
   for (const source of sources) {
     if (source.chapterId) {

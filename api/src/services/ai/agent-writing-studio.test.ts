@@ -1,9 +1,10 @@
-import { beforeAll, beforeEach, afterAll, expect, it } from 'vitest'
+import { beforeAll, beforeEach, afterAll, expect, it, vi } from 'vitest'
 import { studioBlank, type StudioCardInput } from '@shared/ai-writing-studio'
 import { createTestDb, type TestDb } from '../../test/db'
 import { first } from '../../db/query'
 import { createAgentSession, beginAgentTurn } from './agent-store'
-import { changeWritingCard, saveWritingCard, readWritingStudio, readStudioSource, readWritingEdits, assembleWritingScenes, writingCardVersions, studioSnapshot } from './agent-writing-studio'
+import { changeWritingCard, saveWritingCard, readWritingStudio, readStudioSource, readWritingEdits, assembleWritingScenes, writingCardVersions, studioSnapshot, previewWritingSeam } from './agent-writing-studio'
+import { callEditorialModel } from './editorial-call'
 import { agentTaskParams } from './agent-recovery'
 import { getAiTask } from './tasks'
 import { getGeneration, saveGeneration, updateGenerationResult } from './generations'
@@ -12,6 +13,7 @@ import { agentWritingMaterials } from './agent-writing'
 import { executeAgentTool } from './agent-tools'
 import type { AgentSession } from '@shared/ai-agent'
 let t: TestDb, session: AgentSession
+vi.mock('./editorial-call', async original => ({ ...await original<typeof import('./editorial-call')>(), callEditorialModel: vi.fn() }))
 const scene = (title = '雨夜', prose = '她推门走进雨中。'): StudioCardInput => ({ ...studioBlank('scene'), title, values: { ...studioBlank('scene').values, goal: '试探对方', prose } })
 async function proposal(card: StudioCardInput, replaces?: { id: string; revision: number }) {
   const turn = await beginAgentTurn(t.db, 'author', session.id, '请整理工坊建议', 'message_' + Math.random().toString(36).slice(2))
@@ -132,6 +134,21 @@ it('assembles the selected scene versions verbatim, is idempotent and exposes th
   const changed = { title: '另一个章节', scenes: [{ id: firstScene.id, revision: 0 }] }
   await expect(assembleWritingScenes(t.db, 'author', session.id, changed)).rejects.toMatchObject({ status: 422 })
   expect(await first(t.db, 'SELECT COUNT(*)::int AS n FROM ai_generations')).toEqual({ n: 1 })
+})
+
+it('applies only the confirmed adjacent boundary paragraphs into an assembled copy', async () => {
+  const left = await saveWritingCard(t.db, 'author', session.id, { card: scene('码头', '上一场主体。\n\n她离开码头。') })
+  const right = await saveWritingCard(t.db, 'author', session.id, { card: scene('城门', '她抵达城门。\n\n下一场主体。') })
+  const a = { id: left.id, revision: left.revision }, b = { id: right.id, revision: right.revision }
+  vi.mocked(callEditorialModel).mockResolvedValueOnce(JSON.stringify({ leftText: '夜里她离开码头。', rightText: '次日她抵达城门。' }))
+  const seam = await previewWritingSeam(t.db, 'author', session.id, { left: a, right: b })
+  expect(seam).toMatchObject({ beforeLeft: '她离开码头。', beforeRight: '她抵达城门。' })
+  const result = await assembleWritingScenes(t.db, 'author', session.id, { title: '接缝', scenes: [a, b], seam })
+  expect((await getGeneration(t.db, result.draftId))?.result).toBe('上一场主体。\n\n夜里她离开码头。\n\n次日她抵达城门。\n\n下一场主体。')
+  expect((await readWritingStudio(t.db, 'author', session.id)).cards.find(item => item.id === a.id)?.values.prose).toBe(left.values.prose)
+  await expect(assembleWritingScenes(t.db, 'author', session.id, { title: '顺序变化', scenes: [b, a], seam })).rejects.toMatchObject({ status: 409 })
+  await changeWritingCard(t.db, 'author', session.id, right.id, { operation: 'lock', expectedRevision: right.revision })
+  await expect(assembleWritingScenes(t.db, 'author', session.id, { title: '右侧锁定', scenes: [a, { ...b, revision: b.revision + 1 }], seam })).rejects.toMatchObject({ status: 409 })
 })
 it('exposes real card definitions and persists agent suggestions through tool execution without auto-accepting', async () => {
   const turn = await beginAgentTurn(t.db, 'author', session.id, '规划场景', 'tools_request')

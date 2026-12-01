@@ -116,6 +116,7 @@ struct AgentChapterPlanSheet: View {
             } else {
                 planActions
                 if let plan = model.chapterPlan {
+                    if plan.handoffStale == true { AgentPanelNotice("交接所用的正文或大纲已更新。请核对并重新保存本章计划。") }
                     if let threads = plan.storyThreads, !threads.isEmpty {
                         AgentPanelNotice("本章已带入：" + threads.map { $0.thread.title }.joined(separator: "、") + "。调整安排后需重新保存本章选择。")
                     }
@@ -130,7 +131,7 @@ struct AgentChapterPlanSheet: View {
                     }
                     Button("确认计划并写作", systemImage: "pencil.and.outline") { confirmation = .write(plan) }
                         .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                        .disabled(busy || !model.canChangeChapterPlan)
+                        .disabled(busy || !model.canChangeChapterPlan || plan.handoffStale == true)
                 }
             }
         }

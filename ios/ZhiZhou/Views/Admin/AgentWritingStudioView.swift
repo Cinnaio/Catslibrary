@@ -16,6 +16,9 @@ struct AgentWritingStudioView: View {
     @State private var assembling = false
     @State private var assemblyTitle = ""
     @State private var assemblyScenes: [AIAgentWritingCard] = []
+    @State private var seamIndex = 0
+    @State private var seam: AgentStudioSeam?
+    @State private var useSeam = false
     @State private var busy = false
     @State private var loading = false
     @State private var loaded = false
@@ -32,6 +35,11 @@ struct AgentWritingStudioView: View {
         cards.filter { $0.kind == kind && (query.isEmpty || ($0.title + $0.values.values.joined(separator: " ")).localizedCaseInsensitiveContains(query)) }
     }
     private var selected: AIAgentWritingCard? { filtered.first { $0.id == selectedID } ?? filtered.first }
+    private var seamIndices: [Int] {
+        assemblyScenes.indices.dropLast().filter { index in
+            [assemblyScenes[index], assemblyScenes[index + 1]].allSatisfy { !$0.locked && !($0.values["prose"] ?? "").isEmpty }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -80,7 +88,7 @@ struct AgentWritingStudioView: View {
                     Button("手动添加", systemImage: "plus") { editor = .blank(kind, position: kind == .scene ? min(9999, (scenes.map(\.position).max() ?? -1) + 1) : 0) }.disabled(blocked)
                 }
                 if kind == .scene && !scenes.isEmpty {
-                    Button("合成章节") { assemblyTitle = ""; assemblyScenes = scenes; assembling = true }.disabled(blocked)
+                    Button("合成章节") { assemblyTitle = ""; assemblyScenes = scenes; seam = nil; useSeam = false; assembling = true }.disabled(blocked)
                 }
             }.buttonStyle(AgentPanelButtonStyle())
             ForEach(Array(filtered.enumerated()), id: \.element.id) { index, card in
@@ -212,11 +220,24 @@ struct AgentWritingStudioView: View {
                 Toggle(scene.title + ((scene.values["prose"] ?? "").isEmpty ? " · 尚无正文" : ""), isOn: Binding(
                     get: { assemblyScenes.contains { $0.id == scene.id } },
                     set: { checked in
+                        seam = nil; useSeam = false
                         if checked { assemblyScenes = scenes.filter { candidate in candidate.id == scene.id || assemblyScenes.contains(where: { $0.id == candidate.id }) } }
                         else { assemblyScenes.removeAll { $0.id == scene.id } }
                     })).tint(AppTheme.primary).disabled(blocked)
             }
-            DisclosureGroup("查看合成正文") { Text(assemblyScenes.map { $0.values["prose"] ?? "" }.joined(separator: "\n\n")).textSelection(.enabled).lineSpacing(5).padding(.top, 12) }
+            DisclosureGroup("查看合成前的正文") { Text(assemblyScenes.map { $0.values["prose"] ?? "" }.joined(separator: "\n\n")).textSelection(.enabled).lineSpacing(5).padding(.top, 12) }
+            if let index = seamIndices.contains(seamIndex) ? seamIndex : seamIndices.first {
+                Picker("要调整的场景接缝", selection: Binding(get: { index }, set: { seamIndex = $0; seam = nil; useSeam = false })) {
+                    ForEach(seamIndices, id: \.self) { i in Text("\(assemblyScenes[i].title) → \(assemblyScenes[i + 1].title)").tag(i) }
+                }.pickerStyle(.menu).disabled(blocked)
+                Button("生成接缝修改建议") { Task { await suggestSeam(index) } }.buttonStyle(AgentPanelButtonStyle()).disabled(blocked)
+            }
+            if let seam {
+                DisclosureGroup("对照两个原段") { Text(seam.beforeLeft + "\n\n" + seam.beforeRight).textSelection(.enabled) }
+                AgentPanelField("上一场的结尾") { TextField("结尾", text: Binding(get: { self.seam?.leftText ?? "" }, set: { self.seam?.leftText = $0 }), axis: .vertical) }
+                AgentPanelField("下一场的开头") { TextField("开头", text: Binding(get: { self.seam?.rightText ?? "" }, set: { self.seam?.rightText = $0 }), axis: .vertical) }
+                Toggle("合成时应用这两处修改", isOn: $useSeam).tint(AppTheme.primary)
+            }
             Button("确认合成草稿") { Task { await assemble() } }.buttonStyle(AgentPanelButtonStyle(prominent: true))
                 .disabled(blocked || assemblyTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || assemblyTitle.utf16.count > 160 || assemblyScenes.isEmpty || assemblyScenes.contains { ($0.values["prose"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
         }
@@ -272,9 +293,17 @@ struct AgentWritingStudioView: View {
     }
     @MainActor private func assemble() async {
         await perform {
-            try await model.api.assembleWritingScenes(model.session.id, title: assemblyTitle, scenes: assemblyScenes)
+            try await model.api.assembleWritingScenes(model.session.id, title: assemblyTitle, scenes: assemblyScenes, seam: useSeam ? seam : nil)
             guard active, model.isCurrentAccount else { return }
-            assembling = false; notice = "草稿已合成，请在「产出与采纳」中查看。"
+            assembling = false; seam = nil; useSeam = false; notice = "草稿已合成，请在「产出与采纳」中查看。"
+        }
+    }
+    @MainActor private func suggestSeam(_ index: Int) async {
+        let left = assemblyScenes[index], right = assemblyScenes[index + 1]
+        await perform {
+            let suggestion = try await model.api.previewSeam(model.session.id, left: left, right: right)
+            guard active, model.isCurrentAccount else { return }
+            seam = suggestion; useSeam = false
         }
     }
 }

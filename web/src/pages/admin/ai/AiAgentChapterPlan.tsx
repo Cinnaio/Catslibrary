@@ -112,7 +112,7 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
         </> : <>
           {branchesAvailable && <Button variant="outline" disabled={blocked} onClick={() => setShowBranches(true)}>分支对比</Button>}
           <Button variant="ghost" disabled={blocked} onClick={() => setEditing({ input: current!, revision: current!.revision })}>编辑计划</Button>
-          <Button disabled={blocked} onClick={() => void start()}>确认计划并写作</Button>
+          <Button disabled={blocked || current?.handoffStale} onClick={() => void start()}>确认计划并写作</Button>
         </>}
       </div>}>
       <div className={styles.content}>
@@ -124,6 +124,7 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
         </div>
         {!!current?.storyThreads?.length && <p className={styles.note}>本章已带入：{current.storyThreads.map(item => item.thread.title).join("、")}。修改线索安排后需重新保存本章选择。</p>}
         {current?.sourceBranch && <p className={styles.note}>当前走向来自分支「{current.sourceBranch.name}」。核对后仍需确认写作。</p>}
+        {current?.handoffStale && <p role="status" className={styles.note}>交接所用的正文或大纲已更新。请核对并重新保存本章计划。</p>}
         {error && <div role="alert"><p>{error}</p><Button variant="ghost" size="sm" disabled={busy} onClick={() => { setEditing(null); setSaved(null); setError(''); onChanged() }}>放弃编辑并刷新计划</Button></div>}
         {showEditor ? <div className={styles.fields}>
           {fields.map(key => <FormField key={key} label={labels[key] + (['title', 'goal', 'beats'].includes(key) ? '（必填）' : '')}>

@@ -118,6 +118,7 @@ export default function AiGenerationsPanel(props: {
   const requestVersion = useRef(0)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [viewing, setViewing] = useState<AiGenerationListItem | null>(null)
+  const [findingTask, setFindingTask] = useState<{ draftId: string; id: string; selected: string; revision: string }>()
   const [viewingBatch, setViewingBatch] = useState<AiGenerationListItem | null>(null)
   const readingDialogRef = useRef<HTMLDivElement>(null)
   const [publishTitle, setPublishTitle] = useState('')
@@ -1143,12 +1144,17 @@ export default function AiGenerationsPanel(props: {
 
               {viewing.status === 'draft' && editingText === null && REWRITABLE_KINDS.has(viewing.kind) && (
                 <>
-                  <DraftReview draftId={viewing.id} contentRevision={viewing.contentRevision || ''} disabled={publishing || viewing.association?.state === 'missing' || viewing.association?.state === 'unassigned'} />
+                  <DraftReview draftId={viewing.id} contentRevision={viewing.contentRevision || ''} disabled={publishing || viewing.association?.state === 'missing' || viewing.association?.state === 'unassigned'}
+                    onRewriteFinding={async (review, index) => {
+                      const { taskId, selectedText } = await aiApi.writing.rewriteDraftFinding(viewing.id, review.draftRevision, review.inputHash, index)
+                      setFindingTask({ draftId: viewing.id, id: taskId, selected: selectedText, revision: review.draftRevision })
+                    }} />
                   <DraftRewrite
                     draftId={viewing.id}
                     content={viewing.result}
                     contentRevision={viewing.contentRevision || ''}
                     disabled={publishing}
+                    findingTask={findingTask?.draftId === viewing.id ? findingTask : undefined}
                     shortenTargetWords={viewing.quality?.warnings.some(warning => warning.code === 'long_chapter') ? viewing.quality.targetWords : undefined}
                     onApplied={({ result, contentRevision }) => {
                       updateViewing(viewing.id, { result, contentRevision })
