@@ -8,6 +8,7 @@ import { all, first, run, withTx } from '../db/query'
 import { rowToChapterFull, rowToChapterMeta } from '../db/mappers'
 import { newId } from '../services/auth'
 import { chapterWriteRevision } from '../services/chapter-write-revision'
+import { lockChapterNovel, writeLockedChapter } from '../services/chapter-write'
 import { simplifyChapterForSource } from '../services/zh-convert'
 import { optionalUser, requireAdmin, type AuthEnv } from '../middlewares/auth'
 import { contentPolicyHeaders, restrictedContentResponse, resolveContentAccess } from '../services/content-access'
@@ -89,9 +90,13 @@ chaptersRoutes.delete('/', requireAdmin(), async (c) => {
   const db = getDb()
   const novelId = c.req.query('novelId')
   if (!novelId) return c.json({ error: 'novelId query parameter is required' }, 400)
-  const deleted = await run(db, 'DELETE FROM chapters WHERE novel_id = $1', [novelId])
-  const now = Date.now()
-  await run(db, 'UPDATE novels SET chapter_count = 0, updated_at = $1 WHERE id = $2', [now, novelId])
+  const deleted = await withTx(db, async q => {
+    const tx = { query: q }
+    if (!await lockChapterNovel(tx, novelId)) return 0
+    const count = await run(tx, 'DELETE FROM chapters WHERE novel_id = $1', [novelId])
+    await q('UPDATE novels SET chapter_count = 0, updated_at = $1 WHERE id = $2', [Date.now(), novelId])
+    return count
+  })
   return c.json({ success: true, deleted })
 })
 
@@ -121,10 +126,10 @@ chaptersRoutes.get('/:id', optionalUser(), async (c) => {
   const protection = await checkChapterProtection(c, { chapterId: id, novelId: String(row.novel_id) }, policy)
   if (protection) return protection
   const chapter = rowToChapterFull(row)!
-  const revision = chapterWriteRevision(chapter)
+  const revision = chapterWriteRevision(chapter, row.write_revision)
   // Native search navigation reads the exact same visible text used by the search service.
   if (c.req.query('format') === 'text') chapter.content = searchableChapterText(chapter.content)
-  return c.json({ chapter: { ...chapter, revision } }, 200, contentPolicyHeaders())
+  return c.json({ chapter: { ...chapter, revision, contentRevision: Number(row.search_revision || 0) } }, 200, contentPolicyHeaders())
 })
 
 chaptersRoutes.put('/:id', requireAdmin(), async (c) => {
@@ -136,11 +141,14 @@ chaptersRoutes.put('/:id', requireAdmin(), async (c) => {
   }
 
   return withTx(db, async (q) => {
-    // Read and compare under the same row lock as the write. Other writers need no revision column.
-    const { rows } = await q<Record<string, unknown>>('SELECT * FROM chapters WHERE id = $1 FOR UPDATE', [id])
+    const tx = { query: q }
+    const target = await first<{ novel_id: string }>(tx, 'SELECT novel_id FROM chapters WHERE id=$1', [id])
+    if (!target || !await lockChapterNovel(tx, target.novel_id)) return c.json({ error: 'Chapter not found' }, 404)
+    // Read and compare under the same row lock as the write.
+    const { rows } = await q<Record<string, unknown>>('SELECT * FROM chapters WHERE id=$1 AND novel_id=$2 FOR UPDATE', [id, target.novel_id])
     const existing = rowToChapterFull(rows[0])
     if (!existing) return c.json({ error: 'Chapter not found' }, 404)
-    if (body.baseRevision !== chapterWriteRevision(existing)) {
+    if (body.baseRevision !== chapterWriteRevision(existing, rows[0]?.write_revision)) {
       return c.json({ error: '章节已被其他操作更新，本次未保存。当前草稿仍保留，请先备份草稿，再重新打开章节核对最新内容。', code: 'chapter_conflict' }, 409)
     }
     const novelId = body.novelId || existing.novelId
@@ -152,15 +160,10 @@ chaptersRoutes.put('/:id', requireAdmin(), async (c) => {
     if (typeof title !== 'string' || typeof content !== 'string' || typeof sourceUrl !== 'string' || !Number.isSafeInteger(order)) {
       return c.json({ error: '章节字段无效' }, 400)
     }
-    const wordCount = content.replace(/<[^>]*>/g, '').length
-    const updated = await q<Record<string, unknown>>(
-      'UPDATE chapters SET title=$1, content=$2, sort_order=$3, word_count=$4, source_url=$5 WHERE id=$6 RETURNING *',
-      [title, content, order, wordCount, sourceUrl, id],
-    )
-    await q('UPDATE novels SET updated_at = $1 WHERE id = $2', [Date.now(), novelId])
+    const updated = await writeLockedChapter(tx, id, novelId, { title, content, order, sourceUrl })
     // 正文变化时由数据库触发器在同一事务内作废提要；标题更新不作废。
-    const chapter = rowToChapterFull(updated.rows[0])!
-    return c.json({ chapter: { ...chapter, revision: chapterWriteRevision(chapter) } })
+    const chapter = rowToChapterFull(updated)!
+    return c.json({ chapter: { ...chapter, revision: chapterWriteRevision(chapter, updated.write_revision), contentRevision: Number(updated.search_revision || 0) } })
   })
 })
 
@@ -172,7 +175,8 @@ chaptersRoutes.delete('/:id', requireAdmin(), async (c) => {
   const novelId = row.novel_id
   const now = Date.now()
   await withTx(db, async (q) => {
-    await q('DELETE FROM chapters WHERE id = $1', [id])
+    if (!await lockChapterNovel({ query: q }, novelId)) return
+    await q('DELETE FROM chapters WHERE id=$1 AND novel_id=$2', [id, novelId])
     await q('UPDATE novels SET chapter_count = (SELECT COUNT(*) FROM chapters WHERE novel_id = $1), updated_at = $2 WHERE id = $1', [novelId, now])
   })
   return c.json({ success: true })
@@ -195,6 +199,7 @@ async function createChapter(c: Context, db: ReturnType<typeof getDb>, body: any
 
   try {
     await withTx(db, async (q) => {
+      await lockChapterNovel({ query: q }, novelId)
       await q(
         `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -241,6 +246,7 @@ async function createChaptersBatch(c: Context, db: ReturnType<typeof getDb>, nov
   }
 
   await withTx(db, async (q) => {
+    await lockChapterNovel({ query: q }, novelId)
     for (const [sql, p] of inserts) await q(sql, p)
     await q('UPDATE novels SET chapter_count = (SELECT COUNT(*) FROM chapters WHERE novel_id = $1), updated_at = $2 WHERE id = $1', [novelId, now])
   })
@@ -265,6 +271,7 @@ async function deleteChaptersBatch(c: Context, db: ReturnType<typeof getDb>, bod
     async () => {
       const now = Date.now()
       await withTx(db, async (q) => {
+        if (!await lockChapterNovel({ query: q }, novelId)) return
         await q(`DELETE FROM chapters WHERE novel_id = $1 AND id IN (${ids.map((_, i) => `$${i + 2}`).join(',')})`, [novelId, ...ids])
         await q('UPDATE novels SET chapter_count = (SELECT COUNT(*) FROM chapters WHERE novel_id = $1), updated_at = $2 WHERE id = $1', [novelId, now])
       })

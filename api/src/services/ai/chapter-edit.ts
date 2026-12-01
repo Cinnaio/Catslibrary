@@ -7,11 +7,14 @@ import { AiError } from './client'
 import { chapterEvidence, scopedEditableChapter } from './agent-retrieval'
 import { appendAgentEvent, requireAgentArtifact, type AgentActionRow } from './agent-store'
 import { buildTextRewriteTaskParams, validateRewriteSelection, type TextRewriteTaskParams } from './rewrite'
+import { durableChapterRevision } from '../chapter-write-revision'
+import { lockChapterNovel, writeLockedChapter } from '../chapter-write'
 
-export interface EditableChapter { id: string; title: string; content: string; sort_order: number }
+export interface EditableChapter { id: string; title: string; content: string; sort_order: number; write_revision?: number }
 export interface ChapterEditParams extends TextRewriteTaskParams { chapterId: string; chapterTitle: string }
 
-export const chapterRevision = (session: AgentSession, chapter: EditableChapter) => chapterEvidence(session, chapter).revision
+export const chapterRevision = (session: AgentSession, chapter: EditableChapter) =>
+  durableChapterRevision(chapter.write_revision) ?? chapterEvidence(session, chapter).revision
 export async function chapterEditSource(db: DbClient, session: AgentSession, chapterId: string): Promise<AgentChapterEditSource> {
   const row = await scopedEditableChapter(db, session, chapterId)
   return { id: row.id, title: row.title, content: row.content, revision: chapterRevision(session, row) }
@@ -115,16 +118,16 @@ export async function confirmChapterAction(db: Db, session: AgentSession, action
     if (current?.status === 'completed') return
     if (!current || current.status !== 'executing') throw new AiError('conflict', '操作状态已变化，请刷新', 409)
     const p = current.payload
+    if (!await lockChapterNovel(tx, session.novelId)) throw new AiError('invalid', '作品不存在', 404)
     const chapter = await scopedEditableChapter(tx, session, String(p.chapterId), true)
     if (typeof p.after !== 'string' || chapter.content !== p.before || chapterRevision(session, chapter) !== p.baseRevision)
       throw new AiError('conflict', '章节已变化，请重新预览；未覆盖当前正文', 409)
-    const revision = chapterRevision(session, { ...chapter, content: p.after })
     const historyId = newId('chapteredit')
     const now = Date.now()
+    const updated = await writeLockedChapter(tx, chapter.id, session.novelId, { content: p.after }, now)
+    const revision = chapterRevision(session, { ...chapter, content: p.after, write_revision: Number(updated.write_revision) })
     await query('INSERT INTO ai_chapter_edit_history(id,chapter_id,novel_id,actor_user_id,action_id,kind,chapter_title,before_content,after_content,before_revision,after_revision,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [historyId, chapter.id, session.novelId, owner.user_id, action.id, action.kind, chapter.title, chapter.content, p.after, p.baseRevision, revision, now])
-    await query('UPDATE chapters SET content=$1,word_count=$2 WHERE id=$3 AND novel_id=$4', [p.after, p.after.replace(/<[^>]*>/g, '').length, chapter.id, session.novelId])
-    await query('UPDATE novels SET updated_at=$1 WHERE id=$2', [now, session.novelId])
     await query("UPDATE ai_agent_actions SET status='completed',result=$1,error='',updated_at=$2 WHERE id=$3", [JSON.stringify({ chapterId: chapter.id, historyId, revision }), now, action.id])
     await appendAgentEvent(tx, session.id, 'activity', '已完成：' + action.title, '', { actionId: action.id })
   })

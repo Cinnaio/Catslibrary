@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { AgentEvidence, AgentSession } from '@shared/ai-agent'
 import { ANALYSIS_KINDS, type WritingAnalysisReference } from '@shared/novel-analysis'
 import type { Db, DbClient } from '../../db/pool'
+import { durableChapterRevision } from '../chapter-write-revision'
 import { all, first } from '../../db/query'
 import { escapeLike } from '../text'
 import { AiError } from './client'
@@ -12,7 +13,7 @@ const CHAPTER_BATCH = 6
 const MAX_SOURCES = 10
 const EXCERPT_LENGTH = 900
 const splitTerms = (value: string) => [...new Set(value.trim().split(/[\s,，、;；]+/u).filter(Boolean))]
-type Chapter = { id: string; title: string; content: string; sort_order: number }
+type Chapter = { id: string; title: string; content: string; sort_order: number; write_revision?: number }
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const sessionPublication = `EXISTS (SELECT 1 FROM ai_agent_artifacts a WHERE a.session_id=$2 AND a.task_id=c.ai_task_id)`
 
@@ -25,7 +26,7 @@ const editableInSession = `(
 
 export async function scopedEditableChapter(db: DbClient, session: AgentSession, chapterId: string, lock = false) {
   const row = await first<Chapter>(db,
-    `SELECT c.id,c.title,c.content,c.sort_order FROM chapters c
+    `SELECT c.id,c.title,c.content,c.sort_order,c.write_revision FROM chapters c
      WHERE c.novel_id=$1 AND c.id=$4 AND ${editableInSession}${lock ? ' FOR UPDATE OF c' : ''}`,
     [session.novelId, session.id, session.afterChapterId, chapterId])
   if (!row) throw new AiError('invalid', '章节不存在或不在当前对话的可编辑范围内', 404)
@@ -113,7 +114,7 @@ export async function findAgentChapter(db: Db, session: AgentSession, ordinal?: 
 export async function readAgentChapter(db: Db, session: AgentSession, chapterId: string, offset = 0, expectedRevision = '', quote = '', forEdit = false) {
   const anchor = forEdit ? null : await agentAnchor(db, session)
   const row = forEdit ? await scopedEditableChapter(db, session, chapterId) : anchor
-    ? await first<Chapter>(db, 'SELECT id,title,content,sort_order FROM chapters WHERE id=$1 AND novel_id=$2 AND (sort_order,id)<=($3,$4)', [
+    ? await first<Chapter>(db, 'SELECT id,title,content,sort_order,write_revision FROM chapters WHERE id=$1 AND novel_id=$2 AND (sort_order,id)<=($3,$4)', [
         chapterId,
         session.novelId,
         anchor.order,
@@ -122,8 +123,10 @@ export async function readAgentChapter(db: Db, session: AgentSession, chapterId:
     : undefined
   if (!row) throw new AiError('invalid', '章节不在当前小说与起点范围内', 404)
   if (offset > row.content.length) throw new AiError('invalid', '读取位置超出章节长度，请从头重新读取', 422)
-  const revision = chapterEvidence(session, row).revision
-  if (expectedRevision && revision !== expectedRevision) throw new AiError('conflict', '章节已变化，请重新检索后读取', 409)
+  const evidenceRevision = chapterEvidence(session, row).revision
+  const revision = durableChapterRevision(row.write_revision) ?? evidenceRevision
+  if (expectedRevision && revision !== expectedRevision && evidenceRevision !== expectedRevision)
+    throw new AiError('conflict', '章节已变化，请重新检索后读取', 409)
   const quoteOffset = quote ? row.content.indexOf(quote, offset) : -1
   if (quote) {
     if (quoteOffset < 0 || quote.length > 240) throw new AiError('invalid', '未在该范围找到逐字引文，请重新查阅原文', 422)
@@ -139,7 +142,7 @@ export async function readAgentChapter(db: Db, session: AgentSession, chapterId:
     content: row.content.slice(offset, end),
     offset,
     ...(quote ? { quoteOffset, quoteRepeated: row.content.indexOf(quote) !== quoteOffset || row.content.indexOf(quote, quoteOffset + 1) >= 0 } : {}),
-    revision: source.revision,
+    revision,
     url: chapterEvidenceUrl(source),
     nextOffset: end < row.content.length ? end : null,
     sources: [source],

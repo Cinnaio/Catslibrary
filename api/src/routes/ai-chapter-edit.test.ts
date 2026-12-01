@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { app } from '../app'
 import { loadConfig } from '../config'
 import { setDbForTests, type Db } from '../db/pool'
-import { first } from '../db/query'
+import { first, withTx } from '../db/query'
 import { createTestDb, type TestDb } from '../test/db'
 import { createSession } from '../services/sessions'
 import { appendAgentEvent, beginAgentTurn, createAgentSession, trackAgentArtifact, deleteAgentSession, readAgentEvents } from '../services/ai/agent-store'
@@ -94,6 +94,41 @@ afterAll(async () => {
 })
 
 describe('published chapter editing', () => {
+  it('shares one durable write revision across manual and Agent edits and rejects a restored stale draft', async () => {
+    type VersionedChapter = { title: string; content: string; revision: string; contentRevision: number }
+    const getChapter = async () => (await (await request('/api/chapters/chapter')).json() as { chapter: VersionedChapter }).chapter
+    const opening = await getChapter()
+    expect((await chapterEditSource(t.db, session, 'chapter')).revision).toBe(opening.revision)
+    const titleOnly = await request('/api/chapters/chapter', 'PUT', { title: '雨夜', baseRevision: opening.revision })
+    expect(titleOnly.status).toBe(200)
+    const titled = (await titleOnly.json() as { chapter: VersionedChapter }).chapter
+    expect(titled.contentRevision).toBe(opening.contentRevision)
+    const titleEntry = await first(t.db, 'SELECT * FROM chapter_revisions WHERE id=$1', [titled.revision.slice(1)])
+    expect(titleEntry).toMatchObject({ kind: 'updated', content_changed: false, title_changed: true, order_changed: false })
+
+    const taskId = await finished()
+    const action = await prepareAgentAction(t.db, session, 'apply_chapter_edit', taskId, '')
+    await confirmAgentAction(t.db, session, action.id, neverCall)
+    const edited = await getChapter()
+    expect(edited.content).toContain(proposed)
+    expect(edited.contentRevision).toBe(titled.contentRevision + 1)
+    const editEntry = await first(t.db, 'SELECT * FROM chapter_revisions WHERE id=$1', [edited.revision.slice(1)])
+    expect(editEntry).toMatchObject({ kind: 'updated', content_changed: true, title_changed: false })
+
+    const restore = await request('/api/chapters/chapter', 'PUT', { title: opening.title, content: opening.content, baseRevision: edited.revision })
+    expect(restore.status).toBe(200)
+    expect(await getChapter()).toMatchObject({ title: opening.title, content: opening.content })
+    expect((await request('/api/chapters/chapter', 'PUT', { content: '过期的草稿', baseRevision: opening.revision })).status).toBe(409)
+    const current = await getChapter()
+    await expect(withTx(t.db, async q => {
+      await q("UPDATE chapters SET content='回滚记录' WHERE id='chapter'")
+      throw new Error('rollback')
+    })).rejects.toThrow('rollback')
+    expect(await getChapter()).toMatchObject({ revision: current.revision, content: opening.content })
+    expect((await first<{ revision: number }>(t.db, "SELECT MAX(id) AS revision FROM chapter_revisions WHERE chapter_id='chapter'"))?.revision)
+      .toBe(Number(current.revision.slice(1)))
+  })
+
   it('locates, refines and prepares an original chapter edit across ordinary chat messages', async () => {
     await t.db.query("UPDATE chapters SET title='第一章 雨夜' WHERE id='chapter'")
     const dispatch = vi.fn(async (path: string, method = 'POST', body?: unknown) => {
@@ -336,10 +371,8 @@ describe('published chapter editing', () => {
     expect(await content()).toBe(before)
     const invalid = await request(actionRoot, 'POST', { kind: 'apply_chapter_edit', targetId: task.id, selection: { ...selection, revision: 'old' } })
     expect(invalid.status).toBe(409)
-    const pending = await prepareAgentAction(t.db, session, 'apply_chapter_edit', task.id, '', selection)
-    await t.db.query("UPDATE chapters SET content='后来手工保存' WHERE id='chapter'")
-    await expect(confirmAgentAction(t.db, session, pending.id, neverCall)).rejects.toMatchObject({ status: 409 })
-    expect(await content()).toBe('后来手工保存')
+    await expect(prepareAgentAction(t.db, session, 'apply_chapter_edit', task.id, '', selection)).rejects.toMatchObject({ status: 409 })
+    expect(await content()).toBe(before)
   })
   it('rejects a stale confirmation and does not create a history record', async () => {
     const taskId = await finished()

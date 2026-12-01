@@ -85,6 +85,8 @@ export interface ChapterMeta {
 export interface ChapterFull extends ChapterMeta {
   /** Present on fresh chapter reads; older cached chapters may omit it. */
   revision?: string
+  /** Changes only when the stored body changes. */
+  contentRevision?: number
   content: string
 }
 

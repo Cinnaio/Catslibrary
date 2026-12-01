@@ -1,6 +1,7 @@
 import { studioBlank, type StudioCard } from '@shared/ai-writing-studio'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../app'
+import { scopedEditableChapter } from '../services/ai/agent-retrieval'
 import { loadConfig } from '../config'
 import { setDbForTests } from '../db/pool'
 import { all, first } from '../db/query'
@@ -352,7 +353,8 @@ it('checks only the changes saved for write-back and verifies later chapter evid
     await t.db.query('INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES($1,$2,$3,$4,$5,1)', [id, novel, title, content, order])
   }
   const session = await createAgentSession(t.db, 'admin', { novelId: novel, afterChapterId: chapter.id })
-  const params = buildChapterEditParams(session, chapter, { baseRevision: chapterRevision(session, chapter),
+  const source = await scopedEditableChapter(t.db, session, chapter.id)
+  const params = buildChapterEditParams(session, source, { baseRevision: chapterRevision(session, source),
     startUTF16: 0, endUTF16: chapter.content.length, selectedText: chapter.content, instruction: '调整两处设定' })
   const task = await createAiTask(t.db, { userId: 'admin', novelId: novel, kind: 'chapter_edit', params: JSON.stringify(params) })
   await updateAiTask(t.db, task.id, { status: 'completed', result: JSON.stringify({ version: 1, suggestion: '她没看见信。\n门口的灯亮着。\n他佩着铜扣。' }) })
