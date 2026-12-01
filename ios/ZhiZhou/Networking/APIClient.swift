@@ -663,6 +663,15 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
         guard await chapterCacheScope.isCurrent(scope) else { throw CancellationError() }
     }
 
+    /// Local search only uses explicit downloads in the active account namespace.
+    func offlineChapterForSearch(id: String, userID: String) async throws -> ChapterFull? {
+        guard let scope = await chapterCacheScope.snapshot(), scope.userID == userID else { throw CancellationError() }
+        let url = try makeURL(ContentPolicy.safePath("/api/chapters/\(id)"))
+        let data = await ChapterDiskCache.shared.offlineData(for: url.absoluteString, scope: userID)
+        guard !Task.isCancelled, await chapterCacheScope.isCurrent(scope) else { throw CancellationError() }
+        return data.flatMap { decode($0, as: ChapterResponse.self)?.chapter }
+    }
+
     /// Legacy manifests already contain the owning account; migration never sends a request.
     func preserveOfflineChapter(id: String, userID: String) async throws -> Bool {
         let url = try makeURL(ContentPolicy.safePath("/api/chapters/\(id)"))

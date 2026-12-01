@@ -130,6 +130,10 @@ public actor ChapterDiskCache {
         fileManager.fileExists(atPath: offlineURL(for: key, scope: scope).path)
     }
 
+    public func offlineData(for key: String, scope: String) -> Data? {
+        try? Data(contentsOf: offlineURL(for: key, scope: scope))
+    }
+
     /// Throws on write failure: a failed download must never be reported as saved.
     public func storeOffline(_ data: Data, for key: String, scope: String) throws {
         let url = offlineURL(for: key, scope: scope)

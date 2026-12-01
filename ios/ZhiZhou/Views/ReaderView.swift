@@ -538,6 +538,7 @@ struct ReaderView: View {
             }
         case .search:
             BookSearchView(novel: novel, state: $bodySearchSnapshot, initialQuery: searchQuery,
+                           offline: offlineOnly ? offlineStore : nil,
                            onClose: { showBodySearch = false }) { hit, query in
                 autoScrollPaused = true
                 saveProgressNow()
@@ -1511,9 +1512,7 @@ struct ReaderView: View {
                 .accessibilityLabel("计时：节拍指令")
             }
 
-            if !offlineOnly || settings.pageMode == "scroll" || hasIllustrationNotice {
-                readerMoreMenu
-            }
+            readerMoreMenu
         }
         .buttonStyle(ScaleButtonStyle(pressedScale: 0.92))
         .foregroundStyle(ink.opacity(0.82))
@@ -1534,13 +1533,16 @@ struct ReaderView: View {
                 }
                 Button("保存章节书签", systemImage: "bookmark") { showBookmark = true }
                     .disabled(chapter == nil || appState.user == nil)
-                Button(bodySearchSnapshot?.hasSearch(for: novel.id) == true ? "返回搜索结果" : "书内正文搜索",
-                       systemImage: "text.magnifyingglass") { autoScrollPaused = true; showBodySearch = true }
-                if !searchQuery.isEmpty {
-                    Button("结束搜索定位", systemImage: "xmark.circle") {
-                        searchQuery = ""; pendingSearchCharacter = nil; searchNeedsJump = false; echoTarget = nil
-                    }
+            }
+            Button(bodySearchSnapshot?.hasSearch(for: novel.id, offline: offlineOnly ? offlineStore : nil) == true
+                   ? "返回搜索结果" : offlineOnly ? "离线正文搜索" : "书内正文搜索",
+                   systemImage: "text.magnifyingglass") { autoScrollPaused = true; showBodySearch = true }
+            if !searchQuery.isEmpty {
+                Button("结束搜索定位", systemImage: "xmark.circle") {
+                    searchQuery = ""; pendingSearchCharacter = nil; searchNeedsJump = false; echoTarget = nil
                 }
+            }
+            if !offlineOnly {
                 if let origin = echoReturnSource {
                     Button(origin.purpose == .character ? "返回刚才的人名" : "返回回声选段", systemImage: "arrow.uturn.forward") {
                         echoReturnSource = nil
@@ -1868,14 +1870,25 @@ struct ReaderView: View {
         let order = chapterOrder
         let targetID = requestedChapterID
         let progressSession = ReaderProgressStore.shared.sessionID
-        let r: ChapterResponse = try await APIClient.shared.getReader(
-            "/api/chapters/\(id)\(searchQuery.isEmpty ? "" : "?format=text")", offline: offlineOnly, refresh: !searchQuery.isEmpty
-        )
+        let useOfflineText = offlineOnly
+        let r: ChapterResponse
+        if useOfflineText && !searchQuery.isEmpty {
+            guard let userID = offlineStore.activeUserID,
+                  let stored = try await APIClient.shared.offlineChapterForSearch(id: id, userID: userID),
+                  stored.id == id, stored.novelId == novel.id, offlineStore.isDownloaded(id) else {
+                throw APIError.network("离线章节已移除或无法读取，请重新下载。")
+            }
+            r = ChapterResponse(chapter: stored)
+        } else {
+            r = try await APIClient.shared.getReader(
+                "/api/chapters/\(id)\(searchQuery.isEmpty ? "" : "?format=text")", offline: useOfflineText, refresh: !searchQuery.isEmpty
+            )
+        }
         guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
         let content = r.chapter.content
         let parsingTask = Task.detached(priority: .utility) {
             guard !Task.isCancelled else { return [String]() }
-            return Self.paragraphs(from: content)
+            return useOfflineText ? OfflineChapterText.paragraphs(in: content) : Self.paragraphs(from: content)
         }
         let parsedParagraphs = await withTaskCancellationHandler {
             await parsingTask.value

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ZhiZhouCore
 
 struct BookSearchHit: Decodable, Identifiable, Hashable {
     let chapterId: String
@@ -16,6 +17,7 @@ private struct BookSearchResponse: Decodable {
     let items: [BookSearchHit]
     let scanned: Int
     let nextCursor: String?
+    var unavailable: Int? = nil
 }
 
 /// Literal text matches use UTF-16 ranges, matching the native reader's attributed strings.
@@ -49,12 +51,13 @@ struct BookSearchSnapshot {
     fileprivate let batchStartIndex: Int
     fileprivate let cursor: String?
     fileprivate let scanned: Int
+    fileprivate let unavailable: Int
     fileprivate let visibleResultID: String?
     fileprivate let error: String?
     fileprivate let paused: Bool
 
-    @MainActor func hasSearch(for novelID: String) -> Bool {
-        scope == BookSearchScope.current(novelID: novelID) && !searched.isEmpty
+    @MainActor func hasSearch(for novelID: String, offline: OfflineReadingStore? = nil) -> Bool {
+        scope == BookSearchScope.current(novelID: novelID, offline: offline) && !searched.isEmpty
     }
 }
 
@@ -63,18 +66,22 @@ fileprivate struct BookSearchScope: Equatable {
     let server: String
     let account: String
     let accessRevision: UUID
+    let offlineUser: String?
+    let downloadRevision: UUID?
 
-    @MainActor static func current(novelID: String) -> Self {
+    @MainActor static func current(novelID: String, offline: OfflineReadingStore?) -> Self {
         Self(novelID: novelID, server: ServerConfig.shared.baseURL?.absoluteString ?? "",
-             account: APIClient.shared.imageCacheIdentity, accessRevision: ContentAccessStore.shared.revision)
+             account: APIClient.shared.imageCacheIdentity, accessRevision: ContentAccessStore.shared.revision,
+             offlineUser: offline?.activeUserID, downloadRevision: offline?.manifestRevision)
     }
 }
 
-/// Online whole-book search; the presenting screen keeps the last query and loaded results.
+/// Book search keeps the last query and loaded results in the presenting screen's scope.
 @MainActor
 struct BookSearchView: View {
     let novel: Novel
     let onSelect: (BookSearchHit, String) -> Void
+    private let offline: OfflineReadingStore?
     @Binding private var snapshot: BookSearchSnapshot?
     @Environment(AppState.self) private var appState
     private let onClose: () -> Void
@@ -86,6 +93,7 @@ struct BookSearchView: View {
     @State private var batchStartIndex: Int
     @State private var cursor: String?
     @State private var scanned: Int
+    @State private var unavailable: Int
     @State private var visibleResultID: String?
     @State private var error: String?
     @State private var paused: Bool
@@ -96,13 +104,14 @@ struct BookSearchView: View {
 
     private static let topAnchorID = "book-search-top"
 
-    init(novel: Novel, state: Binding<BookSearchSnapshot?>, initialQuery: String = "",
+    init(novel: Novel, state: Binding<BookSearchSnapshot?>, initialQuery: String = "", offline: OfflineReadingStore? = nil,
          onClose: @escaping () -> Void, onSelect: @escaping (BookSearchHit, String) -> Void) {
         self.novel = novel
+        self.offline = offline
         self.onClose = onClose
         self.onSelect = onSelect
         _snapshot = state
-        let context = BookSearchScope.current(novelID: novel.id)
+        let context = BookSearchScope.current(novelID: novel.id, offline: offline)
         let saved = state.wrappedValue.flatMap { $0.scope == context ? $0 : nil }
         _scope = State(initialValue: context)
         _query = State(initialValue: saved?.query ?? (state.wrappedValue == nil ? initialQuery : ""))
@@ -111,15 +120,17 @@ struct BookSearchView: View {
         _batchStartIndex = State(initialValue: saved?.batchStartIndex ?? 0)
         _cursor = State(initialValue: saved?.cursor)
         _scanned = State(initialValue: saved?.scanned ?? 0)
+        _unavailable = State(initialValue: saved?.unavailable ?? 0)
         _visibleResultID = State(initialValue: saved?.visibleResultID ?? Self.topAnchorID)
         _error = State(initialValue: saved?.error)
         _paused = State(initialValue: saved?.paused ?? false)
     }
 
-    private var currentScope: BookSearchScope { .current(novelID: novel.id) }
+    private var currentScope: BookSearchScope { .current(novelID: novel.id, offline: offline) }
+    private var downloads: [ChapterMeta] { offline?.chapters(for: novel.id) ?? [] }
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var queryTooLong: Bool { trimmedQuery.utf16.count > 80 }
-    private var canSearch: Bool { !busy && !trimmedQuery.isEmpty && !queryTooLong }
+    private var canSearch: Bool { !busy && !trimmedQuery.isEmpty && !queryTooLong && (offline == nil || (scope.offlineUser != nil && !downloads.isEmpty)) }
     private var searchAnimation: Animation? { reduceMotion ? nil : AppMotion.micro }
 
     private func closePanel() {
@@ -162,7 +173,7 @@ struct BookSearchView: View {
     private var searchHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                Text("书内正文搜索")
+                Text(offline == nil ? "书内正文搜索" : "离线正文搜索")
                     .font(serifFont(.title3, .medium))
                     .foregroundStyle(ReadingSpace.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -200,7 +211,7 @@ struct BookSearchView: View {
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .appTextLineLimit(1)
                 .truncationMode(.middle)
-            Text("仅搜索已收录正文，按字面匹配。")
+            Text(offline == nil ? "仅搜索已收录正文，按字面匹配。" : "仅搜索本机已下载的 \(downloads.count) 章，按字面匹配。")
                 .font(.caption)
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -208,7 +219,11 @@ struct BookSearchView: View {
     }
 
     @ViewBuilder private var searchContent: some View {
-        if queryTooLong {
+        if offline != nil && downloads.isEmpty {
+            Text("这本书还没有可搜索的离线章节。")
+                .font(.footnote)
+                .foregroundStyle(ReadingSpace.profileMuted)
+        } else if queryTooLong {
             Label("关键词过长，请缩短至 80 个字符以内。", systemImage: "exclamationmark.circle")
                 .font(.subheadline)
                 .foregroundStyle(ReadingSpace.profileMuted)
@@ -227,6 +242,11 @@ struct BookSearchView: View {
     }
 
     @ViewBuilder private var results: some View {
+        if unavailable > 0 {
+            Text("有 \(unavailable) 个下载文件无法读取，可重新下载后再搜索。")
+                .font(.footnote)
+                .foregroundStyle(ReadingSpace.profileMuted)
+        }
         if scanned > 0 || (!busy && error == nil && !paused) {
             VStack(alignment: .leading, spacing: 8) {
                 AppAdaptiveRow(spacing: 8) {
@@ -374,6 +394,7 @@ struct BookSearchView: View {
             searched = ""
             cursor = nil
             scanned = 0
+            unavailable = 0
             paused = false
             visibleResultID = Self.topAnchorID
         }
@@ -399,7 +420,7 @@ struct BookSearchView: View {
     private func saveSnapshot() {
         guard scope == currentScope else { snapshot = nil; return }
         snapshot = BookSearchSnapshot(scope: scope, query: query, searched: searched, items: items,
-            batchStartIndex: batchStartIndex, cursor: cursor, scanned: scanned, visibleResultID: visibleResultID,
+            batchStartIndex: batchStartIndex, cursor: cursor, scanned: scanned, unavailable: unavailable, visibleResultID: visibleResultID,
             error: error, paused: busy || paused)
     }
 
@@ -408,6 +429,9 @@ struct BookSearchView: View {
         guard scope == currentScope, canSearch, !more || (searched == q && cursor != nil) else { return }
         queryFocused = false
         let requestScope = scope
+        let isLocalSearch = offline != nil
+        let localChapters = downloads
+        let after = more ? cursor : nil
         request?.cancel()
         let seq = UUID(), identity = APIClient.shared.imageCacheIdentity
         let mode = ContentAccessStore.shared.mode, accessRevision = ContentAccessStore.shared.revision
@@ -419,15 +443,12 @@ struct BookSearchView: View {
             if !more {
                 items = []
                 scanned = 0
+                unavailable = 0
                 cursor = nil
                 searched = q
                 visibleResultID = Self.topAnchorID
             }
         }
-        var components = URLComponents()
-        components.queryItems = [URLQueryItem(name: "novelId", value: novel.id), URLQueryItem(name: "q", value: q),
-            URLQueryItem(name: "contentMode", value: mode), URLQueryItem(name: "cursor", value: more ? cursor : nil)]
-        let encodedQuery = (components.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
         request = Task { @MainActor in
             defer {
                 if revision == seq {
@@ -436,7 +457,17 @@ struct BookSearchView: View {
                 }
             }
             do {
-                let response: BookSearchResponse = try await APIClient.shared.get("/api/chapters/search?\(encodedQuery)", auth: true)
+                let response: BookSearchResponse
+                if isLocalSearch {
+                    guard let userID = requestScope.offlineUser else { return }
+                    response = try await Self.searchDownloads(novelID: novel.id, chapters: localChapters, userID: userID, query: q, after: after)
+                } else {
+                    var components = URLComponents()
+                    components.queryItems = [URLQueryItem(name: "novelId", value: novel.id), URLQueryItem(name: "q", value: q),
+                        URLQueryItem(name: "contentMode", value: mode), URLQueryItem(name: "cursor", value: after)]
+                    let encodedQuery = (components.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+                    response = try await APIClient.shared.get("/api/chapters/search?\(encodedQuery)", auth: true)
+                }
                 guard !Task.isCancelled, seq == revision, identity == APIClient.shared.imageCacheIdentity,
                       accessRevision == ContentAccessStore.shared.revision, requestScope == currentScope, response.novelId == novel.id, response.query == q else { return }
                 let ids = Set(items.map(\.chapterId))
@@ -444,6 +475,7 @@ struct BookSearchView: View {
                     batchStartIndex = items.count
                     items += response.items.filter { !ids.contains($0.chapterId) }
                     scanned += response.scanned
+                    unavailable += response.unavailable ?? 0
                     cursor = response.nextCursor
                 }
             } catch {
@@ -457,5 +489,30 @@ struct BookSearchView: View {
                 } else { self.error = error.localizedDescription }
             }
         }
+    }
+
+    nonisolated private static func searchDownloads(novelID: String, chapters: [ChapterMeta], userID: String,
+                                                     query: String, after: String?) async throws -> BookSearchResponse {
+        let start = after.flatMap(Int.init) ?? 0
+        var index = start
+        var hits: [BookSearchHit] = []
+        var unavailable = 0
+        while index < chapters.count, index - start < 80, hits.count < 20 {
+            try Task.checkCancellation()
+            let chapter = chapters[index]
+            index += 1
+            guard let stored = try await APIClient.shared.offlineChapterForSearch(id: chapter.id, userID: userID),
+                  stored.id == chapter.id, stored.novelId == novelID else {
+                unavailable += 1
+                continue
+            }
+            let paragraphs = OfflineChapterText.paragraphs(in: stored.content)
+            if let match = OfflineChapterText.match(in: paragraphs, query: query) {
+                hits.append(BookSearchHit(chapterId: chapter.id, chapterTitle: chapter.title, chapterOrder: chapter.order,
+                                          snippet: match.snippet, matchCount: match.count))
+            }
+        }
+        return BookSearchResponse(novelId: novelID, query: query, items: hits, scanned: index - start - unavailable,
+                                  nextCursor: index < chapters.count ? String(index) : nil, unavailable: unavailable)
     }
 }

@@ -41,7 +41,7 @@ final class OfflineReadingStore {
     private var clearingUserIDs: Set<String> = []
     var isRemovingAll: Bool { activeUserID.map { clearingUserIDs.contains($0) } ?? false }
     private var sessionGeneration = UUID()
-    private var manifestRevision = UUID()
+    private(set) var manifestRevision = UUID()
     private(set) var activeUserID: String?
     private(set) var books: [DownloadedBook]
     private(set) var downloadingChapterIDs: Set<String> = []

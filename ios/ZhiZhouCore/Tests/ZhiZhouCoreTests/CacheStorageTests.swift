@@ -3,6 +3,24 @@ import XCTest
 @testable import ZhiZhouCore
 
 final class CacheStorageTests: XCTestCase {
+    func testOnlyExplicitDownloadsAreReturnedByOfflineData() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = ChapterDiskCache(directoryURL: directory)
+        let body = Data([1, 2, 3])
+        await cache.store(body, for: "chapter", scope: "alice")
+        let automatic = await cache.offlineData(for: "chapter", scope: "alice")
+        XCTAssertNil(automatic)
+        _ = try await cache.preserveOffline("chapter", scope: "alice")
+        let saved = await cache.offlineData(for: "chapter", scope: "alice")
+        let otherAccount = await cache.offlineData(for: "chapter", scope: "bob")
+        XCTAssertEqual(saved, body)
+        XCTAssertNil(otherAccount)
+        await cache.remove("chapter", scope: "alice")
+        let removed = await cache.offlineData(for: "chapter", scope: "alice")
+        XCTAssertNil(removed)
+    }
+
     func testOverwriteAndOfflinePromotionKeepIncrementalBudgetAccurate() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
