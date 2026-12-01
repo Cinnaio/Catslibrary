@@ -18,7 +18,10 @@ struct AdminCoverCandidateTools: View {
     @State private var presetsUnavailable = false
     @State private var review = ""
     @State private var instruction = ""
-    @State private var x = 0.18, y = 0.18, width = 0.45, height = 0.35
+    @State private var x = 0.18
+    @State private var y = 0.18
+    @State private var width = 0.45
+    @State private var height = 0.35
     @State private var busy = false
     @State private var error: String?
     @State private var operationIDs: [String: String] = [:]
