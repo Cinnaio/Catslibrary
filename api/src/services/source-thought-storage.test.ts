@@ -102,9 +102,30 @@ it('失败保留内容及游标，退避期间不重复请求', async () => {
   expect((await snapshot()).state).toBe('partial')
   await syncSourceThoughtStep(t.db, 'chapter')
   expect(comments).toHaveBeenCalledTimes(2)
-  await t.db.query("UPDATE source_thought_chapters SET retry_at=0 WHERE chapter_id='chapter'")
+  await t.db.query("UPDATE source_thought_lists SET retry_at=0 WHERE chapter_id='chapter'")
   await syncSourceThoughtStep(t.db, 'chapter')
   expect(comments.mock.calls[2]?.[2]).toBe('20')
+})
+it.each(['后台同步', '阅读时请求'])('一个段落退避时，%s仍可保存同章其他段落', async entry => {
+  const healthy = { index: 18, text: '灯下的信', count: 1 }
+  paragraphs.mockResolvedValueOnce([paragraph, healthy])
+  comments.mockImplementation(async (_context, source) => {
+    if (source.index === paragraph.index) throw new Error('单段来源故障')
+    return page([item('100002')])
+  })
+  await syncSourceThoughtStep(t.db, 'chapter')
+  expect(await syncSourceThoughtStep(t.db, 'chapter')).toBe(false)
+  if (entry === '后台同步') await runSourceThoughtTick(t.db)
+  else expect(await syncSourceThoughtStep(t.db, 'chapter', { paragraph: healthy, parent: '' })).toBe(true)
+  expect(comments.mock.calls.map(call => call[1].index)).toEqual([17, 18])
+  const current = await snapshot()
+  expect(current).toMatchObject({ state: 'partial', retry_at: 0 })
+  expect((await read()).sync).toMatchObject({ state: 'partial', complete: false })
+  expect(await readSourceThoughtPage(t.db, current, healthy, '')).toMatchObject({
+    items: [expect.objectContaining({ id: '100002' })], sync: { state: 'completed', complete: true },
+  })
+  expect(await syncSourceThoughtStep(t.db, 'chapter')).toBe(false)
+  expect(comments).toHaveBeenCalledTimes(2)
 })
 it('重复游标拒绝提交，不假装已完成', async () => {
   comments.mockResolvedValueOnce(page([item('100001')], '20', true)).mockResolvedValueOnce(page([item('100002')], '20', true))

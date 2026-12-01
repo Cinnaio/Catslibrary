@@ -45,6 +45,8 @@ interface SourceList {
   page_count: number
   total: number
   complete: boolean
+  retry_at: number
+  attempts: number
 }
 export async function sourceChapter(db: DbClient, id: string): Promise<SourceChapter | undefined> {
   return first(
@@ -127,11 +129,13 @@ export async function sourceSyncStatus(db: DbClient, snapshot: StoredSourceChapt
     where = ' AND paragraph_index=$2 AND paragraph_hash=$3 AND parent_id=$4'
   }
   const count = await first<{ count: number }>(db, `SELECT COUNT(*)::int AS count FROM source_thought_items WHERE chapter_id=$1 AND NOT hidden${where}`, params)
+  const complete = list ? list.complete && !snapshot.needs_counts : snapshot.state === 'completed'
+  const listFailed = list && !snapshot.needs_counts && list.retry_at > 0
   return {
-    state: list?.complete && !snapshot.needs_counts ? 'completed' : snapshot.state,
+    state: complete ? 'completed' : listFailed && snapshot.state !== 'unavailable' ? 'partial' : snapshot.state,
     savedCount: count?.count || 0,
     updatedAt: snapshot.updated_at,
-    complete: list ? list.complete && !snapshot.needs_counts : snapshot.state === 'completed',
+    complete,
   }
 }
 export async function savedSourceThoughtCounts(db: DbClient, chapterId: string) {
@@ -194,7 +198,10 @@ export async function syncSourceThoughtStep(db: Db, chapterId: string, preferred
   const claimed = await first<StoredSourceChapter>(
     db,
     `UPDATE source_thought_chapters SET lease_token=$2,lease_until=$3,state='syncing'
-    WHERE chapter_id=$1 AND state<>'completed' AND retry_at<=$4 AND lease_until<=$4 RETURNING *`,
+    WHERE chapter_id=$1 AND state<>'completed' AND retry_at<=$4 AND lease_until<=$4
+    AND (needs_counts OR EXISTS (
+      SELECT 1 FROM source_thought_lists l WHERE l.chapter_id=$1 AND NOT l.complete AND l.retry_at<=$4
+    )) RETURNING *`,
     [chapterId, token, now + LEASE_MS, now],
   )
   if (!claimed) return false
@@ -208,10 +215,10 @@ export async function syncSourceThoughtStep(db: Db, chapterId: string, preferred
     )
     return false
   }
+  let list: SourceList | undefined
   try {
     const context = { chapterUrl: claimed.chapter_url, bookUrl: claimed.book_url }
     let paragraphs: SourceParagraph[] | undefined
-    let list: SourceList | undefined
     let page: SourceThoughtPage | undefined
     if (claimed.needs_counts) {
       paragraphs = await provider.paragraphs(context)
@@ -225,14 +232,14 @@ export async function syncSourceThoughtStep(db: Db, chapterId: string, preferred
         list = await first<SourceList>(
           db,
           `SELECT * FROM source_thought_lists WHERE chapter_id=$1
-        AND paragraph_index=$2 AND paragraph_hash=$3 AND parent_id=$4 AND NOT complete`,
-          [chapterId, preferred.paragraph.index, hashParagraphText(preferred.paragraph.text), preferred.parent],
+        AND paragraph_index=$2 AND paragraph_hash=$3 AND parent_id=$4 AND NOT complete AND retry_at<=$5`,
+          [chapterId, preferred.paragraph.index, hashParagraphText(preferred.paragraph.text), preferred.parent, now],
         )
       list ||= await first<SourceList>(
         db,
-        `SELECT * FROM source_thought_lists WHERE chapter_id=$1 AND NOT complete
+        `SELECT * FROM source_thought_lists WHERE chapter_id=$1 AND NOT complete AND retry_at<=$2
         ORDER BY (parent_id='') DESC,paragraph_index,parent_id LIMIT 1`,
-        [chapterId],
+        [chapterId, now],
       )
       if (list) {
         const paragraph = claimed.paragraphs?.find((p) => p.index === list!.paragraph_index && hashParagraphText(p.text) === list!.paragraph_hash)
@@ -313,27 +320,44 @@ export async function syncSourceThoughtStep(db: Db, chapterId: string, preferred
           if (!list.parent_id) await query(`UPDATE source_thought_lists SET complete=TRUE WHERE chapter_id=$1 AND parent_id=$2`, [chapterId, id])
         }
         await query(
-          `UPDATE source_thought_lists SET cursor=$5,complete=$6,total=$7,page_count=page_count+1,seen_cursors=array_append(seen_cursors,$8)
+          `UPDATE source_thought_lists SET cursor=$5,complete=$6,total=$7,page_count=page_count+1,
+            seen_cursors=array_append(seen_cursors,$8),attempts=0,retry_at=0
           WHERE chapter_id=$1 AND paragraph_index=$2 AND paragraph_hash=$3 AND parent_id=$4`,
           [chapterId, list.paragraph_index, list.paragraph_hash, list.parent_id, page.cursor, !page.hasMore, page.total, list.cursor],
         )
       }
-      const pending = await first(client, 'SELECT 1 FROM source_thought_lists WHERE chapter_id=$1 AND NOT complete LIMIT 1', [chapterId])
+      const pending = await first<{ retry_at: number }>(client,
+        'SELECT retry_at FROM source_thought_lists WHERE chapter_id=$1 AND NOT complete ORDER BY retry_at LIMIT 1', [chapterId])
+      const state = !pending ? 'completed' : pending.retry_at > Date.now() ? 'partial' : 'syncing'
       await query(
         `UPDATE source_thought_chapters SET state=$3,lease_token='',lease_until=0,retry_at=0,attempts=0,updated_at=$4,
         checked_at=CASE WHEN $3='completed' THEN $4 ELSE checked_at END
         WHERE chapter_id=$1 AND lease_token=$2`,
-        [chapterId, token, pending ? 'syncing' : 'completed', Date.now()],
+        [chapterId, token, state, Date.now()],
       )
     })
     return true
   } catch {
     // 不持久化原始上游错误（可能带凭据），也不清空旧快照。
-    await db.query(
-      `UPDATE source_thought_chapters SET state='partial',lease_token='',lease_until=0,attempts=attempts+1,retry_at=$3
-      WHERE chapter_id=$1 AND lease_token=$2`,
-      [chapterId, token, Date.now() + Math.min(3600000, 60_000 * 2 ** Math.min(claimed.attempts, 6))],
-    )
+    const retryAt = Date.now() + Math.min(3600000, 60_000 * 2 ** Math.min(list?.attempts ?? claimed.attempts, 6))
+    if (list) {
+      await db.query(
+        `WITH released AS (
+           UPDATE source_thought_chapters SET state='partial',lease_token='',lease_until=0
+           WHERE chapter_id=$1 AND lease_token=$2 AND generation=$3 RETURNING chapter_id
+         )
+         UPDATE source_thought_lists SET attempts=attempts+1,retry_at=$7
+         WHERE chapter_id=$1 AND paragraph_index=$4 AND paragraph_hash=$5 AND parent_id=$6
+           AND EXISTS (SELECT 1 FROM released)`,
+        [chapterId, token, claimed.generation, list.paragraph_index, list.paragraph_hash, list.parent_id, retryAt],
+      )
+    } else {
+      await db.query(
+        `UPDATE source_thought_chapters SET state='partial',lease_token='',lease_until=0,attempts=attempts+1,retry_at=$3
+        WHERE chapter_id=$1 AND lease_token=$2`,
+        [chapterId, token, retryAt],
+      )
+    }
     return false
   }
 }
@@ -350,8 +374,12 @@ export async function runSourceThoughtTick(db: Db): Promise<void> {
   if (await first(db, "SELECT 1 FROM scrape_jobs WHERE status IN ('starting','running') LIMIT 1")) return
   const next = await first<{ chapter_id: string }>(
     db,
-    `SELECT chapter_id FROM source_thought_chapters
-    WHERE state<>'completed' AND retry_at<=$1 AND lease_until<=$1 ORDER BY updated_at,chapter_id LIMIT 1`,
+    `SELECT s.chapter_id FROM source_thought_chapters s
+    WHERE s.state<>'completed' AND s.retry_at<=$1 AND s.lease_until<=$1
+      AND (s.needs_counts OR EXISTS (
+        SELECT 1 FROM source_thought_lists l WHERE l.chapter_id=s.chapter_id AND NOT l.complete AND l.retry_at<=$1
+      ))
+    ORDER BY s.updated_at,s.chapter_id LIMIT 1`,
     [Date.now()],
   )
   if (next) {
