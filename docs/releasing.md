@@ -1,5 +1,15 @@
 # 发布与版本管理
 
+## 章节版本、追更 Worker 与跨端契约（2026-12-02，源码候选）
+
+- API `1.21.0`、Web `1.20.1`、iOS `1.8.1 (44)`。按顺序应用 `109_chapter_revisions.sql`、`110_followup_worker_queue.sql` 再启用新服务。旧记录首次变更前可使用原版本标识，新写入获得独立的写入版本，正文字段使用单独的内容版本。
+- 手动编辑和 Agent 采纳走同一写入服务。书源、导入和其他直接写入由数据库在同一事务内记录变更范围。日志记录版本及字段变化，Agent 原有改稿历史继续提供正文恢复。仅改标题不会作废正文索引或摘要。
+- 手动与定时追更共用数据库队列。每个执行连接持有任务和全局执行名额的 PostgreSQL 会话锁，断开后释放。恢复会重新核对目录，从已提交章节之后继续，无需重新抓取已经保存的正文。旧任务使用原超时回收。
+- 默认部署用内嵌追更 Worker。分开运行时，先启动 API 完成迁移，在 API 进程配置 `CATSLIBRARY_FOLLOWUP_WORKER=external`，再用同一发布目录、数据库及应用环境运行 `api/dist/runtime/node api/dist/index.js --followup-worker`。Worker 不监听 HTTP。此轮拆分范围是追更。
+- Web 和 Swift Core 测试使用同一个 `shared/api-client-cases.json`。Web 随现有 CI 测试，iOS 在专用契约工作流和 fast 工作流的 Core 测试步骤覆盖。覆盖旧响应缺字段、空值、未知任务状态、进度回执归属和费用精度。
+- 隔离 PostgreSQL 18.7 验证了从 108 升到 110、旧章节版本和旧任务兼容。独立进程测试验证了 API 入队和重启、重复领取拦截、Worker 强制退出后接回原任务、已保存章节跳过和独立 Worker 不监听 HTTP。
+- API 187 项及 Web 42 项定向用例通过，另有 6 项读者模型并发用例需要其专用数据库。类型检查、定向 ESLint 和本地生产构建通过，7 份 Swift 文件通过语法解析。iOS 契约原生执行、Xcode 构建及生产部署待完成。
+
 ## 创作工作区交付（2026-12-02）
 
 - [Deploy #120](https://github.com/Cinnaio/Catslibrary/actions/runs/46726108923) 于 03:29（Asia/Shanghai）成功。生产 API／Web `1.20.0` 激活核心源码 `fecf51aee21363c89d5781ff32245d2cda052439`，私有书源继续使用 `cf8c5f7cd8eaf5af6a455afe16e8c30447d6747d`。核心和私有检查、归档构建、隔离迁移与业务冒烟、生产激活均通过。

@@ -1,6 +1,6 @@
 {
   "name": "@zhi-zhou/api",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "dev:private": "tsx watch private-sources/dev.ts",
     "build": "tsup && node scripts/copy-migrations.mjs",
     "start": "node dist/index.js",
+    "start:followup-worker": "node dist/index.js --followup-worker",
     "db:migrate": "tsx src/db/migrate.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
