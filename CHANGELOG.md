@@ -1,5 +1,10 @@
 # 变更记录
 
+## 创作工作区生产部署（2026-12-02）
+
+- API／Web `1.20.0` 已通过 [Deploy #120](https://github.com/Cinnaio/Catslibrary/actions/runs/46726108923) 部署源码 `fecf51ae`。生产就绪及书库检查通过，封面中文排版字体随服务端归档交付。
+- iOS `1.8.0 (43)` 的未签名 IPA 已由 [fast #92](https://github.com/Cinnaio/Catslibrary/actions/runs/46727879022) 构建并校验。iOS 源码含 `995ce2c6` 的封面编译修复，构建分支只更换托管 runner。工件明细见[发布记录](docs/releasing.md)。
+
 ## API 1.20.0 / Web 1.20.0 / iOS 1.8.0 build 43 创作工作区（2026-12-02，源码候选）
 
 - 发布后可核对正式正文中影响续写的变化，按需把带原句的事项带入下章。已有下章大纲时，可预览并采纳目标和步骤的调整建议到新对话的章节计划。

@@ -1,5 +1,13 @@
 # 发布与版本管理
 
+## 创作工作区交付（2026-12-02）
+
+- [Deploy #120](https://github.com/Cinnaio/Catslibrary/actions/runs/46726108923) 于 03:29（Asia/Shanghai）成功。生产 API／Web `1.20.0` 激活核心源码 `fecf51aee21363c89d5781ff32245d2cda052439`，私有书源继续使用 `cf8c5f7cd8eaf5af6a455afe16e8c30447d6747d`。核心和私有检查、归档构建、隔离迁移与业务冒烟、生产激活均通过。
+- 线上发布清单与就绪接口的 SHA 一致，必需迁移检查通过，包括 107 和 108。服务正常运行，独立复查公网健康、就绪、首页、入口资源与书库均通过。生产归档内包含两份中文字体和 OFL 许可，使用包内 Node、Sharp 与该字体实际渲染了一段中文。
+- iOS [fast #90](https://github.com/Cinnaio/Catslibrary/actions/runs/46726123128) 核心测试通过，App 编译因封面组件在同一条声明中包装多个 `@State` 变量失败。修复 `995ce2c6042e47fb8f119d0db0a0b5ae2a97b3d9` 只改 iOS 文件，沿用 `1.8.0 (43)`。 [fast #91](https://github.com/Cinnaio/Catslibrary/actions/runs/46726713548) 核心测试通过，IPA 作业排队期间已由后续成功的构建替代并取消。
+- [fast #92](https://github.com/Cinnaio/Catslibrary/actions/runs/46727879022) 于 03:39（Asia/Shanghai）成功，在标准 Intel macOS runner 完成核心测试、Xcode 编译、App／Widget 验证与未签名 IPA 上传。构建分支 `9614a5c9e6ac211e3399d9f5adda2a4d07023cb9` 相对 iOS 修复只更换工作流 runner，iOS 源码和 fast 参数一致。
+- 工件 `15530313812` 已下载并核对 GitHub 归档摘要 `4f6b067b512888d4cd9b3ee9c7717d8155b09146ece312bec02490755087981b`。`ZhiZhou-1.8.0-build43-fast.ipa` 大小为 26234317 字节，SHA-256 为 `e8a2ac409cfd52ed2db79995b2d9ccd683d35a87c2f1b2aafd03142ce132c28b`。ZIP／IPA 完整性、包内版本、iPhone ARM64、隐私清单与 Release ATS 均通过。签名安装、真机界面以及真实模型调用待验收。
+
 ## 创作工作区（2026-12-02，源码候选）
 
 - API / Web 为 `1.20.0`，主 App / Widget 为 iOS `1.8.0 (43)`，源码为本节所在提交。若从生产 API `1.18.3` 升级，先顺序应用候选既有的 `107_story_graph_ranges.sql` 和 `108_source_thought_list_retries.sql`。创作工作区继续使用已有的动作、章节计划、草稿与封面候选记录，本轮无新增数据库迁移。
