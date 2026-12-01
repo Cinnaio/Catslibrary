@@ -3048,7 +3048,7 @@ export const readingStatsApi = {
   get(start: number, end: number, contentMode: string): Promise<ReadingStats> {
     return request('GET', `/reading-stats?start=${start}&end=${end}&contentMode=${contentMode}`, null, true)
   },
-  events(userId: string, events: ReadingEvent[], contentMode: string): Promise<{ success: boolean; deferredIds?: string[] }> {
+  events(userId: string, events: ReadingEvent[], contentMode: string): Promise<import('@shared/reading-stats').ReadingEventsResponse> {
     return request('POST', `/reading-stats/events?contentMode=${contentMode}`, { userId, events }, true)
   },
 }

@@ -165,6 +165,38 @@ it('sends homogeneous keepalive batches using the recorded mode and retains them
   hook.unmount()
 })
 
+it('clears accepted and rejected event IDs while keeping unconfirmed and deferred ones', async () => {
+  const accepted = event('accepted'), rejected = event('rejected'), untouched = event('untouched'), deferred = event('deferred')
+  const key = 'zz_reading_events:a:closed-tab'
+  localStorage.setItem(key, JSON.stringify([accepted, rejected, untouched, deferred]))
+  mocks.events.mockResolvedValue({ success: true, acceptedIds: [accepted.id], rejectedIds: [rejected.id], deferredIds: [deferred.id] })
+  const hook = renderHook(() => useReadingStats({ ...options, enabled: false }))
+  await act(async () => {})
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([untouched, { ...deferred, contentMode: 'adult' }])
+  hook.unmount()
+})
+
+it('isolates an invalid event after a legacy batch error and still uploads the good event', async () => {
+  const bad = { ...event('legacy-bad'), contentMode: 'safe' }, good = { ...event('legacy-good'), contentMode: 'safe' }
+  const key = 'zz_reading_events:a:closed-tab'
+  localStorage.setItem(key, JSON.stringify([bad, good]))
+  mocks.events.mockImplementation(async (_owner, batch: Array<{ id: string }>) => {
+    if (batch.some(entry => entry.id === bad.id)) throw Object.assign(new Error('invalid event'), { status: 400 })
+    return { success: true, deferredIds: [] }
+  })
+  const hook = renderHook(() => useReadingStats({ ...options, enabled: false }))
+  await act(async () => {})
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([bad, good])
+  await act(async () => { window.dispatchEvent(new Event('online')) })
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([good])
+  await act(async () => { window.dispatchEvent(new Event('online')) })
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+  expect(mocks.events.mock.calls.map(call => call[1].map((entry: { id: string }) => entry.id))).toEqual([
+    [bad.id, good.id], [bad.id], [good.id],
+  ])
+  hook.unmount()
+})
+
 it('retains untagged records when an older server cannot acknowledge filtered IDs', async () => {
   const legacy = event('legacy-server')
   const key = 'zz_reading_events:a:closed-tab'

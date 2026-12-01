@@ -52,6 +52,12 @@ final class ReadingStatsStore {
         var lastActive: Int64 = 0
     }
     private struct Body: Encodable { let userId: String; let events: [ReadingStatEvent] }
+    private struct BatchAcknowledgement: Decodable {
+        let success: Bool
+        let acceptedIds: [String]?
+        let deferredIds: [String]?
+        let rejectedIds: [String]?
+    }
     private var snapshot = Snapshot()
     private var key: String?
     private var userID: String?
@@ -142,25 +148,43 @@ final class ReadingStatsStore {
         sending = true
         defer { sending = false }
         // Bound the number of requests per flush; foreground timer retries remaining work.
+        var batchSize = 60
         for _ in 0..<20 {
             guard generation == context, APIClient.shared.token == token else { return }
             let allowedMode = ContentAccessStore.shared.mode
             let eligible = snapshot.queue.filter { $0.mode == "safe" || allowedMode == "adult" }
             guard let first = eligible.first else { return }
-            let batch = Array(eligible.filter { $0.mode == first.mode }.prefix(60))
+            let batch = Array(eligible.filter { $0.mode == first.mode }.prefix(batchSize))
             let ids = Set(batch.map { $0.event.id })
             do {
-                let _: EmptyResponse = try await APIClient.shared.request("POST",
+                let result: BatchAcknowledgement = try await APIClient.shared.request("POST",
                     "/api/reading-stats/events?contentMode=\(first.mode)",
                     body: try APIClient.shared.jsonBody(Body(userId: userID, events: batch.map(\.event))),
                     auth: true, expectedToken: token)
                 guard generation == context else { return }
-                snapshot.queue.removeAll { ids.contains($0.event.id) }
+                guard result.success else { throw APIError.invalidResponse }
+                let acknowledged = result.acceptedIds.map { Set($0 + (result.rejectedIds ?? [])) } ?? ids
+                let deferred = Set(result.deferredIds ?? [])
+                snapshot.queue = snapshot.queue.compactMap { entry in
+                    guard ids.contains(entry.event.id) else { return entry }
+                    if deferred.contains(entry.event.id) {
+                        return Queued(event: entry.event, mode: "adult")
+                    }
+                    return acknowledged.contains(entry.event.id) ? nil : entry
+                }
+                batchSize = 60
                 lastSyncError = nil; persist()
             } catch {
                 guard generation == context else { return }
                 if case APIError.http(let status, _) = error, status == 400 {
-                    snapshot.queue.removeAll { ids.contains($0.event.id) }; persist()
+                    // Earlier servers return 400 for the whole batch even if only one record is invalid.
+                    if batch.count > 1 {
+                        batchSize = batch.count / 2
+                    } else {
+                        snapshot.queue.removeAll { ids.contains($0.event.id) }
+                        batchSize = 60
+                        persist()
+                    }
                 } else { lastSyncError = error.localizedDescription; return }
             }
         }

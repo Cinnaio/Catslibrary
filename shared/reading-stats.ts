@@ -3,6 +3,14 @@ export const READING_DAY_MS = 86_400_000
 export const READING_IDLE_MS = 300_000
 export const READING_MIN_MS = 30_000
 export const READING_OFFSET_MS = 8 * 3_600_000
+/** Earlier servers may return only success and deferredIds. */
+export interface ReadingEventsResponse {
+  success: boolean
+  acceptedIds?: string[]
+  deferredIds?: string[]
+  rejectedIds?: string[]
+}
+
 export interface ReadingEvent {
   id: string
   sessionId: string

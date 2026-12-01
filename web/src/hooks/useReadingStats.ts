@@ -9,7 +9,7 @@ const sending = new Set<string>()
 function readQueue(key: string): QueuedReadingEvent[] {
   try {
     const value = JSON.parse(localStorage.getItem(key) || '[]')
-    return Array.isArray(value) ? value.filter((e) => e && Number.isFinite(e.start) && e.start > Date.now() - 7 * 86400000).slice(-1000) : []
+    return Array.isArray(value) ? value.filter((e) => e && typeof e.id === 'string' && Number.isFinite(e.start) && e.start > Date.now() - 7 * 86400000).slice(-1000) : []
   } catch {
     return []
   }
@@ -79,6 +79,7 @@ export function useReadingStats({
     }
     const clock = new ReadingClock(Date.now(), performance.now())
     let pending: QueuedReadingEvent | null = null
+    const legacyBatchLimits = new Map<string, number>()
     function enqueue() {
       if (!pending) return
       if (pending.end > pending.start) writeQueue(queueKey, [...readQueue(queueKey), pending])
@@ -103,7 +104,7 @@ export function useReadingStats({
       const first = eligible[0]
       if (!first) return
       const mode = first.contentMode ?? (currentMode.current === 'adult' ? 'adult' : 'safe')
-      const queued = eligible.filter(e => (e.contentMode ?? mode) === mode).slice(0, 60)
+      const queued = eligible.filter(e => (e.contentMode ?? mode) === mode).slice(0, legacyBatchLimits.get(key) ?? 60)
       const batch: ReadingEvent[] = queued.map(({ contentMode: _mode, ...event }) => event)
       if (onExit) {
         // Retain until acknowledged; retries use the same IDs and are safe to repeat.
@@ -123,23 +124,27 @@ export function useReadingStats({
       sending.add(key)
       try {
         const result = await readingStatsApi.events(userId, batch, mode)
-        if (current()) {
-          const ids = new Set(batch.map((e) => e.id))
+        if (current() && result.success) {
+          legacyBatchLimits.delete(key)
+          const ids = new Set(batch.map(e => e.id))
           const deferred = new Set(result.deferredIds ?? [])
-          // An old server cannot distinguish accepted and mode-filtered legacy records.
+          const acknowledged = Array.isArray(result.acceptedIds)
+            ? new Set([...result.acceptedIds, ...(result.rejectedIds ?? [])]) : ids
+          // An old server cannot distinguish accepted and mode-filtered untagged records.
           const unconfirmedLegacy = new Set(mode === 'safe' && !Array.isArray(result.deferredIds)
             ? queued.filter(e => !e.contentMode).map(e => e.id) : [])
           writeQueue(key, readQueue(key)
-            .filter(e => !ids.has(e.id) || deferred.has(e.id) || unconfirmedLegacy.has(e.id))
+            .filter(e => !ids.has(e.id) || !acknowledged.has(e.id) || deferred.has(e.id) || unconfirmedLegacy.has(e.id))
             .map(e => ids.has(e.id) && deferred.has(e.id) ? { ...e, contentMode: 'adult' } : e))
         }
       } catch (error) {
         if (current() && (error as ApiError).status === 400) {
-          const ids = new Set(batch.map((e) => e.id))
-          writeQueue(
-            key,
-            readQueue(key).filter((e) => !ids.has(e.id)),
-          )
+          // Legacy APIs reject whole batches. Reduce the next flush until the invalid event is isolated.
+          if (batch.length > 1) legacyBatchLimits.set(key, Math.floor(batch.length / 2))
+          else {
+            legacyBatchLimits.delete(key)
+            writeQueue(key, readQueue(key).filter(event => event.id !== batch[0]?.id))
+          }
         }
       } finally {
         sending.delete(key)

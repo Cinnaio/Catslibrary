@@ -6,7 +6,7 @@ import { getDb } from '../db/pool'
 import { contentPolicyHeaders, restrictedContentResponse, resolveContentAccess } from '../services/content-access'
 import { aggregateReading, type StatEvent } from '../services/reading-stats'
 import { checkContentRate } from '../services/content-rate-limit'
-import type { ReadingEvent } from '@shared/reading-stats'
+import type { ReadingEvent, ReadingEventsResponse } from '@shared/reading-stats'
 
 export const readingStatsRoutes = new Hono<AuthEnv>()
 readingStatsRoutes.use('*', requireUser(), bodyLimit({ maxSize: 32 * 1024 }))
@@ -17,29 +17,26 @@ readingStatsRoutes.use('*', async (c, next) => {
 })
 readingStatsRoutes.post('/events', async (c) => {
   const body = await c.req.json().catch(() => null)
-  const events: ReadingEvent[] = body?.events
-  const now = Date.now()
-  if (
-    !Array.isArray(events) ||
-    events.length < 1 ||
-    events.length > 60 ||
-    events.some(
-      (e) =>
-        !e ||
-        ![e.id, e.sessionId, e.novelId, e.chapterId].every((v) => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(v)) ||
-        !Number.isSafeInteger(e.start) ||
-        !Number.isSafeInteger(e.end) ||
-        e.end <= e.start ||
-        e.end - e.start > 35000 ||
-        e.start < now - 7 * 86400000 ||
-        e.end > now + 5000,
-    )
-  )
-    return c.json({ error: '阅读记录无效或已过期' }, 400)
+  const submitted: unknown = body?.events
+  if (!Array.isArray(submitted) || !submitted.length || submitted.length > 60)
+    return c.json({ error: '每批必须提供 1 至 60 条阅读记录' }, 400)
   const userId = c.get('user').id
   if (body.userId !== userId) return c.json({ error: '账号已变化' }, 409)
   const access = await resolveContentAccess(c)
   if (c.req.query('contentMode') === 'adult' && !access.canViewRestricted) return restrictedContentResponse(c, access.reason)
+
+  const now = Date.now()
+  const submittedIds = new Set<string>()
+  const events = submitted.filter((item): item is ReadingEvent => {
+    if (!item || typeof item !== 'object') return false
+    const event = item as Partial<ReadingEvent>
+    if (typeof event.id === 'string') submittedIds.add(event.id)
+    return [event.id, event.sessionId, event.novelId, event.chapterId].every((id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id))
+      && typeof event.start === 'number' && Number.isSafeInteger(event.start)
+      && typeof event.end === 'number' && Number.isSafeInteger(event.end)
+      && event.end > event.start && event.end - event.start <= 35000
+      && event.start >= now - 7 * 86400000 && event.end <= now + 5000
+  })
   const allowRestricted = access.canViewRestricted && c.req.query('contentMode') !== 'safe'
   const db = getDb()
   const chapterIds = [...new Set(events.map((e) => e.chapterId))]
@@ -50,8 +47,8 @@ readingStatsRoutes.post('/events', async (c) => {
   )
   const valid = new Map(rows.map((r) => [r.id, r]))
   // Keep accessible events hidden only by safe mode for a later retry.
-  const deferredIds = events.filter(e => valid.get(e.chapterId)?.novel_id === e.novelId &&
-    valid.get(e.chapterId)?.content_rating === 'restricted' && !allowRestricted).map(e => e.id)
+  const deferredIds = new Set(events.filter(e => valid.get(e.chapterId)?.novel_id === e.novelId &&
+    valid.get(e.chapterId)?.content_rating === 'restricted' && !allowRestricted).map(e => e.id))
   // Deleted/invisible/mismatched records can still drain without revealing their contents.
   const accepted = events
     .filter((e) => valid.get(e.chapterId)?.novel_id === e.novelId && (allowRestricted || valid.get(e.chapterId)?.content_rating !== 'restricted'))
@@ -65,7 +62,14 @@ readingStatsRoutes.post('/events', async (c) => {
       [userId, JSON.stringify(accepted), now],
     )
   }
-  return c.json({ success: true, deferredIds }, 200, contentPolicyHeaders())
+  const acceptedIds = new Set(accepted.map(event => event.id))
+  const result: ReadingEventsResponse = {
+    success: true,
+    acceptedIds: [...acceptedIds],
+    deferredIds: [...deferredIds].filter(id => !acceptedIds.has(id)),
+    rejectedIds: [...submittedIds].filter(id => !acceptedIds.has(id) && !deferredIds.has(id)),
+  }
+  return c.json(result, 200, contentPolicyHeaders())
 })
 readingStatsRoutes.get('/', async (c) => {
   const now = Date.now()

@@ -40,9 +40,22 @@ it('requires authentication, validates duration and rejects mismatched accounts'
   expect((await call('/events', 'POST', { events: [] })).status).toBe(400)
   const now = Date.now(),
     event = { id: 'bad', sessionId: 's', novelId: 'n', chapterId: 'n-c', start: now - 60000, end: now }
-  expect((await call('/events', 'POST', { userId, events: [event] })).status).toBe(400)
+  const rejected = await call('/events', 'POST', { userId, events: [event] })
+  expect(rejected.status).toBe(200)
+  expect(await rejected.json()).toMatchObject({ acceptedIds: [], rejectedIds: ['bad'] })
   expect((await call('/events', 'POST', { userId: 'other', events: [{ ...event, start: now - 30000 }] })).status).toBe(409)
   expect((await call('?start=abc')).status).toBe(400)
+})
+it('accepts valid events in a mixed batch and acknowledges invalid IDs independently', async () => {
+  const now = Date.now()
+  const valid = { id: 'mixed-good', sessionId: 's', novelId: 'n', chapterId: 'n-c', start: now - 3_630_000, end: now - 3_600_000 }
+  const invalid = { ...valid, id: 'mixed-bad', start: now, end: now + 30_000 }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await call('/events?contentMode=safe', 'POST', { userId, events: [invalid, null, valid] })
+    expect(result.status).toBe(200)
+    expect(await result.json()).toEqual({ success: true, acceptedIds: ['mixed-good'], deferredIds: [], rejectedIds: ['mixed-bad'] })
+  }
+  expect((await t.db.query("SELECT id FROM reading_stat_events WHERE id LIKE 'mixed-%'")).rows).toEqual([{ id: 'mixed-good' }])
 })
 it('persists idempotently, merges parallel time and isolates accounts', async () => {
   const now = Date.now() - 10000
@@ -89,7 +102,7 @@ it('does not reveal restricted chapter existence to a reader without access', as
   const now = Date.now() - 1000
   const events = ['secret', 'absent'].map(id => ({ id: id + '-probe', sessionId: 'probe', novelId: id, chapterId: id + '-c', start: now - 30000, end: now }))
   const safe = await call('/events?contentMode=safe', 'POST', { userId, events })
-  expect(await safe.json()).toEqual({ success: true, deferredIds: [] })
+  expect(await safe.json()).toEqual({ success: true, acceptedIds: [], deferredIds: [], rejectedIds: ['secret-probe', 'absent-probe'] })
   expect((await call('/events?contentMode=adult', 'POST', { userId, events })).status).toBe(403)
   expect((await t.db.query("SELECT id FROM reading_stat_events WHERE id LIKE '%-probe'")).rows).toHaveLength(0)
 })
