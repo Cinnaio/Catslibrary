@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import ZhiZhouCore
 
 struct SourceThought: Decodable, Identifiable {
     let id: String
@@ -10,6 +11,7 @@ struct SourceThought: Decodable, Identifiable {
     let likeCount: Int
     let replyCount: Int
     let images: [String]
+    let emojis: [String: String]?
     let replyToName: String?
 }
 struct SourceThoughtSync: Decodable {
@@ -54,6 +56,11 @@ struct SourceThoughtAnchor: Hashable {
     let paragraphHash: String
 }
 enum SourceThoughtsAPI {
+    static func emojiURL(_ path: String) -> URL? {
+        guard path.hasPrefix("/api/source-thoughts/emoji/"), let base = ServerConfig.shared.baseURL else { return nil }
+        return APIRequestURL.resolve(path, relativeTo: base)
+    }
+
     static func query(_ values: [String: String]) -> String {
         var c = URLComponents()
         c.queryItems = values.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }

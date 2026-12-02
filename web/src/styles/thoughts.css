@@ -420,6 +420,7 @@
 .source-thought-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 20px; }
 .source-thought-label { font: 500 0.7rem/1.5 var(--font-body); color: var(--text-muted); padding: 1px 5px; border: 1px solid var(--border); border-radius: var(--radius-tag); }
 .source-thought-avatar { width: 24px; height: 24px; object-fit: cover; border-radius: 50%; }
+.source-thought-emoji { display: inline-block; width: 1.55em; height: 1.55em; object-fit: contain; vertical-align: -0.37em; }
 .source-thought-muted, .source-thought-actions { color: var(--text-muted); font-size: 0.8rem; }
 .source-thought-actions { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
 .source-thought-replies { border-left: 1px solid var(--border); padding-left: 14px; margin-top: 8px; }

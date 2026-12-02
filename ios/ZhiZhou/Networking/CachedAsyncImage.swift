@@ -64,6 +64,10 @@ enum ImageCache {
         return request
     }
 
+    static func data(for url: URL) async -> Data? {
+        await ImageRequestCache.shared.data(for: url)
+    }
+
     private static func isAPIURL(_ url: URL) -> Bool {
         guard let baseURL = ServerConfig.shared.baseURL,
               let base = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
@@ -275,7 +279,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     }
 
     nonisolated private static func fetch(_ url: URL, maxPixel: CGFloat) async -> UIImage? {
-        guard let data = await ImageRequestCache.shared.data(for: url) else { return nil }
+        guard let data = await ImageCache.data(for: url) else { return nil }
         return downsample(data: data, maxPixel: maxPixel)
     }
 

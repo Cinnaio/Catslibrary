@@ -1,8 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
-import { sourceThoughtSyncText, type SourceThought, type SourceThoughtPage } from '@shared/source-thoughts'
+import { sourceThoughtEmojiPattern, sourceThoughtSyncText, type SourceThought, type SourceThoughtPage } from '@shared/source-thoughts'
 import { Button } from '@/components/ui/button'
 import { sourceThoughtPage, type SourceThoughtAnchor } from '@/hooks/useSourceThoughts'
 import { timeText } from '@/lib/format'
+import { url } from '@/lib/api'
+
+function SourceEmoji({ token, path }: { token: string; path: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return token
+  return <img className="source-thought-emoji" src={url(path)} alt={token} onError={() => setFailed(true)} />
+}
+
+function SourceCommentText({ text, emojis }: Pick<SourceThought, 'text' | 'emojis'>) {
+  const parts = emojis ? text.split(sourceThoughtEmojiPattern) : [text]
+  return <p className="thought-item__text">{parts.map((part, index) => {
+    const path = emojis?.[part]
+    return path?.startsWith('/api/source-thoughts/emoji/') ? <SourceEmoji key={`${index}:${path}`} token={part} path={path} /> : part
+  })}</p>
+}
 
 function SourceEntry({ item, anchor, label, reply = false }: { item: SourceThought; anchor: SourceThoughtAnchor; label: string; reply?: boolean }) {
   const [replies, setReplies] = useState<SourceThoughtPage>()
@@ -50,7 +65,7 @@ function SourceEntry({ item, anchor, label, reply = false }: { item: SourceThoug
         <time className="thought-item__time">{timeText(item.createdAt)}</time>
       </div>
       {item.replyToName && <p className="source-thought-muted">回复 {item.replyToName}</p>}
-      <p className="thought-item__text">{item.text}</p>
+      <SourceCommentText text={item.text} emojis={item.emojis} />
       {item.images.length > 0 && (
         <div className="source-thought-images">
           {item.images.map((url) => (

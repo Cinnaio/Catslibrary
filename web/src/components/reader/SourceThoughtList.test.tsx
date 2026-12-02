@@ -33,7 +33,7 @@ it('切换来源保留本站草稿，来源失败不影响本站发布', async (
       onDelete={vi.fn()}
       sourceAnchor={anchor}
       sourceState={{
-        data: { available: true, source: { id: 'legacySource', label: '番茄' }, paragraphs: [], unmatchedCount: 0 },
+        data: { available: true, source: { id: 'fanqie', label: '番茄' }, paragraphs: [], unmatchedCount: 0 },
         loading: false,
         error: '',
         retry: vi.fn(),
@@ -65,6 +65,25 @@ it('段评翻页去重，来源回复只读展开', async () => {
   await screen.findByText('原平台回复')
   expect(fetchPage).toHaveBeenLastCalledWith(anchor, undefined, 'a', false)
   expect(screen.queryByRole('textbox')).toBeNull()
+})
+it('评论和回复在原位置显示原版表情，加载失败时恢复原口令', async () => {
+  const path = '/api/source-thoughts/emoji/fanqie/6-hash'
+  const emojis = { '[爱慕]': path }
+  fetchPage.mockImplementation(async (_anchor, _cursor, commentId) => ({
+    items: [commentId
+      ? { ...item('reply', '[爱慕]原平台回复'), emojis }
+      : { ...item('comment', '[爱慕][爱慕][爱慕] [书名]', 1), emojis }],
+    cursor: '1', total: 1, hasMore: false,
+  }))
+  render(<SourceThoughtList anchor={anchor} label="番茄" />)
+  const icons = await screen.findAllByRole('img', { name: '[爱慕]' })
+  expect(icons).toHaveLength(3)
+  expect(icons[0]).toHaveAttribute('src', path)
+  fireEvent.error(icons[0]!)
+  expect(screen.getByText('[爱慕] [书名]')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '查看回复（1）' }))
+  await screen.findByText('原平台回复')
+  expect(screen.getAllByRole('img', { name: '[爱慕]' })).toHaveLength(3)
 })
 it('卸载后迟到的上一段评论不会出现在新段落', async () => {
   let resolve!: (value: unknown) => void

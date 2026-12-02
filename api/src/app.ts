@@ -1,4 +1,4 @@
-import { sourceThoughtsRoutes } from './routes/source-thoughts'
+import { sourceThoughtEmojiRoutes, sourceThoughtsRoutes } from './routes/source-thoughts'
 import { notificationRoutes } from './routes/notifications'
 import { accountEmailRoutes } from './routes/account-email'
 import { securityAdminRoutes, securityPublicRoutes } from './routes/security'
@@ -61,6 +61,9 @@ app.use('/api/*', async (c, next) => {
   c.header('Vary', 'Cookie, Authorization, X-Content-Access', { append: true })
   await next()
 })
+
+// 表情图由已安装的适配器提供，读取这些静态资源不访问数据库。
+app.route('/api/source-thoughts/emoji', sourceThoughtEmojiRoutes)
 
 // 安装引导守卫：数据库未配置时仅放行健康检查与安装向导（/api/setup/*）
 app.use('/api/*', async (c, next) => {

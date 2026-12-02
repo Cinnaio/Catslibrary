@@ -1,5 +1,53 @@
 import SwiftUI
 import Combine
+import UIKit
+
+private struct SourceCommentText: View {
+    let text: String
+    let emojis: [String: String]
+    @ScaledMetric(relativeTo: .body) private var emojiSize: CGFloat = 24
+    @State private var images: [URL: UIImage] = [:]
+
+    var body: some View {
+        let urls = emojis.compactMapValues(SourceThoughtsAPI.emojiURL)
+        renderedText(urls)
+            .font(.body)
+            .lineSpacing(5)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .accessibilityLabel(Text(verbatim: text))
+            .task(id: urls) {
+                let pending = Set(urls.values).subtracting(images.keys)
+                await withTaskGroup(of: (URL, Data?).self) { group in
+                    for url in pending {
+                        group.addTask { (url, await ImageCache.data(for: url)) }
+                    }
+                    for await (url, data) in group {
+                        guard !Task.isCancelled else { return }
+                        if let data, let image = UIImage(data: data) { images[url] = image }
+                    }
+                }
+            }
+    }
+
+    private func renderedText(_ urls: [String: URL]) -> Text {
+        guard !images.isEmpty else { return Text(verbatim: text) }
+        var rendered = Text(verbatim: "")
+        var start = text.startIndex
+        while let tokenRange = text.range(of: #"\[[^\[\]\r\n]{1,16}\]"#, options: .regularExpression, range: start..<text.endIndex) {
+            let prefix = Text(verbatim: String(text[start..<tokenRange.lowerBound]))
+            let token = String(text[tokenRange])
+            var part = Text(verbatim: token)
+            if let url = urls[token], let bitmap = images[url]?.cgImage {
+                let scaled = UIImage(cgImage: bitmap, scale: CGFloat(bitmap.width) / emojiSize, orientation: .up)
+                part = Text(Image(uiImage: scaled).renderingMode(.original)).baselineOffset(-emojiSize * 0.12)
+            }
+            rendered = Text("\(rendered)\(prefix)\(part)")
+            start = tokenRange.upperBound
+        }
+        return Text("\(rendered)\(Text(verbatim: String(text[start...])))")
+    }
+}
 
 private struct SourceThoughtText: View {
     let item: SourceThought
@@ -20,11 +68,7 @@ private struct SourceThoughtText: View {
                 if let name = item.replyToName, !name.isEmpty {
                     Text("回复 \(name)").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
                 }
-                Text(item.text)
-                    .font(.body)
-                    .lineSpacing(5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                SourceCommentText(text: item.text, emojis: item.emojis ?? [:])
                 if !item.images.isEmpty {
                     ForEach(item.images, id: \.self) { value in
                         if let url = URL(string: value) {

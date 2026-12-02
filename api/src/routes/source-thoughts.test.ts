@@ -76,6 +76,21 @@ it('未安装能力可读本站想法并隐藏来源入口', async () => {
   const res = await get()
   expect(await res.json()).toMatchObject({ available: false })
 })
+it('表情路由只返回已安装适配器注册的 WebP，可按版本化地址缓存', async () => {
+  const webp = 'UklGRgAAAABXRUJQ'
+  const emojis = new Map([['[爱慕]', { id: '6-hash', webp }]])
+  setScrapeAdaptersForTest([
+    { id: 'test', name: '来源', hosts: ['source.test'], presets: {}, paragraphComments: { enabled: () => false, paragraphs, comments, replies, emojis } },
+  ])
+  const route = '/api/source-thoughts/emoji'
+  const res = await app.request(`${route}/test/6-hash`)
+  expect(res.status).toBe(200)
+  expect(res.headers.get('content-type')).toBe('image/webp')
+  expect(res.headers.get('cache-control')).toContain('immutable')
+  expect(Buffer.from(await res.arrayBuffer()).toString('base64')).toBe(webp)
+  expect((await app.request(`${route}/test/unknown`)).status).toBe(404)
+  expect((await app.request(`${route}/unknown/6-hash`)).status).toBe(404)
+})
 it('合法段落请求使用来源编号，拒绝非法分页', async () => {
   expect((await get('&action=comments&paragraphIndex=0&paragraphHash=' + hashParagraphText('窗边的雨'))).status).toBe(200)
   expect(comments.mock.calls[0]?.[1]).toMatchObject({ index: 17 })

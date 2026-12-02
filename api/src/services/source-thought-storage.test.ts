@@ -11,7 +11,7 @@ import {
   queueNovelSourceThoughts,
 } from './source-thought-storage'
 import type { SourceThought, SourceThoughtPage } from '@shared/source-thoughts'
-import type { SourceParagraph, SourceThoughtContext } from './source-thoughts'
+import type { SourceParagraph, SourceThoughtContext, SourceThoughtEmoji } from './source-thoughts'
 
 let t: TestDb
 const paragraph: SourceParagraph = { index: 17, text: '窗边的雨', count: 2 }
@@ -29,9 +29,9 @@ const page = (items: SourceThought[], cursor = '', hasMore = false): SourceThoug
 const paragraphs = vi.fn(async () => [paragraph])
 const comments = vi.fn(async (_context: SourceThoughtContext, _paragraph: SourceParagraph, _cursor: string) => page([item('100001')]))
 const replies = vi.fn(async () => page([item('200001')]))
-const install = (formatText?: (text: string) => string) =>
+const install = (emojis?: ReadonlyMap<string, SourceThoughtEmoji>) =>
   setScrapeAdaptersForTest([
-    { id: 'fixture', name: '来源', hosts: ['source.test'], presets: {}, paragraphComments: { enabled: () => true, paragraphs, comments, replies, formatText } },
+    { id: 'fixture', name: '来源', hosts: ['source.test'], presets: {}, paragraphComments: { enabled: () => true, paragraphs, comments, replies, emojis } },
   ])
 const snapshot = async () => (await storedSourceChapter(t.db, 'chapter'))!
 const read = async (cursor = '', parent = '') => readSourceThoughtPage(t.db, await snapshot(), paragraph, cursor, parent)
@@ -102,26 +102,27 @@ it('刷新更新已有评论且保留来源当前页未返回的旧评论', asyn
   expect(result.items[0]?.likeCount).toBe(9)
 })
 it('已保存的段评和回复在读取时显示表情，旧配图在重新同步时补齐', async () => {
-  const savedComment = { ...item('100001', 1), text: '[爱慕]' }
+  const savedComment = { ...item('100001', 1), text: '[爱慕][爱慕] [书名]' }
   comments.mockResolvedValue(page([savedComment]))
   replies.mockResolvedValue(page([{ ...item('200001'), text: '喜欢[爱慕]' }]))
   for (let step = 0; step < 3; step++) await syncSourceThoughtStep(t.db, 'chapter')
   const original = await read()
-  expect(original.items[0]?.text).toBe('[爱慕]')
+  expect(original.items[0]).toEqual(savedComment)
 
-  install(text => text.replaceAll('[爱慕]', '😍'))
-  expect((await read()).items[0]?.text).toBe('😍')
-  expect((await read('', '100001')).items[0]?.text).toBe('喜欢😍')
+  install(new Map([['[爱慕]', { id: '6-image', webp: 'asset' }], ['[OK]', { id: '31-image', webp: 'asset' }]]))
+  const emojis = { '[爱慕]': '/api/source-thoughts/emoji/fixture/6-image' }
+  expect((await read()).items[0]).toEqual({ ...savedComment, emojis })
+  expect((await read('', '100001')).items[0]).toMatchObject({ text: '喜欢[爱慕]', emojis })
   await t.db.query("UPDATE source_thought_chapters SET checked_at=0 WHERE chapter_id='chapter'")
   await ensureSourceThoughtChapter(t.db, 'chapter')
   const images = ['https://cdn.source.test/photo.webp']
   comments.mockResolvedValue(page([{ ...savedComment, images }]))
   await syncSourceThoughtStep(t.db, 'chapter')
   await syncSourceThoughtStep(t.db, 'chapter')
-  expect(await read()).toMatchObject({ cursor: original.cursor, items: [{ text: '😍', images }] })
+  expect(await read()).toMatchObject({ cursor: original.cursor, items: [{ ...savedComment, emojis, images }] })
 
   install()
-  expect((await read()).items[0]?.text).toBe('[爱慕]')
+  expect((await read()).items[0]).toEqual({ ...savedComment, images })
 })
 it('失败保留内容及游标，退避期间不重复请求', async () => {
   comments.mockResolvedValueOnce(page([item('100001')], '20', true)).mockRejectedValueOnce(new Error('secret'))

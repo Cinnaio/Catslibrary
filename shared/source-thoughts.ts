@@ -8,6 +8,8 @@ export interface SourceThought {
   likeCount: number
   replyCount: number
   images: string[]
+  /** 只返回此条正文中引用的表情。正文保留原有口令。 */
+  emojis?: Record<string, string>
   replyToName?: string
 }
 export interface SourceThoughtSync {
@@ -32,6 +34,8 @@ export interface SourceThoughtCounts {
   paragraphs: Array<{ paragraphIndex: number; paragraphHash: string; count: number }>
   unmatchedCount: number
 }
+
+export const sourceThoughtEmojiPattern = /(\[[^[\]\r\n]{1,16}\])/gu
 
 export function sourceThoughtSyncText(sync: SourceThoughtSync): string {
   const saved = `已保存 ${sync.savedCount} 条`

@@ -14,6 +14,19 @@ import {
   syncSourceThoughtStep,
 } from '../services/source-thought-storage'
 import { matchSourceParagraphs } from '../services/source-thoughts'
+import { adapterById } from '../services/scraper/sources'
+
+export const sourceThoughtEmojiRoutes = new Hono()
+sourceThoughtEmojiRoutes.get('/:source/:id', (c) => {
+  const { source, id } = c.req.param()
+  const catalog = adapterById(source)?.paragraphComments?.emojis
+  const asset = catalog && Array.from(catalog.values()).find((emoji) => emoji.id === id)
+  if (!asset) return c.notFound()
+  return c.body(Buffer.from(asset.webp, 'base64'), 200, {
+    'Content-Type': 'image/webp',
+    'Cache-Control': 'public, max-age=31536000, immutable',
+  })
+})
 
 export const sourceThoughtsRoutes = new Hono<AuthEnv>()
 sourceThoughtsRoutes.get('/', optionalUser(), async (c) => {

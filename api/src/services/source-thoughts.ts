@@ -4,12 +4,16 @@ import { removeAdPatterns } from '@shared/ad-cleaner'
 
 export interface SourceThoughtContext { chapterUrl: string; bookUrl: string }
 export interface SourceParagraph { index: number; text: string; count: number }
+export interface SourceThoughtEmoji { id: string; webp: string }
 export interface SourceThoughtProvider {
   enabled(): boolean
   paragraphs(context: SourceThoughtContext): Promise<SourceParagraph[]>
   comments(context: SourceThoughtContext, paragraph: SourceParagraph, cursor: string, chapterParagraphs?: readonly SourceParagraph[]): Promise<SourceThoughtPage>
   replies(context: SourceThoughtContext, commentId: string, cursor: string): Promise<SourceThoughtPage>
-  formatText?(text: string): string
+  emojis?: ReadonlyMap<string, SourceThoughtEmoji>
+}
+export function sourceThoughtEmojiPath(sourceId: string, emojiId: string): string {
+  return `/api/source-thoughts/emoji/${encodeURIComponent(sourceId)}/${encodeURIComponent(emojiId)}`
 }
 export function sourceThoughtParagraphs(content: string): string[] {
   const text = removeAdPatterns(content)

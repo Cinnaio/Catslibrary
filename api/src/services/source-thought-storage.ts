@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Db, DbClient } from '../db/pool'
 import { first, all, withTx } from '../db/query'
-import type { SourceThought, SourceThoughtPage, SourceThoughtSync } from '@shared/source-thoughts'
+import { sourceThoughtEmojiPattern, type SourceThought, type SourceThoughtPage, type SourceThoughtSync } from '@shared/source-thoughts'
 import { hashParagraphText } from '@shared/thought-anchor'
-import type { SourceParagraph } from './source-thoughts'
+import { sourceThoughtEmojiPath, type SourceParagraph } from './source-thoughts'
 import { adapterForUrl } from './scraper/sources'
 
 const REFRESH_MS = 5 * 60_000
@@ -183,11 +183,17 @@ export async function readSourceThoughtPage(
   )
   const sync = list ? await sourceSyncStatus(db, snapshot, list) : { state: snapshot.state, savedCount: 0, updatedAt: snapshot.updated_at, complete: false }
   const adapter = adapterForUrl(snapshot.chapter_url)
-  const provider = adapter?.id === snapshot.source_id ? adapter.paragraphComments : undefined
+  const catalog = adapter?.id === snapshot.source_id ? adapter.paragraphComments?.emojis : undefined
   return {
-    items: rows.slice(0, PAGE_SIZE).map(({ payload }) =>
-      provider?.formatText ? { ...payload, text: provider.formatText(payload.text) } : payload,
-    ),
+    items: rows.slice(0, PAGE_SIZE).map(({ payload }) => {
+      if (!catalog) return payload
+      const emojis: Record<string, string> = {}
+      for (const token of new Set(payload.text.match(sourceThoughtEmojiPattern))) {
+        const asset = catalog.get(token)
+        if (asset) emojis[token] = sourceThoughtEmojiPath(snapshot.source_id, asset.id)
+      }
+      return Object.keys(emojis).length ? { ...payload, emojis } : payload
+    }),
     total: Math.max(list?.total || 0, sync.savedCount),
     cursor: rows.length ? `s:${rows[Math.min(rows.length, PAGE_SIZE) - 1]!.ordinal}` : cursor,
     hasMore: rows.length > PAGE_SIZE,
