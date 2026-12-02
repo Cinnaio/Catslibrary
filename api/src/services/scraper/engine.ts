@@ -8,7 +8,7 @@ import { sleep } from './utils'
 import { adapterForUrl, assertSourceAvailable, SourceSessionError } from './sources'
 import type { FetchHtmlOptions, FetchResult } from './fetch'
 import { cleanHtml, cleanText, cleanTitle, extractContent, extractLinkHref, extractLinks, extractText } from './parse'
-import type { JobData, ScrapeLink, ScrapeStore } from './store'
+import { chapterTitlePosition, type JobData, type ScrapeChapter, type ScrapeLink, type ScrapeStore } from './store'
 import { simplifyChapterForSource } from '../zh-convert'
 import { randomUUID } from 'node:crypto'
 import { followupChapterKey } from '../followup-trace'
@@ -274,8 +274,11 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       protectedChapterCount = collected.protectedChapterCount
       if (retryLinks) {
         // 重试也以当前目录的可抓取范围为准。旧任务可能记录了试读章或后来上锁的章节。
-        const readableUrls = new Set(collected.links.map((link) => link.href))
-        links = retryLinks.filter((link) => readableUrls.has(link.href))
+        const readableUrls = new Map(collected.links.map((link) => [link.href, link]))
+        links = retryLinks.flatMap(link => {
+          const current = readableUrls.get(link.href)
+          return current ? [{ ...link, remoteId: current.remoteId }] : []
+        })
       }
       extractMs = Date.now() - extractStart
     } else if (retryLinks) {
@@ -352,32 +355,46 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       await store.appendJobLog(jobId, 'info', '目录解析完成：发现 ' + originalLinkCount + ' 条，去重 ' + duplicateCount + ' 条')
     }
 
-    let newLinks = savedUrls?.size ? links.filter(link => !savedUrls.has(link.href)) : links
+    const source = new URL(job.sourceUrl)
+    source.hash = ''
+    const scope = source.href
+    const explicitIdentities = links.flatMap(link => link.remoteId && /^[\w.:-]{1,160}$/.test(link.remoteId)
+      ? [{ href: link.href, remoteId: link.remoteId }] : [])
+    const seenKeys = new Set<string>(), duplicateKeys = new Set<string>()
+    for (const { remoteId } of explicitIdentities) {
+      if (seenKeys.has(remoteId)) duplicateKeys.add(remoteId)
+      seenKeys.add(remoteId)
+    }
+    const identities = explicitIdentities.filter(entry => !duplicateKeys.has(entry.remoteId))
+    const identityByUrl = new Map(identities.map(entry => [entry.href, entry.remoteId]))
+    const ambiguousUrls = new Set(explicitIdentities.filter(entry => duplicateKeys.has(entry.remoteId)).map(entry => entry.href))
+    const relocated = job.novelId ? await store.reconcileChapterIdentities?.(job.novelId, scope, identities) : undefined
     const existing = job.novelId ? await store.getExistingChapterKeys(job.novelId) : undefined
-    if (existing) {
-      newLinks = newLinks.filter((l) => {
-        if (existing.urls.has(l.href)) return false
-        if (existing.titles.has(l.text.trim())) return false
-        return true
-      })
-      job.skippedCount = links.length - newLinks.length
+    const known = (link: ScrapeLink, index: number) => existing?.urls.has(link.href) || relocated?.has(link.href)
+      || (existing?.titlePositions?.has(chapterTitlePosition(link.text, link.order || index + 1)) ?? existing?.titles.has(link.text.trim()))
+    let newLinks = links.filter((link, index) => !savedUrls?.has(link.href) && !ambiguousUrls.has(link.href) && !known(link, index))
+    if (existing) job.skippedCount = links.length - newLinks.length
+    if (ambiguousUrls.size) {
+      await store.appendJobLog(jobId, 'warn', `目录有 ${ambiguousUrls.size} 个链接共享书源章节编号，等待核对`)
     }
     if (deps.traceDirectory) {
       const pending = new Set(newLinks.map(link => link.href))
       const omitted = links.length - newLinks.length
       const existingSample = links.filter(link => !pending.has(link.href)).slice(0, 40).map(link => ({
         chapterKey: followupChapterKey(link.href), title: link.text.trim().slice(0, 160),
-        reason: savedUrls?.has(link.href) ? 'saved_checkpoint' : 'already_in_library',
+        reason: ambiguousUrls.has(link.href) ? 'ambiguous_source_identity' : savedUrls?.has(link.href) ? 'saved_checkpoint'
+          : relocated?.has(link.href) && !existing?.urls.has(link.href) ? 'matched_source_identity' : 'already_in_library',
       }))
       await deps.traceDirectory(jobId, { recognized: candidates?.length ?? originalLinkCount, readable: links.length,
-        duplicateLinks: duplicateCount, protected: protectedChapterCount, pending: newLinks.length, alreadyKnown: omitted,
+        duplicateLinks: duplicateCount, protected: protectedChapterCount, pending: newLinks.length,
+        ambiguousSourceLinks: ambiguousUrls.size, alreadyKnown: omitted - ambiguousUrls.size,
         existingSample, sampleTruncated: omitted > existingSample.length })
     }
     if (job.novelId && existing && job.updateMode && !retryLinks && newLinks.length && (existing.urls.size || existing.titles.size)
       && await store.hasFileImport?.(job.novelId)) {
-      if (!job.skippedCount) throw new Error('网页目录与已导入文件尚无可靠章节对应关系，请先在「更新与来源」中读取参考目录并确认融合')
-      const lastMatched = links.reduce((last, link, index) => existing.urls.has(link.href) || existing.titles.has(link.text.trim()) ? index : last, -1)
-      if (links.slice(0, lastMatched).some(link => !existing.urls.has(link.href) && !existing.titles.has(link.text.trim()))) {
+      const lastMatched = links.reduce((last, link, index) => known(link, index) ? index : last, -1)
+      if (lastMatched < 0) throw new Error('网页目录与已导入文件尚无可靠章节对应关系，请先在「更新与来源」中读取参考目录并确认融合')
+      if (links.slice(0, lastMatched).some((link, index) => !known(link, index))) {
         throw new Error('网页目录存在中间未匹配章节，请先核对参考目录和本地章节映射，再检查更新')
       }
     }
@@ -433,7 +450,7 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
       job!._debug = next.join('\n')
     }
 
-    const chapterBatch: Array<{ id: string; title: string; content: string; order: number; wordCount: number; sourceUrl: string; createdAt: number }> = []
+    const chapterBatch: ScrapeChapter[] = []
 
     let flushQueue = Promise.resolve()
     function flushBatch(): Promise<void> {
@@ -588,6 +605,7 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
               wordCount: chapter.wordCount,
               sourceUrl: chapter.sourceUrl,
               createdAt: chapter.createdAt,
+              sourceIdentity: identityByUrl.has(link.href) ? { scope, key: identityByUrl.get(link.href)! } : undefined,
             })
           } else {
             await store.updateJobItem(jobId, link.href, { status: 'failed', error: `内容太短 (${contentLen}字)`, finishedAt: Date.now() })

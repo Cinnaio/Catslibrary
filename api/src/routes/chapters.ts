@@ -69,7 +69,7 @@ chaptersRoutes.get('/', optionalUser(), async (c) => {
   // 显式列，绝不 SELECT *：content 是整章正文，避免整本小说被拉走
   const rows = await all<Record<string, unknown>>(
     db,
-    'SELECT id, novel_id, title, sort_order, word_count, source_url, created_at FROM chapters WHERE novel_id = $1 ORDER BY sort_order, id',
+    'SELECT id, novel_id, title, sort_order, word_count, source_url, created_at, search_revision FROM chapters WHERE novel_id = $1 ORDER BY sort_order, id',
     [novelId],
   )
   const chapters = rows.map(rowToChapterMeta).filter((ch) => ch !== null)
@@ -102,16 +102,15 @@ chaptersRoutes.delete('/', requireAdmin(), async (c) => {
 
 // ---------- 详情 / 更新 / 删除 ----------
 
-chaptersRoutes.get('/:id', optionalUser(), async (c) => {
+async function readableChapter(c: Context<AuthEnv>, id: string, includeBody: boolean) {
   const policy = isAdministrator(c.get('user')?.role) ? undefined : await getReadingAccessSettings()
   const limited = await checkContentRate(c, 'chapter', policy)
   if (limited) return limited
   const db = getDb()
-  const id = c.req.param('id')
   if (!id || id.includes('/')) return c.json({ error: 'Invalid chapter ID' }, 400)
   const row = await first<Record<string, unknown>>(
     db,
-    `SELECT c.*, n.content_rating
+    `SELECT ${includeBody ? 'c.*' : 'c.id, c.novel_id'}, n.content_rating
      FROM chapters c
      JOIN novels n ON n.id = c.novel_id
      WHERE c.id = $1 AND ${visibleNovelSql(c)}`,
@@ -125,6 +124,57 @@ chaptersRoutes.get('/:id', optionalUser(), async (c) => {
   }
   const protection = await checkChapterProtection(c, { chapterId: id, novelId: String(row.novel_id) }, policy)
   if (protection) return protection
+  return row
+}
+
+async function readBodyHistory(c: Context<AuthEnv>, id: string, revision?: string) {
+  if (!c.get('user')) return c.json({ error: '登录后可以查看章节版本' }, 401, contentPolicyHeaders())
+  if (revision !== undefined && (!/^\d{1,16}$/.test(revision) || !Number.isSafeInteger(Number(revision))))
+    return c.json({ error: '章节版本无效' }, 400, contentPolicyHeaders())
+  const current = await readableChapter(c, id, false)
+  if (current instanceof Response) return current
+  const canReadRestricted = c.req.query('contentMode') !== 'safe' && (await resolveContentAccess(c)).canViewRestricted
+  const includeBody = revision !== undefined
+  const cursor = c.req.query('before')
+  if (cursor !== undefined && (!/^\d{1,16}$/.test(cursor) || !Number.isSafeInteger(Number(cursor))))
+    return c.json({ error: '章节版本游标无效' }, 400, contentPolicyHeaders())
+  const rows = await all<{ revision: number; title: string; current: boolean; savedAt: number | null; replacedAt: number | null; body?: string }>(getDb(),
+    `SELECT version AS revision,title,current,
+       (extract(epoch from saved_at)*1000)::bigint AS "savedAt",
+       (extract(epoch from replaced_at)*1000)::bigint AS "replacedAt"
+       ${includeBody ? ',body' : ''}
+     FROM (
+       SELECT c.search_revision AS version,c.title,true AS current,c.content_saved_at AS saved_at,NULL::timestamptz AS replaced_at
+         ${includeBody ? ',c.content AS body' : ''}
+       FROM chapters c JOIN novels n ON n.id=c.novel_id
+       WHERE c.id=$1 AND c.novel_id=$2 AND ${visibleNovelSql(c)} AND ($3 OR n.content_rating<>'restricted')
+       UNION ALL
+       SELECT h.content_revision,h.title,false,h.saved_at,h.replaced_at
+         ${includeBody ? ',h.content' : ''}
+       FROM chapter_body_versions h JOIN chapters c ON c.id=h.chapter_id AND c.novel_id=h.novel_id
+       JOIN novels n ON n.id=c.novel_id
+       WHERE h.chapter_id=$1 AND h.novel_id=$2 AND ${visibleNovelSql(c)}
+         AND ($3 OR (n.content_rating<>'restricted' AND h.content_rating<>'restricted'))
+     ) versions
+     WHERE ${includeBody ? 'version=$4' : '($4::bigint IS NULL OR version<$4)'}
+     ORDER BY version DESC LIMIT ${includeBody ? 1 : 51}`,
+    [id, current.novel_id, canReadRestricted, revision ?? cursor ?? null])
+  if (includeBody) {
+    const row = rows[0]
+    if (!row) return c.json({ error: '章节版本不存在或不可访问' }, 404, contentPolicyHeaders())
+    const { body, ...version } = row
+    return c.json({ version, content: body ?? '' }, 200, contentPolicyHeaders())
+  }
+  const items = rows.slice(0, 50)
+  return c.json({ items, nextBefore: rows.length > 50 ? items.at(-1)?.revision ?? null : null }, 200, contentPolicyHeaders())
+}
+
+chaptersRoutes.get('/:id/history', optionalUser(), c => readBodyHistory(c, c.req.param('id')))
+chaptersRoutes.get('/:id/history/:revision', optionalUser(), c => readBodyHistory(c, c.req.param('id'), c.req.param('revision')))
+
+chaptersRoutes.get('/:id', optionalUser(), async c => {
+  const row = await readableChapter(c, c.req.param('id'), true)
+  if (row instanceof Response) return row
   const chapter = rowToChapterFull(row)!
   const revision = chapterWriteRevision(chapter, row.write_revision)
   // Native search navigation reads the exact same visible text used by the search service.

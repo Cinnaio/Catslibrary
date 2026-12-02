@@ -25,9 +25,12 @@ export async function getPendingChapterCounts(db: DbClient, novelIds: string[]):
       WHERE NOT EXISTS (
         SELECT 1 FROM chapters c WHERE c.novel_id=n.id AND (
           c.source_url=item->>'url'
-          OR (c.source_url='' AND TRIM(c.title)=item->>'title')
-          OR (item->>'url' LIKE '%#chapter-%' AND TRIM(c.title)=item->>'title' AND c.sort_order=(item->>'order')::integer)
+          OR ((c.source_url='' OR item->>'url' LIKE '%#chapter-%') AND TRIM(c.title)=item->>'title' AND c.sort_order::text=item->>'order')
         )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM scrape_chapter_identities i JOIN chapters c ON c.id=i.chapter_id AND c.novel_id=i.novel_id
+        WHERE i.novel_id=n.id AND i.last_url=item->>'url'
       )
       AND NOT EXISTS (
         SELECT 1 FROM source_chapter_mappings m

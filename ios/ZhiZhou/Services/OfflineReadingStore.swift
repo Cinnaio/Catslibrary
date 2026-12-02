@@ -32,6 +32,8 @@ final class OfflineReadingStore {
     private let removeChapter: (String, String) async -> Void
     private let downloadChapter: (String, String) async throws -> Void
     private let hasChapter: (String, String) async -> Bool
+    private let savedBodyRevision: (String, String) async -> Int?
+    private let fetchDirectory: (String) async throws -> [ChapterMeta]
     private struct DownloadJob {
         let session: Session
         let chapterID: String
@@ -67,6 +69,12 @@ final class OfflineReadingStore {
         },
         hasChapter: @escaping (String, String) async -> Bool = { chapterID, userID in
             await APIClient.shared.hasCachedChapter(id: chapterID, userID: userID)
+        },
+        savedBodyRevision: @escaping (String, String) async -> Int? = { chapterID, userID in
+            try? await APIClient.shared.offlineChapterForSearch(id: chapterID, userID: userID)?.contentRevision
+        },
+        fetchDirectory: @escaping (String) async throws -> [ChapterMeta] = { novelID in
+            try await APIClient.shared.downloadChapterDirectory(for: novelID)
         }
     ) {
         self.defaults = defaults
@@ -74,6 +82,8 @@ final class OfflineReadingStore {
         self.removeChapter = removeChapter
         self.downloadChapter = downloadChapter
         self.hasChapter = hasChapter
+        self.savedBodyRevision = savedBodyRevision
+        self.fetchDirectory = fetchDirectory
         self.books = []
     }
 
@@ -197,7 +207,17 @@ final class OfflineReadingStore {
                 break
             }
 
+            let needsBody: Bool
             if !isDownloaded(chapter.id) {
+                needsBody = true
+            } else if let remote = chapter.contentRevision {
+                let current = await savedBodyRevision(chapter.id, session.userID)
+                needsBody = current.map { $0 < remote } ?? true
+            } else {
+                needsBody = false
+            }
+            guard isCurrent(session), !batchCancellationRequested, !Task.isCancelled else { wasCancelled = true; break }
+            if needsBody {
                 let success = await performDownload(novel: novel, chapter: chapter, session: session)
                 guard isCurrent(session) else { return }
                 if !success, !Task.isCancelled, !batchCancellationRequested {
@@ -220,6 +240,24 @@ final class OfflineReadingStore {
         } else {
             failedBatch = DownloadedBook(novel: novel, chapters: failed, updatedAt: nowMilliseconds())
             lastError = "有 \(failed.count) 章下载失败，可在离线下载中重试。"
+        }
+    }
+
+    func updateDownloadedChapters(for novel: Novel) async {
+        guard let session = currentSession, !isBatchDownloading, !isRemovingAll else { return }
+        let saved = Set(chapters(for: novel.id).map(\.id))
+        guard !saved.isEmpty else { return }
+        do {
+            let catalog = try await fetchDirectory(novel.id)
+            guard isCurrent(session), !Task.isCancelled else { return }
+            guard catalog.contains(where: { $0.contentRevision != nil }) else {
+                lastError = "服务器暂未提供章节版本。"
+                return
+            }
+            await downloadAll(novel: novel, chapters: catalog.filter { saved.contains($0.id) })
+        } catch is CancellationError {
+        } catch {
+            if isCurrent(session) { lastError = "检查章节更新失败：\(AppCopy.friendlyError(error))" }
         }
     }
 

@@ -17,6 +17,15 @@ public actor ChapterDiskCache {
     private var entries: [URL: Entry]?
     private var automaticBytes: Int64 = 0
 
+    public enum OfflineWriteDecision: Sendable {
+        case keep, replace, archiveAndReplace
+    }
+
+    public struct ArchivedCopy: Sendable {
+        public let data: Data
+        public let replacedAt: Date
+    }
+
     public init(
         directoryURL: URL? = nil,
         maxBytes: Int64 = 64 * 1024 * 1024,
@@ -73,13 +82,15 @@ public actor ChapterDiskCache {
             forget(fileURL(for: key, scope: scope))
         }
         try? fileManager.removeItem(at: offlineURL(for: key, scope: scope))
+        try? fileManager.removeItem(at: historyURL(for: key, scope: scope))
     }
 
-    public func store(_ data: Data, for key: String, scope: String = "default") {
+    public func store(_ data: Data, for key: String, scope: String = "default",
+                      compare: (@Sendable (Data, Data) -> OfflineWriteDecision)? = nil) {
         // Keep an existing download current even when automatic caching is disabled/small.
         if containsOffline(key, scope: scope) {
             do {
-                try storeOffline(data, for: key, scope: scope)
+                try storeOffline(data, for: key, scope: scope, compare: compare)
                 return
             } catch {
                 // Online reading can continue even if the persistent copy cannot be updated.
@@ -135,19 +146,45 @@ public actor ChapterDiskCache {
     }
 
     /// Throws on write failure: a failed download must never be reported as saved.
-    public func storeOffline(_ data: Data, for key: String, scope: String) throws {
+    public func storeOffline(_ data: Data, for key: String, scope: String,
+                             compare: (@Sendable (Data, Data) -> OfflineWriteDecision)? = nil) throws {
         let url = offlineURL(for: key, scope: scope)
         var directory = url.deletingLastPathComponent()
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
+        if let compare, fileManager.fileExists(atPath: url.path) {
+            let previous = try Data(contentsOf: url)
+            switch compare(previous, data) {
+            case .keep: return
+            case .replace: break
+            case .archiveAndReplace:
+                let folder = historyURL(for: key, scope: scope)
+                try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+                let digest = SHA256.hash(data: previous).map { String(format: "%02x", $0) }.joined()
+                let archived = folder.appendingPathComponent(digest)
+                if !fileManager.fileExists(atPath: archived.path) {
+                    try previous.write(to: archived, options: [.atomic])
+                }
+            }
+        }
         try data.write(to: url, options: [.atomic])
         // Once preserved, the evictable copy need not consume the automatic budget.
         try? fileManager.removeItem(at: fileURL(for: key, scope: scope))
         if !fileManager.fileExists(atPath: fileURL(for: key, scope: scope).path) {
             forget(fileURL(for: key, scope: scope))
         }
+    }
+
+    public func offlineHistory(for key: String, scope: String) -> [ArchivedCopy] {
+        let root = historyURL(for: key, scope: scope)
+        let files = (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.compactMap { url in
+            guard let data = try? Data(contentsOf: url),
+                  let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return nil }
+            return ArchivedCopy(data: data, replacedAt: date)
+        }.sorted { $0.replacedAt > $1.replacedAt }
     }
 
     /// Move a legacy download out of the evictable cache without needing the network.
@@ -190,6 +227,10 @@ public actor ChapterDiskCache {
         let account = SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined()
         let name = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         return offlineDirectoryURL.appendingPathComponent(account, isDirectory: true).appendingPathComponent(name)
+    }
+
+    private func historyURL(for key: String, scope: String) -> URL {
+        offlineURL(for: key, scope: scope).appendingPathExtension("history")
     }
 
     private func scopeDirectoryURL(for scope: String) -> URL {

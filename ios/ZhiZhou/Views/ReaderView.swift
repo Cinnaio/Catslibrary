@@ -152,6 +152,7 @@ struct ReaderView: View {
     @State private var showBookmark = false
     @State private var showRecap = false
     @State private var showKeepsakes = false
+    @State private var showChapterHistory = false
     @State private var echoEnabled = false
     @State private var characterCardsEnabled = false
     @State private var evidenceSelectionMessage = ""
@@ -174,13 +175,13 @@ struct ReaderView: View {
     private var statisticsVisible: Bool {
         !isLoading && chapter != nil && pendingScrollRestore == nil
             && (!novel.isRestricted || (!offlineOnly && ContentAccessStore.shared.mode == "adult"))
-            && !showTOC && !showBodySearch && !showSettings && !showEdge && !showThoughtPanel && !showBookmark
+            && !showTOC && !showBodySearch && !showSettings && !showEdge && !showThoughtPanel && !showBookmark && !showChapterHistory
             && !showRecap && echoInput == nil && !showKeepsakes && !showIllustrationsNotice && scenePhase == .active
     }
 
     private var autoScrollActive: Bool {
         !autoScrollPaused && settings.pageMode == "scroll" && !isLoading && chapter != nil
-            && pendingScrollRestore == nil && !showTOC && !showBodySearch && !showSettings && !showEdge && !showThoughtPanel
+            && pendingScrollRestore == nil && !showTOC && !showBodySearch && !showSettings && !showEdge && !showThoughtPanel && !showChapterHistory
             && !showBookmark && !showRecap && echoInput == nil && !showKeepsakes && !showIllustrationsNotice && !isSelectingBodyText && scenePhase == .active
     }
 
@@ -376,6 +377,14 @@ struct ReaderView: View {
         }
         .sheet(isPresented: $showKeepsakes) {
             ReadingKeepsakesView(novelId: novel.id)
+        }
+        .sheet(isPresented: $showChapterHistory) {
+            if let chapter {
+                ChapterHistoryView(chapter: chapter, offlineOnly: offlineOnly,
+                                   userID: offlineStore.activeUserID, signedIn: appState.user != nil)
+                    .id("\(chapter.id):\(offlineStore.activeUserID ?? ""):\(ContentAccessStore.shared.revision)")
+                    .preferredColorScheme(scheme)
+            }
         }
         .sheet(item: $echoInput) { input in
             ReaderStoryEchoesView(input: input, chapterTitle: chapter?.title ?? "当前章节") { source in
@@ -1537,6 +1546,12 @@ struct ReaderView: View {
             Button(bodySearchSnapshot?.hasSearch(for: novel.id, offline: offlineOnly ? offlineStore : nil) == true
                    ? "返回搜索结果" : offlineOnly ? "离线正文搜索" : "书内正文搜索",
                    systemImage: "text.magnifyingglass") { autoScrollPaused = true; showBodySearch = true }
+            if chapter != nil && (appState.user != nil || offlineOnly) {
+                Button("章节版本历史", systemImage: "clock.arrow.circlepath") {
+                    autoScrollPaused = true
+                    showChapterHistory = true
+                }
+            }
             if !searchQuery.isEmpty {
                 Button("结束搜索定位", systemImage: "xmark.circle") {
                     searchQuery = ""; pendingSearchCharacter = nil; searchNeedsJump = false; echoTarget = nil

@@ -15,6 +15,7 @@ struct OfflineReadingView: View {
     @State private var showDeleteSelectedConfirm = false
     @State private var isRemovingSelectedBooks = false
     @State private var interactionFeedback = 0
+    @State private var checkingBookID: String?
 
     var body: some View {
         List {
@@ -74,6 +75,23 @@ struct OfflineReadingView: View {
                         )
 
                         if !isSelectingBooks && expandedBookIDs.contains(book.id) {
+                            Button {
+                                checkingBookID = book.id
+                                Task {
+                                    await offlineStore.updateDownloadedChapters(for: book.novel)
+                                    checkingBookID = nil
+                                    if offlineStore.lastError == nil { AppFeedback.success("已检查本机章节版本") }
+                                }
+                            } label: {
+                                if checkingBookID == book.id {
+                                    Label("正在核对已下载章节…", systemImage: "arrow.clockwise")
+                                } else {
+                                    Label("更新已下载章节", systemImage: "arrow.clockwise")
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .disabled(checkingBookID != nil || offlineStore.isBatchDownloading || offlineStore.isRemovingAll)
+
                             ForEach(Array(book.chapters.enumerated()), id: \.element.id) { index, chapter in
                                 NavigationLink {
                                     ReaderView(

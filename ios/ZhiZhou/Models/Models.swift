@@ -99,10 +99,12 @@ struct ChapterMeta: Codable, Identifiable, Hashable {
     let wordCount: Int
     let sourceUrl: String
     let createdAt: Int64
+    var contentRevision: Int? = nil
 }
 
 struct ChapterFull: Codable {
     var revision: String? = nil
+    var contentRevision: Int? = nil
     let id: String
     let novelId: String
     let title: String
@@ -115,6 +117,31 @@ struct ChapterFull: Codable {
 
 struct ChaptersResponse: Codable { let chapters: [ChapterMeta] }
 struct ChapterResponse: Codable { let chapter: ChapterFull }
+
+struct LocalChapterCopy {
+    let chapter: ChapterFull
+    let replacedAt: Date?
+}
+
+struct ChapterBodyVersion: Decodable, Identifiable {
+    let revision: Int
+    let title: String
+    let current: Bool
+    let savedAt: Int64?
+    let replacedAt: Int64?
+
+    var id: Int { revision }
+}
+
+struct ChapterBodyHistoryResponse: Decodable {
+    let items: [ChapterBodyVersion]
+    let nextBefore: Int?
+}
+
+struct ChapterBodyVersionResponse: Decodable {
+    let version: ChapterBodyVersion
+    let content: String
+}
 
 struct LoginResponse: Codable { let user: User; let token: String }
 struct MeResponse: Codable { let user: User }

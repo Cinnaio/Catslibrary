@@ -3,6 +3,30 @@ import XCTest
 @testable import ZhiZhouCore
 
 final class CacheStorageTests: XCTestCase {
+    func testOfflineHistorySurvivesRefreshAndIsDeletedWithItsChapter() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = ChapterDiskCache(directoryURL: directory)
+        let first = Data("第一版".utf8)
+        let second = Data("第二版".utf8)
+        let compare: @Sendable (Data, Data) -> ChapterDiskCache.OfflineWriteDecision = { old, new in
+            old == new ? .replace : .archiveAndReplace
+        }
+        try await cache.storeOffline(first, for: "chapter", scope: "alice", compare: compare)
+        await cache.store(second, for: "chapter", scope: "alice", compare: compare)
+        try await cache.storeOffline(second, for: "chapter", scope: "alice", compare: compare)
+        await cache.removeAll()
+        let current = await cache.offlineData(for: "chapter", scope: "alice")
+        let history = await cache.offlineHistory(for: "chapter", scope: "alice")
+        let otherAccount = await cache.offlineHistory(for: "chapter", scope: "bob")
+        XCTAssertEqual(current, second)
+        XCTAssertEqual(history.map(\.data), [first])
+        XCTAssertTrue(otherAccount.isEmpty)
+        await cache.remove("chapter", scope: "alice")
+        let deletedHistory = await cache.offlineHistory(for: "chapter", scope: "alice")
+        XCTAssertTrue(deletedHistory.isEmpty)
+    }
+
     func testOnlyExplicitDownloadsAreReturnedByOfflineData() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

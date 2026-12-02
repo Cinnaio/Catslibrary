@@ -80,13 +80,13 @@ export interface ChapterMeta {
   wordCount: number
   sourceUrl: string
   createdAt: number
+  /** Changes only when the stored body changes. */
+  contentRevision?: number
 }
 
 export interface ChapterFull extends ChapterMeta {
   /** Present on fresh chapter reads; older cached chapters may omit it. */
   revision?: string
-  /** Changes only when the stored body changes. */
-  contentRevision?: number
   content: string
 }
 

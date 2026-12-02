@@ -167,6 +167,7 @@ export function rowToChapterMeta(row: Record<string, unknown> | undefined | null
     wordCount: Number(row.word_count) || 0,
     sourceUrl: String(row.source_url || ''),
     createdAt: Number(row.created_at),
+    ...(row.search_revision == null ? {} : { contentRevision: Number(row.search_revision) }),
   }
 }
 

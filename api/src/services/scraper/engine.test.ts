@@ -3,6 +3,7 @@ import { PgScrapeStore, type JobData, type ScrapeStore } from './store'
 import { runScrapeJob, type ScrapeDeps } from './engine'
 import { createTestDb, type TestDb } from '../../test/db'
 import { setDbForTests } from '../../db/pool'
+import { getPendingChapterCounts } from '../novel-update-summary'
 
 // 模拟源站 HTML（czbooks 预设选择器：#chapter-list / .chapter-title / .content）
 const LIST_PAGE = `<html><head><meta charset="utf-8"><title>测试小说</title></head><body>
@@ -143,6 +144,40 @@ describe('scraper engine 端到端（pglite + mock fetch）', () => {
     await runScrapeJob('job_fail', badDeps)
     const done = await store.loadJob('job_fail')
     expect(done?.status).toBe('failed')
+  })
+
+  it('keeps the local chapter when a stable source ID gets a new URL and still adds a same-title chapter', async () => {
+    const id = 'stable-book'
+    await t.db.query("INSERT INTO novels(id,title,created_at,updated_at) VALUES($1,$1,1,1)", [id])
+    await t.db.query(`INSERT INTO chapters(id,novel_id,title,source_url,sort_order,created_at) VALUES
+      ('stable-local',$1,'第一章','https://site.com/n/original.html',1,1),('untagged-local',$1,'尾声','',2,1)`, [id])
+    await store.upsertScrapeConfig({ novelId: id, sourceUrl: 'https://site.com/book/stable/',
+      selectors: { chapterList: '#chapter-list li a', chapterTitle: '.chapter-title', chapterContent: '.content' } })
+    let oldUrl = 'original.html'
+    let newChapter = ''
+    let fetched = 0
+    const deps: ScrapeDeps = { store, log: () => {}, fetchHtml: async url => {
+      if (url.endsWith('.html')) {
+        fetched++
+        return { html: CHAPTER_TEMPLATE('尾声', LONG_BODY), encoding: 'utf-8' }
+      }
+      return { html: `<div id="chapter-list"><li><a data-chapter-id="fixed" href="/n/${oldUrl}">第一章</a></li>
+        <li><a href="/n/untagged.html">尾声</a></li>${newChapter}</div>`, encoding: 'utf-8' }
+    } }
+    async function update(jobId: string) {
+      await store.saveJob({ id: jobId, novelId: id, updateMode: true, status: 'starting', startedAt: Date.now(), updatedAt: Date.now() })
+      await runScrapeJob(jobId, deps)
+      return store.loadJob(jobId)
+    }
+    expect(await update('stable-bind')).toMatchObject({ status: 'completed', chapterCount: 0 })
+    oldUrl = 'relocated.html'
+    newChapter = '<li><a data-chapter-id="next" href="/n/sequel.html">尾声</a></li>'
+    expect(await update('stable-move')).toMatchObject({ status: 'completed', chapterCount: 1 })
+    expect(fetched).toBe(1)
+    expect((await t.db.query("SELECT chapter_id,last_url FROM scrape_chapter_identities WHERE novel_id=$1 AND source_key='fixed'", [id])).rows)
+      .toEqual([{ chapter_id: 'stable-local', last_url: 'https://site.com/n/relocated.html' }])
+    expect((await t.db.query("SELECT count(*)::int AS count FROM chapters WHERE novel_id=$1 AND title='尾声'", [id])).rows[0]).toEqual({ count: 2 })
+    expect((await getPendingChapterCounts(t.db, [id])).get(id)?.pendingChapterCount).toBe(0)
   })
 
   it('增量更新：已有章节被跳过', async () => {

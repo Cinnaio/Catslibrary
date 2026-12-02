@@ -94,6 +94,33 @@ afterAll(async () => {
 })
 
 describe('published chapter editing', () => {
+  it('reads original bodies, the current version and the replacement time under current reading access', async () => {
+    await t.db.query("INSERT INTO novels(id,title,content_rating,created_at,updated_at) VALUES('body-history','版本用书','restricted',1,1)")
+    await t.db.query("INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES('body-history-c','body-history','初稿',$1,1,1)", [original])
+    // Changing the book's rating before redacting its body must not relabel the archived original as safe.
+    await t.db.query("UPDATE novels SET content_rating='general' WHERE id='body-history'")
+    await t.db.query("UPDATE chapters SET content='第一次替换正文',title='修订一' WHERE id='body-history-c'")
+    await t.db.query("UPDATE chapters SET title='修订后章名' WHERE id='body-history-c'")
+    await t.db.query("UPDATE chapters SET content='第二次替换正文' WHERE id='body-history-c'")
+    const path = '/api/chapters/body-history-c/history'
+    expect((await app.request(path)).status).toBe(401)
+    const safe = await request(path + '?contentMode=safe', 'GET', undefined, readerToken)
+    expect(safe.status).toBe(200)
+    expect(await safe.json()).toMatchObject({ items: [
+      { revision: 2, current: true, title: '修订后章名', replacedAt: null },
+      { revision: 1, current: false, title: '修订后章名', replacedAt: expect.any(Number) },
+    ], nextBefore: null })
+    expect((await request(path + '/0?contentMode=safe', 'GET', undefined, readerToken)).status).toBe(404)
+    const archived = await request(path + '/0?contentMode=adult')
+    expect(archived.status).toBe(200)
+    expect(await archived.json()).toMatchObject({ version: { revision: 0, current: false, title: '初稿' }, content: original })
+    const filtered = await request(path + '?before=2&contentMode=adult')
+    expect(await filtered.json()).toMatchObject({ items: [{ revision: 1 }, { revision: 0 }] })
+    expect(await (await request('/api/chapters?novelId=body-history')).json()).toMatchObject({ chapters: [{ contentRevision: 2 }] })
+    await t.db.query("DELETE FROM chapters WHERE id='body-history-c'")
+    expect(await first(t.db, "SELECT COUNT(*)::int AS count FROM chapter_body_versions WHERE chapter_id='body-history-c'")).toMatchObject({ count: 0 })
+  })
+
   it('shares one durable write revision across manual and Agent edits and rejects a restored stale draft', async () => {
     type VersionedChapter = { title: string; content: string; revision: string; contentRevision: number }
     const getChapter = async () => (await (await request('/api/chapters/chapter')).json() as { chapter: VersionedChapter }).chapter

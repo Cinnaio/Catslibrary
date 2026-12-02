@@ -14,6 +14,7 @@ export interface ScrapeLink {
 
 export function extractLinks(html: string, selector: string, baseUrl: string): ScrapeLink[] {
   const links: ScrapeLink[] = []
+  const remoteId = (anchor: string) => anchor.slice(0, anchor.indexOf('>')).match(/\sdata-chapter-id\s*=\s*["']([\w.:-]{1,160})["']/i)?.[1]
 
   const parts = selector.split(/\s+/)
   let searchHtml = html
@@ -76,7 +77,8 @@ export function extractLinks(html: string, selector: string, baseUrl: string): S
     const fullHref = resolveUrl(href, baseUrl)
     if (needsQueryLinks && !/chapterNumber=/.test(fullHref)) continue
     if (!links.some((l) => l.href === fullHref)) {
-      links.push({ href: fullHref, text: text || fullHref })
+      const id = remoteId(match[0])
+      links.push({ href: fullHref, text: text || fullHref, ...(id ? { remoteId: id } : {}) })
     }
   }
 
@@ -106,7 +108,8 @@ export function extractLinks(html: string, selector: string, baseUrl: string): S
         /* keep */
       }
       if (!links.some((l) => l.href === fullHref)) {
-        links.push({ href: fullHref, text: text || fullHref })
+        const id = remoteId(match[0])
+        links.push({ href: fullHref, text: text || fullHref, ...(id ? { remoteId: id } : {}) })
       }
     }
   }

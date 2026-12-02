@@ -16,8 +16,16 @@ import { legadoHost, sourceToPreset } from './legado'
 export interface ScrapeLink {
   href: string
   text: string
+  /** Explicit identity supplied by the source, independent of URL and title. */
+  remoteId?: string
   /** 源站章节序号；没有源站序号时由抓取流程按数组顺序补齐。 */
   order?: number
+}
+
+interface ExistingChapterKeys {
+  urls: Set<string>
+  titles: Set<string>
+  titlePositions?: Set<string>
 }
 
 export interface JobData {
@@ -121,7 +129,8 @@ export interface ScrapeStore {
   // 书源
   findSourceByHost(host: string): Promise<Record<string, unknown> | null>
   // 章节/小说
-  getExistingChapterKeys(novelId: string): Promise<{ urls: Set<string>; titles: Set<string> }>
+  getExistingChapterKeys(novelId: string): Promise<ExistingChapterKeys>
+  reconcileChapterIdentities?(novelId: string, scope: string, entries: Array<{ href: string; remoteId: string }>): Promise<Set<string>>
   hasFileImport?(novelId: string): Promise<boolean>
   getMaxChapterOrder(novelId: string): Promise<number>
   batchInsertChapters(novelId: string, chapters: ScrapeChapter[], jobId?: string): Promise<ScrapeBatchResult>
@@ -137,7 +146,10 @@ export interface ScrapeChapter {
   wordCount: number
   sourceUrl: string
   createdAt: number
+  sourceIdentity?: { scope: string; key: string }
 }
+
+export const chapterTitlePosition = (title: string, order: number) => JSON.stringify([title.trim(), order])
 
 export interface ScrapeBatchResult {
   insertedUrls: string[]
@@ -573,13 +585,17 @@ export class PgScrapeStore implements ScrapeStore {
     return Boolean(await first(this.db, `SELECT id FROM book_import_runs WHERE target_novel_id=$1 AND source_type='file' AND status IN ('applied','partial') LIMIT 1`, [novelId]))
   }
 
-  async getExistingChapterKeys(novelId: string): Promise<{ urls: Set<string>; titles: Set<string> }> {
+  async getExistingChapterKeys(novelId: string): Promise<ExistingChapterKeys> {
     const urls = new Set<string>()
     const titles = new Set<string>()
-    const rows = await all<{ source_url: string; title: string }>(this.db, 'SELECT source_url, title FROM chapters WHERE novel_id = $1', [novelId])
+    const titlePositions = new Set<string>()
+    const rows = await all<{ source_url: string; title: string; sort_order: number }>(this.db, 'SELECT source_url, title, sort_order FROM chapters WHERE novel_id = $1', [novelId])
     for (const row of rows) {
       if (row.source_url) urls.add(row.source_url)
-      else titles.add(row.title.trim())
+      else {
+        titles.add(row.title.trim())
+        titlePositions.add(chapterTitlePosition(row.title, row.sort_order))
+      }
     }
     // TXT 的原文件地址不能识别网页章节；已确认的融合映射提供稳定身份。
     // 分章对应关系只有所有本地部分仍存在时，才代表该网页章节已经入库。
@@ -590,7 +606,32 @@ export class PgScrapeStore implements ScrapeStore {
       WHERE m.source_url<>'' GROUP BY m.sync_run_id,m.source_chapter_key,m.source_url
       HAVING COUNT(DISTINCT m.local_chapter_id)>=MAX(m.part_count)`, [novelId])
     for (const mapping of mappings) urls.add(mapping.source_url)
-    return { urls, titles }
+    return { urls, titles, titlePositions }
+  }
+
+  async reconcileChapterIdentities(novelId: string, scope: string, entries: Array<{ href: string; remoteId: string }>) {
+    if (!entries.length) return new Set<string>()
+    return withTx(this.db, async query => {
+      const novel = await query('SELECT id FROM novels WHERE id=$1 FOR UPDATE', [novelId])
+      if (!novel.rows.length) return new Set<string>()
+      const data = JSON.stringify(entries)
+      await query(`WITH incoming AS (SELECT * FROM jsonb_to_recordset($3::jsonb) AS x(href text,"remoteId" text)),
+        matches AS (
+          SELECT x.href,x."remoteId",min(c.id) AS chapter_id
+          FROM incoming x JOIN chapters c ON c.novel_id=$1 AND c.source_url=x.href
+          GROUP BY x.href,x."remoteId" HAVING count(*)=1
+        )
+        INSERT INTO scrape_chapter_identities(novel_id,source_scope,source_key,chapter_id,last_url)
+        SELECT $1,$2,"remoteId",chapter_id,href FROM matches
+        ON CONFLICT (novel_id,source_scope,source_key) DO NOTHING`, [novelId, scope, data])
+      const matched = await query<{ last_url: string }>(`UPDATE scrape_chapter_identities i SET last_url=x.href
+        FROM jsonb_to_recordset($3::jsonb) x(href text,"remoteId" text),chapters c
+        WHERE i.novel_id=$1 AND i.source_scope=$2 AND i.source_key=x."remoteId"
+          AND c.id=i.chapter_id AND c.novel_id=i.novel_id
+          AND NOT EXISTS(SELECT 1 FROM chapters other WHERE other.novel_id=$1 AND other.source_url=x.href AND other.id<>c.id)
+        RETURNING i.last_url`, [novelId, scope, data])
+      return new Set(matched.rows.map(row => row.last_url))
+    })
   }
 
   async getMaxChapterOrder(novelId: string): Promise<number> {
@@ -616,8 +657,15 @@ export class PgScrapeStore implements ScrapeStore {
       const maximum = await q<{ max_order: number }>('SELECT COALESCE(MAX(sort_order),0) AS max_order FROM chapters WHERE novel_id=$1', [novelId])
       let maxOrder = Number(maximum.rows[0]?.max_order) || 0
       for (const ch of chapters) {
-        const existing = ch.sourceUrl ? await q('SELECT id FROM chapters WHERE novel_id=$1 AND source_url=$2 LIMIT 1', [novelId, ch.sourceUrl]) : { rows: [] }
-        if (existing.rows.length) {
+        const { rows: [byUrl] } = ch.sourceUrl
+          ? await q<{ id: string }>('SELECT id FROM chapters WHERE novel_id=$1 AND source_url=$2 LIMIT 1', [novelId, ch.sourceUrl])
+          : { rows: [] }
+        const identity = ch.sourceIdentity
+        const { rows: [byIdentity] } = identity ? await q<{ id: string }>(`SELECT c.id FROM scrape_chapter_identities i
+          JOIN chapters c ON c.id=i.chapter_id AND c.novel_id=i.novel_id
+          WHERE i.novel_id=$1 AND i.source_scope=$2 AND i.source_key=$3`, [novelId, identity.scope, identity.key]) : { rows: [] }
+        const existing = byUrl ?? byIdentity
+        if (existing) {
           result.existingUrls.push(ch.sourceUrl)
         } else {
           let order = Number.isInteger(ch.order) && ch.order > 0 ? ch.order : maxOrder + 1
@@ -633,11 +681,18 @@ export class PgScrapeStore implements ScrapeStore {
           if (savedChapter) await queueSourceThoughtChapter({ query: q }, savedChapter)
           result.insertedUrls.push(ch.sourceUrl)
         }
+        if (identity && (!byUrl || !byIdentity || byUrl.id === byIdentity.id)) {
+          await q(`INSERT INTO scrape_chapter_identities(novel_id,source_scope,source_key,chapter_id,last_url)
+            VALUES ($1,$2,$3,$4,$5)
+            ON CONFLICT (novel_id,source_scope,source_key) DO UPDATE SET last_url=EXCLUDED.last_url
+            WHERE scrape_chapter_identities.chapter_id=EXCLUDED.chapter_id`,
+          [novelId, identity.scope, identity.key, existing?.id ?? ch.id, ch.sourceUrl])
+        }
         if (jobId) {
           const saved = await q(
             `UPDATE scrape_job_items SET status=$1, chapter_title=$2, word_count=$3, error=$4, finished_at=$5, updated_at=$5
              WHERE job_id=$6 AND chapter_url=$7`,
-            [existing.rows.length ? 'skipped' : 'saved', ch.title, ch.wordCount, existing.rows.length ? '章节已存在，未重复保存' : '', Date.now(), jobId, ch.sourceUrl],
+            [existing ? 'skipped' : 'saved', ch.title, ch.wordCount, existing ? '章节已存在，未重复保存' : '', Date.now(), jobId, ch.sourceUrl],
           )
           if (!saved.rowCount) throw new Error('抓取任务章节项不存在，提交已回滚')
         }

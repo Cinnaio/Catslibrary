@@ -4,6 +4,31 @@ import XCTest
 
 @MainActor
 final class OfflineReadingStoreTests: XCTestCase {
+    func testChecksOnlySavedChaptersAndDownloadsOnlyTheChangedBody() async {
+        let suite = "OfflineReadingStoreTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let novel = Novel(id: "book", title: "测试", author: "", description: "", coverUrl: "",
+                          categories: [], status: "", sourceUrl: "", chapterCount: 3,
+                          remoteChapterCount: 3, updateCheckedAt: 0, createdAt: 0, updatedAt: 0)
+        let catalog = (1...3).map { ChapterMeta(id: "c\($0)", novelId: novel.id, title: "第\($0)章", order: $0,
+                                              wordCount: 10, sourceUrl: "", createdAt: 0, contentRevision: 1) }
+        var disk = [String: Int]()
+        var downloads = [String]()
+        let store = OfflineReadingStore(defaults: defaults, preserveChapter: { id, _ in disk[id] != nil },
+            downloadChapter: { id, _ in downloads.append(id); disk[id] = 1 },
+            hasChapter: { id, _ in disk[id] != nil },
+            savedBodyRevision: { id, _ in disk[id] },
+            fetchDirectory: { _ in catalog })
+        store.activate(userID: "alice")
+        await store.downloadAll(novel: novel, chapters: Array(catalog.prefix(2)))
+        disk["c2"] = 0
+        downloads.removeAll()
+        await store.updateDownloadedChapters(for: novel)
+        XCTAssertEqual(downloads, ["c2"])
+        XCTAssertEqual(store.chapters(for: novel.id).map(\.id), ["c1", "c2"])
+    }
+
     func testRefreshCannotRestoreAChapterDeletedDuringFileValidation() async throws {
         let suite = "OfflineReadingStoreTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

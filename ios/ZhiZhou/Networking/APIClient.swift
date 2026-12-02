@@ -287,7 +287,8 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
         expectedReaderCacheScope: ChapterCacheScope.Snapshot? = nil,
         timeout: TimeInterval = 30,
         refresh: Bool = false,
-        offlineOnly: Bool = false
+        offlineOnly: Bool = false,
+        allowCachedFallback: Bool = true
     ) async throws -> T {
         let url = try makeURL(path)
         // Check the captured identity before returning any authenticated cached data.
@@ -396,7 +397,7 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
             if error.code == .cancelled || Task.isCancelled {
                 throw CancellationError()
             }
-            if let cacheScope,
+            if allowCachedFallback, let cacheScope,
                await chapterCacheScope.isCurrent(cacheScope),
                let cached = await ChapterDiskCache.shared.data(for: url.absoluteString, scope: cacheScope.userID),
                let decoded = decode(cached, as: T.self) {
@@ -408,7 +409,7 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
             if Task.isCancelled {
                 throw CancellationError()
             }
-            if let cacheScope,
+            if allowCachedFallback, let cacheScope,
                await chapterCacheScope.isCurrent(cacheScope),
                let cached = await ChapterDiskCache.shared.data(for: url.absoluteString, scope: cacheScope.userID),
                let decoded = decode(cached, as: T.self) {
@@ -455,7 +456,7 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
                 forKey: cacheKey,
                 cost: data.count
             )
-            await ChapterDiskCache.shared.store(data, for: url.absoluteString, scope: cacheScope.userID)
+            await ChapterDiskCache.shared.store(data, for: url.absoluteString, scope: cacheScope.userID, compare: Self.compareChapterBodies)
             guard await chapterCacheScope.isCurrent(cacheScope) else { throw CancellationError() }
         }
         return decoded
@@ -488,7 +489,7 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
         guard let decoded = decode(data, as: type) else { throw APIError.invalidResponse }
         if let cacheScope, let cacheKey {
             chapterDataCache.setObject(ChapterMemoryEntry(data), forKey: cacheKey, cost: data.count)
-            await ChapterDiskCache.shared.store(data, for: url.absoluteString, scope: cacheScope.userID)
+            await ChapterDiskCache.shared.store(data, for: url.absoluteString, scope: cacheScope.userID, compare: Self.compareChapterBodies)
             guard await chapterCacheScope.isCurrent(cacheScope) else { throw CancellationError() }
         }
         return decoded
@@ -655,12 +656,64 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
         let path = ContentPolicy.safePath("/api/chapters/\(id)")
         let url = try makeURL(path)
         let response: ChapterResponse = try await requestInternal(
-            "GET", path, auth: true, expectedToken: tokenAtStart, expectedReaderCacheScope: scope
+            "GET", path, auth: true, expectedToken: tokenAtStart, expectedReaderCacheScope: scope, refresh: true, allowCachedFallback: false
         )
         guard response.chapter.id == id, !Task.isCancelled,
               await chapterCacheScope.isCurrent(scope) else { throw CancellationError() }
-        try await ChapterDiskCache.shared.storeOffline(JSONEncoder().encode(response), for: url.absoluteString, scope: userID)
+        try await ChapterDiskCache.shared.storeOffline(JSONEncoder().encode(response), for: url.absoluteString, scope: userID,
+                                                       compare: Self.compareChapterBodies)
         guard await chapterCacheScope.isCurrent(scope) else { throw CancellationError() }
+    }
+
+    func downloadChapterDirectory(for novelID: String) async throws -> [ChapterMeta] {
+        guard let tokenAtStart = token else { throw APIError.unauthorized }
+        let path = ContentPolicy.safePath("/api/chapters?novelId=\(novelID)")
+        let result: ChaptersResponse = try await requestInternal(
+            "GET", path, auth: true, expectedToken: tokenAtStart, refresh: true, allowCachedFallback: false
+        )
+        guard token == tokenAtStart, !Task.isCancelled else { throw CancellationError() }
+        return result.chapters
+    }
+
+    @MainActor
+    func getChapterHistory<T: Decodable>(_ path: String, offlineScope: Bool) async throws -> T {
+        guard let tokenAtStart = token else { throw APIError.unauthorized }
+        let access = ContentAccessStore.shared
+        let accessRevision = access.revision
+        let route = ContentPolicy.readerPath(path, mode: offlineScope ? "safe" : access.mode)
+        let result: T = try await requestInternal("GET", route, auth: true, expectedToken: tokenAtStart)
+        guard token == tokenAtStart, access.revision == accessRevision, !Task.isCancelled else { throw CancellationError() }
+        return result
+    }
+
+    private nonisolated static func compareChapterBodies(_ old: Data, _ new: Data) -> ChapterDiskCache.OfflineWriteDecision {
+        let decoder = JSONDecoder()
+        guard let previous = try? decoder.decode(ChapterResponse.self, from: old).chapter,
+              let next = try? decoder.decode(ChapterResponse.self, from: new).chapter,
+              previous.id == next.id, previous.novelId == next.novelId else { return .replace }
+        if let oldVersion = previous.contentRevision, let newVersion = next.contentRevision {
+            if newVersion < oldVersion { return .keep }
+            if newVersion > oldVersion { return .archiveAndReplace }
+        }
+        return previous.content == next.content ? .replace : .archiveAndReplace
+    }
+
+    func localChapterHistory(id: String, userID: String) async throws -> [LocalChapterCopy] {
+        guard let scope = await chapterCacheScope.snapshot(), scope.userID == userID else { throw CancellationError() }
+        let url = try makeURL(ContentPolicy.safePath("/api/chapters/\(id)"))
+        let latest = await ChapterDiskCache.shared.offlineData(for: url.absoluteString, scope: userID)
+        let history = await ChapterDiskCache.shared.offlineHistory(for: url.absoluteString, scope: userID)
+        guard !Task.isCancelled, await chapterCacheScope.isCurrent(scope) else { throw CancellationError() }
+        var copies = [LocalChapterCopy]()
+        if let latest, let chapter = decode(latest, as: ChapterResponse.self)?.chapter, chapter.id == id {
+            copies.append(LocalChapterCopy(chapter: chapter, replacedAt: nil))
+        }
+        for entry in history {
+            guard let chapter = decode(entry.data, as: ChapterResponse.self)?.chapter, chapter.id == id,
+                  !copies.contains(where: { $0.chapter.contentRevision == chapter.contentRevision && $0.chapter.content == chapter.content }) else { continue }
+            copies.append(LocalChapterCopy(chapter: chapter, replacedAt: entry.replacedAt))
+        }
+        return copies
     }
 
     /// Local search only uses explicit downloads in the active account namespace.
