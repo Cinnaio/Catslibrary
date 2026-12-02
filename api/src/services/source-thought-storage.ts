@@ -242,9 +242,12 @@ export async function syncSourceThoughtStep(db: Db, chapterId: string, preferred
         [chapterId, now],
       )
       if (list) {
-        const paragraph = claimed.paragraphs?.find((p) => p.index === list!.paragraph_index && hashParagraphText(p.text) === list!.paragraph_hash)
+        const chapterParagraphs = claimed.paragraphs || []
+        const paragraph = chapterParagraphs.find((p) => p.index === list!.paragraph_index && hashParagraphText(p.text) === list!.paragraph_hash)
         if (!paragraph) throw new Error('Source paragraph changed')
-        page = list.parent_id ? await provider.replies(context, list.parent_id, list.cursor) : await provider.comments(context, paragraph, list.cursor)
+        page = list.parent_id
+          ? await provider.replies(context, list.parent_id, list.cursor)
+          : await provider.comments(context, paragraph, list.cursor, chapterParagraphs)
         if (page.hasMore && (!/^\d{1,7}$/.test(page.cursor) || page.cursor === list.cursor || list.seen_cursors.includes(page.cursor)))
           throw new Error('Repeated source cursor')
         if (!Array.isArray(page.items) || (page.items.length === 0 && (page.hasMore || page.total > 0)) || !Number.isSafeInteger(page.total) || page.total < 0)

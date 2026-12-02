@@ -80,6 +80,14 @@ it('段评分页和回复均持久化，逐步执行从保存的游标继续', a
   expect((await read()).items.map((i) => i.id)).toEqual(['100001', '100002'])
   expect((await read('', '100001')).items[0]?.id).toBe('200001')
 })
+it('段评同步将同次持久化的来源正文传给适配器校验跨段引用', async () => {
+  const chapterParagraphs = [{ index: 15, text: '灯下的信', count: 0 }, paragraph]
+  paragraphs.mockResolvedValueOnce(chapterParagraphs)
+  await syncSourceThoughtStep(t.db, 'chapter')
+  await syncSourceThoughtStep(t.db, 'chapter')
+  expect(comments).toHaveBeenCalledWith(expect.objectContaining({ chapterUrl: 'https://source.test/chapter' }), paragraph, '', chapterParagraphs)
+  expect((await read()).items).toHaveLength(1)
+})
 it('刷新更新已有评论且保留来源当前页未返回的旧评论', async () => {
   comments.mockResolvedValueOnce(page([item('100001'), item('100002')]))
   await syncSourceThoughtStep(t.db, 'chapter')

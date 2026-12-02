@@ -7,7 +7,7 @@ export interface SourceParagraph { index: number; text: string; count: number }
 export interface SourceThoughtProvider {
   enabled(): boolean
   paragraphs(context: SourceThoughtContext): Promise<SourceParagraph[]>
-  comments(context: SourceThoughtContext, paragraph: SourceParagraph, cursor: string): Promise<SourceThoughtPage>
+  comments(context: SourceThoughtContext, paragraph: SourceParagraph, cursor: string, chapterParagraphs?: readonly SourceParagraph[]): Promise<SourceThoughtPage>
   replies(context: SourceThoughtContext, commentId: string, cursor: string): Promise<SourceThoughtPage>
 }
 export function sourceThoughtParagraphs(content: string): string[] {
