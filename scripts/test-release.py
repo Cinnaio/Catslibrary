@@ -224,6 +224,10 @@ class ReleaseTests(unittest.TestCase):
                     shell_path = path.as_posix()
                     if os.name == 'nt':
                         shell_path = subprocess.check_output([bash, '-c', 'cygpath -u "$1"', '--', shell_path], text=True).strip()
+                        if key == 'SITE_ROOT':
+                            # Git Bash can spell the Windows temporary directory as /tmp or its physical drive path.
+                            shell_path = subprocess.check_output([bash, '-c', 'cd -P -- "$1" && pwd -P', '--', shell_path],
+                                                                 text=True).strip()
                     script, count = re.subn(r'^' + key + '=.*$', key + '=' + shlex.quote(shell_path), script, flags=re.M)
                     self.assertEqual(count, 1)
                 write(root / 'release.sh', script)
@@ -263,7 +267,7 @@ class ReleaseTests(unittest.TestCase):
                         self.assertEqual((rollbacks[0] / filename).read_text(), old_value)
                         self.assertEqual(len(list((root / 'backups').glob(f'{component}-dist-*.tgz'))), 1)
                         for old in old_rollbacks:
-                            self.assertFalse((site / component / old).exists())
+                            self.assertFalse((site / component / old).exists(), result.stdout + result.stderr)
                     if mode == '' and os.name != 'nt':
                         self.assertTrue(symlink.is_symlink())
                         self.assertEqual((symlink_target / 'marker').read_text(), 'outside dist')
