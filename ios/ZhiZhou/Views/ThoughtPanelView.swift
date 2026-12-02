@@ -92,11 +92,9 @@ struct ThoughtPanelView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaBar(edge: .bottom, spacing: 0) {
                 if !dynamicTypeSize.isAccessibilitySize { composer }
             }
-            .background { ReadingSpace.profilePaper.ignoresSafeArea() }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
             .readingSpaceNavigation()
             .toolbar {
                 if !usesScrollingTitle {
@@ -112,7 +110,6 @@ struct ThoughtPanelView: View {
                 }
             }
         }
-        .presentationBackground(ReadingSpace.profilePaper)
         .presentationDragIndicator(.visible)
         .confirmationDialog(
             "删除这条段评？",
@@ -187,10 +184,10 @@ struct ThoughtPanelView: View {
                         }
                         if sourceContext.counts?.available == true && sourceContext.anchor == nil {
                             if let sync = sourceContext.counts?.sync, !sync.complete {
-                                Text(sync.summary).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                                Button(action: sourceContext.retry) {
-                                    Text("更新同步状态").frame(minHeight: AppLayout.minimumTouchTarget)
-                                }
+                                SourceThoughtSyncDetails(
+                                    sync: sync, showsStatus: true, refreshTitle: "更新同步状态",
+                                    loading: sourceContext.loading, onRefresh: sourceContext.retry
+                                )
                             } else {
                                 Text("原文已变化或无法唯一定位，此段暂不显示来源想法。")
                                     .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
@@ -375,9 +372,16 @@ struct ThoughtPanelView: View {
                         .font(.body)
                         .lineLimit(1...4)
                         .foregroundStyle(ReadingSpace.ink)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                        .appGlassEffect(.regular, fallback: AppTheme.canvas, in: RoundedRectangle(cornerRadius: 22))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 22)
+                                .strokeBorder(composerFocused ? AppTheme.primary.opacity(0.5) : .clear, lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: composerFocused)
                         .disabled(isSubmitting)
                         .onChange(of: draft) { _, value in
                             if value.count > 300 { draft = String(value.prefix(300)) }
@@ -388,36 +392,27 @@ struct ThoughtPanelView: View {
                     Button {
                         Task { await submit() }
                     } label: {
-                        Text("发布到本站")
-                            .opacity(isSubmitting ? 0 : 1)
-                            .overlay {
-                                if isSubmitting {
-                                    ProgressView().tint(ReadingSpace.profileMuted)
-                                }
+                        Group {
+                            if isSubmitting {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.up")
+                                    .font(.body.weight(.semibold))
                             }
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: AppLayout.minimumTouchTarget)
-                            .foregroundStyle(canSubmit ? ReadingSpace.onSummary : ReadingSpace.profileMuted)
-                            .background(canSubmit ? ReadingSpace.summary : ReadingSpace.profileFill, in: Capsule())
+                        }
+                        .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.circle)
+                    .tint(AppTheme.primary)
                     .disabled(!canSubmit)
                     .accessibilityLabel(isSubmitting ? "正在发布到本站" : "发布到本站")
+                    .accessibilityHint(sourceContext?.visible == true
+                        ? "其他读者可见，不会同步到\(sourceContext?.label ?? "书源")"
+                        : "其他读者可见")
                     .accessibilityIdentifier("thought.publish")
                 }
-                .padding(6)
-                .appGlassEffect(AppTheme.glass, fallback: ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 22))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 22)
-                        .strokeBorder(composerFocused ? AppTheme.primary.opacity(0.5) : .clear, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: composerFocused)
 
-                Text(sourceContext?.visible == true ? "其他读者可见 · 不会同步到\(sourceContext?.label ?? "书源")" : "其他读者可见")
-                    .font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
                 if draft.count >= 240 {
                     Text("\(draft.count)/300")
                         .font(.caption2.monospacedDigit())
@@ -444,9 +439,6 @@ struct ThoughtPanelView: View {
         .padding(.bottom, 10)
         .frame(maxWidth: AppLayout.readableWidth)
         .frame(maxWidth: .infinity)
-        .background {
-            ReadingSpace.profilePaper.ignoresSafeArea(.container, edges: .bottom)
-        }
     }
 
     private var composerLayout: AnyLayout {

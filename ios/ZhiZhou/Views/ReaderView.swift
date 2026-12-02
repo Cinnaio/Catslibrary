@@ -451,7 +451,6 @@ struct ReaderView: View {
                     if let index = activeThoughtParagraph, paragraphs.indices.contains(index), chapter != nil {
                         readerThoughtPanel
                             .preferredColorScheme(scheme)
-                            .presentationBackground(ReadingSpace.profilePaper)
                             .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                             .presentationDragIndicator(.visible)
                     } else {
@@ -489,12 +488,18 @@ struct ReaderView: View {
                     if !presented, let tool = activeTool { setTool(tool, presented: false) }
                 }
             )) {
-                readerToolContent(for: activeTool)
-                    .preferredColorScheme(scheme)
-                    .presentationBackground(ReadingSpace.profilePaper)
-                    .presentationDetents(activeTool == .search || dynamicTypeSize.isAccessibilitySize
-                        ? [.large] : [.medium, .large])
-                    .presentationDragIndicator(.visible)
+                Group {
+                    if activeTool == .thoughts {
+                        readerThoughtPanel
+                    } else {
+                        readerToolContent(for: activeTool)
+                            .presentationBackground(ReadingSpace.profilePaper)
+                    }
+                }
+                .preferredColorScheme(scheme)
+                .presentationDetents(activeTool == .search || dynamicTypeSize.isAccessibilitySize
+                    ? [.large] : [.medium, .large])
+                .presentationDragIndicator(.visible)
             }
         }
     }

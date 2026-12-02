@@ -113,19 +113,59 @@ private struct SourceReplyList: View {
             ForEach(Array((store.page?.items ?? []).enumerated()), id: \.element.id) { index, item in
                 SourceThoughtText(item: item, label: label).readingSpaceEntrance(index)
             }
-            if let sync = store.page?.sync {
-                Text(sync.summary).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                if let updated = sync.updatedText {
-                    Text("更新于 \(updated)").font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
-                }
-                Button("更新回复") { cursor = ""; attempt += 1 }.disabled(store.loading)
-                    .frame(minHeight: AppLayout.minimumTouchTarget)
-            }
             SourcePageFooter(loading: store.loading, error: store.error, hasMore: store.page?.hasMore == true,
                 onRetry: { attempt += 1 }, onMore: { cursor = store.page?.cursor ?? "" })
+            if let page = store.page, let sync = page.sync {
+                SourceThoughtSyncDetails(sync: sync, showsStatus: page.items.isEmpty && !sync.complete,
+                                         refreshTitle: "更新回复", loading: store.loading) {
+                    cursor = ""
+                    attempt += 1
+                }
+            }
         }.task(id: "\(cursor):\(attempt)") { await store.load(anchor: anchor, cursor: cursor, commentID: commentID, refresh: attempt > 0) }
     }
 }
+
+struct SourceThoughtSyncDetails: View {
+    let sync: SourceThoughtSync
+    let showsStatus: Bool
+    let refreshTitle: String
+    let loading: Bool
+    let onRefresh: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 6) {
+                if !showsStatus { Text(sync.summary) }
+                if let updated = sync.updatedText { Text("更新于 \(updated)") }
+                Button(action: onRefresh) {
+                    Label(refreshTitle, systemImage: "arrow.clockwise")
+                        .frame(minHeight: AppLayout.minimumTouchTarget)
+                        .foregroundStyle(AppTheme.primary)
+                }
+                .disabled(loading)
+            }
+            .font(.caption)
+            .foregroundStyle(ReadingSpace.profileMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text(showsStatus ? sync.summary : "同步详情")
+                .font(.footnote)
+                .foregroundStyle(ReadingSpace.profileMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+        }
+        .tint(AppTheme.primary)
+        .transaction { transaction in
+            if reduceMotion {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
+    }
+}
+
 private struct SourcePageFooter: View {
     let loading: Bool
     let error: String?
@@ -162,16 +202,15 @@ struct SourceThoughtListView: View {
                     .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
                     .padding(.vertical, 12)
             }
-            if let sync = store.page?.sync {
-                Text(sync.summary).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                if let updated = sync.updatedText {
-                    Text("更新于 \(updated)").font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
-                }
-                Button("更新来源评论") { cursor = ""; attempt += 1 }.disabled(store.loading)
-                    .frame(minHeight: AppLayout.minimumTouchTarget)
-            }
             SourcePageFooter(loading: store.loading, error: store.error, hasMore: store.page?.hasMore == true,
                 onRetry: { attempt += 1 }, onMore: { cursor = store.page?.cursor ?? "" })
+            if let page = store.page, let sync = page.sync {
+                SourceThoughtSyncDetails(sync: sync, showsStatus: page.items.isEmpty && !sync.complete,
+                                         refreshTitle: "更新来源评论", loading: store.loading) {
+                    cursor = ""
+                    attempt += 1
+                }
+            }
         }
         // 保留列表身份，切换本站筛选时不丢失已加载页和展开的回复。
         .frame(height: isVisible ? nil : 0, alignment: .top)
