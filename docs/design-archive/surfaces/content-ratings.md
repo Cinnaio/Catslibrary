@@ -4,7 +4,7 @@ Primary target: `web/src/pages/admin/ContentRatingsTab.tsx`
 
 Mode: Operate。用户在评估独立 HTML 预览后要求「先落实到项目看一下效果」。沿用已选预览方向，扩展知舟既有后台世界；这次批准覆盖本页落地，不代表批准替换全站设计系统。
 
-继承依据：[PRODUCT.md](../../PRODUCT.md)、[DESIGN.md](../../DESIGN.md)、[设计扩展](../design.json)、[后台共享契约](../../docs/admin-style-system.md)。四份文件保持原样。历史预览记录保留在 [预览方向](content-ratings-claude-preview.md) 和 [预览说明](../../docs/content-ratings-claude-preview-2026-10-01.md)。
+继承依据：[PRODUCT.md](../../product.md)、[DESIGN.md](../../../DESIGN.md)、[设计扩展](../design.json)、[后台共享契约](../../admin-style-system.md)。四份文件保持原样。历史预览记录保留在 [预览方向](content-ratings-claude-preview.md) 和 [预览说明](../../content-ratings-claude-preview-2026-10-01.md)。
 
 ## Direction contract
 
@@ -18,7 +18,7 @@ FIRST VIEWPORT: 既有后台侧栏与页头下依次放三段导航、可展开�
 
 FORM: code-led 的操作型分段工作台。复用 `AdminDataPanel`、`Pagination`、`AdminDialogContent` / `AdminDialogBody`；账本通过 `columns` 和单元格 `data-*` 属性继承900px卡片化。`view=ledger|rules|ai` 保存视图，切换时保留其余查询参数。
 
-FINISH: 独立复核发现的两个移动 LLM 布局问题已修复；收尾复核对这两项给出 `ship`。完整验证与边界见 [项目落地记录](../../docs/content-ratings-implementation-2026-10-01.md)。没有生成图像资产；交付截图来自本地项目浏览器。
+FINISH: 独立复核发现的两个移动 LLM 布局问题已修复；收尾复核对这两项给出 `ship`。完整验证与边界见 [项目落地记录](../../content-ratings-implementation-2026-10-01.md)。没有生成图像资产；交付截图来自本地项目浏览器。
 
 ## Local responsive contract
 

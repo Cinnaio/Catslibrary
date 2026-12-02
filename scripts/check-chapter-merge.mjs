@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import { mkdir } from 'node:fs/promises'
 // Start Vite first. All API requests use isolated fixtures; the real book library is untouched.
 const base = process.env.WEB_URL || 'http://127.0.0.1:5182'
-const out = '.impeccable/review/chapter-merge'
+const out = '.tmp/review/chapter-merge'
 await mkdir(out, { recursive: true })
 const novel = { id: 'merge-book', title: '山雨来时：一段很长的书名用于检查弹窗换行', author: '测试作者', chapterCount: 272 }
 const changes = Array.from({ length: 97 }, (_, i) => ({ localChapterId: `c-${i}`, localOrder: i + 1, oldTitle: `第${i + 1}章`, newTitle: `山雨来时 · ${i + 1}`, eligible: i < 92, partIndex: 1, partCount: i % 4 === 0 ? 2 : 1 }))

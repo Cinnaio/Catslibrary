@@ -65,11 +65,16 @@
 
 ## 本地证据
 
-- `.impeccable/review/source-sync-e2e/apply-confirm.jpg`
-- `.impeccable/review/source-sync-e2e/continued.jpg`
-- `.impeccable/review/source-sync-e2e/history.jpg`
-- `.impeccable/review/source-sync-e2e/rollback.jpg`
-- `.impeccable/review/source-sync-e2e/restored-context.jpg`
+以下 5 张截图当时仅保存在本地，未纳入 Git。
+
+- `apply-confirm.jpg`
+- `continued.jpg`
+- `history.jpg`
+- `rollback.jpg`
+- `restored-context.jpg`
+
+检查报告和日志当时使用以下本地路径。
+
 - `.tmp/source-sync-e2e-apply-report.json`
 - `.tmp/source-sync-e2e-final-report.json`
 - `.tmp/source-sync-e2e-cleanup-report.json`

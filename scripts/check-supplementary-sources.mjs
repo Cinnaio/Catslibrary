@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
 const base = process.env.WEB_URL || 'http://127.0.0.1:5174'
-const out = '.impeccable/review/supplementary-sources'
+const out = '.tmp/review/supplementary-sources'
 await mkdir(out, { recursive: true })
 const file = {
   key: 'file',

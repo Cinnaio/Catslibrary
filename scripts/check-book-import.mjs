@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { mkdir, writeFile } from 'node:fs/promises'
 const base = process.env.WEB_URL || 'http://127.0.0.1:5182',
-  out = '.impeccable/review/book-import'
+  out = '.tmp/review/book-import'
 await mkdir(out, { recursive: true })
 const novel = { id: 'fixture-book', title: '山雨来时：沿着旧日书页寻找归途', author: '测试作者', chapterCount: 20, categories: ['现代'], status: 'ongoing' }
 const chapters = Array.from({ length: 24 }, (_, i) => ({

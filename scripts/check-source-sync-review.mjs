@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 
 // Isolated API fixtures. Start Vite on WEB_URL before running this check.
 const base = process.env.WEB_URL || 'http://127.0.0.1:5182'
-const out = '.impeccable/review/source-sync-review'
+const out = '.tmp/review/source-sync-review'
 await mkdir(out, { recursive: true })
 const novel = { id: 'review-book', title: '山雨来时：一段较长的作品标题用于检查历史换行', author: '测试作者', chapterCount: 3 }
 const localChapters = [44, 46, 46].map((order, i) => ({ id: `c${i}`, order, title: ['他注视着她【900珠加更】', '不行了，累累', '没有喊哥哥'][i] }))

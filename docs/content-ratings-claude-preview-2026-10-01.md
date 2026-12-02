@@ -20,7 +20,7 @@
 
 ## 共享规范映射
 
-继承依据为 [DESIGN.md](../DESIGN.md)、[后台共用样式与组件](admin-style-system.md) 和 [本页方向契约](../.impeccable/surfaces/content-ratings-claude-preview.md)。独立 HTML 自带 CSS，通过下表映射共享角色；生产落地应复用既有组件与 token。
+继承依据为 [DESIGN.md](../DESIGN.md)、[后台共用样式与组件](admin-style-system.md) 和 [本页方向契约](design-archive/surfaces/content-ratings-claude-preview.md)。独立 HTML 自带 CSS，通过下表映射共享角色；生产落地应复用既有组件与 token。
 
 | 预览实现 | 共享角色或契约 |
 | --- | --- |
@@ -31,7 +31,7 @@
 | 常规控件40px，分页控件32px | 对应 `--admin-control-height` 与 `--admin-pagination-control-size`，分页不继承普通控件高度。 |
 | 900px 及以下表格转卡片 | 继承共享响应式契约；窄屏分页第一行只放每页行数，第二行导航左、跳转右。预览在420px及以下隐藏首末页快捷按钮，并保持跳转文字不折行。 |
 
-预览的弱化文字色、深色强调色和状态色使用局部值，移动分页420px补丁也是本页实现细节，均未提升为全站 token 或新规范。本次检查时，`git diff` / `git status` 未显示 `DESIGN.md`、`.impeccable/design.json`、`docs/admin-style-system.md`、生产 `web/src` 或 `api/src` 改动。
+预览的弱化文字色、深色强调色和状态色使用局部值，移动分页420px补丁也是本页实现细节，均未提升为全站 token 或新规范。本次检查时，`git diff` / `git status` 未显示 `DESIGN.md`、[旧版设计快照](design-archive/design.json)、`docs/admin-style-system.md`、生产 `web/src` 或 `api/src` 改动。
 
 ## 验证记录与交付图
 
@@ -39,6 +39,6 @@
 
 首屏交付图：[桌面1440×1000](previews/content-ratings-claude-desktop.jpg)、[移动390×640裁切](previews/content-ratings-claude-mobile.jpg)。均来自本地预览的浏览器截图，没有生成图像资产。
 
-完整验证截图位于 `.impeccable/review/content-ratings/`：`desktop.jpg`、`user-920.jpg`、`rules-desktop.jpg`、`ai-desktop.jpg`、`mobile.jpg`、`ai-mobile.jpg`、`review-mobile.jpg`、`dark-desktop.jpg`，覆盖账本、规则、LLM建议、审核弹窗和深色界面。
+完整验证截图位于 [内容分级预览归档](design-archive/review/content-ratings/)：`desktop.jpg`、`user-920.jpg`、`rules-desktop.jpg`、`ai-desktop.jpg`、`mobile.jpg`、`ai-mobile.jpg`、`review-mobile.jpg`、`dark-desktop.jpg`，覆盖账本、规则、LLM建议、审核弹窗和深色界面。
 
 这些证据证明独立预览的相关布局与示例交互。生产验收仍需真实管理员会话与现行 API 联调，检查服务端分页/筛选、真实规则预览、审核写入及审计、作品版本冲突和任务中止恢复；本次没有完成这些验证。

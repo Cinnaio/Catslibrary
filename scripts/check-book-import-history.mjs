@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
 const base = process.env.WEB_URL || 'http://127.0.0.1:5182'
-const out = '.impeccable/review/book-import-history'
+const out = '.tmp/review/book-import-history'
 await mkdir(out, { recursive: true })
 const title = '和哥哥在乱交世界里假装do爱：用于检查完整书名的较长标题'
 const source = '[更99]《和哥哥在乱交世界里假装do爱》作者：归零_用于验证长来源文件名的完整展示.txt'

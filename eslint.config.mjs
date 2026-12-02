@@ -7,7 +7,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default tseslint.config(
   {
-    ignores: ['**/node_modules/**', '**/dist/**', 'data/**', '.tmp/**', '.impeccable/**', '**/coverage/**', 'ios/**'],
+    ignores: ['**/node_modules/**', '**/dist/**', 'data/**', '.tmp/**', '**/coverage/**', 'ios/**'],
   },
 
   // TypeScript 源码（api + web + shared + 脚本）
