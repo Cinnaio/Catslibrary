@@ -190,6 +190,19 @@ class ReleaseTests(unittest.TestCase):
                 for file, text in [('web/dist/index.html', 'old-web'), ('api/dist/index.js', 'old-api'),
                                    ('api/dist/runtime/node', 'old-node'), ('api/dist/node_modules/example/index.js', 'old-dependency')]:
                     write(site / file, text)
+                components = {'web': ('index.html', 'old-web'), 'api': ('index.js', 'old-api')}
+                old_rollbacks = ('dist.prev-20261106-103000-abc1234', 'dist.prev-20261107-103000-def5678-12345')
+                for component in components:
+                    directory = site / component
+                    for old in old_rollbacks:
+                        write(directory / old / 'marker', 'historical rollback')
+                    write(directory / 'dist.prev-manual/marker', 'manual backup')
+                    write(directory / 'dist.prev-20261108-103000-abcdef0', 'ordinary file')
+                if mode == '' and os.name != 'nt':
+                    symlink_target = root / 'preserved'
+                    write(symlink_target / 'marker', 'outside dist')
+                    symlink = site / 'web/dist.prev-20261109-103000-abcdef0'
+                    symlink.symlink_to(symlink_target, target_is_directory=True)
                 if mode == 'restart-fail-protocol2':
                     write(site / 'api/dist/release.json', json.dumps({'releaseSha': 'b' * 40}))
                 private_modes = ('private-to-public', 'private-retained', 'private-upgrade', 'stale-core', 'stale-adapter')
@@ -244,6 +257,16 @@ class ReleaseTests(unittest.TestCase):
                     self.assertEqual((site / 'api/dist/index.js').read_text(), 'new-api')
                     self.assertEqual((site / 'api/dist/runtime/node').read_text(), 'new-node')
                     self.assertFalse(archive.exists())
+                    for component, (filename, old_value) in components.items():
+                        rollbacks = list((site / component).glob(f'dist.prev-*-{SHA[:7]}-*'))
+                        self.assertEqual(len(rollbacks), 1)
+                        self.assertEqual((rollbacks[0] / filename).read_text(), old_value)
+                        self.assertEqual(len(list((root / 'backups').glob(f'{component}-dist-*.tgz'))), 1)
+                        for old in old_rollbacks:
+                            self.assertFalse((site / component / old).exists())
+                    if mode == '' and os.name != 'nt':
+                        self.assertTrue(symlink.is_symlink())
+                        self.assertEqual((symlink_target / 'marker').read_text(), 'outside dist')
                 else:
                     self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                     for file, value in [('web/dist/index.html', 'old-web'), ('api/dist/index.js', 'old-api'),
@@ -258,6 +281,13 @@ class ReleaseTests(unittest.TestCase):
                     if mode == 'restart-fail-protocol2':
                         self.assertIn('/api/ready', calls)
                         self.assertIn('旧版本就绪检查通过', result.stderr)
+                    for component in components:
+                        for old in old_rollbacks:
+                            self.assertEqual((site / component / old / 'marker').read_text(), 'historical rollback')
+                for component in components:
+                    directory = site / component
+                    self.assertEqual((directory / 'dist.prev-manual/marker').read_text(), 'manual backup')
+                    self.assertEqual((directory / 'dist.prev-20261108-103000-abcdef0').read_text(), 'ordinary file')
                 self.assertFalse(list(site.glob('.release-stage-*')))
 
 

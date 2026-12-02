@@ -56,6 +56,26 @@ check_site() {
   [ -n "$entry" ] || return 1
   curl -fsS -o /dev/null --max-time 5 "$BASE_URL$entry" && curl -fsS -o /dev/null --max-time 5 "$BASE_URL/api/novels?limit=1"
 }
+prune_previous_dist() (
+  local directory="$1" previous="${2##*/}" stale removed=0
+  # Work relative to the verified directory. Older releases omitted the PID suffix.
+  if ! cd -P -- "$directory" || [[ "$PWD" != "$directory" ]]; then
+    log "无法进入回滚目录的上级，跳过清理: $directory"
+    return 0
+  fi
+  [[ -d "$previous" && ! -L "$previous" ]] || return 0
+
+  for stale in dist.prev-*; do
+    [[ "$stale" =~ ^dist\.prev-[0-9]{8}-[0-9]{6}-[0-9a-f]{7,40}(-[0-9]+)?$ ]] || continue
+    [[ "$stale" != "$previous" && -d "$stale" && ! -L "$stale" ]] || continue
+    if rm -rf --one-file-system --preserve-root=all -- "$stale"; then
+      removed=$((removed + 1))
+    else
+      log "旧回滚目录清理失败: $directory/$stale"
+    fi
+  done
+  log "$directory 已清理 $removed 个旧回滚目录，保留 $previous"
+)
 rollback() {
   local failed=0 expected=''
   log '开始回滚代码、依赖与运行时；数据库迁移不自动降级'
@@ -124,6 +144,8 @@ for i in 1 2 3 4 5; do
   if ready "$SHA" && check_site; then
     log "目标版本、数据库、首页与业务检查通过（第 ${i} 次）"
     SWITCH_STARTED=0
+    prune_previous_dist "$SITE_ROOT/web" "$PREV_WEB"
+    prune_previous_dist "$SITE_ROOT/api" "$PREV_API"
     rm -f -- "$ARCHIVE" || log '上传归档清理失败，已部署产物保持有效'
     log "发布完成: $SHA"
     exit 0
