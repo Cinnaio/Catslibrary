@@ -657,7 +657,7 @@ async function buildContinuationSnapshot(
   return {
     version: 2, contextPolicyVersion: 2,
     anchor: { chapterId: loaded.anchor.chapterId, title: loaded.anchor.title, sortOrder: loaded.anchor.sortOrder },
-    context: loaded.context, analysisReferences: reports,
+    context: loaded.context, contextChapters: loaded.contextChapters, analysisReferences: reports,
     // Empty legacy keys allow historical clients to read the response without using archives.
     profiles: { style: '', relationship: '', plot: '' }, profileSources: {}, profileRevisions: {},
     profileBaseRevisions: {}, excludedProfiles: [], contentPreferences,

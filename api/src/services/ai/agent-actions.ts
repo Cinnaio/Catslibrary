@@ -9,6 +9,7 @@ import { all, first, run, withTx } from '../../db/query'
 import { newId } from '../auth'
 import { getCurrentCoverState } from '../covers'
 import { AiError } from './client'
+import { readWritingInputReceipt } from './writing-input-receipt'
 import { generationContentRevision, generationWritingQuality, getGeneration, latestPublishedChapter, listTaskGenerations, type GenerationRow } from './generations'
 import { parseRewriteSuggestion, parseRewriteTaskParams } from './rewrite'
 import { appendAgentEvent, publicAgentAction, requireAgentArtifact, type AgentActionRow } from './agent-store'
@@ -90,6 +91,7 @@ export async function readAgentArtifact(db: Db, session: AgentSession, taskId: s
           content: draft.result,
           status: draft.status,
           revision: generationContentRevision(draft.result),
+          ...(draft.created_by === task.userId ? { inputReceipt: readWritingInputReceipt(draft.params_json) } : {}),
           publishedChapter: await publishedAgentDraftChapter(db, draft),
           ...(minimumLengthWarning ? { minimumLengthWarning } : {}),
           ...(quality && (quality.minimumWords || quality.targetWords) ? {

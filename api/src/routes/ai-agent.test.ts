@@ -591,9 +591,15 @@ describe('chapter plan routes', () => {
     expect(task.prompt).toContain(plan.constraints)
     const again = await executeAgentTool(t.db, session, 'generate_draft', args, 'plan-second-attempt', internalApi(), 'admin', turn.taskId)
     expect(again.taskId).toBe(result.taskId)
-    expect((await readAgentArtifact(t.db, session, task.id)).drafts).toHaveLength(1)
+    const artifact = await readAgentArtifact(t.db, session, task.id)
+    expect(artifact.drafts).toHaveLength(1)
+    const receipt = artifact.drafts[0]?.inputReceipt
+    expect(receipt).toMatchObject({ version: 1, promptFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/), materials:
+      expect.arrayContaining([expect.objectContaining({ id:'confirmed-chapter-plan',revision:'1' })]) })
     expect(await first(t.db, "SELECT id FROM chapters WHERE novel_id='empty-novel'")).toBeUndefined()
     await updateAiTask(t.db, turn.taskId, { status: 'completed' })
+    expect((await request('/api/ai/agent/sessions/' + session.id + '/chapter-plan', 'PATCH', { plan: { ...plan, goal:'新的章节目标' }, expectedRevision:1 })).status).toBe(200)
+    expect((await readAgentArtifact(t.db, session, task.id)).drafts[0]?.inputReceipt).toEqual(receipt)
   })
   it('keeps the chapter plan turn read-and-propose only even if the model requests generation', async () => {
     const session = await createAgentSession(t.db, 'admin', { novelId: 'novel' })
@@ -1574,6 +1580,13 @@ describe('novel-scoped creative agent', () => {
     const artifact = await readAgentArtifact(t.db, session, task.id)
     expect(artifact.drafts[0]?.minimumLengthWarning).toContain('2500 字')
     expect(artifact.drafts[0]?.lengthCheck).toMatchObject({ minimumWords: 2500, actualWords: 9 })
+    expect(artifact.drafts[0]?.inputReceipt).toMatchObject({
+      chapters: expect.arrayContaining([expect.objectContaining({ id: 'handoff-3', revision: 0 })]),
+      materials: expect.arrayContaining([
+        expect.objectContaining({ id: sourceId, chapterId: 'handoff-0', preview: expect.stringContaining(evidence) }),
+        expect.objectContaining({ id: `agreement-${agreement.id}-${agreement.revision}`, revision: String(agreement.revision), preview: expect.stringContaining(agreement.content) }),
+      ]),
+    })
     expect(JSON.parse(task.params).agentContext.priorDraft.revision).toBe(generationContentRevision(prior))
     expect(JSON.parse(task.params).agentContext.agreements).toEqual([
       { id: agreement.id, revision: agreement.revision, title: agreement.title, content: agreement.content },

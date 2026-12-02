@@ -19,6 +19,9 @@ import { aiTaskRequestRecorder, createAiTask, isAiTaskActive, startAiTaskHeartbe
 import { compileWritingPrompt, WRITING_PROMPT_PIPELINE_VERSION } from './writing-prompt'
 import type { OperatorPromptHit } from './writing-prompt-patches'
 import type { HistoryPassage } from './writing-history'
+import { writingInputHash, writingInputReceipt } from './writing-input-receipt'
+import type { AgentWritingInputReceipt } from '@shared/ai-agent'
+import type { WritingPromptCompilation } from './writing-prompt'
 import { DEFAULT_WRITING_CONTENT_PREFERENCES, formatWritingContentPreferences, validateWritingContentPreferences, type WritingContentPreferencesV1 } from './writing-preferences'
 
 const MAX_CONTEXT_CHARS = 12000
@@ -156,6 +159,7 @@ export interface ContinuationSnapshotV1 {
   analysisReferences?: WritingAnalysisReference[]
   anchor: { chapterId: string; title: string; sortOrder: number }
   context: string
+  contextChapters?: AgentWritingInputReceipt['chapters']
   profiles: { style: string; relationship: string; plot: string }
   profileSources: Record<string, unknown>
   /** 每类画像当时绑定的人工 revision；没有人工层时为 0。 */
@@ -762,6 +766,7 @@ export async function generateWriting(db: Db, opts: {
   const usePipeline = promptPipelineVersion === WRITING_PROMPT_PIPELINE_VERSION
   let system = ''
   let user = ''
+  let compilation: WritingPromptCompilation | undefined
   /** 运营提示词被编译期改写删掉的条款；只有露骨档 + 虚构题材分级可能非空。 */
   let operatorPromptRemoved: OperatorPromptHit[] = []
   if (usePipeline) {
@@ -783,6 +788,7 @@ export async function generateWriting(db: Db, opts: {
     })
     system = compiled.system
     user = compiled.user
+    compilation = compiled
     operatorPromptRemoved = compiled.operatorPromptRemoved || []
   } else {
     const baseSystem = opts.kind === 'write_outline'
@@ -894,6 +900,8 @@ export async function generateWriting(db: Db, opts: {
         ...(opts.agentContext?.chapterPlan ? { agentChapterPlan: opts.agentContext.chapterPlan, agentSessionId: opts.agentContext.sessionId } : {}),
         ...(opts.agentContext?.afterChapterId !== undefined ? { agentAfterChapterId: opts.agentContext.afterChapterId } : {}),
         ...(opts.agentContext?.priorDraft ? { agentPriorDraft: { id: opts.agentContext.priorDraft.id, revision: opts.agentContext.priorDraft.revision } } : {}),
+        ...(compilation && opts.agentContext ? { writingInputReceipt: writingInputReceipt(compilation, res.model, opts.agentContext,
+          opts.continuationSnapshot?.context.trim() === opts.context?.trim() ? opts.continuationSnapshot?.contextChapters || [] : []) } : {}),
         ...(effectiveDraftTitle ? { draftTitle: effectiveDraftTitle } : {}),
         ...(opts.batchId ? { batchId: opts.batchId, batchIndex: opts.batchIndex || 1, batchCount: opts.batchCount || 1 } : {}),
         ...(opts.continuationSnapshot ? { continuationSnapshot: opts.continuationSnapshot } : {}),
@@ -1042,7 +1050,9 @@ export async function recentNovelContext(db: Db, novelId: string, afterChapterId
 }
 
 /** 读取实际起点并构造确定性尾部上下文；无章节返回 undefined，由路由映射为 422。 */
-export async function loadContinuationContext(db: Db, novelId: string, afterChapterId?: string): Promise<{ context: string; anchor: ContinuationAnchor } | undefined> {
+export async function loadContinuationContext(db: Db, novelId: string, afterChapterId?: string): Promise<{
+  context: string; anchor: ContinuationAnchor; contextChapters: AgentWritingInputReceipt['chapters']
+} | undefined> {
   const requested = String(afterChapterId || '').trim()
   const anchor = requested
     ? await first<{ id: string; title: string; content: string; sort_order: number }>(db, 'SELECT id, title, content, sort_order FROM chapters WHERE id = $1 AND novel_id = $2', [requested, novelId])
@@ -1054,9 +1064,9 @@ export async function loadContinuationContext(db: Db, novelId: string, afterChap
     'SELECT COUNT(*)::int AS count FROM chapters WHERE novel_id = $1 AND (sort_order < $2 OR (sort_order = $2 AND id <= $3))',
     [novelId, Number(anchor.sort_order) || 0, String(anchor.id)],
   )
-  const rows = await all<{ id: string; title: string; content: string; sort_order: number }>(
+  const rows = await all<{ id: string; title: string; content: string; sort_order: number; search_revision: number }>(
     db,
-    'SELECT id, title, content, sort_order FROM chapters WHERE novel_id = $1 AND (sort_order < $2 OR (sort_order = $2 AND id <= $3)) ORDER BY sort_order DESC, id DESC LIMIT 3',
+    'SELECT id, title, content, sort_order, search_revision FROM chapters WHERE novel_id = $1 AND (sort_order < $2 OR (sort_order = $2 AND id <= $3)) ORDER BY sort_order DESC, id DESC LIMIT 3',
     [novelId, Number(anchor.sort_order) || 0, String(anchor.id)],
   )
   const ordered = rows.reverse()
@@ -1080,6 +1090,8 @@ export async function loadContinuationContext(db: Db, novelId: string, afterChap
   }
   return {
     context: context.slice(-MAX_CONTEXT_CHARS),
+    contextChapters: ordered.map((row, index) => ({ ...row, body: parts[index]?.body })).filter(row => row.body)
+      .map(row => ({ id: row.id, title: row.title, revision: Number(row.search_revision), fingerprint: writingInputHash(row.content) })),
     anchor: {
       chapterId: String(anchor.id),
       title: String(anchor.title || ''),

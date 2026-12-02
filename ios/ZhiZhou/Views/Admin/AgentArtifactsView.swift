@@ -253,6 +253,30 @@ private struct AgentArtifactContent: View {
             ForEach(artifact.drafts) { draft in
                 AgentDraftResultView(model: model, draft: draft, publishable: ["continue", "write_chapter"].contains(task.kind),
                                      returnToConversation: returnToConversation)
+                if let receipt = draft.inputReceipt {
+                    DisclosureGroup("查看生成时的创作依据") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            AgentPanelNotice("\(receipt.model) · 提示词指纹 \(receipt.promptFingerprint.prefix(12))")
+                            ForEach(receipt.chapters) { source in
+                                Text("\(source.title) · 正文修订 \(source.revision)")
+                            }
+                            ForEach(receipt.cards) { source in
+                                Text("\(source.title) · 资料第 \(source.revision) 版")
+                            }
+                            ForEach(Array(receipt.materials.enumerated()), id: \.offset) { _, material in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(material.label).font(.subheadline.weight(.semibold))
+                                    Text(material.revision.map { "版本 " + String($0.prefix(16)) }
+                                         ?? "内容指纹 " + String(material.fingerprint.prefix(12)))
+                                        .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                                    Text(verbatim: material.preview).font(.callout).textSelection(.enabled)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 12)
+                    }
+                }
             }
             if let report = artifact.analysisReport {
                 AgentPanelHeading(report.title)

@@ -365,6 +365,15 @@ export interface AgentChapterImpactReport {
   rejectedFindings: number
 }
 
+export interface AgentWritingInputReceipt {
+  version: 1
+  model: string
+  promptFingerprint: string
+  materials: Array<{ id: string; label: string; revision?: string; chapterId?: string; fingerprint: string; preview: string }>
+  chapters: Array<{ id: string; title: string; revision: number; fingerprint: string }>
+  cards: Array<{ id: string; title: string; revision: number }>
+}
+
 export interface AgentArtifact {
   task: AgentTask
   drafts: Array<{
@@ -373,6 +382,7 @@ export interface AgentArtifact {
     content: string
     status: string
     revision: string
+    inputReceipt?: AgentWritingInputReceipt
     publishedChapter?: { id: string; title: string; order: number; url: string }
     minimumLengthWarning?: string
     lengthCheck?: { actualWords: number; minimumWords?: number; targetWords?: number }

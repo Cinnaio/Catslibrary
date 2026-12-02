@@ -254,6 +254,25 @@ public struct AIAgentChapterImpactReport: Decodable, Sendable {
 }
 
 public struct AIAgentArtifact: Codable, Identifiable, Equatable, Sendable {
+    public struct WritingInputReceipt: Codable, Equatable, Sendable {
+        public struct Material: Codable, Equatable, Sendable {
+            public let id: String
+            public let label: String
+            public let revision: String?
+            public let fingerprint: String
+            public let preview: String
+        }
+        public struct Source: Codable, Identifiable, Equatable, Sendable {
+            public let id: String
+            public let title: String
+            public let revision: Int
+        }
+        public let model: String
+        public let promptFingerprint: String
+        public let materials: [Material]
+        public let chapters: [Source]
+        public let cards: [Source]
+    }
     public struct Draft: Codable, Identifiable, Equatable, Sendable {
         public struct LengthCheck: Codable, Equatable, Sendable {
             public let actualWords: Int
@@ -265,6 +284,7 @@ public struct AIAgentArtifact: Codable, Identifiable, Equatable, Sendable {
         public let content: String
         public let status: String
         public let revision: String
+        public let inputReceipt: WritingInputReceipt?
         public let minimumLengthWarning: String?
         public let lengthCheck: LengthCheck?
     }

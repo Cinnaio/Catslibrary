@@ -1030,6 +1030,17 @@ function AgentArtifactView({
           <div className={styles.prose} tabIndex={0} role="region" aria-label="章节草稿正文">
             {draft.content}
           </div>
+          {draft.inputReceipt && <MotionDetails className={styles.history}>
+            <summary>查看生成时的创作依据</summary>
+            <p className={styles.muted}>{draft.inputReceipt.model} · 提示词指纹 {draft.inputReceipt.promptFingerprint.slice(0, 12)}</p>
+            {draft.inputReceipt.chapters.map(item => <p key={item.id}>{item.title} · 正文修订 {item.revision}</p>)}
+            {draft.inputReceipt.cards.map(item => <p key={item.id}>{item.title} · 资料第 {item.revision} 版</p>)}
+            {draft.inputReceipt.materials.map((item, index) => <section key={`${item.id}-${index}`} className={styles.outputActionEntry}>
+              <h4>{item.label}</h4>
+              <p className={styles.muted}>{item.revision ? `版本 ${item.revision.length > 16 ? item.revision.slice(0, 12) : item.revision}` : `内容指纹 ${item.fingerprint.slice(0, 12)}`}</p>
+              <p>{item.preview}</p>
+            </section>)}
+          </MotionDetails>}
           {draft.status === 'draft' && (
             <MotionDetails className={styles.history} onToggle={(event) => {
               if (event.currentTarget.open) setOpenedReviews(current => current.includes(draft.id) ? current : [...current, draft.id])
