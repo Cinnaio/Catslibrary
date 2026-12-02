@@ -83,7 +83,7 @@ struct AgentStoryThreadsPage: View {
         AgentPanelSection(plan.thread.title) {
             Toggle("带入本章 · \(plan.label)", isOn: Binding(get: { selected.contains(plan.id) }, set: { value in
                 if value { selected.insert(plan.id) } else { selected.remove(plan.id) }
-            })).tint(AppTheme.primary).frame(minHeight: 44)
+            })).frame(minHeight: 44)
                 .disabled(blocked || editing || (!selected.contains(plan.id) && (selected.count >= 6 || plan.stale == true || plan.disposition == "resolved")))
             Text(plan.note.isEmpty ? plan.thread.summary : plan.note).lineSpacing(4)
             trackingDetails(plan)

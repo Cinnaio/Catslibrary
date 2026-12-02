@@ -82,6 +82,8 @@ struct AccountChallengeSheet: View {
                 Button { finish(token) } label: {
                     AccountSettingsActionLabel(title: "验证并继续", symbol: "checkmark", prominent: true)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(token.isEmpty)
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { finish(nil) } } }

@@ -1596,7 +1596,7 @@ struct AdminNovelPickerSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(AppTheme.primary)
+                    .foregroundStyle(.tint)
                     .opacity(novel.id == selectedId ? 1 : 0)
                     .accessibilityHidden(true)
             }

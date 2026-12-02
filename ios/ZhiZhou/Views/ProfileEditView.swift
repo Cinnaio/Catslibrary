@@ -104,7 +104,7 @@ struct ProfileEditView: View {
                     .accessibilityHidden(true)
                 Text("更换头像")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(AppTheme.primary)
+                    .foregroundStyle(Color.accentColor)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
@@ -174,6 +174,8 @@ private struct ProfileAvatarEditor: View {
                 Button { showPhotoPicker = true } label: {
                     AccountSettingsActionLabel(title: "选择照片", symbol: "photo.on.rectangle", prominent: true)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .accessibilityIdentifier("profile.avatar.choose")
 
                 Button(role: .destructive) { showRemoveConfirm = true } label: {
@@ -252,7 +254,7 @@ private struct ProfileAvatarEditor: View {
 
             HStack(spacing: 8) {
                 if isPreparing {
-                    ProgressView().controlSize(.small).tint(AppTheme.primary)
+                    ProgressView().controlSize(.small)
                         .accessibilityHidden(true)
                 }
                 Text(previewStatus)

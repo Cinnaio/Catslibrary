@@ -142,7 +142,7 @@ struct SourceThoughtSyncDetails: View {
                 Button(action: onRefresh) {
                     Label(refreshTitle, systemImage: "arrow.clockwise")
                         .frame(minHeight: AppLayout.minimumTouchTarget)
-                        .foregroundStyle(AppTheme.primary)
+                        .foregroundStyle(Color.accentColor)
                 }
                 .disabled(loading)
             }
@@ -156,7 +156,6 @@ struct SourceThoughtSyncDetails: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
         }
-        .tint(AppTheme.primary)
         .transaction { transaction in
             if reduceMotion {
                 transaction.animation = nil

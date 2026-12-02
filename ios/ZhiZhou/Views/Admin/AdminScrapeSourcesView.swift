@@ -275,7 +275,7 @@ struct AdminScrapeSourcesView: View {
                     } label: {
                         Image(systemName: selectedHosts.contains(source.host) ? "checkmark.circle.fill" : "circle")
                             .font(.title3)
-                            .foregroundStyle(selectedHosts.contains(source.host) ? AppTheme.primary : AppTheme.textSecondary)
+                            .foregroundStyle(selectedHosts.contains(source.host) ? Color.accentColor : AppTheme.textSecondary)
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)

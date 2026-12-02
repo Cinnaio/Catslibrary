@@ -328,7 +328,7 @@ struct AdminDiscoverView: View {
             } label: {
                 Image(systemName: selectedIndices.contains(index) ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(selectedIndices.contains(index) ? AppTheme.primary : AppTheme.textSecondary)
+                    .foregroundStyle(selectedIndices.contains(index) ? Color.accentColor : AppTheme.textSecondary)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -358,7 +358,7 @@ struct AdminDiscoverView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.body.weight(.medium))
-                    .foregroundStyle(AppTheme.primary)
+                    .foregroundStyle(Color.accentColor)
                     .frame(width: 44, height: 44)
             }
             .padding(.top, 14)
@@ -983,7 +983,6 @@ private struct BatchProgressSheet: View {
                 ProgressView(value: Double(processed), total: Double(max(state.total, 1))) {
                     Text("已处理 \(processed)/\(state.total) 本")
                 }
-                .tint(AppTheme.primary)
                 AppAdaptiveRow(spacing: 12) {
                     Text("成功 \(state.success)")
                     Text("跳过 \(skipped)")

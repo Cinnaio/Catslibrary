@@ -23,7 +23,6 @@ struct AdminWorkspaceList<Content: View>: View {
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
         .foregroundStyle(ReadingSpace.ink)
-        .tint(AppTheme.primary)
         .readingSpaceNavigation()
         .scrollDismissesKeyboard(.interactively)
     }

@@ -99,10 +99,10 @@ struct AdminModerationView: View {
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     if comment.status == "visible" {
                                         Button("隐藏") { Task { await hide(comment: comment) } }
-                                            .tint(AppTheme.warning)
+                                            .tint(Color(uiColor: .systemOrange))
                                     } else {
                                         Button("恢复") { Task { await restore(comment: comment) } }
-                                            .tint(AppTheme.success)
+                                            .tint(Color(uiColor: .systemGreen))
                                     }
                                     Button("删除", role: .destructive) { pendingDeleteComment = comment }
                                 }
@@ -113,7 +113,6 @@ struct AdminModerationView: View {
                                 .readingSpaceEntrance(index)
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     Button("处理") { pendingReport = report }
-                                        .tint(AppTheme.primary)
                                 }
                         }
                     case .thoughts:
@@ -123,10 +122,10 @@ struct AdminModerationView: View {
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     if thought.status == "visible" {
                                         Button("隐藏") { Task { await hide(thought: thought) } }
-                                            .tint(AppTheme.warning)
+                                            .tint(Color(uiColor: .systemOrange))
                                     } else {
                                         Button("恢复") { Task { await restore(thought: thought) } }
-                                            .tint(AppTheme.success)
+                                            .tint(Color(uiColor: .systemGreen))
                                     }
                                     Button("删除", role: .destructive) { pendingDeleteThought = thought }
                                 }

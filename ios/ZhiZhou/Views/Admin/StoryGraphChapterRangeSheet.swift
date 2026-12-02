@@ -66,7 +66,7 @@ struct StoryGraphChapterRangeSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark")
-                    .foregroundStyle(AppTheme.primary)
+                    .foregroundStyle(Color.accentColor)
                     .opacity(chapterID == selectedChapterID ? 1 : 0)
                     .accessibilityHidden(true)
             }

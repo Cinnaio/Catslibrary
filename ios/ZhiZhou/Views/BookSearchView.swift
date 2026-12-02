@@ -162,7 +162,6 @@ struct BookSearchView: View {
             .scrollEdgeEffectHidden(true, for: .bottom)
         }
         .background(ReadingSpace.profilePaper)
-        .tint(AppTheme.primary)
         .onChange(of: appState.user?.id) { _, _ in resetScope() }
         .onChange(of: currentScope) { _, _ in resetScope() }
         .onDisappear { pauseSearch() }

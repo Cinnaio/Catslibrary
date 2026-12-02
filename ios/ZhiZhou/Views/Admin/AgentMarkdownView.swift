@@ -12,7 +12,6 @@ struct AgentMarkdownView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
-        .tint(AppTheme.primary)
     }
 }
 

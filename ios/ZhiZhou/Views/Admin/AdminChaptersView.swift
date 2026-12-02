@@ -626,7 +626,6 @@ private struct SourceSyncSheet: View {
                     )
                 )
                 .labelsHidden()
-                .tint(AppTheme.primary)
                 .frame(width: 44, height: 44)
                 .accessibilityLabel("确认应用第 \(change.localOrder) 项章节名变更")
             }

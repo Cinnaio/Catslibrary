@@ -134,7 +134,7 @@ struct AgentPanelField<Content: View>: View {
                 .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 16))
                 .overlay {
                     RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(isFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
+                        .strokeBorder(isFocused ? Color.accentColor : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
                                       lineWidth: isFocused || contrast == .increased ? 1.5 : 0.75)
                         .allowsHitTesting(false)
                 }
@@ -142,28 +142,29 @@ struct AgentPanelField<Content: View>: View {
     }
 }
 
-struct AgentPanelButtonStyle: ButtonStyle {
+/// 保留原操作与角色，由系统绘制按钮配色及交互状态。
+struct AgentPanelButtonStyle: PrimitiveButtonStyle {
     var prominent = false
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorSchemeContrast) private var contrast
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(prominent ? ReadingSpace.onSummary : ReadingSpace.ink)
-            .tint(prominent ? ReadingSpace.onSummary : ReadingSpace.ink)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(prominent ? ReadingSpace.summary : ReadingSpace.profileFill,
-                        in: RoundedRectangle(cornerRadius: 16))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(contrast == .increased ? ReadingSpace.profileMuted : Color.clear, lineWidth: 1)
-                    .allowsHitTesting(false)
+        Group {
+            if prominent {
+                nativeButton(configuration).buttonStyle(.borderedProminent)
+            } else {
+                nativeButton(configuration).buttonStyle(.bordered)
             }
-            .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.75 : 1)
+        }
+        .controlSize(.large)
+    }
+
+    private func nativeButton(_ configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 24)
+        }
     }
 }
 
@@ -175,7 +176,6 @@ private struct AgentPanelSurface: ViewModifier {
             .scrollEdgeEffectHidden(true, for: .top)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .tint(AppTheme.primary)
     }
 }
 

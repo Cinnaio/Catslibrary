@@ -215,7 +215,6 @@ struct ThoughtPanelView: View {
         if isLoading && thoughts.isEmpty {
             HStack(spacing: 10) {
                 ProgressView()
-                    .tint(AppTheme.primary)
                 Text("正在加载本站想法…")
                     .font(.subheadline)
                     .foregroundStyle(ReadingSpace.profileMuted)
@@ -239,7 +238,6 @@ struct ThoughtPanelView: View {
                         .frame(minHeight: AppLayout.minimumTouchTarget)
                 }
                 .buttonStyle(.bordered)
-                .tint(AppTheme.primary)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
@@ -268,7 +266,6 @@ struct ThoughtPanelView: View {
 
                 if isLoading {
                     ProgressView()
-                        .tint(AppTheme.primary)
                         .padding(.vertical, 6)
                 }
 
@@ -284,7 +281,7 @@ struct ThoughtPanelView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                         }
-                        .foregroundStyle(AppTheme.primary)
+                        .foregroundStyle(.tint)
                     }
                 }
             }
@@ -378,7 +375,7 @@ struct ThoughtPanelView: View {
                         .appGlassEffect(.regular, fallback: AppTheme.canvas, in: RoundedRectangle(cornerRadius: 22))
                         .overlay {
                             RoundedRectangle(cornerRadius: 22)
-                                .strokeBorder(composerFocused ? AppTheme.primary.opacity(0.5) : .clear, lineWidth: 1)
+                                .strokeBorder(composerFocused ? Color.accentColor.opacity(0.5) : .clear, lineWidth: 1)
                                 .allowsHitTesting(false)
                         }
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: composerFocused)
@@ -404,7 +401,6 @@ struct ThoughtPanelView: View {
                     }
                     .buttonStyle(.glassProminent)
                     .buttonBorderShape(.circle)
-                    .tint(AppTheme.primary)
                     .disabled(!canSubmit)
                     .accessibilityLabel(isSubmitting ? "正在发布到本站" : "发布到本站")
                     .accessibilityHint(sourceContext?.visible == true

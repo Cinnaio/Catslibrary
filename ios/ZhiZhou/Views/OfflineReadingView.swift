@@ -137,7 +137,6 @@ struct OfflineReadingView: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
-        .tint(AppTheme.primary)
         .readingSpaceNavigation()
         .sensoryFeedback(.selection, trigger: interactionFeedback)
         .toolbar {
@@ -149,7 +148,7 @@ struct OfflineReadingView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button {
+                        Button(role: .destructive) {
                             showDeleteSelectedConfirm = true
                         } label: {
                             if isRemovingSelectedBooks {
@@ -158,7 +157,6 @@ struct OfflineReadingView: View {
                                 Text("删除")
                             }
                         }
-                        .tint(AppTheme.danger)
                         .disabled(
                             selectedBookIDs.isEmpty
                                 || isRemovingSelectedBooks
@@ -348,7 +346,7 @@ struct OfflineReadingView: View {
                         .font(.title3)
                         .foregroundStyle(
                             selectedBookIDs.contains(book.id)
-                                ? AppTheme.primary
+                                ? Color.accentColor
                                 : ReadingSpace.profileMuted
                         )
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))

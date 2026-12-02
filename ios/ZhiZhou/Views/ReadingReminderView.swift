@@ -41,6 +41,8 @@ struct ReadingReminderView: View {
                 Button { Task { await save() } } label: {
                     AccountSettingsActionLabel(title: "保存提醒", symbol: "checkmark", isWorking: busy, prominent: true)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(value.enabled && value.weekdays.isEmpty)
                 .accessibilityIdentifier("messages.reminder.save")
                 if savedSignature == signature { AccountSettingsNote("阅读提醒已保存") }

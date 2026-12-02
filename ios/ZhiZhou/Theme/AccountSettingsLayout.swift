@@ -18,7 +18,6 @@ struct AccountSettingsPage<Content: View>: View {
         .background(ReadingSpace.profilePaper)
         .readingSpaceNavigation()
         .scrollDismissesKeyboard(.interactively)
-        .tint(AppTheme.primary)
         .buttonStyle(.plain)
     }
 }
@@ -44,7 +43,6 @@ struct AccountSettingsList<Content: View>: View {
         .background(ReadingSpace.profilePaper)
         .readingSpaceNavigation()
         .scrollDismissesKeyboard(.interactively)
-        .tint(AppTheme.primary)
         .buttonStyle(.plain)
     }
 }
@@ -122,7 +120,7 @@ struct AccountSettingsField<Content: View>: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 14)
                         .strokeBorder(
-                            isFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
+                            isFocused ? Color.accentColor : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
                             lineWidth: isFocused || contrast == .increased ? 1.5 : 0.75
                         )
                         .allowsHitTesting(false)
@@ -163,7 +161,7 @@ struct AccountSettingsActionLabel: View {
     var body: some View {
         HStack(spacing: 12) {
             Group {
-                if isWorking { ProgressView().tint(prominent ? AppTheme.onPrimary : AppTheme.primary) }
+                if isWorking { ProgressView() }
                 else { Image(systemName: symbol) }
             }
             .frame(width: AppLayout.iconSlot)
@@ -172,14 +170,28 @@ struct AccountSettingsActionLabel: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.subheadline.weight(prominent ? .medium : .regular))
-        .foregroundStyle(prominent ? AppTheme.onPrimary : destructive ? AppTheme.danger : ReadingSpace.ink)
-        .padding(.horizontal, prominent ? 16 : 0)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: prominent ? .center : .leading)
-        .background(prominent ? AppTheme.primary : Color.clear, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.vertical, prominent ? 0 : 12)
+        .frame(maxWidth: .infinity, minHeight: prominent ? 24 : AppLayout.minimumTouchTarget, alignment: prominent ? .center : .leading)
+        .modifier(AccountActionForeground(prominent: prominent, destructive: destructive))
         .contentShape(Rectangle())
         .opacity(isEnabled || isWorking ? 1 : 0.45)
         .accessibilityElement(children: .combine)
         .accessibilityValue(isWorking ? "正在处理" : "")
+    }
+}
+
+/// 主按钮继承原生前景；普通行使用系统强调色，危险操作保留系统红色。
+private struct AccountActionForeground: ViewModifier {
+    let prominent: Bool
+    let destructive: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if prominent {
+            content
+        } else if destructive {
+            content.foregroundStyle(Color(uiColor: .systemRed))
+        } else {
+            content.foregroundStyle(.tint)
+        }
     }
 }

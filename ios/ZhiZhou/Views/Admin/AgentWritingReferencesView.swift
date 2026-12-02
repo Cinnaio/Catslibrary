@@ -35,7 +35,7 @@ struct AgentWritingReferencesView: View {
                         }
                     }
                 }
-                Toggle("持续用于当前对话", isOn: $persistent).tint(AppTheme.primary).disabled(blocked)
+                Toggle("持续用于当前对话", isOn: $persistent).disabled(blocked)
                 AgentPanelNotice(persistent ? "下一次发送时保存这组选项。清空后发送，可停止后续轮次使用。" : "只覆盖下一轮参考；之后恢复本对话已保存的默认选择。")
                 Text("已选 \(selected.count)/6 · \(characters)/24000 字").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
                 if characters > 24000 { AgentPanelNotice("参考内容超过本轮容量，请减少选择。", isError: true) }
@@ -58,7 +58,7 @@ struct AgentWritingReferencesView: View {
                         }
                         Toggle("用于写作", isOn: Binding(get: { selected.contains { $0.id == item.id } }, set: { value in
                             if value { selected.append(item) } else { selected.removeAll { $0.id == item.id } }
-                        })).tint(AppTheme.primary).frame(minHeight: 44)
+                        })).frame(minHeight: 44)
                             .disabled(blocked || (!selected.contains { $0.id == item.id } && selected.count >= 6))
                         AppAdaptiveRow(spacing: 12) {
                             Button("编辑") { editing = ReferenceDraft(item) }

@@ -214,12 +214,12 @@ struct HomeView: View {
                 Text(scope.title)
             }
             .font(.subheadline.weight(selected ? .semibold : .regular))
-            .foregroundStyle(selected ? AppTheme.primary : ReadingSpace.profileMuted)
+            .foregroundStyle(selected ? Color.accentColor : ReadingSpace.profileMuted)
             .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
                 if selected {
-                    Capsule().fill(AppTheme.primary).frame(width: 24, height: 2)
+                    Capsule().fill(Color.accentColor).frame(width: 24, height: 2)
                 }
             }
         }
@@ -398,7 +398,6 @@ struct HomeView: View {
             } actions: {
                 Button("重试") { Task { await reload() } }
                     .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.primary)
             }
             .frame(maxWidth: .infinity, minHeight: 220)
         } else if novels.isEmpty {

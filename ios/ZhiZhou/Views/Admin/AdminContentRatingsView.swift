@@ -1125,13 +1125,11 @@ private struct AdminContentRatingRuleCandidateReviewSheet: View {
                             decision = "reject"
                         }
                         .buttonStyle(.bordered)
-                        .tint(AppTheme.textSecondary)
                         Spacer()
                         Button("批准并应用", systemImage: "checkmark.circle") {
                             decision = "approve"
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(AppTheme.primary)
                     }
                     .padding(.horizontal, AppLayout.pageInset)
                     .padding(.vertical, 8)
@@ -1348,7 +1346,6 @@ private struct AdminContentRatingAISuggestionsView: View {
                         )
                     }
                     ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
-                        .tint(AppTheme.primary)
                     HStack {
                         Text("已处理 \(progress.done) / \(progress.total)")
                         Spacer()
@@ -1387,7 +1384,6 @@ private struct AdminContentRatingAISuggestionsView: View {
                     Task { await startScan() }
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(AppTheme.primary)
                 .disabled(isScanning || task?.isRunning == true)
 
                 if let task, task.isRunning {
@@ -1802,11 +1798,9 @@ private struct AdminContentRatingAISuggestionReviewSheet: View {
                     HStack(spacing: 10) {
                         Button("拒绝建议", systemImage: "xmark.circle") { decision = "reject" }
                             .buttonStyle(.bordered)
-                            .tint(AppTheme.textSecondary)
                         Spacer()
                         Button("批准建议", systemImage: "checkmark.circle") { decision = "approve" }
                             .buttonStyle(.borderedProminent)
-                            .tint(AppTheme.primary)
                     }
                     .padding(.horizontal, AppLayout.pageInset)
                     .padding(.vertical, 8)

@@ -265,7 +265,6 @@ struct NovelDetailView: View {
             } actions: {
                 Button("重试") { Task { await load() } }
                     .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.primary)
             }
         } else {
             ContentUnavailableView("暂无章节", systemImage: "text.book.closed")
@@ -330,7 +329,6 @@ struct NovelDetailView: View {
                 if offlineStore.batchNovelID == currentNovel.id {
                     ReaderPanelSection("下载进度") {
                         ProgressView(value: offlineStore.batchProgress)
-                            .tint(AppTheme.primary)
                             .accessibilityLabel("下载进度")
                             .accessibilityValue("已处理 \(offlineStore.batchCompleted) / \(offlineStore.batchTotal) 章")
                         ReaderPanelFact(title: "已处理", value: "\(offlineStore.batchCompleted) / \(offlineStore.batchTotal) 章")
@@ -387,7 +385,6 @@ struct NovelDetailView: View {
                 }
             }
         }
-        .tint(AppTheme.primary)
         .presentationBackground(ReadingSpace.profilePaper)
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
@@ -530,7 +527,7 @@ struct NovelDetailView: View {
             offlineStore.isDownloaded(chapter.id)
                 ? AppTheme.success
                 : selectedChapterIDs.contains(chapter.id)
-                    ? AppTheme.primary
+                    ? Color.accentColor
                     : AppTheme.textMuted
         )
         .frame(width: 44, height: 44)
@@ -842,7 +839,8 @@ struct NovelDetailView: View {
                     }
                 }
             }
-            .buttonStyle(ScaleButtonStyle())
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
             .accessibilityHint("从第 \(chapter.order) 章开始，\(chapter.title)")
             .accessibilityIdentifier("detail.read")
             .disabled(isLoadingProgress)
@@ -854,7 +852,8 @@ struct NovelDetailView: View {
                     enabled: false
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
             .disabled(true)
         }
     }
@@ -864,11 +863,10 @@ struct NovelDetailView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.body.weight(.medium))
-                    .foregroundStyle(enabled ? ReadingSpace.onSummary : ReadingSpace.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(enabled ? ReadingSpace.summarySecondary : ReadingSpace.profileMuted)
+                    .opacity(0.8)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -876,15 +874,11 @@ struct NovelDetailView: View {
             if enabled && !dynamicTypeSize.isAccessibilitySize {
                 Image(systemName: "arrow.right")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(ReadingSpace.onSummary)
                     .accessibilityHidden(true)
             }
         }
         .multilineTextAlignment(.leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .frame(minHeight: 52)
-        .background(enabled ? ReadingSpace.summary : ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 18))
+        .frame(minHeight: 32)
         .contentShape(RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .combine)
     }
@@ -899,11 +893,11 @@ struct NovelDetailView: View {
         } label: {
             Group {
                 if bookshelfBusy {
-                    ProgressView().tint(AppTheme.primary)
+                    ProgressView()
                 } else {
                     Image(systemName: inBookshelf ? "bookmark.fill" : "bookmark")
                         .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(AppTheme.primary)
+                        .foregroundStyle(.tint)
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace.downUp))
                 }
             }
@@ -939,7 +933,7 @@ struct NovelDetailView: View {
             }
             .buttonStyle(AppGlassButtonStyle(
                 glass: AppTheme.glassProminent,
-                fallback: AppTheme.primaryLight
+                fallback: Color(uiColor: .secondarySystemBackground)
             ))
             .disabled(selectedDownloadChapters.isEmpty || offlineStore.isBatchDownloading)
 
@@ -956,14 +950,14 @@ struct NovelDetailView: View {
             .accessibilityLabel(isAllDownloadableSelected ? "取消全选" : "全选可下载章节")
             .help(isAllDownloadableSelected ? "取消全选" : "全选可下载章节")
         }
-        .foregroundStyle(AppTheme.primary)
+        .foregroundStyle(.tint)
     }
 
     private func primaryActionLabel(_ title: String, systemImage: String, subtitle: String) -> some View {
         VStack(spacing: 2) {
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppTheme.primary)
+                .foregroundStyle(.tint)
             Text(subtitle)
                 .font(.caption2)
                 .foregroundStyle(AppTheme.textSecondary)
@@ -1005,7 +999,7 @@ struct NovelDetailView: View {
                     .contentShape(Rectangle())
                 }
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppTheme.primary)
+                .foregroundStyle(.tint)
                 .buttonStyle(ScaleButtonStyle(pressedScale: 0.96))
                 .accessibilityIdentifier("detail.synopsis.toggle")
             }
@@ -1112,7 +1106,6 @@ struct NovelDetailView: View {
                 }
             }
             .font(.subheadline.weight(.medium))
-            .tint(AppTheme.primaryDeep)
             .frame(maxWidth: .infinity, alignment: dynamicTypeSize >= .xxxLarge ? .leading : .trailing)
         }
     }

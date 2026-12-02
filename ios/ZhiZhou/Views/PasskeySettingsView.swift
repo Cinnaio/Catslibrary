@@ -112,7 +112,6 @@ struct PasskeySettingsView: View {
                         Button { editingPasskey = passkey } label: {
                             Label("改名", systemImage: "pencil")
                         }
-                        .tint(AppTheme.primary)
                         Button(role: .destructive) { pendingRevoke = passkey } label: {
                             Label("撤销", systemImage: "trash")
                         }
@@ -151,6 +150,8 @@ struct PasskeySettingsView: View {
                         isWorking: isBusy && workingPasskeyID == nil, prominent: true
                     )
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(currentPassword.isEmpty || isBusy)
                 .accessibilityIdentifier("passkey.register")
             }

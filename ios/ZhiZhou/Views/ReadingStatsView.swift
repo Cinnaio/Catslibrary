@@ -76,7 +76,6 @@ struct ReadingStatsView: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
-        .tint(AppTheme.primary)
         .environment(\.timeZone, ReadingStatPeriod.calendar.timeZone)
         .onChange(of: period) { _, _ in
             offset = 0
@@ -641,7 +640,6 @@ private struct ReadingStatsWorksDetail: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
-        .tint(AppTheme.primary)
     }
 }
 

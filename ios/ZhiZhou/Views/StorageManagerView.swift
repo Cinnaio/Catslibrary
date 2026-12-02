@@ -40,7 +40,6 @@ struct StorageManagerView: View {
         }
         .background(ReadingSpace.profilePaper)
         .readingSpaceNavigation()
-        .tint(AppTheme.primary)
         .buttonStyle(.plain)
         .task {
             fontStore.registerCachedFonts()
@@ -124,7 +123,6 @@ struct StorageManagerView: View {
             VStack(alignment: .leading, spacing: 12) {
                 StorageValueRow(title: "已用空间", value: storageSize(automaticCacheBytes))
                 ProgressView(value: min(1, max(0, Double(automaticCacheBytes) / Double(cacheSettings.policy.totalBytes))))
-                    .tint(AppTheme.primary)
                     .accessibilityLabel("自动缓存额度使用情况")
                     .accessibilityValue("已用 \(storageSize(automaticCacheBytes))，上限 \(cacheSettings.policy.megabytes) MB")
                 VStack(spacing: 4) {
@@ -407,7 +405,6 @@ private struct CacheLimitEditor: View {
             }
             .background(ReadingSpace.profilePaper)
             .readingSpaceNavigation()
-            .tint(AppTheme.primary)
             .disabled(isSaving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -478,7 +475,7 @@ private struct CacheLimitEditor: View {
             .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 16))
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(isEditingValue ? AppTheme.primary : ReadingSpace.profileLine, lineWidth: 1)
+                    .strokeBorder(isEditingValue ? Color.accentColor : ReadingSpace.profileLine, lineWidth: 1)
             }
             Text("可输入 32–8192 MB。")
                 .font(.footnote)
@@ -524,7 +521,7 @@ private struct CacheLimitEditor: View {
                     .accessibilityHidden(true)
             }
             .font(.subheadline.weight(selected ? .medium : .regular))
-            .foregroundStyle(selected ? AppTheme.primary : ReadingSpace.ink)
+            .foregroundStyle(selected ? Color.accentColor : ReadingSpace.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
@@ -532,7 +529,7 @@ private struct CacheLimitEditor: View {
                         in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(selected ? AppTheme.primary : Color.clear, lineWidth: 1)
+                    .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1)
             }
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }

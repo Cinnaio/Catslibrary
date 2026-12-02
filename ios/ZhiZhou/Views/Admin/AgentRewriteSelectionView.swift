@@ -45,7 +45,7 @@ struct AgentRewriteSelectionView: View {
                 Button("全部采用") { select(Set(0..<count)) }
                 Button("全部保留原文") { select([]) }
             }.buttonStyle(AgentPanelButtonStyle()).disabled(!ready || !valid || locked || model.working)
-            Toggle("只看改动", isOn: $changesOnly).tint(AppTheme.primary).frame(minHeight: 44)
+            Toggle("只看改动", isOn: $changesOnly).frame(minHeight: 44)
             LazyVStack(alignment: .leading, spacing: 24) {
                 ForEach(Array(differences.enumerated()), id: \.offset) { index, part in
                     if part.kind != "equal" || !changesOnly {
@@ -56,7 +56,7 @@ struct AgentRewriteSelectionView: View {
                                     var next = accepted
                                     if value { next.insert(choice) } else { next.remove(choice) }
                                     select(next)
-                                })).tint(AppTheme.primary).frame(minHeight: 44)
+                                })).frame(minHeight: 44)
                                     .disabled(locked || model.working || !ready || !valid)
                             } else { Text("保持不变").font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
                             let layout = width >= 640 && dynamicTypeSize < .xxxLarge

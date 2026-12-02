@@ -62,7 +62,6 @@ struct ReaderEdgeSheet: View {
                 }
             }
         }
-        .tint(AppTheme.primary)
         .presentationBackground(ReadingSpace.profilePaper)
     }
 }

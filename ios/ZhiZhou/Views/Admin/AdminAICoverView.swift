@@ -517,7 +517,6 @@ struct AdminAICoverView: View {
                     .frame(minHeight: AppLayout.minimumTouchTarget)
                 }
                 .buttonStyle(AgentPanelButtonStyle())
-                .tint(AppTheme.primary)
                 .frame(maxWidth: .infinity)
                 .disabled(promptTaskInFlight || coverTaskInFlight || selectedNovelId.isEmpty)
 
@@ -533,7 +532,6 @@ struct AdminAICoverView: View {
                     .frame(minHeight: AppLayout.minimumTouchTarget)
                 }
                 .buttonStyle(AgentPanelButtonStyle())
-                .tint(AppTheme.primary)
                 .frame(maxWidth: .infinity)
                 .disabled(promptTaskInFlight || coverTaskInFlight || selectedNovelId.isEmpty)
             }
@@ -569,13 +567,11 @@ struct AdminAICoverView: View {
                             promptSourceSignature = ""
                         }
                         .buttonStyle(AgentPanelButtonStyle())
-                        .tint(AppTheme.primary)
 
                         Button("按新设定更新") {
                             Task { await generatePrompt(forceNewVariation: true) }
                         }
                         .buttonStyle(AgentPanelButtonStyle())
-                        .tint(AppTheme.primary)
                     }
                 }
                 .padding(10)
@@ -609,7 +605,6 @@ struct AdminAICoverView: View {
                     .frame(minHeight: AppLayout.minimumTouchTarget)
                 }
                 .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                .tint(AppTheme.primary)
                 .controlSize(.regular)
                 .disabled(coverTaskInFlight || promptTaskInFlight || selectedNovelId.isEmpty || promptConfigurationChanged)
                 Spacer(minLength: 0)
@@ -640,7 +635,6 @@ struct AdminAICoverView: View {
                             .frame(minHeight: AppLayout.minimumTouchTarget)
                     }
                     .buttonStyle(.borderless)
-                    .tint(AppTheme.primary)
                     .disabled(generatingPrompt)
                 }
             }
@@ -761,7 +755,7 @@ struct AdminAICoverView: View {
                                         }
                                         Label("查看预览并恢复", systemImage: "arrow.uturn.backward.circle")
                                             .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(AppTheme.primary)
+                                            .foregroundStyle(.tint)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
@@ -927,7 +921,6 @@ struct AdminAICoverView: View {
                                 .frame(minHeight: AppLayout.minimumTouchTarget)
                         }
                         .buttonStyle(.borderless)
-                        .tint(AppTheme.primary)
                         .accessibilityHint("打开完整提示词")
                     }
 
@@ -968,7 +961,6 @@ struct AdminAICoverView: View {
                             .frame(minHeight: AppLayout.minimumTouchTarget)
                     }
                     .buttonStyle(AgentPanelButtonStyle())
-                    .tint(AppTheme.primary)
                     .frame(maxWidth: .infinity)
                     .disabled(!compareCandidateIDs.contains(candidate.id) && compareCandidateIDs.count >= 2)
 
@@ -979,7 +971,6 @@ struct AdminAICoverView: View {
                             .frame(minHeight: AppLayout.minimumTouchTarget)
                     }
                     .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                    .tint(AppTheme.primary)
                     .frame(maxWidth: .infinity)
                     .disabled(!candidateBusy.isEmpty)
 
@@ -990,7 +981,6 @@ struct AdminAICoverView: View {
                             .frame(minHeight: AppLayout.minimumTouchTarget)
                     }
                     .buttonStyle(.borderless)
-                    .tint(AppTheme.danger)
                     .disabled(!candidateBusy.isEmpty)
                 }
             }
@@ -1868,7 +1858,7 @@ private struct NovelPickerSheet: View {
                                 Spacer(minLength: 8)
                                 if novel.id == selectedId {
                                     Image(systemName: "checkmark")
-                                        .foregroundStyle(AppTheme.primary)
+                                        .foregroundStyle(.tint)
                                         .accessibilityHidden(true)
                                 }
                             }

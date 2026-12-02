@@ -67,7 +67,7 @@ private struct MessageBookSubscriptionsContent: View {
                             .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                             .contentShape(Rectangle())
                     }
-                    .foregroundStyle(AppTheme.primary).disabled(!canUseResults)
+                    .foregroundStyle(Color.accentColor).disabled(!canUseResults)
                     .accessibilityLabel("\(book.enabled ? "取消" : "开启")《\(book.title)》更新提醒")
                 }
                 .padding(.vertical, 16)

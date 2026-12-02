@@ -42,7 +42,6 @@ struct ContentModeView: View {
                     .foregroundStyle(ReadingSpace.ink)
                     .toggleStyle(.switch)
                     .fixedSize(horizontal: false, vertical: true)
-                    .tint(AppTheme.primary)
                     .padding(.vertical, 8)
                     .frame(minHeight: AppLayout.minimumTouchTarget)
                     .accessibilityIdentifier("content-mode.account-toggle")
@@ -58,7 +57,7 @@ struct ContentModeView: View {
                             } label: {
                                 Text("重试撤销服务端授权")
                                     .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(AppTheme.primary)
+                                    .foregroundStyle(Color.accentColor)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .padding(.vertical, 10)
                                     .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
@@ -243,6 +242,8 @@ private struct AdultReaderUnlockView: View {
                     } label: {
                         AccountSettingsActionLabel(title: "确认并开启", symbol: "checkmark", isWorking: access.isBusy, prominent: true)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                     .disabled(!confirmed || challengeToken.isEmpty || access.isBusy)
                     .accessibilityIdentifier("content-mode.unlock")
                     AccountSettingsNote("人机验证不等于年龄验证。已读章节支持阅读缓存，暂不开放限制级作品的离线下载。")

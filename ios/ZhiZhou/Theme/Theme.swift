@@ -35,7 +35,7 @@ extension UIColor {
 /// Cat’s Library设计系统：浏览、编辑与阅读纸面分别管理，语义色跟随系统外观。
 /// 阅读器纸面由 ReaderSettingsStore 独立管理（可选中夜间/护眼等）。
 enum AppTheme {
-    // MARK: 品牌强调色（陶土橙：暖纸上的深色操作，暗底上的柔和强调）
+    // MARK: 内容强调色（陶土橙：仅用于纸面内容、图表与品牌展示）
     static let primary = Color(light: "B45535", dark: "E09B80")
     static let primaryDeep = Color(light: "934329", dark: "E9B199")
     static let primaryLight = Color(light: "F3E4DC", dark: "3C2C26")
@@ -44,23 +44,20 @@ enum AppTheme {
     static let onPrimary = Color(light: "FFFFFF", dark: "2B1B14")
 
     // MARK: Liquid Glass
-    /// 浮动阅读控制使用系统 Liquid Glass，并以陶土橙做轻微染色。
+    /// 浮动阅读控制使用未染色的系统 Liquid Glass。
     /// interactive() 让玻璃表面在按下、悬停和聚焦时产生原生反馈。
     static var glass: Glass {
         .regular
-            .tint(primary.opacity(0.14))
             .interactive()
     }
 
     static var glassClear: Glass {
         .clear
-            .tint(primary.opacity(0.08))
             .interactive()
     }
 
     static var glassProminent: Glass {
         .regular
-            .tint(primary.opacity(0.24))
             .interactive()
     }
 
@@ -271,7 +268,7 @@ private struct ScaleButtonStyleBody: View {
 /// Liquid Glass 按钮的统一降级版本：减少透明度时保留层级、边界和按压反馈。
 struct AppGlassButtonStyle: ButtonStyle {
     let glass: Glass
-    var fallback: Color = AppTheme.controlFill
+    var fallback: Color = Color(uiColor: .secondarySystemBackground)
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -287,7 +284,7 @@ struct AppGlassButtonStyle: ButtonStyle {
                     .background(AppTheme.canvas, in: Capsule())
                     .overlay {
                         Capsule()
-                            .strokeBorder(AppTheme.border.opacity(0.55), lineWidth: 0.8)
+                            .strokeBorder(Color(uiColor: .separator), lineWidth: 0.8)
                     }
             } else {
                 configuration.label

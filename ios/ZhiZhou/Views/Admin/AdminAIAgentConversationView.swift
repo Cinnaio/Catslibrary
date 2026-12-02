@@ -340,7 +340,7 @@ private struct AgentMessagesView: View {
                 } label: {
                     Label("回到最新", systemImage: "arrow.down")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(AppTheme.primary)
+                        .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 14)
                 }
                 .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.paper))
@@ -491,7 +491,7 @@ private struct AgentActivityGroupView: View {
                                     if read.kind == "rewrite", let taskId = read.taskId {
                                         Button { showArtifact(taskId) } label: {
                                             Text(verbatim: label)
-                                                .foregroundStyle(AppTheme.primary)
+                                                .foregroundStyle(Color.accentColor)
                                                 .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
                                         }
                                         .buttonStyle(.plain)
@@ -649,7 +649,7 @@ private struct AgentMessageRow: View {
                     Spacer(minLength: 8)
                     Image(systemName: "arrow.up.right").accessibilityHidden(true)
                 }
-                .font(.footnote.weight(.medium)).foregroundStyle(AppTheme.primary)
+                .font(.footnote.weight(.medium)).foregroundStyle(Color.accentColor)
             }
             .padding(18)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -696,9 +696,8 @@ private struct AgentEvidenceView: View {
             Text("查阅依据 · \(sources.count) 条")
                 .font(.footnote.weight(.medium))
                 .frame(minHeight: 44, alignment: .leading)
-                .foregroundStyle(AppTheme.primary)
+                .foregroundStyle(Color.accentColor)
         }
-        .tint(AppTheme.primary)
         .onChange(of: isExpanded) { _, expanded in if expanded { onExpand() } }
         .transaction { transaction in
             if reduceMotion {
@@ -736,7 +735,7 @@ private struct AgentEvidenceRow: View {
             if let link {
                 Link(destination: link) {
                     Text(verbatim: source.title)
-                        .foregroundStyle(AppTheme.primary)
+                        .foregroundStyle(Color.accentColor)
                         .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -864,7 +863,7 @@ private struct AgentComposerView: View {
                 Label(model.selectedReferences.isEmpty ? "参考" : "参考 \(model.selectedReferences.count)",
                       systemImage: "books.vertical")
                     .labelStyle(AgentComposerToolLabelStyle())
-                    .font(.caption).foregroundStyle(AppTheme.primary)
+                    .font(.caption).foregroundStyle(Color.accentColor)
                     .frame(minWidth: 44, minHeight: AppLayout.minimumTouchTarget)
                     .fixedSize(horizontal: true, vertical: false)
                     .contentShape(Rectangle())
@@ -888,29 +887,29 @@ private struct AgentComposerView: View {
     @ViewBuilder private var messageAction: some View {
         if model.replying, let taskID = model.activeTask?.id {
             Button { Task { await model.stop(taskID) } } label: {
-                actionIcon("stop.fill", active: !model.working)
+                actionIcon("stop.fill")
             }
             .accessibilityLabel("停止回复")
             .disabled(model.working)
-            .buttonStyle(ScaleButtonStyle())
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
         } else {
             Button { Task { await model.send() } } label: {
-                actionIcon("arrow.up", active: model.canSend)
+                actionIcon("arrow.up")
             }
             .accessibilityLabel(model.sending ? "正在发送" : "发送消息")
             .accessibilityIdentifier("agent.send")
             .disabled(!model.canSend)
             .keyboardShortcut(.return, modifiers: .command)
-            .buttonStyle(ScaleButtonStyle())
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
         }
     }
 
-    private func actionIcon(_ symbol: String, active: Bool) -> some View {
+    private func actionIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(active ? AppTheme.onPrimary : AppTheme.textSecondary)
             .frame(width: 34, height: 34)
-            .background(active ? AppTheme.primary : AppTheme.controlFill.opacity(0.7), in: Circle())
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
     }
@@ -946,7 +945,7 @@ private struct AgentComposerView: View {
         Button(action: showMemory) {
             Label("记忆", systemImage: "bookmark")
                 .labelStyle(AgentComposerToolLabelStyle())
-                .font(.caption).foregroundStyle(AppTheme.primary)
+                .font(.caption).foregroundStyle(Color.accentColor)
                 .frame(minWidth: 44, minHeight: AppLayout.minimumTouchTarget)
                 .fixedSize(horizontal: true, vertical: false)
                 .contentShape(Rectangle())
@@ -970,7 +969,7 @@ private struct AgentComposerView: View {
             Button(action: showChapterPlan) {
                 Label("计划", systemImage: "list.bullet.rectangle")
                     .labelStyle(AgentComposerToolLabelStyle())
-                    .font(.caption).foregroundStyle(AppTheme.primary)
+                    .font(.caption).foregroundStyle(Color.accentColor)
                     .frame(minWidth: 44, minHeight: AppLayout.minimumTouchTarget)
                     .fixedSize(horizontal: true, vertical: false)
                     .contentShape(Rectangle())
@@ -1031,7 +1030,6 @@ struct AgentTaskStatusView: View {
             }
             if showsDetailedProgress && task.isRunning && task.total > 0 {
                 ProgressView(value: Double(max(0, min(task.current, task.total))), total: Double(task.total))
-                    .tint(AppTheme.primary)
             }
             if showsDetailedProgress, let progress = task.progress, task.isRunning {
                 Text(progress.phase == "thinking" ? "正在构思…" : "已输出 \(progress.generatedCharacters) 字")

@@ -504,7 +504,7 @@ struct AdminAIGenerationsView: View {
                     : isPartiallySelected ? "minus.circle.fill" : "circle"
             )
                 .font(.title3)
-                .foregroundStyle(isFullySelected || isPartiallySelected ? AppTheme.primary : AppTheme.textSecondary)
+                .foregroundStyle(isFullySelected || isPartiallySelected ? Color.accentColor : AppTheme.textSecondary)
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
@@ -1213,7 +1213,7 @@ private struct GenerationDetailSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(publishTitle == title ? AppTheme.primary : ReadingSpace.ink)
+                        .foregroundStyle(publishTitle == title ? Color.accentColor : ReadingSpace.ink)
                         .accessibilityAddTraits(publishTitle == title ? .isSelected : [])
                     }
                 }
@@ -1638,7 +1638,6 @@ private struct DraftSelectionTextView: UIViewRepresentable {
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.textColor = UIColor(ReadingSpace.ink)
-        view.tintColor = UIColor(AppTheme.primary)
         view.accessibilityLabel = "草稿正文"
         view.text = text
         view.textContainerInset = .zero
@@ -1650,7 +1649,6 @@ private struct DraftSelectionTextView: UIViewRepresentable {
         uiView.isEditable = isEnabled
         uiView.font = .preferredFont(forTextStyle: .body)
         uiView.textColor = UIColor(ReadingSpace.ink)
-        uiView.tintColor = UIColor(AppTheme.primary)
         if uiView.text != text {
             uiView.text = text
             let length = (text as NSString).length

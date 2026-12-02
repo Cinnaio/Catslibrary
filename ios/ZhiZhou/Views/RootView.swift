@@ -102,7 +102,6 @@ struct BootView: View {
                 HStack(spacing: 10) {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(AppTheme.primary)
                         .accessibilityHidden(true)
                     Text("正在连接…")
                         .font(.footnote)
@@ -164,7 +163,6 @@ struct MainTabView: View {
         .tabViewStyle(.tabBarOnly)
         // 仅标签栏使用紧凑排列以留在底部，各页面恢复窗口的真实尺寸类别。
         .environment(\.horizontalSizeClass, ReadingSpaceWindowLayout.usesIPadLayout ? .compact : windowSizeClass)
-        .tint(AppTheme.primary)
         .toolbarBackground(.visible, for: .tabBar)
         .toolbarBackground(.ultraThinMaterial, for: .tabBar)
         .onChange(of: appState.user?.isAdmin) { _, isAdmin in

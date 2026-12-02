@@ -179,7 +179,7 @@ struct LoginView: View {
                     } label: {
                         Text(mode == .login ? "注册" : "登录")
                             .fontWeight(.semibold)
-                            .foregroundStyle(AppTheme.primary)
+                            .foregroundStyle(Color.accentColor)
                             .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                             .contentShape(Rectangle())
                     }
@@ -216,7 +216,6 @@ struct LoginView: View {
                         focusedField = mode == .register && registerMode == .invite ? .invite : .password
                     }
                     .foregroundStyle(AppTheme.textPrimary)
-                    .tint(AppTheme.primary)
             }
 
             if mode == .register, registerMode == .invite {
@@ -229,7 +228,6 @@ struct LoginView: View {
                         .focused($focusedField, equals: .invite)
                         .onSubmit { focusedField = .password }
                         .foregroundStyle(AppTheme.textPrimary)
-                        .tint(AppTheme.primary)
                 }
             }
 
@@ -252,7 +250,6 @@ struct LoginView: View {
                     .autocorrectionDisabled()
                     .submitLabel(.go)
                     .foregroundStyle(AppTheme.textPrimary)
-                    .tint(AppTheme.primary)
 
                     Button {
                         showPassword.toggle()
@@ -292,7 +289,7 @@ struct LoginView: View {
                     } label: {
                         Text("忘记密码")
                             .font(.footnote)
-                            .foregroundStyle(AppTheme.primary)
+                            .foregroundStyle(Color.accentColor)
                             .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                             .contentShape(Rectangle())
                     }
@@ -306,7 +303,7 @@ struct LoginView: View {
                 .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius))
                 .overlay {
                     RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius)
-                        .strokeBorder(isFocused ? AppTheme.primary : AppTheme.border, lineWidth: isFocused ? 1.5 : 1)
+                        .strokeBorder(isFocused ? Color.accentColor : AppTheme.border, lineWidth: isFocused ? 1.5 : 1)
                 }
                 .animation(reduceMotion ? nil : AppMotion.micro, value: isFocused)
         }
@@ -321,22 +318,15 @@ struct LoginView: View {
             Group {
                 if busy {
                     ProgressView()
-                        .tint(AppTheme.onPrimary)
                 } else {
                     Text(mode == .login ? "登录" : "注册")
                         .font(.headline)
                 }
             }
-            .foregroundStyle(canSubmit || busy ? AppTheme.onPrimary : AppTheme.textSecondary)
-            .padding(.horizontal, AppLayout.fieldHorizontalInset)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: AppLayout.fieldMinHeight)
-            .background(
-                canSubmit || busy ? AppTheme.primary : AppTheme.controlFill,
-                in: RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius)
-            )
+            .frame(maxWidth: .infinity, minHeight: 28)
         }
-        .buttonStyle(ScaleButtonStyle(pressedScale: 0.98))
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
         .disabled(!canSubmit)
         .accessibilityLabel(mode == .login ? "登录" : "注册")
     }
@@ -369,7 +359,6 @@ struct LoginView: View {
                 .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
             }
             .buttonStyle(.borderless)
-            .tint(AppTheme.primary)
             .disabled(busy || passkeyBusy || isRestoringSession)
             .accessibilityLabel("使用 Passkey 登录")
             .accessibilityIdentifier("login.passkey")
@@ -412,7 +401,7 @@ struct LoginView: View {
                             )
                         }
                         .fontWeight(.semibold)
-                        .foregroundStyle(AppTheme.primary)
+                        .foregroundStyle(Color.accentColor)
                         .buttonStyle(.bordered)
                     }
                 }
@@ -465,7 +454,7 @@ struct LoginView: View {
                     Task { await fetchRegisterStatus() }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(AppTheme.primary)
+                .foregroundStyle(Color.accentColor)
                 .buttonStyle(.bordered)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

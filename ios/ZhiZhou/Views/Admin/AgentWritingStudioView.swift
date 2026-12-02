@@ -223,7 +223,7 @@ struct AgentWritingStudioView: View {
                         seam = nil; useSeam = false
                         if checked { assemblyScenes = scenes.filter { candidate in candidate.id == scene.id || assemblyScenes.contains(where: { $0.id == candidate.id }) } }
                         else { assemblyScenes.removeAll { $0.id == scene.id } }
-                    })).tint(AppTheme.primary).disabled(blocked)
+                    })).disabled(blocked)
             }
             DisclosureGroup("查看合成前的正文") { Text(assemblyScenes.map { $0.values["prose"] ?? "" }.joined(separator: "\n\n")).textSelection(.enabled).lineSpacing(5).padding(.top, 12) }
             if let index = seamIndices.contains(seamIndex) ? seamIndex : seamIndices.first {
@@ -236,7 +236,7 @@ struct AgentWritingStudioView: View {
                 DisclosureGroup("对照两个原段") { Text(seam.beforeLeft + "\n\n" + seam.beforeRight).textSelection(.enabled) }
                 AgentPanelField("上一场的结尾") { TextField("结尾", text: Binding(get: { self.seam?.leftText ?? "" }, set: { self.seam?.leftText = $0 }), axis: .vertical) }
                 AgentPanelField("下一场的开头") { TextField("开头", text: Binding(get: { self.seam?.rightText ?? "" }, set: { self.seam?.rightText = $0 }), axis: .vertical) }
-                Toggle("合成时应用这两处修改", isOn: $useSeam).tint(AppTheme.primary)
+                Toggle("合成时应用这两处修改", isOn: $useSeam)
             }
             Button("确认合成草稿") { Task { await assemble() } }.buttonStyle(AgentPanelButtonStyle(prominent: true))
                 .disabled(blocked || assemblyTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || assemblyTitle.utf16.count > 160 || assemblyScenes.isEmpty || assemblyScenes.contains { ($0.values["prose"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })

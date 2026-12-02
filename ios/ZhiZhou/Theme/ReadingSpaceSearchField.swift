@@ -28,7 +28,6 @@ struct ReadingSpaceSearchField: UIViewRepresentable {
         field.accessibilityLabel = prompt
         field.accessibilityIdentifier = accessibilityID
         field.textColor = UIColor(ReadingSpace.ink)
-        field.tintColor = UIColor(AppTheme.primary)
         field.font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: field.traitCollection)
         // 不改写正在组词的文本，以免拼音候选被异步查询更新打断。
         if field.markedTextRange == nil, field.text != text { field.text = text }
