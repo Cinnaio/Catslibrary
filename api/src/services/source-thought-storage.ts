@@ -182,8 +182,12 @@ export async function readSourceThoughtPage(
     [...args, after, PAGE_SIZE + 1, offset],
   )
   const sync = list ? await sourceSyncStatus(db, snapshot, list) : { state: snapshot.state, savedCount: 0, updatedAt: snapshot.updated_at, complete: false }
+  const adapter = adapterForUrl(snapshot.chapter_url)
+  const provider = adapter?.id === snapshot.source_id ? adapter.paragraphComments : undefined
   return {
-    items: rows.slice(0, PAGE_SIZE).map((row) => row.payload),
+    items: rows.slice(0, PAGE_SIZE).map(({ payload }) =>
+      provider?.formatText ? { ...payload, text: provider.formatText(payload.text) } : payload,
+    ),
     total: Math.max(list?.total || 0, sync.savedCount),
     cursor: rows.length ? `s:${rows[Math.min(rows.length, PAGE_SIZE) - 1]!.ordinal}` : cursor,
     hasMore: rows.length > PAGE_SIZE,

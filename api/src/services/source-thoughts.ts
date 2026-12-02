@@ -9,6 +9,7 @@ export interface SourceThoughtProvider {
   paragraphs(context: SourceThoughtContext): Promise<SourceParagraph[]>
   comments(context: SourceThoughtContext, paragraph: SourceParagraph, cursor: string, chapterParagraphs?: readonly SourceParagraph[]): Promise<SourceThoughtPage>
   replies(context: SourceThoughtContext, commentId: string, cursor: string): Promise<SourceThoughtPage>
+  formatText?(text: string): string
 }
 export function sourceThoughtParagraphs(content: string): string[] {
   const text = removeAdPatterns(content)
