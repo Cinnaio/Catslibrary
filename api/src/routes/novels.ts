@@ -1,5 +1,7 @@
 import { isAdministrator } from '@shared/roles'
-import { exportNovels, parseExportIds } from '../services/novel-export'
+import { exportFileName, exportNovels, parseExportIds } from '../services/novel-export'
+import { CREATIVE_PROJECT_EXTENSION, CREATIVE_PROJECT_MAX_BYTES } from '@shared/creative-project'
+import { exportCreativeProject, previewCreativeProject, readCreativeProject, restoreCreativeProject } from '../services/creative-project'
 import { HTTPException } from 'hono/http-exception'
 import { applyNovelVisibility, parseVisibilityInput, visibleNovelSql } from '../services/novel-visibility'
 import { getPendingChapterCounts } from '../services/novel-update-summary'
@@ -69,6 +71,31 @@ novelsRoutes.post('/export', requireAdmin(), async (c) => {
       'X-Content-Type-Options': 'nosniff',
     },
   })
+})
+
+novelsRoutes.post('/creative-project/export/:id', requireAdmin(), async (c) => {
+  const project = await exportCreativeProject(getDb(),c.get('user').id,c.req.param('id'))
+  const data = Buffer.from(JSON.stringify(project),'utf8')
+  if (data.length > CREATIVE_PROJECT_MAX_BYTES) throw new HTTPException(413,{ message:'作品内容超过项目包的大小限制' })
+  const filename = exportFileName(project.book.title) + CREATIVE_PROJECT_EXTENSION
+  return new Response(data, { headers: { ...contentPolicyHeaders(),'Content-Type':'application/json',
+    'Content-Disposition':`attachment; filename="book.catproject.json"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    'Access-Control-Expose-Headers':'Content-Disposition','X-Content-Type-Options':'nosniff' } })
+})
+
+novelsRoutes.post('/creative-project/preview', requireAdmin(), async c => {
+  const { project,digest } = await readCreativeProject(new Uint8Array(await c.req.arrayBuffer()))
+  return c.json(previewCreativeProject(project,digest),200,contentPolicyHeaders())
+})
+
+novelsRoutes.post('/creative-project/import', requireAdmin(), async c => {
+  const expected = c.req.query('digest') || ''
+  const operationId = idempotencyKeyFromRequest(c,null)
+  if (!operationId || !/^[a-f0-9]{64}$/.test(expected)) throw new HTTPException(422,{ message:'请先预览这个项目包' })
+  const { project,digest } = await readCreativeProject(new Uint8Array(await c.req.arrayBuffer()))
+  if (digest !== expected) throw new HTTPException(409,{ message:'文件与预览时不同，请重新预览' })
+  const result = await restoreCreativeProject(getDb(),c.get('user').id,operationId,digest,project)
+  return c.json(result,201,contentPolicyHeaders())
 })
 
 async function sourceBookAccess(c: Context<AuthEnv>) {

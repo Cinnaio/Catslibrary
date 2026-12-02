@@ -29,6 +29,7 @@ import BatchNovelFollowupDialog from '@/components/admin/BatchNovelFollowupDialo
 import NovelFollowupDialog from '@/components/admin/NovelFollowupDialog'
 import NovelUpdateTag from '@/components/admin/NovelUpdateTag'
 import BookImportDialog from '@/components/admin/BookImportDialog'
+import CreativeProjectImportDialog from '@/components/admin/CreativeProjectImportDialog'
 import SupplementarySourcesDialog from '@/components/admin/SupplementarySourcesDialog'
 import BookImportHistoryDialog from '@/components/admin/BookImportHistoryDialog'
 import NovelEditorDialog from '@/components/admin/NovelEditorDialog'
@@ -190,6 +191,7 @@ export default function NovelsTab({
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<Novel | null>(null)
   const [bookImportOpen, setBookImportOpen] = useState(false)
+  const [projectImportOpen, setProjectImportOpen] = useState(false)
   const [supplementaryOpen, setSupplementaryOpen] = useState(false)
   const [importHistoryOpen, setImportHistoryOpen] = useState(false)
   const [deletingNovels, setDeletingNovels] = useState<Novel[] | null>(null)
@@ -310,12 +312,12 @@ export default function NovelsTab({
 
   const allChecked = novels.length > 0 && novels.every((n) => selected.has(n.id))
 
-  async function handleExport(ids: string[], archive = false) {
+  async function handleExport(ids: string[], archive = false, creativeProject = false) {
     if (exportLock.current) return
     exportLock.current = true
     setExporting(true)
     try {
-      const { blob, filename } = await novelsApi.exportBooks(ids, archive)
+      const { blob, filename } = creativeProject ? await novelsApi.exportCreativeProject(ids[0]!) : await novelsApi.exportBooks(ids, archive)
       const href = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = href
@@ -324,7 +326,7 @@ export default function NovelsTab({
       link.click()
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(href), 60_000)
-      toast(`已开始下载 ${ids.length} 本作品，仅含已发布正文`, 'success')
+      toast(creativeProject ? '已开始下载创作项目包' : `已开始下载 ${ids.length} 本作品，仅含已发布正文`, 'success')
     } catch (error) {
       toast(error instanceof Error ? error.message : '导出失败，请重试', 'error')
     } finally {
@@ -444,6 +446,7 @@ export default function NovelsTab({
           <Button variant="secondary" onClick={() => setImportHistoryOpen(true)}>
             导入历史
           </Button>
+          <Button variant="secondary" onClick={() => setProjectImportOpen(true)}>导入创作项目包</Button>
           <Button variant="secondary" onClick={() => setSupplementaryOpen(true)}>附加更新源</Button>
           <Button variant="secondary" onClick={() => openModal(null)}>
             <span aria-hidden="true">＋</span>
@@ -711,6 +714,7 @@ export default function NovelsTab({
                           disabled: exporting,
                           onSelect: () => void handleExport([n.id], true),
                         },
+                        { label: '导出创作项目包', icon: Download, disabled: exporting, onSelect: () => void handleExport([n.id], false, true) },
                         {
                           label: '融合章节名',
                           icon: GitMerge,
@@ -811,6 +815,11 @@ export default function NovelsTab({
       />
 
       <BookImportDialog key={bookImportOpen ? 'open' : 'closed'} open={bookImportOpen} onOpenChange={setBookImportOpen} onCompleted={() => void load()} />
+      {projectImportOpen && <CreativeProjectImportDialog onClose={() => setProjectImportOpen(false)} onCompleted={({ novelId }) => {
+        setProjectImportOpen(false)
+        toast('创作副本已恢复', 'success')
+        navigate(`/admin/ai?sub=writing&novel=${encodeURIComponent(novelId)}`)
+      }} />}
       {supplementaryOpen && <SupplementarySourcesDialog onClose={() => setSupplementaryOpen(false)} onCompleted={() => void load()} />}
       <BookImportHistoryDialog open={importHistoryOpen} onOpenChange={setImportHistoryOpen} onCompleted={() => void load()} />
 

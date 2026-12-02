@@ -418,6 +418,26 @@ export const novelsApi = {
     return { blob: await res.blob(), filename }
   },
 
+  async exportCreativeProject(id: string): Promise<{ blob: Blob; filename: string }> {
+    const res = await fetch(url(`/novels/creative-project/export/${encodeURIComponent(id)}`), {
+      method: 'POST', credentials: 'include', cache: 'no-store', headers: authHeaders(), signal: AbortSignal.timeout(120_000),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({})) as { error?: string }
+      throw new Error(data.error || `导出失败（HTTP ${res.status}）`)
+    }
+    const name = res.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+    return { blob: await res.blob(), filename: name ? decodeURIComponent(name) : '创作项目.catproject.json' }
+  },
+
+  previewCreativeProject(file: File): Promise<import('@shared/creative-project').CreativeProjectPreview> {
+    return uploadCreativeProject('/novels/creative-project/preview', file)
+  },
+
+  importCreativeProject(file: File, digest: string, operationId: string): Promise<import('@shared/creative-project').CreativeProjectImportResult> {
+    return uploadCreativeProject(`/novels/creative-project/import?digest=${encodeURIComponent(digest)}`, file, operationId)
+  },
+
   visibility(id: string): Promise<NovelVisibilitySettings> {
     return request('GET', `/novels/${encodeURIComponent(id)}/visibility`, null, true)
   },
@@ -446,6 +466,18 @@ export const novelsApi = {
   categories(): Promise<{ categories: string[] }> {
     return request('GET', '/categories', null, true)
   },
+}
+
+async function uploadCreativeProject<T>(path: string, file: File, operationId?: string): Promise<T> {
+  const res = await fetch(url(path), {
+    method: 'POST', credentials: 'include', cache: 'no-store', body: file, signal: AbortSignal.timeout(120_000),
+    headers: authHeaders({ 'Content-Type': 'application/json', ...(operationId ? { 'Idempotency-Key': operationId } : {}) }),
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({})) as { error?: string }
+    throw new Error(data.error || `读取项目包失败（HTTP ${res.status}）`)
+  }
+  return res.json() as Promise<T>
 }
 
 // ---------- Chapters ----------

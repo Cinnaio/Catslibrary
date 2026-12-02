@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { CREATIVE_PROJECT_MAX_BYTES } from '@shared/creative-project'
 
 /**
  * /api/* 的全局请求体兜底上限。
@@ -20,6 +21,8 @@ const PATH_LIMITS: ReadonlyArray<readonly [string, number]> = [
   ['/api/book-import/preview-zip', 70 * 1024 * 1024],
   ['/api/book-import/preview', 32 * 1024 * 1024],
   ['/api/ai/cover/upload', 8 * 1024 * 1024],
+  ['/api/novels/creative-project/preview', CREATIVE_PROJECT_MAX_BYTES],
+  ['/api/novels/creative-project/import', CREATIVE_PROJECT_MAX_BYTES],
 ]
 
 function limitFor(path: string): number {
