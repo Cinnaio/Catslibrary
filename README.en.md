@@ -1,4 +1,4 @@
-> **Disclaimer** The code, documentation, and features in this repository are provided for learning and technical exchange. Anyone who deploys the project is solely responsible for how they deploy, operate, and use it, and for the resulting consequences.
+> **Disclaimer** You are responsible for how you deploy, operate, and use this software, and for making sure you have the rights to import, retrieve, and distribute any content you use.
 
 [简体中文](README.md) · **English**
 
@@ -53,3 +53,7 @@ The linked guides are in Chinese.
 This repository contains the React web app, the Hono API, and the native SwiftUI client. The client requires iOS 26 or later. Change the built-in server address before building it for your own site.
 
 [Full documentation index](docs/README.md)
+
+## License
+
+The public core code in this repository is licensed under the [Apache License 2.0](LICENSE). Bundled third-party materials retain their own licenses, including the [SIL Open Font License 1.1 for the bundled fonts](web/fonts/OFL.txt). Private source adapters maintained in separate repositories are governed by their own terms.
