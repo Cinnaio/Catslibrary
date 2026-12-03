@@ -26,6 +26,11 @@ on:
         required: true
         default: false
         type: boolean
+      core_history_transition:
+        description: '按已核对的私有记录执行本次核心历史切换'
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -76,6 +81,8 @@ jobs:
       - name: Pin versions and privately fetch adapters
         env:
           ADAPTER_REF: ${{ inputs.adapter_ref }}
+          CORE_HISTORY_TRANSITION_ENABLED: ${{ inputs.core_history_transition }}
+          CORE_HISTORY_TRANSITION: ${{ inputs.core_history_transition && secrets.CORE_HISTORY_TRANSITION || '' }}
           PRIVATE_SOURCES_REPOSITORY: ${{ vars.PRIVATE_SOURCES_REPOSITORY }}
           PRIVATE_SOURCES_SSH_KEY: ${{ secrets.PRIVATE_SOURCES_SSH_KEY }}
           PRIVATE_SOURCES_KNOWN_HOSTS: ${{ secrets.PRIVATE_SOURCES_KNOWN_HOSTS }}

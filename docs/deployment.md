@@ -36,6 +36,7 @@
 | core_ref | main | 要构建的核心分支、标签或完整 SHA；开始时固定版本 |
 | adapter_ref | 留空 | 保留线上当前书源 SHA；显式填写 main 等版本才更新书源；首次安装使用私有 main |
 | build_only | 不勾选 | 默认构建验收通过后部署；勾选时只读取线上版本、构建和验收，结束后删除临时包 |
+| core_history_transition | 不勾选 | 按已核对的私有提交映射执行一次指定的核心版本切换 |
 
 主仓库 Settings → Secrets and variables → Actions 需要以下配置：
 
@@ -75,6 +76,13 @@ npm run deploy:private -- --build-only
 ```
 
 默认读取核心本地 `HEAD` 和**线上正在运行的适配器完整 SHA**；更新核心不会擅自升级或回退适配器。脚本只归档两个仓库已提交的快照，未提交的本地改动不进入包。先按需 fetch／提交源码；若本地缺少线上核心的 Git 对象，或目标核心不是线上提交的后继，脚本会拒绝，应先同步仓库。
+
+#### Git 历史改写后的首次发布
+
+先用私有备份与提交映射核对三个完整 SHA，`from` 是线上当前核心，`base` 是它在新历史中的对应提交，`to` 是本次审核过的目标核心。把这三个字段保存为仓库外的私有 JSON。发布前会核对线上 SHA 与 `from` 一致、目标 SHA 与 `to` 一致，并检查 `base` 是 `to` 的祖先。服务器仍在发布锁内核对原线上版本和归档摘要，失败时走原有回滚流程。
+
+- 独立构建机入口使用 `--core-history-transition <私有 JSON 路径>`，首次先加 `--build-only` 验收。
+- GitHub Actions 在仓库 Secret `CORE_HISTORY_TRANSITION` 存入同一份 JSON，手动运行 Deploy 时勾选 `core_history_transition`，并把 `core_ref` 设为记录中的完整目标 SHA。成功切换后移除这条授权记录，后续发布沿用普通祖先检查。
 
 默认 `--private-repo ../Catslibrary-private-sources --build-host catr --deploy-host story`；可通过同名参数更换目录与 SSH 别名。SSH 必须已配置并登记主机密钥，使用 BatchMode 与严格主机校验。构建机须为独立 Linux 主机，安装 `.node-version` 指定的 Node（默认 `/opt/node-v<版本>-linux-x64/bin`，可传 `--node-bin`）、Python 3、tar、可免交互执行的 `sudo docker`，并预先准备 `postgres:18-alpine` 镜像（可传 `--postgres-image`）。生产机须先安装下文的协议 3 工具；脚本不会在生产机安装依赖或构建。
 

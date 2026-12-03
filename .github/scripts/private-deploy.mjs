@@ -6,6 +6,7 @@ import { createReadStream, openSync, closeSync } from 'node:fs'
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { coreAncestryArgs } from '../../scripts/core-release-ancestry.mjs'
 
 const shaPattern = /^[0-9a-f]{40}$/
 export const quote = value => "'" + String(value).replaceAll("'", "'\\''") + "'"
@@ -96,7 +97,9 @@ async function prepare(env) {
   const git = (args, cwd = core, extra = {}) => runPrivate('git', args, { cwd, capture: true, log, label: '解析源码版本', ...extra })
   const coreSha = requireSha(await git(['rev-parse', 'HEAD']))
   const initial = await withSsh(env, 'DEPLOY', async ({ ssh }) => readState(await ssh('sudo -n /usr/local/bin/zhizhou-release --deployment-state')))
-  if (initial.releaseSha) await git(['merge-base', '--is-ancestor', initial.releaseSha, coreSha])
+  const transition = env.CORE_HISTORY_TRANSITION_ENABLED === 'true' ? (env.CORE_HISTORY_TRANSITION ?? '') : undefined
+  const ancestry = coreAncestryArgs(initial.releaseSha, coreSha, transition)
+  if (ancestry) await git(ancestry)
   assert.match(env.PRIVATE_SOURCES_REPOSITORY || '', /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
   const adapterRepo = join(directory, 'adapters')
   await mkdir(adapterRepo)
@@ -120,7 +123,8 @@ async function prepare(env) {
   await mkdir(join(source, 'api/private-sources'), { recursive: true })
   await runPrivate('tar', ['-xf', join(directory, 'private.tar'), '-C', join(source, 'api/private-sources')], { log })
   await writeFile(join(directory, 'plan.json'), JSON.stringify({ coreSha, adapterSha, initial }), { mode: 0o600 })
-  await summary(env, '## 已固定合并构建版本\n\n- 核心：' + coreSha + '\n- 私有书源：' + (env.ADAPTER_REF?.trim() ? '使用显式指定版本' : initial.sourceAdapterRevision ? '保留线上版本' : '首次部署使用 main') + '\n- 构建与临时数据库验收在 GitHub 执行；story 只接收完整包。\n- 私有版本、源码、完整日志与发布归档不上传到公开工件。')
+  const historyNote = transition === undefined ? '' : '\n- 本次核心历史切换已核对线上版本、目标版本和新历史基线。'
+  await summary(env, '## 已固定合并构建版本\n\n- 核心：' + coreSha + '\n- 私有书源：' + (env.ADAPTER_REF?.trim() ? '使用显式指定版本' : initial.sourceAdapterRevision ? '保留线上版本' : '首次部署使用 main') + historyNote + '\n- 构建与临时数据库验收在 GitHub 执行；story 只接收完整包。\n- 私有版本、源码、完整日志与发布归档不上传到公开工件。')
 }
 async function loadPlan(env) {
   const directory = workDirectory(env)

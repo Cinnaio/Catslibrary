@@ -31,7 +31,7 @@ test('损坏状态与核心或私有版本并发更新都被拒绝', () => {
   }
 })
 test('构建进程收不到部署密钥、私有 ref 或 GitHub 文件命令通道', () => {
-  const env = childEnvironment({ PATH: '/bin', HOME: '/tmp/test', DEPLOY_SSH_KEY: 'secret', PRIVATE_SOURCES_SSH_KEY: 'secret', ADAPTER_REF: 'private-branch', GITHUB_OUTPUT: 'public-output', GITHUB_STEP_SUMMARY: 'public-summary', GITHUB_ENV: 'public-env', ACTIONS_RUNTIME_TOKEN: 'secret', NODE_OPTIONS: '--require injected.cjs' })
+  const env = childEnvironment({ PATH: '/bin', HOME: '/tmp/test', DEPLOY_SSH_KEY: 'secret', PRIVATE_SOURCES_SSH_KEY: 'secret', ADAPTER_REF: 'private-branch', CORE_HISTORY_TRANSITION: 'private-transition', GITHUB_OUTPUT: 'public-output', GITHUB_STEP_SUMMARY: 'public-summary', GITHUB_ENV: 'public-env', ACTIONS_RUNTIME_TOKEN: 'secret', NODE_OPTIONS: '--require injected.cjs' })
   assert.deepEqual(env, { PATH: '/bin', HOME: '/tmp/test', CI: 'true', NO_COLOR: '1' })
 })
 test('子进程成功和失败都不把私有 stdout/stderr 或工作流命令转发到公开日志', async () => {
@@ -92,6 +92,8 @@ test('公开私有合并发布不上传工件或缓存；普通公开验收固�
   assert.ok(!/upload-artifact|download-artifact|actions\/cache|cache:\s*npm/.test(workflow))
   assert.ok(workflow.includes('if: always()'))
   assert.ok(workflow.includes("github.ref == 'refs/heads/main'"))
+  assert.equal(workflow.match(/secrets\.CORE_HISTORY_TRANSITION/g)?.length, 1)
+  assert.match(workflow, /CORE_HISTORY_TRANSITION: \$\{\{ inputs\.core_history_transition && secrets\.CORE_HISTORY_TRANSITION/)
   const publicVerify = await readFile(resolve(here, '../workflows/release-verify.yml'), 'utf8')
   assert.ok(publicVerify.includes("CATSLIBRARY_PRIVATE_SOURCES: '0'"))
   assert.ok(publicVerify.includes('check-public-source-build.mjs'))

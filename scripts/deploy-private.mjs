@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { coreAncestryArgs } from './core-release-ancestry.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const sshOptions = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes']
@@ -16,7 +17,7 @@ export function parseArgs(args) {
     const key = args[i].replace(/^--/, '')
     if (args[i] === '--build-only') { options.buildOnly = true; continue }
     if (args[i] === '--help') { options.help = true; continue }
-    if (!args[i].startsWith('--') || !['build-host', 'deploy-host', 'private-repo', 'core-ref', 'adapter-ref', 'node-bin', 'postgres-image'].includes(key) || !args[i + 1]) throw new Error(`未知参数或缺少值: ${args[i]}`)
+    if (!args[i].startsWith('--') || !['build-host', 'deploy-host', 'private-repo', 'core-ref', 'adapter-ref', 'node-bin', 'postgres-image', 'core-history-transition'].includes(key) || !args[i + 1] || args[i + 1].startsWith('--')) throw new Error(`未知参数或缺少值: ${args[i]}`)
     options[key] = args[++i]
   }
   for (const key of ['build-host', 'deploy-host']) if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$/.test(options[key])) throw new Error(`${key} 必须是 SSH 主机别名`)
@@ -49,7 +50,7 @@ async function revision(repo, ref) {
 async function main() {
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {
-    console.log('npm run deploy:private -- [--core-ref HEAD] [--adapter-ref HEAD或SHA] [--build-host catr] [--deploy-host story] [--private-repo 路径] [--node-bin Linux的Node目录] [--postgres-image postgres:18-alpine] [--build-only]')
+    console.log('npm run deploy:private -- [--core-ref HEAD] [--adapter-ref HEAD或SHA] [--build-host catr] [--deploy-host story] [--private-repo 路径] [--node-bin Linux的Node目录] [--postgres-image postgres:18-alpine] [--core-history-transition 私有JSON路径] [--build-only]')
     return
   }
   const buildHost = options['build-host'], deployHost = options['deploy-host']
@@ -59,8 +60,11 @@ async function main() {
   const coreSha = await revision(root, options['core-ref'])
   const privateRepo = resolve(options['private-repo'])
   const adapterSha = await revision(privateRepo, selectAdapterRef(options, initial))
-  // 拒绝意外回退核心；找不到线上提交时应先 fetch，不猜测祖先关系。
-  if (initial.releaseSha) await run('git', ['merge-base', '--is-ancestor', initial.releaseSha, coreSha])
+  const transitionPath = options['core-history-transition']
+  const transition = transitionPath === undefined ? undefined : await readFile(resolve(transitionPath), 'utf8')
+  const ancestry = coreAncestryArgs(initial.releaseSha, coreSha, transition)
+  if (ancestry) await run('git', ancestry, { capture: transition !== undefined })
+  if (transition !== undefined) console.log('本次核心历史切换已核对线上版本、目标版本和新历史基线。')
   const pinnedNode = (await run('git', ['show', `${coreSha}:.node-version`], { capture: true })).trim()
   if (!/^\d+\.\d+\.\d+$/.test(pinnedNode)) throw new Error('无效的固定 Node 版本')
   const nodeBin = options['node-bin'] || `/opt/node-v${pinnedNode}-linux-x64/bin`
