@@ -83,6 +83,8 @@ jobs:
           npm run build
 
       - name: Sanity check artifacts
+        env:
+          CATSLIBRARY_LEGACY_SOURCE_HOSTS: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.CATSLIBRARY_LEGACY_SOURCE_HOSTS || '' }}
         run: |
           test -f web/dist/index.html
           test -f api/dist/index.js

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -32,6 +32,8 @@ afterAll(async () => {
   delete process.env.COVER_FETCH_ENABLED
   await t.close()
 })
+
+afterEach(() => vi.unstubAllEnvs())
 
 async function req(path: string, init?: RequestInit) {
   return app.request(path, init)
@@ -98,11 +100,12 @@ describe('scrape 路由（免网络动作）', () => {
   })
 
   it('公开实例不发布私有书源能力，并阻止旧抓取配置启动', async () => {
+    vi.stubEnv('CATSLIBRARY_LEGACY_SOURCE_HOSTS', JSON.stringify({ archive: 'archive.example.invalid' }))
     const capabilities = '/api/scrape?action=source-capabilities'
     expect((await req(capabilities)).status).toBe(401)
     const res = await req(capabilities, json('GET', undefined, adminToken))
     expect(await res.json()).toEqual({ sources: [] })
-    const sourceUrl = 'https://www.source-a.example.invalid/books/1'
+    const sourceUrl = 'https://www.archive.example.invalid/books/1'
     const denied = await req('/api/scrape', json('POST', {
       action: 'start', novelId: 'unavailable-source', sourceUrl,
       selectors: { chapterList: 'a', chapterContent: 'article' },

@@ -25,6 +25,8 @@
 
 成功后的工件名为 `release-<完整 SHA>-<运行尝试次数>`，保留 14 天，包含 `release.tgz`、`release.tgz.sha256` 和 `release-manifest.json`。运行摘要显示源码 SHA、API/Web 版本、平台、Node、归档摘要与工件 ID。验证失败时不发布供部署使用的工件；验收成功不代表已部署或完成真实客户端验收。
 
+公开包始终检查私有适配器标记和源码路径。维护者可为手动运行的 `main` 发布验收配置 Actions Secret `CATSLIBRARY_LEGACY_SOURCE_HOSTS`，额外检查产物是否包含私有域名。该值只传给构建后的检查步骤。本地可在私有环境设置同一变量后执行 `node scripts/check-public-source-build.mjs`。
+
 ### GitHub 页面一键合并部署（私有实例默认入口）
 
 在公开核心仓库 **Actions → Deploy → Run workflow** 操作，工作流分支固定选择 **main**；待部署核心版本通过参数选择。整个任务使用标准 Ubuntu 22.04 GitHub 托管 runner，私有书源仓库保持私有。不要改用付费大型 runner。

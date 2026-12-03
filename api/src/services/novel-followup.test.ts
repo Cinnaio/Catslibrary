@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createTestDb, type TestDb } from '../test/db'
 import { enqueueFollowup, finishFollowup, followupDelay, getFollowup, runFollowupTick, saveFollowup, bindFollowupSource } from './novel-followup'
 import { PgScrapeStore } from './scraper/store'
 import { runScrapeJob } from './scraper/engine'
+import { parseLegacySourceHosts } from './scraper/legacy-source-hosts'
+import { isSourceUnavailable, scrapeAdapters, setScrapeAdaptersForTest } from './scraper/sources'
 
 describe('连载追更', () => {
   let t: TestDb
@@ -19,6 +21,7 @@ describe('连载追更', () => {
   afterAll(async () => {
     await t.close()
   })
+  afterEach(() => vi.unstubAllEnvs())
   const fetches: string[] = []
   const deps = () => ({
     store,
@@ -150,10 +153,11 @@ describe('连载追更', () => {
   })
 
   it('未安装旧书源时保留绑定、开关及历史，其他书源仍可调度', async () => {
+    vi.stubEnv('CATSLIBRARY_LEGACY_SOURCE_HOSTS', JSON.stringify({ archive: 'archive.example.invalid' }))
     await t.db.query(`INSERT INTO novels(id,title,status,created_at,updated_at) VALUES
       ('legacy','旧书源作品','ongoing',1,1),('available','可用书源作品','ongoing',1,1)`)
     const selectors = { chapterList: 'a', chapterContent: 'article' }
-    const sourceUrl = 'https://wap.source-b.example.invalid/book/1/'
+    const sourceUrl = 'https://wap.archive.example.invalid/book/1/'
     await store.upsertScrapeConfig({ novelId: 'legacy', sourceUrl, selectors })
     await store.upsertScrapeConfig({ novelId: 'available', sourceUrl: 'https://example.com/book', selectors })
     await t.db.query(`INSERT INTO novel_followups (novel_id,enabled,interval_hours,next_check_at,user_configured,message)
@@ -171,6 +175,32 @@ describe('连载追更', () => {
     expect(started).toHaveLength(1)
     expect((await t.db.query('SELECT novel_id FROM scrape_jobs WHERE id=$1', [started[0]])).rows).toEqual([{ novel_id: 'available' }])
     expect((await t.db.query("SELECT message FROM novel_followups WHERE novel_id='legacy'")).rows).toEqual([{ message: '此前更新成功' }])
+  })
+
+  it('按域名读取旧书源配置，并拒绝带协议、路径或通配符的值', () => {
+    expect(parseLegacySourceHosts(undefined)).toEqual([])
+    expect(parseLegacySourceHosts('{"archive":"ARCHIVE.example.invalid."}')).toEqual([['archive', 'archive.example.invalid']])
+    for (const value of ['https://archive.example.invalid', 'archive.example.invalid/books', '*.example.invalid']) {
+      expect(() => parseLegacySourceHosts(JSON.stringify({ archive: value }))).toThrow('CATSLIBRARY_LEGACY_SOURCE_HOSTS')
+    }
+  })
+
+  it('已装适配器可按自身域名工作，名单只识别缺失的旧适配器', () => {
+    const domain = 'archive.example.invalid'
+    const url = `https://www.${domain}/books/1`
+    const previous = scrapeAdapters()
+    setScrapeAdaptersForTest([{ id: 'archive', name: '测试书源', hosts: [domain], presets: {} }])
+    try {
+      vi.stubEnv('CATSLIBRARY_LEGACY_SOURCE_HOSTS', '')
+      expect(isSourceUnavailable(url)).toBe(false)
+      vi.stubEnv('CATSLIBRARY_LEGACY_SOURCE_HOSTS', JSON.stringify({ archive: domain }))
+      expect(isSourceUnavailable(url)).toBe(false)
+      setScrapeAdaptersForTest([])
+      expect(isSourceUnavailable(url)).toBe(true)
+      expect(isSourceUnavailable(`https://${domain}.example.org/books/1`)).toBe(false)
+    } finally {
+      setScrapeAdaptersForTest(previous)
+    }
   })
 
   it('连续无更新降低频率，错误重试有上限', () => {

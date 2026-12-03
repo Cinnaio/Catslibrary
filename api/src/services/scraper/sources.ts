@@ -4,6 +4,7 @@ import type { SourceChapterCandidate } from '../novel-update-summary'
 import type { DiscoverDeps, DiscoverResult, TitleSearchResult } from './enrich'
 import type { FetchHtmlOptions, FetchResult } from './fetch'
 import { installedAdapters } from './installed-sources'
+import { parseLegacySourceHosts } from './legacy-source-hosts'
 import type { SitePreset } from './presets'
 import type { ScrapeLink } from './store'
 
@@ -72,13 +73,17 @@ export interface ScrapeAdapter {
   legacyActions?: { search?: string; account?: string; titles?: string }
 }
 
-// Recognize persisted source URLs when their adapters are absent. Parsing, requests
-// and UI metadata belong to the installed adapters.
-const legacyHosts = { po18: 'source-b.example.invalid', po18tw: 'source-a.example.invalid' }
 const legacyChapterList = '@po18tw:chapter-list'
 export const SOURCE_UNAVAILABLE = '书源未安装'
 
 let adapters = installedAdapters
+let legacyHosts: { raw: string | undefined; entries: ReturnType<typeof parseLegacySourceHosts> } | undefined
+
+function legacySourceHosts() {
+  const raw = process.env.CATSLIBRARY_LEGACY_SOURCE_HOSTS
+  if (!legacyHosts || legacyHosts.raw !== raw) legacyHosts = { raw, entries: parseLegacySourceHosts(raw) }
+  return legacyHosts.entries
+}
 
 /**
  * 运行时注入书源适配器。私有构建在打包期替换 installed-sources，开发态由
@@ -125,9 +130,9 @@ export function assertSourceAvailable(url: string, selectors?: Record<string, st
 
 export function isSourceUnavailable(url: string, chapterList?: string): boolean {
   const host = sourceHost(url)
-  const legacyId = Object.entries(legacyHosts).find(([, domain]) => matchesHost(host, domain))?.[0]
+  const requiresAdapter = legacySourceHosts().some(([, domain]) => matchesHost(host, domain))
   const adapter = adapterForUrl(url)
-  return Boolean((legacyId && !adapter) || (chapterList === legacyChapterList && !adapter?.chapters))
+  return (requiresAdapter && !adapter) || (chapterList === legacyChapterList && !adapter?.chapters)
 }
 
 export function sourceFetcher(db: Db, baseFetch: HtmlFetcher): HtmlFetcher {
@@ -138,7 +143,7 @@ export function sourceFetcher(db: Db, baseFetch: HtmlFetcher): HtmlFetcher {
 }
 
 export function followupBlockSql(alias: string): string {
-  const missing = Object.entries(legacyHosts).filter(([id]) => !adapterById(id)).map(([, domain]) => domain.replace(/\./g, '\\.'))
+  const missing = legacySourceHosts().filter(([id]) => !adapterById(id)).map(([, domain]) => domain.replace(/\./g, '\\.'))
   const missingUrl = missing.length ? `c.source_url ~* '^https?://([a-z0-9-]+\\.)*(${missing.join('|')})\\.?(:[0-9]+)?([/?#]|$)'` : 'FALSE'
   const missingSelector = !adapterById('po18tw') ? `c.selectors LIKE '%"${legacyChapterList}"%'` : 'FALSE'
   const checks = [
