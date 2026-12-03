@@ -81,7 +81,7 @@ struct ThoughtPanelView: View {
                 if !dynamicTypeSize.isAccessibilitySize { composer }
             }
             .background(panelPaper)
-            .readingSpaceNavigation(paper: panelPaper)
+            .readingSpaceNavigation(paper: panelPaper, topBarMaterial: .regularMaterial)
             .toolbar {
                 if !usesScrollingTitle {
                     ToolbarItem(placement: .principal) {
