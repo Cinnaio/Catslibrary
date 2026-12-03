@@ -757,6 +757,7 @@ struct AdminAIWritingView: View {
             AccountSettingsNote("生成时自动选取当前起点以内、正文未变化的各主题最新完整报告；没有可用报告时直接依据正文创作。")
             if let analysisURL {
                 Link("阅读与修订分析报告", destination: analysisURL)
+                    .tint(AppTheme.primary)
                     .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
             }
             AccountSettingsNote("报告可能包含推断，应结合原文核对。需要手动选择或取消参考时，可在网页创作工作区调整。")
@@ -1596,7 +1597,7 @@ struct AdminNovelPickerSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(AppTheme.primary)
                     .opacity(novel.id == selectedId ? 1 : 0)
                     .accessibilityHidden(true)
             }

@@ -77,7 +77,7 @@ struct AgentWritingStudioView: View {
     private var libraryPage: some View {
         VStack(alignment: .leading, spacing: 24) {
             AgentPanelField("分类") {
-                Picker("分类", selection: $kind) { ForEach(AIAgentStudioKind.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu)
+                Picker("分类", selection: $kind) { ForEach(AIAgentStudioKind.allCases) { Text($0.title).tag($0) } }.themedMenuPicker()
             }
             .disabled(busy)
             .onChange(of: kind) { _, _ in selectedID = ""; query = ""; versions = nil; notice = nil }
@@ -195,7 +195,7 @@ struct AgentWritingStudioView: View {
                 if item.kind == .preference {
                     AgentPanelField("使用范围") { Picker("使用范围", selection: Binding(get: { editor?.scope ?? "book" }, set: { editor?.scope = $0 })) {
                         Text("仅本书").tag("book"); Text("我的所有作品").tag("personal")
-                    }.pickerStyle(.menu).disabled(item.replaces != nil) }
+                    }.themedMenuPicker().disabled(item.replaces != nil) }
                 }
                 if item.kind == .scene {
                     AgentPanelField("场景顺序") { TextField("顺序", value: Binding(get: { editor?.position ?? 0 }, set: { editor?.position = $0 }), format: .number).keyboardType(.numberPad) }
@@ -203,7 +203,7 @@ struct AgentWritingStudioView: View {
                 ForEach(item.kind.fields) { field in
                     AgentPanelField(field.title + (field.required ? "（必填）" : "")) {
                         if field.options.isEmpty { TextField(field.title, text: valueBinding(field.id), axis: .vertical).lineLimit(field.id == "prose" ? 8...24 : 2...10) }
-                        else { Picker(field.title, selection: valueBinding(field.id)) { ForEach(field.options, id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu) }
+                        else { Picker(field.title, selection: valueBinding(field.id)) { ForEach(field.options, id: \.self) { Text($0).tag($0) } }.themedMenuPicker() }
                     }
                     if (item.values[field.id] ?? "").utf16.count > field.limit { AgentPanelNotice("\(field.title)最多 \(field.limit) 字。", isError: true) }
                 }
@@ -229,7 +229,7 @@ struct AgentWritingStudioView: View {
             if let index = seamIndices.contains(seamIndex) ? seamIndex : seamIndices.first {
                 Picker("要调整的场景接缝", selection: Binding(get: { index }, set: { seamIndex = $0; seam = nil; useSeam = false })) {
                     ForEach(seamIndices, id: \.self) { i in Text("\(assemblyScenes[i].title) → \(assemblyScenes[i + 1].title)").tag(i) }
-                }.pickerStyle(.menu).disabled(blocked)
+                }.themedMenuPicker().disabled(blocked)
                 Button("生成接缝修改建议") { Task { await suggestSeam(index) } }.buttonStyle(AgentPanelButtonStyle()).disabled(blocked)
             }
             if let seam {

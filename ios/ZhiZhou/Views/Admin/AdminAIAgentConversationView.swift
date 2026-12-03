@@ -491,7 +491,7 @@ private struct AgentActivityGroupView: View {
                                     if read.kind == "rewrite", let taskId = read.taskId {
                                         Button { showArtifact(taskId) } label: {
                                             Text(verbatim: label)
-                                                .foregroundStyle(Color.accentColor)
+                                                .foregroundStyle(AppTheme.primary)
                                                 .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
                                         }
                                         .buttonStyle(.plain)
@@ -649,7 +649,7 @@ private struct AgentMessageRow: View {
                     Spacer(minLength: 8)
                     Image(systemName: "arrow.up.right").accessibilityHidden(true)
                 }
-                .font(.footnote.weight(.medium)).foregroundStyle(Color.accentColor)
+                .font(.footnote.weight(.medium)).foregroundStyle(AppTheme.primary)
             }
             .padding(18)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -696,7 +696,7 @@ private struct AgentEvidenceView: View {
             Text("查阅依据 · \(sources.count) 条")
                 .font(.footnote.weight(.medium))
                 .frame(minHeight: 44, alignment: .leading)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(AppTheme.primary)
         }
         .onChange(of: isExpanded) { _, expanded in if expanded { onExpand() } }
         .transaction { transaction in
@@ -735,7 +735,7 @@ private struct AgentEvidenceRow: View {
             if let link {
                 Link(destination: link) {
                     Text(verbatim: source.title)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(AppTheme.primary)
                         .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -863,7 +863,7 @@ private struct AgentComposerView: View {
                 Label(model.selectedReferences.isEmpty ? "参考" : "参考 \(model.selectedReferences.count)",
                       systemImage: "books.vertical")
                     .labelStyle(AgentComposerToolLabelStyle())
-                    .font(.caption).foregroundStyle(Color.accentColor)
+                    .font(.caption).foregroundStyle(AppTheme.primary)
                     .frame(minWidth: 44, minHeight: AppLayout.minimumTouchTarget)
                     .fixedSize(horizontal: true, vertical: false)
                     .contentShape(Rectangle())
@@ -932,7 +932,7 @@ private struct AgentComposerView: View {
                 Text(modelName).appTextLineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
             }
-            .font(.caption).foregroundStyle(AppTheme.textSecondary)
+            .font(.caption).foregroundStyle(AppTheme.primary)
             .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -945,7 +945,7 @@ private struct AgentComposerView: View {
         Button(action: showMemory) {
             Label("记忆", systemImage: "bookmark")
                 .labelStyle(AgentComposerToolLabelStyle())
-                .font(.caption).foregroundStyle(Color.accentColor)
+                .font(.caption).foregroundStyle(AppTheme.primary)
                 .frame(minWidth: 44, minHeight: AppLayout.minimumTouchTarget)
                 .fixedSize(horizontal: true, vertical: false)
                 .contentShape(Rectangle())
@@ -958,7 +958,7 @@ private struct AgentComposerView: View {
     @ViewBuilder private var studioButton: some View {
         if model.supportsWritingStudio {
             Button("工坊", systemImage: "square.and.pencil") { showStudio = true }
-                .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                .font(.caption).foregroundStyle(AppTheme.primary)
                 .frame(minHeight: 44).accessibilityLabel("写作工坊")
                 .accessibilityIdentifier("agent.writingStudio")
         }
@@ -969,7 +969,7 @@ private struct AgentComposerView: View {
             Button(action: showChapterPlan) {
                 Label("计划", systemImage: "list.bullet.rectangle")
                     .labelStyle(AgentComposerToolLabelStyle())
-                    .font(.caption).foregroundStyle(Color.accentColor)
+                    .font(.caption).foregroundStyle(AppTheme.primary)
                     .frame(minWidth: 44, minHeight: AppLayout.minimumTouchTarget)
                     .fixedSize(horizontal: true, vertical: false)
                     .contentShape(Rectangle())

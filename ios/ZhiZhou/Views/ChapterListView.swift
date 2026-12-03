@@ -253,7 +253,7 @@ struct ChapterListView: View {
                 }
                 if isCurrent {
                     Image(systemName: "checkmark")
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(AppTheme.primary)
                         .accessibilityHidden(true)
                 }
             }

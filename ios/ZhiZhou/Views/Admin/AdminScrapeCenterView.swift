@@ -135,7 +135,7 @@ struct AdminScrapeCenterView: View {
                     Text("连载").tag("ongoing")
                     Text("完结").tag("completed")
                 }
-                .pickerStyle(.menu)
+                .themedMenuPicker()
                 field("分类", placeholder: "分类（逗号分隔）", text: $categories)
                 field("封面地址", placeholder: "封面 URL", text: $coverUrl, keyboard: .URL)
                 AccountSettingsField("简介", isFocused: focusedField == "简介") {

@@ -180,7 +180,7 @@ struct AccountSettingsActionLabel: View {
     }
 }
 
-/// 主按钮继承原生前景；普通行使用系统强调色，危险操作保留系统红色。
+/// 主按钮继承原生前景，普通行使用主题色，危险操作保留系统红色。
 private struct AccountActionForeground: ViewModifier {
     let prominent: Bool
     let destructive: Bool
@@ -191,7 +191,7 @@ private struct AccountActionForeground: ViewModifier {
         } else if destructive {
             content.foregroundStyle(Color(uiColor: .systemRed))
         } else {
-            content.foregroundStyle(.tint)
+            content.foregroundStyle(AppTheme.primary)
         }
     }
 }

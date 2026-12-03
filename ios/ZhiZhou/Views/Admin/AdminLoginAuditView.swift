@@ -98,7 +98,7 @@ struct AdminLoginAuditView: View {
                                 if loadingMore { ProgressView() }
                                 Text("加载更多（\(audits.count)/\(totalCount)）")
                                     .font(.subheadline)
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(AppTheme.primary)
                                 Spacer()
                             }
                         }

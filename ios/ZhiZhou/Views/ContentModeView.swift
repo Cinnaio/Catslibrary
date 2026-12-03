@@ -57,7 +57,7 @@ struct ContentModeView: View {
                             } label: {
                                 Text("重试撤销服务端授权")
                                     .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(AppTheme.primary)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .padding(.vertical, 10)
                                     .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)

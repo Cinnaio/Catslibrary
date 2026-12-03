@@ -61,7 +61,7 @@ struct AgentSettingsSheet: View {
                                 Text("适中").tag("medium")
                                 Text("较多").tag("high")
                             }
-                            .pickerStyle(.menu).labelsHidden().accessibilityLabel("亲密描写比重")
+                            .themedMenuPicker().labelsHidden().accessibilityLabel("亲密描写比重")
                         }
                         .frame(minHeight: 44)
                         Divider().overlay(ReadingSpace.profileLine)
@@ -71,7 +71,7 @@ struct AgentSettingsSheet: View {
                                 Text("默认规则").tag("default")
                                 Text("虚构非自愿情节").tag("fictional_nonconsent")
                             }
-                            .pickerStyle(.menu).labelsHidden().accessibilityLabel("叙事约束")
+                            .themedMenuPicker().labelsHidden().accessibilityLabel("叙事约束")
                         }
                         .frame(minHeight: 44)
                         AgentPanelNotice("所有涉及成人内容的角色均为成年人。")

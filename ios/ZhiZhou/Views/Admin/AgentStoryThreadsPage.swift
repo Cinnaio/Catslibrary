@@ -136,7 +136,7 @@ struct AgentStoryThreadsPage: View {
                 Text("暂时搁置").tag("hold")
                 if value.tracking || value.disposition == "partial" { Text("部分回收").tag("partial") }
                 Text("已回收").tag("resolved")
-            }.pickerStyle(.menu).frame(minHeight: 44)
+            }.themedMenuPicker().frame(minHeight: 44)
             AgentPanelField("安排说明 · 最多 1200 字") {
                 TextField("补充推进方式或回收依据", text: Binding(get: { edit?.note ?? "" }, set: { edit?.note = $0 }), axis: .vertical).lineLimit(3...6)
             }
@@ -156,7 +156,7 @@ struct AgentStoryThreadsPage: View {
                 })) {
                     Text("保留原来源，暂不更新").tag("")
                     ForEach(state.candidates) { candidate in Text(candidate.title).tag(candidate.id) }
-                }.pickerStyle(.menu).frame(minHeight: 44).disabled(state.graphStatus != "ready")
+                }.themedMenuPicker().frame(minHeight: 44).disabled(state.graphStatus != "ready")
                 if let source = state.candidates.first(where: { $0.id == edit?.refreshThreadID }) {
                     Text(source.summary).lineSpacing(4)
                     ForEach(Array(source.evidence.enumerated()), id: \.offset) { _, evidence in

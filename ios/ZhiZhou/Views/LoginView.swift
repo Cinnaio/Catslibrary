@@ -179,7 +179,7 @@ struct LoginView: View {
                     } label: {
                         Text(mode == .login ? "注册" : "登录")
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(AppTheme.primary)
                             .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                             .contentShape(Rectangle())
                     }
@@ -289,7 +289,7 @@ struct LoginView: View {
                     } label: {
                         Text("忘记密码")
                             .font(.footnote)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(AppTheme.primary)
                             .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                             .contentShape(Rectangle())
                     }

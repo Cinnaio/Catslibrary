@@ -170,6 +170,7 @@ struct SourceRankingsView: View {
         } label: {
             Label(selected.map { "\($0.sourceName) · \($0.label)" } ?? "选择书源和榜单", systemImage: "chevron.up.chevron.down")
                 .font(.subheadline.weight(.medium))
+                .foregroundStyle(AppTheme.primary)
                 .frame(minHeight: AppLayout.minimumTouchTarget)
         }
         .accessibilityHint("切换书源或榜单")

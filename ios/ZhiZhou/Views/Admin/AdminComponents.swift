@@ -193,7 +193,7 @@ struct AdminFilterMenu<Content: View>: View {
                     .font(.caption2.weight(.semibold))
             }
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(AppTheme.textPrimary)
+            .foregroundStyle(AppTheme.primary)
             .padding(.horizontal, 12)
             .frame(minHeight: AppLayout.minimumTouchTarget)
             .background(AppTheme.controlFill, in: RoundedRectangle(cornerRadius: AppTheme.controlCornerRadius))

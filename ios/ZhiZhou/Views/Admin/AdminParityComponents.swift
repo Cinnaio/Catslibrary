@@ -88,6 +88,7 @@ struct AdminWebLink: View {
     var body: some View {
         if let base = ServerConfig.shared.baseURL, let url = URL(string: path, relativeTo: base)?.absoluteURL {
             Link(destination: url) { Label(title, systemImage: "safari") }
+                .tint(AppTheme.primary)
                 .accessibilityIdentifier("admin.web.\(path)")
         }
     }

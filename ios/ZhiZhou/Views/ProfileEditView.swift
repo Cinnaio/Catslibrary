@@ -104,7 +104,7 @@ struct ProfileEditView: View {
                     .accessibilityHidden(true)
                 Text("更换头像")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(AppTheme.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)

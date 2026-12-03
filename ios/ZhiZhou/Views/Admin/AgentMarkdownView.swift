@@ -72,12 +72,18 @@ private struct AgentMarkdownBlockView: View {
             return (run.range, link)
         }
         for (range, link) in links {
-            if ["https", "http", "mailto"].contains(link.scheme?.lowercased() ?? "") { continue }
-            if link.scheme == nil, link.host == nil, link.absoluteString.hasPrefix("/"),
-               !link.absoluteString.hasPrefix("//"), let base = ServerConfig.shared.baseURL {
-                value[range].link = APIRequestURL.resolve(link.absoluteString, relativeTo: base)
+            let resolved: URL?
+            if ["https", "http", "mailto"].contains(link.scheme?.lowercased() ?? "") {
+                resolved = link
+            } else if link.scheme == nil, link.host == nil, link.absoluteString.hasPrefix("/"),
+                      !link.absoluteString.hasPrefix("//"), let base = ServerConfig.shared.baseURL {
+                resolved = APIRequestURL.resolve(link.absoluteString, relativeTo: base)
             } else {
-                value[range].link = nil
+                resolved = nil
+            }
+            value[range].link = resolved
+            if resolved != nil {
+                value[range].swiftUI.foregroundColor = AppTheme.primary
             }
         }
         return value

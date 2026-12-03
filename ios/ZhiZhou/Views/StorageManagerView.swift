@@ -522,7 +522,7 @@ private struct CacheLimitEditor: View {
                     .accessibilityHidden(true)
             }
             .font(.subheadline.weight(selected ? .medium : .regular))
-            .foregroundStyle(selected ? Color.accentColor : ReadingSpace.ink)
+            .foregroundStyle(selected ? AppTheme.primary : ReadingSpace.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
@@ -530,7 +530,7 @@ private struct CacheLimitEditor: View {
                         in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1)
+                    .strokeBorder(selected ? AppTheme.primary : Color.clear, lineWidth: 1)
             }
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }

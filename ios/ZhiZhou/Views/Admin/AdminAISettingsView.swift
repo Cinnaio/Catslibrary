@@ -72,7 +72,7 @@ struct AdminAISettingsView: View {
 
     private let coverPlatformOptions: [(value: String, label: String)] = [
         ("default", "通用（竖版 2:3）"),
-        ("legacySource", "扩展书源小说"),
+        ("fanqie", "番茄小说"),
         ("qidian", "起点"),
         ("jinjiang", "晋江"),
         ("zhihu", "知乎盐言"),
@@ -208,31 +208,31 @@ struct AdminAISettingsView: View {
                     Text(option.label).tag(option.value)
                 }
             }
-            .pickerStyle(.menu)
+            .themedMenuPicker()
             Picker("图像质量", selection: $imageQuality) {
                 Text("低（low）").tag("low")
                 Text("中（medium）").tag("medium")
                 Text("高（high）").tag("high")
             }
-            .pickerStyle(.menu)
+            .themedMenuPicker()
             Picker("返回格式", selection: $imageResponseFormat) {
                 Text("URL").tag("url")
                 Text("Base64 JSON").tag("b64_json")
             }
-            .pickerStyle(.menu)
+            .themedMenuPicker()
             Picker("封面尺寸", selection: $coverImageSize) {
                 ForEach(coverImageSizeOptions, id: \.value) { option in
                     Text(option.label).tag(option.value)
                 }
             }
-            .pickerStyle(.menu)
+            .themedMenuPicker()
             Toggle("封面渲染标题", isOn: $coverRenderTitle)
             Picker("封面平台", selection: $coverPlatform) {
                 ForEach(coverPlatformOptions, id: \.value) { option in
                     Text(option.label).tag(option.value)
                 }
             }
-            .pickerStyle(.menu)
+            .themedMenuPicker()
             Text("通用平台使用竖版 2:3；平台版式会影响封面调性、尺寸和文字安全区。")
                 .font(.caption)
                 .foregroundStyle(AppTheme.textSecondary)

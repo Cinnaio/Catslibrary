@@ -127,6 +127,7 @@ struct AdminAIUsageView: View {
                         }
                         if callOffset < callTotal {
                             Button("加载更多调用") { Task { await loadMoreCalls() } }
+                                .tint(AppTheme.primary)
                                 .disabled(isLoading)
                         }
                     }

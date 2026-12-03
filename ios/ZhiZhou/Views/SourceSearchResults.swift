@@ -191,6 +191,7 @@ struct SourceSearchResults: View {
                     Button("加载更多") { loadNext(source.id, run: run) }
                         .font(.subheadline.weight(.medium))
                         .frame(minHeight: AppLayout.minimumTouchTarget)
+                        .tint(AppTheme.primary)
                 }
             }
         }

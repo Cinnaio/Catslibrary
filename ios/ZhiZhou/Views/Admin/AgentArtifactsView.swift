@@ -433,6 +433,7 @@ private struct AgentDraftResultView: View {
                 } label: {
                     Label("核对草稿", systemImage: "text.magnifyingglass")
                         .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                        .foregroundStyle(AppTheme.primary)
                 }
                 publishFields
             }

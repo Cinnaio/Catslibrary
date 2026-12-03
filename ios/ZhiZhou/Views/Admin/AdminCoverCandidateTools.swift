@@ -39,7 +39,7 @@ struct AdminCoverCandidateTools: View {
         NavigationStack {
             AgentPanelPage {
                 AgentPanelHeading("封面精修")
-                Picker("操作", selection: $mode) { ForEach(["排版", "看图比较", "局部改图"], id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu).disabled(busy)
+                Picker("操作", selection: $mode) { ForEach(["排版", "看图比较", "局部改图"], id: \.self) { Text($0).tag($0) } }.themedMenuPicker().disabled(busy)
                 if let error { AgentPanelNotice(error, isError: true) }
                 if busy { ProgressView("正在处理…") }
                 if mode == "排版" { letteringPanel }
@@ -214,7 +214,7 @@ struct AdminCoverExcerptSheet: View {
                     Text("选择本书章节").tag("")
                     ForEach(Array(matches.prefix(100))) { chapter in Text("\(chapter.order) · \(chapter.title)").tag(chapter.id) }
                     if let chapter = matches.dropFirst(100).first(where: { $0.id == chapterID }) { Text(chapter.title).tag(chapter.id) }
-                }.pickerStyle(.menu)
+                }.themedMenuPicker()
                 if matches.count > 100 { Text("可以搜索其余章节。 ").font(.footnote) }
                 if !chapterBody.isEmpty {
                     DisclosureGroup("章内原文") { Text(chapterBody).textSelection(.enabled).padding(.top, 10) }

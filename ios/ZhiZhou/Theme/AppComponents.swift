@@ -170,6 +170,12 @@ extension View {
         modifier(AccessibleSegmentedPickerModifier())
     }
 
+    /// 内容行中的菜单选择器用主题色显示当前值。
+    func themedMenuPicker() -> some View {
+        pickerStyle(.menu)
+            .tint(AppTheme.primary)
+    }
+
     /// 保留常规列表密度；辅助功能字号允许完整换行。
     func appTextLineLimit(_ limit: Int) -> some View {
         modifier(AppTextLineLimitModifier(limit: limit))

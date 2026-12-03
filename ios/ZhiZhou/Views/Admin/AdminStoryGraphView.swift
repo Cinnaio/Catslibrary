@@ -180,10 +180,10 @@ private struct StoryGraphWorkspace: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("查看到哪一章").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                        Text(rangeTitle).foregroundStyle(ReadingSpace.ink).fixedSize(horizontal: false, vertical: true)
+                        Text(rangeTitle).foregroundStyle(AppTheme.primary).fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.up.chevron.down").foregroundStyle(ReadingSpace.profileMuted)
+                    Image(systemName: "chevron.up.chevron.down").foregroundStyle(AppTheme.primary)
                         .accessibilityHidden(true)
                 }
                 .frame(minHeight: 48)
@@ -309,7 +309,9 @@ private struct StoryGraphWorkspace: View {
                 }
             }
             if let url = analysisURL {
-                Link(response.status == "unavailable" ? "前往小说分析" : "阅读与修订分析报告", destination: url).frame(minHeight: 48, alignment: .leading)
+                Link(response.status == "unavailable" ? "前往小说分析" : "阅读与修订分析报告", destination: url)
+                    .tint(AppTheme.primary)
+                    .frame(minHeight: 48, alignment: .leading)
             }
         }
     }

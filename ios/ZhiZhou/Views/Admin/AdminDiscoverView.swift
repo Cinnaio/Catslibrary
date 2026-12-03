@@ -142,12 +142,12 @@ struct AdminDiscoverView: View {
                         Text(source.name).tag(source.id)
                     }
                 }
-                .pickerStyle(.menu)
+                .themedMenuPicker()
                 Picker("查找方式", selection: $searchType) {
                     Text("书名").tag("articlename")
                     Text("作者").tag("author")
                 }
-                .pickerStyle(.menu)
+                .themedMenuPicker()
                 searchInputRow
             } else {
                 if !rankingSources.isEmpty {
@@ -182,7 +182,7 @@ struct AdminDiscoverView: View {
         } label: {
             LabeledContent("来源榜单") {
                 Text(selectedRanking?.label ?? "选择榜单")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.primary)
             }
         }
         .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
@@ -210,6 +210,7 @@ struct AdminDiscoverView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                .tint(AppTheme.primary)
                 .disabled(isLoading || searchTerm.isEmpty || searchSource == nil)
             }
         }
@@ -239,6 +240,7 @@ struct AdminDiscoverView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                .tint(AppTheme.primary)
                 .disabled(isLoading || rankingURL.isEmpty)
             }
         }
@@ -328,7 +330,7 @@ struct AdminDiscoverView: View {
             } label: {
                 Image(systemName: selectedIndices.contains(index) ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(selectedIndices.contains(index) ? Color.accentColor : AppTheme.textSecondary)
+                    .foregroundStyle(selectedIndices.contains(index) ? AppTheme.primary : AppTheme.textSecondary)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -794,15 +796,17 @@ struct DiscoverDetailSheet: View {
                 Text("连载中").tag("ongoing")
                 Text("已完结").tag("completed")
             }
-            .pickerStyle(.menu)
+            .themedMenuPicker()
             if let desc = meta.novel?.description, !desc.isEmpty {
-                DisclosureGroup("作品简介") {
+                DisclosureGroup {
                     Text(desc)
                         .font(.subheadline)
                         .foregroundStyle(ReadingSpace.profileMuted)
                         .lineSpacing(4)
                         .textSelection(.enabled)
                         .padding(.top, 8)
+                } label: {
+                    Text("作品简介").foregroundStyle(AppTheme.primary)
                 }
             }
         }

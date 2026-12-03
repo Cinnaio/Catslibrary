@@ -16,6 +16,7 @@ struct LoadErrorNotice: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
             }
+            .tint(AppTheme.primary)
             .disabled(isLoading)
         }
         .padding(.vertical, 8)

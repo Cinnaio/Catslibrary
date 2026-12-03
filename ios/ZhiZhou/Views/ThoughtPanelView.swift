@@ -282,7 +282,7 @@ struct ThoughtPanelView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                         }
-                        .foregroundStyle(.tint)
+                        .tint(AppTheme.primary)
                     }
                 }
             }

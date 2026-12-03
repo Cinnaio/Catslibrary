@@ -86,7 +86,7 @@ struct AdminNovelsView: View {
                             } else {
                                 Text("加载更多（\(novels.count)/\(loadedTotal)）")
                                     .font(.subheadline)
-                                    .foregroundStyle(.tint)
+                                    .foregroundStyle(AppTheme.primary)
                             }
                             Spacer()
                         }
@@ -436,7 +436,7 @@ struct NovelEditSheet: View {
                             Text("连载").tag("ongoing")
                             Text("完结").tag("completed")
                         }
-                        .pickerStyle(.menu)
+                        .themedMenuPicker()
                     }
                 }
                 AdminWorkspaceSection("分类与来源") {

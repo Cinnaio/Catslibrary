@@ -256,6 +256,7 @@ struct AdminAIGenerationsView: View {
                         HStack(spacing: 8) {
                             if loadingMore { ProgressView().controlSize(.small) }
                             Text("加载更多（\(items.count)/\(totalCount)）")
+                                .foregroundStyle(AppTheme.primary)
                         }
                         .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
                     }
@@ -504,7 +505,7 @@ struct AdminAIGenerationsView: View {
                     : isPartiallySelected ? "minus.circle.fill" : "circle"
             )
                 .font(.title3)
-                .foregroundStyle(isFullySelected || isPartiallySelected ? Color.accentColor : AppTheme.textSecondary)
+                .foregroundStyle(isFullySelected || isPartiallySelected ? AppTheme.primary : AppTheme.textSecondary)
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
@@ -1084,7 +1085,7 @@ private struct GenerationDetailSheet: View {
                         Text("精简").tag("shorten")
                         Text("自定义").tag("custom")
                     }
-                    .pickerStyle(.menu)
+                    .themedMenuPicker()
                     .disabled(rewriteBusy)
                 }
                 if rewriteMode == "custom" || rewriteMode == "shorten" || !rewriteInstruction.isEmpty {
@@ -1213,13 +1214,13 @@ private struct GenerationDetailSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(publishTitle == title ? Color.accentColor : ReadingSpace.ink)
+                        .foregroundStyle(publishTitle == title ? AppTheme.primary : ReadingSpace.ink)
                         .accessibilityAddTraits(publishTitle == title ? .isSelected : [])
                     }
                 }
                 .padding(.top, 12)
             } label: {
-                Text("候选标题").font(.subheadline.weight(.medium))
+                Text("候选标题").font(.subheadline.weight(.medium)).foregroundStyle(AppTheme.primary)
             }
             Button {
                 clearInputFocus()

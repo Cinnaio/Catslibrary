@@ -432,6 +432,7 @@ struct BookshelfView: View {
             HStack {
                 if isLoadingMore { ProgressView() }
                 Text(loadMoreError ?? "加载更多收藏")
+                    .foregroundStyle(AppTheme.primary)
             }
             .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
         }

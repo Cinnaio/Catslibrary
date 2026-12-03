@@ -187,7 +187,6 @@ struct SourceThoughtSyncDetails: View {
                     Label(refreshTitle, systemImage: "arrow.clockwise")
                         .frame(minHeight: AppLayout.minimumTouchTarget)
                 }
-                .tint(AppTheme.primary)
                 .disabled(loading)
             }
             .font(.caption)
@@ -196,10 +195,11 @@ struct SourceThoughtSyncDetails: View {
         } label: {
             Text(showsStatus ? sync.summary : "同步详情")
                 .font(.footnote)
-                .foregroundStyle(ReadingSpace.profileMuted)
+                .foregroundStyle(showsStatus ? ReadingSpace.profileMuted : AppTheme.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
         }
+        .tint(AppTheme.primary)
         .transaction { transaction in
             if reduceMotion {
                 transaction.animation = nil
@@ -220,9 +220,12 @@ private struct SourcePageFooter: View {
             if loading { ProgressView("正在加载来源想法…").font(.caption) }
             if let error {
                 Text(error).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                Button(action: onRetry) { Text("重试").frame(minHeight: AppLayout.minimumTouchTarget) }.disabled(loading)
+                Button(action: onRetry) { Text("重试").frame(minHeight: AppLayout.minimumTouchTarget) }
+                    .tint(AppTheme.primary)
+                    .disabled(loading)
             } else if hasMore && !loading {
                 Button(action: onMore) { Text("加载更多").frame(minHeight: AppLayout.minimumTouchTarget) }
+                    .tint(AppTheme.primary)
             }
         }
     }

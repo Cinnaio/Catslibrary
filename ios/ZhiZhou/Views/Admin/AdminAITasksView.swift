@@ -180,6 +180,7 @@ struct AdminAITasksView: View {
             }
             if let reportURL = analysisReportURL(task) {
                 Link("查看分析报告与核对记录", destination: reportURL)
+                    .tint(AppTheme.primary)
                     .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
             }
             if let novelID = task.novelId, !novelID.isEmpty {

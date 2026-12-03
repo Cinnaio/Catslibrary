@@ -88,8 +88,7 @@ struct AdminUsersView: View {
                             Text("邀请制").tag("invite")
                             Text("关闭注册").tag("closed")
                         }
-                        .pickerStyle(.menu)
-                        .tint(AppTheme.primary)
+                        .themedMenuPicker()
                         .disabled(isSavingMode || appState.user?.isSuperAdmin != true)
                         .onChange(of: registerMode) { _, newMode in
                             // 加载完成前的赋值与回滚赋值不算用户操作，避免误保存

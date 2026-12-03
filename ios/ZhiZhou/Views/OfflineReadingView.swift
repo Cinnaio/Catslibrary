@@ -346,7 +346,7 @@ struct OfflineReadingView: View {
                         .font(.title3)
                         .foregroundStyle(
                             selectedBookIDs.contains(book.id)
-                                ? Color.accentColor
+                                ? AppTheme.primary
                                 : ReadingSpace.profileMuted
                         )
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))

@@ -101,7 +101,7 @@ struct AdminAICoverView: View {
 
     private let platformOptions: [(value: String, label: String)] = [
         ("default", "通用（竖版 2:3）"),
-        ("legacySource", "扩展书源小说"),
+        ("fanqie", "番茄小说"),
         ("qidian", "起点"),
         ("jinjiang", "晋江"),
         ("zhihu", "知乎盐言"),
@@ -458,14 +458,14 @@ struct AdminAICoverView: View {
                 Picker("平台版式", selection: $platform) {
                     ForEach(platformOptions, id: \.value) { option in Text(option.label).tag(option.value) }
                 }
-                .pickerStyle(.menu)
+                .themedMenuPicker()
                 .disabled(selectedNovelId.isEmpty || promptTaskInFlight || coverTaskInFlight || usesExactPrompt)
             }
             AccountSettingsField("主视觉风格") {
                 Picker("主视觉风格", selection: $stylePreset) {
                     ForEach(styleOptions, id: \.value) { option in Text(option.label).tag(option.value) }
                 }
-                .pickerStyle(.menu)
+                .themedMenuPicker()
                 .disabled(selectedNovelId.isEmpty || promptTaskInFlight || coverTaskInFlight || usesExactPrompt)
             }
             AccountSettingsNote(styleDescriptions[stylePreset] ?? "会结合题材和变体轮换，让每一版都有明确的视觉方向。")
@@ -473,7 +473,7 @@ struct AdminAICoverView: View {
                 Picker("构图方向", selection: $composition) {
                     ForEach(compositionOptions, id: \.value) { option in Text(option.label).tag(option.value) }
                 }
-                .pickerStyle(.menu)
+                .themedMenuPicker()
                 .disabled(selectedNovelId.isEmpty || promptTaskInFlight || coverTaskInFlight || usesExactPrompt)
             }
             AccountSettingsNote("控制主体位置、镜头关系和留白方式。")
@@ -755,7 +755,7 @@ struct AdminAICoverView: View {
                                         }
                                         Label("查看预览并恢复", systemImage: "arrow.uturn.backward.circle")
                                             .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.tint)
+                                            .foregroundStyle(AppTheme.primary)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
@@ -1858,7 +1858,7 @@ private struct NovelPickerSheet: View {
                                 Spacer(minLength: 8)
                                 if novel.id == selectedId {
                                     Image(systemName: "checkmark")
-                                        .foregroundStyle(.tint)
+                                        .foregroundStyle(AppTheme.primary)
                                         .accessibilityHidden(true)
                                 }
                             }

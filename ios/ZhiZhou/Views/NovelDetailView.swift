@@ -528,7 +528,7 @@ struct NovelDetailView: View {
             offlineStore.isDownloaded(chapter.id)
                 ? AppTheme.success
                 : selectedChapterIDs.contains(chapter.id)
-                    ? Color.accentColor
+                    ? AppTheme.primary
                     : AppTheme.textMuted
         )
         .frame(width: 44, height: 44)
