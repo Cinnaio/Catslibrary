@@ -24,6 +24,7 @@ struct ThoughtPanelView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Binding private var draft: String
     @State private var submitError: String?
     @State private var pendingDelete: Thought?
@@ -78,10 +79,7 @@ struct ThoughtPanelView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if usesScrollingTitle { ReaderPanelHeading(panelTitle) }
-                    paragraphHeader
-                    if let sourceContext, sourceContext.visible {
-                        sourcePicker(label: sourceContext.label)
-                    }
+                    if !pinsDiscussionHeader { discussionHeader }
                     discussionContent
                     if dynamicTypeSize.isAccessibilitySize { composer }
                 }
@@ -92,6 +90,16 @@ struct ThoughtPanelView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .safeAreaBar(edge: .top, spacing: 0) {
+                if pinsDiscussionHeader {
+                    discussionHeader
+                        .padding(.horizontal, 22)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
+                        .frame(maxWidth: AppLayout.readableWidth)
+                        .frame(maxWidth: .infinity)
+                }
+            }
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 if !dynamicTypeSize.isAccessibilitySize { composer }
             }
@@ -132,6 +140,19 @@ struct ThoughtPanelView: View {
 
     private var usesScrollingTitle: Bool {
         dynamicTypeSize.isAccessibilitySize || panelTitle != "本段想法"
+    }
+
+    private var pinsDiscussionHeader: Bool {
+        !usesScrollingTitle && verticalSizeClass != .compact
+    }
+
+    private var discussionHeader: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            paragraphHeader
+            if let sourceContext, sourceContext.visible {
+                sourcePicker(label: sourceContext.label)
+            }
+        }
     }
 
     private var paragraphHeader: some View {
