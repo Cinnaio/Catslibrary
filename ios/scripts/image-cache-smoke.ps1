@@ -1,5 +1,5 @@
 param(
-    [string]$SourcePath = (Join-Path $PSScriptRoot "..\ZhiZhou\Networking\CachedAsyncImage.swift")
+    [string]$SourcePath = (Join-Path $PSScriptRoot "..\Catslibrary\Networking\CachedAsyncImage.swift")
 )
 
 $ErrorActionPreference = "Stop"

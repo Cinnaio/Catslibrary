@@ -9,7 +9,7 @@ related_targets: ["web/src/styles/detail.css", "web/src/styles/mobile.css", "web
 
 ## THESIS
 
-2026-10-02 用户要求直接在正式项目中按已建立的 Claude 风格与现有规则修改小说详情和阅读器。详情延续知舟暖纸书库，以真实封面、作品信息、阅读动作、目录及社区构成连续阅读入口；不制作独立 HTML。
+2026-10-02 用户要求直接在正式项目中按已建立的 Claude 风格与现有规则修改小说详情和阅读器。详情延续Cat’s Library暖纸书库，以真实封面、作品信息、阅读动作、目录及社区构成连续阅读入口；不制作独立 HTML。
 
 ## OWN-WORLD
 

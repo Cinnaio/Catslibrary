@@ -55,7 +55,7 @@ API/Web 0.6.0 起，超级管理员可在“站点设置 → 账号邮件”直�
 ```dotenv
 NODE_ENV=production
 SMTP_URL=smtps://smtp-user:replace-with-secret@smtp.example.com:465
-MAIL_FROM=知舟 <no-reply@example.com>
+MAIL_FROM=Cat’s Library <no-reply@example.com>
 PUBLIC_WEB_URL=https://read.example.com
 ```
 

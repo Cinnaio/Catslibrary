@@ -38,7 +38,7 @@ def cache_metadata(root):
     normalized, version, build = project_metadata((root / "ios/project.yml").read_text(encoding="utf-8"))
     paths = {
         "ios/project.yml",
-        "ios/ZhiZhouCore/Package.swift",
+        "ios/CatslibraryCore/Package.swift",
         ".github/workflows/build-ios.yml",
         "ios/scripts/ci-build-cache.py",
         "ios/scripts/ci-source-mtimes.py",

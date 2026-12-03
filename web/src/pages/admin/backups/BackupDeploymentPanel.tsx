@@ -88,7 +88,7 @@ export default function BackupDeploymentPanel({
       if (action === 'generate') {
         const result = await backupsApi.generateDeploymentKey()
         setMasterKey(result.masterKey)
-        saveBlob(new Blob([JSON.stringify(result, null, 2) + '\n'], { type: 'application/json' }), 'zhi-zhou-backup-master-key.json')
+        saveBlob(new Blob([JSON.stringify(result, null, 2) + '\n'], { type: 'application/json' }), 'catslibrary-backup-master-key.json')
         const message = '已生成并发起密钥文件下载，尚未保存。请单独保管下载文件，再点击保存配置。'
         setNotice(message)
         toast(message, 'success')

@@ -1,7 +1,7 @@
 export const SEO_DESCRIPTION = 'Cat’s Library — 发现精彩小说，享受阅读之美'
 
 export function setPageSeo(indexable: boolean, description = SEO_DESCRIPTION, path?: string) {
-  const origin = document.querySelector<HTMLMetaElement>('meta[name="zhizhou-seo-origin"]')?.content
+  const origin = document.querySelector<HTMLMetaElement>('meta[name="catslibrary-seo-origin"]')?.content
   const tags: [string, string][] = [
     ['robots', origin && indexable ? 'index, follow' : 'noindex, follow'],
     ['description', description],

@@ -26,7 +26,7 @@ async function main() {
   const boot = await app.request('/api/auth/bootstrap-admin', json('POST', { username: 'admin', password: 'adminpass123' }))
   const { token } = (await boot.json()) as { token: string }
 
-  const novel = await app.request('/api/novels', { ...json('POST', { title: '知舟冒烟书', author: '测试作者', categories: ['现言', '古言'], status: 'ongoing' }), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } })
+  const novel = await app.request('/api/novels', { ...json('POST', { title: 'Cat’s Library冒烟书', author: '测试作者', categories: ['现言', '古言'], status: 'ongoing' }), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } })
   const { novel: n } = (await novel.json()) as { novel: { id: string } }
   await app.request('/api/chapters', { ...json('POST', { novelId: n.id, title: '第一章 初见', content: '正文内容一', order: 1 }), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } })
   await app.request('/api/chapters', { ...json('POST', { novelId: n.id, title: '第二章 转折', content: '正文内容二', order: 2 }), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } })

@@ -52,8 +52,8 @@ jobs:
           mkdir -p audit-results
           set -o pipefail
           xcodebuild test \
-            -project ZhiZhou.xcodeproj \
-            -scheme ZhiZhouReaderTests \
+            -project Catslibrary.xcodeproj \
+            -scheme CatslibraryReaderTests \
             -destination "platform=iOS Simulator,id=$AUDIT_UDID" \
             -parallel-testing-enabled NO \
             -resultBundlePath audit-results/ReaderTextSystem.xcresult \
@@ -65,8 +65,8 @@ jobs:
           mkdir -p audit-results
           set -o pipefail
           xcodebuild test \
-            -project ZhiZhou.xcodeproj \
-            -scheme ZhiZhouAudit \
+            -project Catslibrary.xcodeproj \
+            -scheme CatslibraryAudit \
             -destination "platform=iOS Simulator,id=$AUDIT_UDID" \
             -parallel-testing-enabled NO \
             -resultBundlePath audit-results/FrontendAudit.xcresult \

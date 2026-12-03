@@ -4,7 +4,7 @@
  */
 import { webcrypto } from 'node:crypto'
 import { sha256Hex } from './hash'
-import { isZhiZhouIosApp } from '@shared/device'
+import { isCatslibraryIosApp } from '@shared/device'
 
 export const PASSWORD_ITERATIONS = 120000
 export const REAUTH_TTL = 10 * 60000
@@ -125,7 +125,7 @@ export async function hashToken(token: string, salt: string): Promise<string> {
 
 export function deviceName(ua: string): string {
   if (!ua) return '未知设备'
-  if (isZhiZhouIosApp(ua)) return 'Cat’s Library iOS App'
+  if (isCatslibraryIosApp(ua)) return 'Cat’s Library iOS App'
   const browser = /Edg\//i.test(ua)
     ? 'Edge'
     : /Chrome\//i.test(ua)

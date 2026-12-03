@@ -3,7 +3,7 @@
 此文件仅保存迁移前的视觉与业务说明，不作为新界面的视觉规范。当前规范见根目录 DESIGN.md。历史交互约束在未被明确替换时仍需由实现保留。
 
 ---
-name: 知舟 (Zhi Zhou)
+name: Cat’s Library
 description: AI 中文小说阅读站 — 温暖纸质感的沉浸式书库
 colors:
   primary: "#8B6045"
@@ -150,13 +150,13 @@ components:
     padding: "44px 40px"
 ---
 
-# Design System: 知舟 (Zhi Zhou)
+# Design System: Cat’s Library
 
 ## Overview
 
 **Creative North Star: "The Paper Sanctuary"**
 
-知舟的设计语言来自一个简单的感觉：在温暖的光线下翻阅纸质书。界面是安静的，像书房里被台灯照亮的纸页——没有刺眼的对比，没有冰冷的玻璃感，只有柔和的奶油色地面和深沉的墨色文字。这不是一个"科技产品"的界面，而是一个"阅读空间"的界面。
+Cat’s Library的设计语言来自一个简单的感觉：在温暖的光线下翻阅纸质书。界面是安静的，像书房里被台灯照亮的纸页——没有刺眼的对比，没有冰冷的玻璃感，只有柔和的奶油色地面和深沉的墨色文字。这不是一个"科技产品"的界面，而是一个"阅读空间"的界面。
 
 色彩来自奶茶和旧书页：暖棕作为唯一的强调色（像书脊上的烫金字），大面积使用接近白色的暖灰和奶油色作为呼吸空间。阴影克制而自然，像纸页层叠投下的微光。组件有微妙的触觉感——圆润但不幼稚，边框细致如精装书的切边。
 
@@ -456,7 +456,7 @@ LLM 建议列表沿用共享分页，提供每页数量、上一页／下一页�
 
 ### Home Library（首页限定）
 
-- **页脚落款（2026-10-03，居中花枝预览获用户批准）:** 页脚沿用暖纸背景，居中显示「知舟 · 一个安静的中文小说书库」，品牌名使用 16px 衬线体、介绍 13px。复用登录页透明花枝 `auth-flower.png`，桌面 76×38px、位于文字左侧；700px 以下缩为 44×22px，品牌名 15px、介绍 12px，保留自然换行。桌面上方间距 28px、页脚内边距 24px/32px，手机分别为 20px、22px/28px。移除旧头像、爱心书签、新增文案和长分隔线，不增加卡片、阴影或导航；花枝对读屏隐藏、不接收指针事件、无动效，深色沿用登录页亮度/饱和度处理。不改变书库、分页或内容权限。
+- **页脚落款（2026-10-03，居中花枝预览获用户批准）:** 页脚沿用暖纸背景，居中显示「Cat’s Library · 一个安静的中文小说书库」，品牌名使用 16px 衬线体、介绍 13px。复用登录页透明花枝 `auth-flower.png`，桌面 76×38px、位于文字左侧；700px 以下缩为 44×22px，品牌名 15px、介绍 12px，保留自然换行。桌面上方间距 28px、页脚内边距 24px/32px，手机分别为 20px、22px/28px。移除旧头像、爱心书签、新增文案和长分隔线，不增加卡片、阴影或导航；花枝对读屏隐藏、不接收指针事件、无动效，深色沿用登录页亮度/饱和度处理。不改变书库、分页或内容权限。
 - **方向:** 基于用户批准的 Claude 风格 HTML，并按 2026-10-02 用户追加反馈直接调整正式项目：暖灰 `--bg-secondary` 画布、奶茶棕强调色、白色 `--bg-card` 内容纸面；深色继续读取既有主题 token。品牌 Logo 与账户、主题、成人确认菜单沿用现有组件。独立预览 HTML 保持原样，当前布局以项目实现为准。
 - **搜索:** 首页唯一搜索入口位于桌面 hero 右侧，手机标题下居中；桌面最大 620px、最小高度 60px，手机最小高度 56px。圆角与聚焦边框/光晕读取共享输入 token，标题与搜索尺寸使用 `--home-*` 命名变量。删除首页顶栏的重复搜索与手机搜索浮层，其他页面维持既有导航。
 - **卡片:** 仅首页使用 `NovelCard` 的 `library` 变体，16px 圆角、无外描边、无静态或 hover 阴影；桌面两列、内边距24px、最小高度212px，手机单列、内边距18px、最小高度196px。封面保留真实图片，桌面 96×144px、手机 88×132px；仅无图片时使用占位纸面。书名允许两行，作者单独一行，状态标签与章节数并排；字号使用下述共享卡片字阶，简介最多三行、行高1.8；hover 只使用浅色调反馈。
@@ -472,7 +472,7 @@ LLM 建议列表沿用共享分页，提供每页数量、上一页／下一页�
 
 按用户提供的书目卡片样稿整体收紧字号，首页与书架的 `NovelCard` 共用 `tokens.css` 的字阶：书名 `--novel-card-title-size` 14px / 600，作者与状态 `--novel-card-meta-size` 12px，简介 `--novel-card-description-size` 12px，分类和更新时间 `--novel-card-footer-size` 11.2px。桌面与手机保持同一组字号，不在页面或断点另写字面量；页面只保留排版、行高和截断差异。此次只调整卡片内容字体，封面、圆角、内边距与布局不随字号缩放。
 
-组件以 shadcn/ui 为基础，通过 CSS custom properties 桥接到知舟的暖色调系统。后台组件另有一套 workspace 原语（`components/admin/AdminWorkspace.tsx`）：`AdminToolbar`、`AdminSearch`、`AdminContextPanel`、`AdminMetricStrip`、`AdminQueueSummary`、`AdminDataPanel`、`AdminPanelHeading`。
+组件以 shadcn/ui 为基础，通过 CSS custom properties 桥接到Cat’s Library的暖色调系统。后台组件另有一套 workspace 原语（`components/admin/AdminWorkspace.tsx`）：`AdminToolbar`、`AdminSearch`、`AdminContextPanel`、`AdminMetricStrip`、`AdminQueueSummary`、`AdminDataPanel`、`AdminPanelHeading`。
 
 ### Buttons
 - **Shape:** 公共页圆角6px（--radius-sm）；管理后台全圆角（--admin-button-radius）。后台常规按钮最小高度40px（--admin-control-height），图标按钮保留组件尺寸。悬浮选择岛使用上述36px / 44px专属契约，分页和表格行操作继续使用各自 token；紧凑尺寸必须同时定义 `height` 与 `min-height`。

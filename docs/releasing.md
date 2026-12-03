@@ -1,5 +1,12 @@
 # 发布与版本管理
 
+## 项目名称统一（2026-12-03，源码候选）
+
+- 源码为本节所在提交，纳入 API `1.23.0`、Web `1.22.0` 和 iOS `1.9.0 (46)` 候选。npm 包名为 `catslibrary`、`@catslibrary/api` 和 `@catslibrary/web`；构建及校验命令按 workspace 目录选择模块。
+- 新生成的 Xcode 工程为 `Catslibrary.xcodeproj`，IPA 文件为 `Catslibrary-unsigned.ipa`。主 App 和小组件沿用原签名标识、App Group 和本机存储键。API 与 Web 同时识别新旧 iOS 客户端名称，TXT 导入接受新旧文件头。
+- 沿用现有的数据库及备份格式、服务器安装路径和发布协议。无需数据库迁移。
+- Windows 隔离目录的干净安装、Web/API 生产构建、随包运行时检查通过。定向回归和 iOS 源码检查通过。Linux 生产发布包、Xcode 构建、真机验收和生产部署另行记录。
+
 ## iOS 滚动页顶部模糊（2026-12-03，源码候选）
 
 - 纳入 iOS `1.9.0 (45)` 源码候选，源码为 `efce0021`、`3399e7c0`、`57ab7903`、`d1720bc0` 与本节所在提交。App 与 Widget 版本来源为 `ios/project.yml`，无 API 或 Web 版本依赖。
@@ -1697,7 +1704,7 @@ iOS 新增 2 项 Core 解码回归，旧 API 可选字段兼容检查同时保�
 
 推送后，本地 Windows `npm run build` 成功，生成 `web/dist/index.html`、`api/dist/index.js` 及 `api/dist/migrations/079_ai_agent_memory.sql`；Web 保留大分块提醒。本地构建不代表 Linux 发布归档、随包运行时或真实 PostgreSQL 发布门禁已通过。
 
-同一源码的 [Build and Test iOS 42604043767](https://github.com/Cinnaio/zhi-zhou/actions/runs/42604043767)、[Deploy 42604050984](https://github.com/Cinnaio/zhi-zhou/actions/runs/42604050984) 与 [Backup recovery 42604005243](https://github.com/Cinnaio/zhi-zhou/actions/runs/42604005243) 均在执行步骤前被 GitHub 账户计费／支出限制拦截。Deploy 的验证任务未启动，部署任务跳过；未生成新 IPA、未运行本候选的云端测试或执行生产迁移。GitHub 的通用提示同时列出付款失败与支出上限原因；当前 CLI 缺少读取个人账单用量的 `user` 权限，尚不能确定具体原因，不能据此断言欠费或额度耗尽。
+同一源码的 [Build and Test iOS 42604043767](https://github.com/Cinnaio/Catslibrary/actions/runs/42604043767)、[Deploy 42604050984](https://github.com/Cinnaio/Catslibrary/actions/runs/42604050984) 与 [Backup recovery 42604005243](https://github.com/Cinnaio/Catslibrary/actions/runs/42604005243) 均在执行步骤前被 GitHub 账户计费／支出限制拦截。Deploy 的验证任务未启动，部署任务跳过；未生成新 IPA、未运行本候选的云端测试或执行生产迁移。GitHub 的通用提示同时列出付款失败与支出上限原因；当前 CLI 缺少读取个人账单用量的 `user` 权限，尚不能确定具体原因，不能据此断言欠费或额度耗尽。
 
 失败后只读核对生产 `/api/ready`，仍返回 `ready: true`、API `1.1.1`、源码 `94dcbd9cb04d176c421babea0ac86cd2e6d377e5`，Web 保持此前部署的 `1.3.0`。账户限制解除后须重试本功能源码对应的工作流，并核对运行的 `headSha`、完整门禁、产物及生产版本；本次不将 Windows 产物直接绕过发布验证上传。
 
@@ -1707,15 +1714,15 @@ iOS 新增 2 项 Core 解码回归，旧 API 可选字段兼容检查同时保�
 
 `ios/project.yml` 更新为 `1.2.2 / build 26`，API/Web 版本保持不变。已核对服务端活动事件形状、分组边界及 Git 差异；遵循本地约定未运行测试套件或截图。Windows 没有 Swift/Xcode，未进行 Swift 类型检查、原生编译或设备验收；本次仅本地提交，未推送、部署或生成新 IPA，已有 `1.2.1 / 25` 安装包不包含这些修改。
 
-后续核对：源码 `c32a2c7a47a12276c2e7ba9701e1c2e9693cc51f` 已推送，[Build and Test iOS 42581358215](https://github.com/Cinnaio/zhi-zhou/actions/runs/42581358215) 于 2026-11-09 15:54:39（Asia/Shanghai）成功结束，Core 测试、Release 编译、包检查及工件上传步骤均成功。该源码版本声明为 `1.2.2 / build 26`；本次补记未下载并独立核验该 IPA，也未进行真机验收，不代表上方 `1.3.0 / 27` 已构建。
+后续核对：源码 `c32a2c7a47a12276c2e7ba9701e1c2e9693cc51f` 已推送，[Build and Test iOS 42581358215](https://github.com/Cinnaio/Catslibrary/actions/runs/42581358215) 于 2026-11-09 15:54:39（Asia/Shanghai）成功结束，Core 测试、Release 编译、包检查及工件上传步骤均成功。该源码版本声明为 `1.2.2 / build 26`；本次补记未下载并独立核验该 IPA，也未进行真机验收，不代表上方 `1.3.0 / 27` 已构建。
 
 ## API 1.1.1 与 iOS 1.2.1 交付（2026-11-09）
 
-源码 `94dcbd9cb04d176c421babea0ac86cd2e6d377e5` 已推送至 `origin/main`，包含 Agent 轮次修复 `27c528d4` 与 iOS 布局调整 `94dcbd9c`。[Deploy 42571560012](https://github.com/Cinnaio/zhi-zhou/actions/runs/42571560012) 于 14:16:23（Asia/Shanghai）成功结束，交付 API `1.1.1` / Web `1.3.0`，没有新增迁移。公网 `/api/ready` 返回 `ready: true`、API `1.1.1` 及上述源码 SHA；首页、`/assets/index-CyyzWCjq.js`、健康接口与书目接口均为 200。
+源码 `94dcbd9cb04d176c421babea0ac86cd2e6d377e5` 已推送至 `origin/main`，包含 Agent 轮次修复 `27c528d4` 与 iOS 布局调整 `94dcbd9c`。[Deploy 42571560012](https://github.com/Cinnaio/Catslibrary/actions/runs/42571560012) 于 14:16:23（Asia/Shanghai）成功结束，交付 API `1.1.1` / Web `1.3.0`，没有新增迁移。公网 `/api/ready` 返回 `ready: true`、API `1.1.1` 及上述源码 SHA；首页、`/assets/index-CyyzWCjq.js`、健康接口与书目接口均为 200。
 
-发布工作流的类型、Lint、88 项 API 关键回归、27 项 Web 阅读进度回归和 5 项发布测试通过，1 项可选浏览器用例跳过。生产构建、3,228 个文件的最终归档、随包运行时与隔离 PostgreSQL 冒烟通过，部署使用本次验证的原包。工件 ID `13653965485`，保留至 2026-11-23 14:15；`release.tgz` SHA-256 为 `00f22b3726cfbfd984dedc21cdadc6714bdc102612e8954a6e63d65902e5316e`。同一源码的 [Backup recovery 42571541928](https://github.com/Cinnaio/zhi-zhou/actions/runs/42571541928) 通过 68 项隔离测试、零跳过；未执行生产数据库恢复或真实付费模型调用。
+发布工作流的类型、Lint、88 项 API 关键回归、27 项 Web 阅读进度回归和 5 项发布测试通过，1 项可选浏览器用例跳过。生产构建、3,228 个文件的最终归档、随包运行时与隔离 PostgreSQL 冒烟通过，部署使用本次验证的原包。工件 ID `13653965485`，保留至 2026-11-23 14:15；`release.tgz` SHA-256 为 `00f22b3726cfbfd984dedc21cdadc6714bdc102612e8954a6e63d65902e5316e`。同一源码的 [Backup recovery 42571541928](https://github.com/Cinnaio/Catslibrary/actions/runs/42571541928) 通过 68 项隔离测试、零跳过；未执行生产数据库恢复或真实付费模型调用。
 
-iOS `1.2.1 / build 25` 使用同一源码，经 [Build and Test iOS 42571555451](https://github.com/Cinnaio/zhi-zhou/actions/runs/42571555451) 于 14:18:49（Asia/Shanghai）成功完成。macOS 15 / Xcode `26.3 (17C529)` 下 112 项 Core 测试全部通过，Release 编译及隐私清单／包检查通过。
+iOS `1.2.1 / build 25` 使用同一源码，经 [Build and Test iOS 42571555451](https://github.com/Cinnaio/Catslibrary/actions/runs/42571555451) 于 14:18:49（Asia/Shanghai）成功完成。macOS 15 / Xcode `26.3 (17C529)` 下 112 项 Core 测试全部通过，Release 编译及隐私清单／包检查通过。
 
 IPA 工件 ID `13654160100`，保留至 2027-02-07 14:11，已下载至 `ios/build-artifacts/github/42571555451/` 并同步到 `ios/build-artifacts/github/latest/`。本机核对 ZIP 完整性、版本／构建号、Bundle ID `com.zhizhou.app`、最低系统 26.0、可执行文件及图片资源、隐私清单、ATS 和随包节拍脚本与源码一致；`build-run.json` 保存运行及校验信息。IPA 为 11,701,633 字节，SHA-256 为 `6fc0867cab36ff8923b14cca0b26c65fdf2730c52f57e4ce6949ef83070ebcde`。安装包未签名，需要自行签名安装，未上架 App Store／TestFlight，也未进行真机界面验收。
 
@@ -1737,13 +1744,13 @@ IPA 工件 ID `13654160100`，保留至 2027-02-07 14:11，已下载至 `ios/bui
 
 ## 对话创作与原生入口交付（2026-11-09）
 
-网站已部署 Web `1.3.0` / API `1.1.0`，源码为 `9e0dd2a44c52d4839b9291e592ede0fdb15285a6`。[Deploy 42566901804](https://github.com/Cinnaio/zhi-zhou/actions/runs/42566901804) 于 13:26:54（Asia/Shanghai）完成生产激活，工作流于 13:27:00 成功结束。包含对话创作、模型预设切换、Markdown、文本流式及此前尚未推送的节拍玩法等变更；原生接入提交 `83e4aaca` 与门禁测试修复 `9e0dd2a4` 均已推送到 `origin/main`。
+网站已部署 Web `1.3.0` / API `1.1.0`，源码为 `9e0dd2a44c52d4839b9291e592ede0fdb15285a6`。[Deploy 42566901804](https://github.com/Cinnaio/Catslibrary/actions/runs/42566901804) 于 13:26:54（Asia/Shanghai）完成生产激活，工作流于 13:27:00 成功结束。包含对话创作、模型预设切换、Markdown、文本流式及此前尚未推送的节拍玩法等变更；原生接入提交 `83e4aaca` 与门禁测试修复 `9e0dd2a4` 均已推送到 `origin/main`。
 
 Ubuntu 22.04 / Node `22.23.4` 上的类型、Lint、88 项 API 关键回归、27 项 Web 阅读进度回归、5 项发布恢复测试通过，1 项可选浏览器用例跳过。Linux 生产构建、3,228 个文件的完整归档、随包依赖及 Sharp、隔离 PostgreSQL 16 中的迁移与业务就绪检查全部通过；部署使用本次验证原包，服务器第 2 次就绪检查通过，无回滚。工件 ID `13651419500`，保留至 2026-11-23 13:26；`release.tgz` SHA-256 为 `9ece387dbdcbb47f13e16a00c7bc41de350ab005306cd67699aa79e90a30944b`。
 
-部署后公网复核 `/api/ready` 为 `ready: true`、API `1.1.0`，release 与上述 SHA 一致；首页、`/assets/index-CyyzWCjq.js`、健康接口及书目接口均返回 200。发布包含已有迁移 078，未增加新的迁移文件。初始源码的 [Backup recovery 42566383702](https://github.com/Cinnaio/zhi-zhou/actions/runs/42566383702) 也成功，68 项隔离备份恢复测试通过、零跳过；这不是生产数据库恢复操作。
+部署后公网复核 `/api/ready` 为 `ready: true`、API `1.1.0`，release 与上述 SHA 一致；首页、`/assets/index-CyyzWCjq.js`、健康接口及书目接口均返回 200。发布包含已有迁移 078，未增加新的迁移文件。初始源码的 [Backup recovery 42566383702](https://github.com/Cinnaio/Catslibrary/actions/runs/42566383702) 也成功，68 项隔离备份恢复测试通过、零跳过；这不是生产数据库恢复操作。
 
-iOS `1.2.0 / build 24` 已由 [Build and Test iOS 42566397436](https://github.com/Cinnaio/zhi-zhou/actions/runs/42566397436) 构建成功，源码为 `83e4aaca50ef319ef8b91b997e8145b607f68319`，工作流于 13:25:26 完成。macOS 15 / Xcode `26.3 (17C529)` 下 112 项 Core 测试全部通过，其中 Agent 新增 9 项；Release 编译、资源与隐私清单检查通过。`9e0dd2a4` 只改 Web 测试与发布记录，其 iOS 源码和构建配置与本 IPA 完全一致，无需重复构建。
+iOS `1.2.0 / build 24` 已由 [Build and Test iOS 42566397436](https://github.com/Cinnaio/Catslibrary/actions/runs/42566397436) 构建成功，源码为 `83e4aaca50ef319ef8b91b997e8145b607f68319`，工作流于 13:25:26 完成。macOS 15 / Xcode `26.3 (17C529)` 下 112 项 Core 测试全部通过，其中 Agent 新增 9 项；Release 编译、资源与隐私清单检查通过。`9e0dd2a4` 只改 Web 测试与发布记录，其 iOS 源码和构建配置与本 IPA 完全一致，无需重复构建。
 
 IPA 工件 ID `13651703157`，保留至 2027-02-07 13:17；已下载到 `ios/build-artifacts/github/42566397436/`，通过 ZIP 完整性、Bundle ID `com.zhizhou.app`、版本／构建号、最低系统 26.0、隐私清单、ATS 和节拍脚本摘要核对后同步到 `ios/build-artifacts/github/latest/`，`build-run.json` 保存对应 SHA、run、结果与 IPA 摘要。IPA 为 11,693,816 字节，SHA-256 为 `f05f2ee1b90117c674c1a01ca9f899a0aea644b83f36e2ddc93fa9f40fe2ff7b`。产物未签名，需要自行签名安装；没有 App Store／TestFlight 上架或真机验收。
 
@@ -1835,13 +1842,13 @@ Windows、Node `22.22.0` 下完成 69 项 API 与 11 项 Web 定向测试，均�
 
 ## 阅读器节拍功能交付（2026-11-08）
 
-Web `1.2.0` 与 API `1.0.0` 已部署，源码为 `950f549aa0b55f11e4fb4d7f20a017b4323efe60`。[Deploy 42493219374](https://github.com/Cinnaio/zhi-zhou/actions/runs/42493219374) 于 23:12:57（Asia/Shanghai）完成生产激活，部署作业于 23:13:02 成功结束。功能提交 `8cfb3850`、`42c51e03`、`d9d5fc7b`、`3afdb4c3`、`021d4c42` 与 iOS 接入提交 `950f549a` 均已推送到 `origin/main`；普通计时的历史候选已由节拍指令替代，没有单独交付 Web `1.1.0`。
+Web `1.2.0` 与 API `1.0.0` 已部署，源码为 `950f549aa0b55f11e4fb4d7f20a017b4323efe60`。[Deploy 42493219374](https://github.com/Cinnaio/Catslibrary/actions/runs/42493219374) 于 23:12:57（Asia/Shanghai）完成生产激活，部署作业于 23:13:02 成功结束。功能提交 `8cfb3850`、`42c51e03`、`d9d5fc7b`、`3afdb4c3`、`021d4c42` 与 iOS 接入提交 `950f549a` 均已推送到 `origin/main`；普通计时的历史候选已由节拍指令替代，没有单独交付 Web `1.1.0`。
 
 Ubuntu 22.04 x64、Node `22.23.4` 下的干净依赖安装、类型与 Lint 检查、88 项 API 与 27 项 Web 关键回归、5 组发布失败恢复测试通过，1 项可选浏览器用例跳过。生产构建、3,199 个文件的完整归档清单、随包依赖／Sharp 和临时 PostgreSQL 16 中的最终归档冒烟通过。部署使用本次验证的原包 `release-950f549aa0b55f11e4fb4d7f20a017b4323efe60-1`，工件 ID `13621634134`，保留至 2026-11-22 23:12；`release.tgz` SHA-256 为 `62000210ff5f07eca323b01b43d7afee656bdc60f05d55235ca8a3df79c89618`。服务器完整文件与运行时预检通过，第 2 次就绪检查成功，未触发回退。
 
-23:15 的公网只读复核确认 `/api/ready` 为 `ready: true`，API 版本为 `1.0.0`，release 与上述源码 SHA 完全一致；健康接口、首页、入口脚本 `/assets/index-8FvJzQ9H.js` 及书目接口均返回 200。同一源码的 [Backup recovery 42493206255](https://github.com/Cinnaio/zhi-zhou/actions/runs/42493206255) 成功，68 项真实备份恢复集成全部通过、零跳过；该结果来自隔离环境，没有恢复生产数据库。本次无新增迁移。
+23:15 的公网只读复核确认 `/api/ready` 为 `ready: true`，API 版本为 `1.0.0`，release 与上述源码 SHA 完全一致；健康接口、首页、入口脚本 `/assets/index-8FvJzQ9H.js` 及书目接口均返回 200。同一源码的 [Backup recovery 42493206255](https://github.com/Cinnaio/Catslibrary/actions/runs/42493206255) 成功，68 项真实备份恢复集成全部通过、零跳过；该结果来自隔离环境，没有恢复生产数据库。本次无新增迁移。
 
-iOS 首轮构建失败后，视图表达式拆分修复 `0443b21cc4662eb3038ec1efb95d1866c8256a22` 已推送；[iOS 重建 42493817400](https://github.com/Cinnaio/zhi-zhou/actions/runs/42493817400) 于 23:23:07 成功完成，版本为 `1.1.0 / build 22`。macOS 15、Xcode `26.3 / 17C529` 下 97 项 Core 测试全部通过，独立的 Release 构建、资源摘要及隐私清单检查也已通过。该修复仅涉及 iOS 与记录文档，Web/API 保留上述已部署源码。
+iOS 首轮构建失败后，视图表达式拆分修复 `0443b21cc4662eb3038ec1efb95d1866c8256a22` 已推送；[iOS 重建 42493817400](https://github.com/Cinnaio/Catslibrary/actions/runs/42493817400) 于 23:23:07 成功完成，版本为 `1.1.0 / build 22`。macOS 15、Xcode `26.3 / 17C529` 下 97 项 Core 测试全部通过，独立的 Release 构建、资源摘要及隐私清单检查也已通过。该修复仅涉及 iOS 与记录文档，Web/API 保留上述已部署源码。
 
 iOS 工件 `ZhiZhou-unsigned-ipa` 的 ID 为 `13623110799`，保留至 2027-02-06 23:14。下载后核对 IPA ZIP 完整性、`com.zhizhou.app`、`1.1.0 / build 22`、最低系统 26.0、可解析的隐私清单及未开启任意网络传输；随包 `ReaderEdgeRuntime.js` 在统一换行后与源码完全一致。包内没有签名资源，仍需自行签名安装。工作流仅执行 `ZhiZhouCore` 测试，不包含新增的 `ReaderEdgeRuntimeTests`，后者及真机行为仍待验收。
 
@@ -1856,7 +1863,7 @@ Linux 发布包也已下载，清单中的 Web/API 版本及源码 SHA 正确，
 
 ## iOS 阅读器节拍指令（2026-11-08，源码候选）
 
-源码 `950f549a` 已推送并于 23:07（Asia/Shanghai）触发构建。首轮 [iOS 42493216217](https://github.com/Cinnaio/zhi-zhou/actions/runs/42493216217) 的 Core 测试及资源校验通过，但 Release 编译因 `ReaderView.body` 修饰链过长、类型推断超时而失败，未产出 IPA。本次分拆布局、弹层和生命周期表达式以减轻类型推断负担，保留既有状态和行为，继续使用 `1.1.0 / build 22` 候选重建。以下未构建描述保留初次源码检查时的边界，实际交付结果另记。
+源码 `950f549a` 已推送并于 23:07（Asia/Shanghai）触发构建。首轮 [iOS 42493216217](https://github.com/Cinnaio/Catslibrary/actions/runs/42493216217) 的 Core 测试及资源校验通过，但 Release 编译因 `ReaderView.body` 修饰链过长、类型推断超时而失败，未产出 IPA。本次分拆布局、弹层和生命周期表达式以减轻类型推断负担，保留既有状态和行为，继续使用 `1.1.0 / build 22` 候选重建。以下未构建描述保留初次源码检查时的边界，实际交付结果另记。
 
 基于 `021d4c42`，将已完成的 Web 阅读器节拍功能接入 iOS 原生阅读器，源码版本由 `1.0.0 / build 21` 更新为 `1.1.0 / build 22`，唯一版本来源为 `ios/project.yml`。本条对应 iOS 阅读器节拍接入改动；Web 仍为 `1.2.0` 候选，API 与根包保持 `1.0.0`，无新接口、数据库迁移或 npm 依赖。
 
@@ -1914,15 +1921,15 @@ Windows、Node `22.23.4` 下 21 项定向回归通过，覆盖计时中断与恢
 
 ## 1.0.0 正式发布（2026-11-08）
 
-2026-11-08 14:14:09（Asia/Shanghai）已发布 [Cat’s Library v1.0.0 正式版](https://github.com/Cinnaio/zhi-zhou/releases/tag/v1.0.0)，非草稿、非预发布，已设为 Latest。带注释的 `v1.0.0` 标签准确指向构建源码 `37568fb1064253c8bef124098fa63a28efafaa5b`；根包、API、Web 与 iOS 均为 `1.0.0`，iOS build 为 `21`。后续交付记录提交仅更新文档，标签保留在已验证的构建源码上，无需重新部署。
+2026-11-08 14:14:09（Asia/Shanghai）已发布 [Cat’s Library v1.0.0 正式版](https://github.com/Cinnaio/Catslibrary/releases/tag/v1.0.0)，非草稿、非预发布，已设为 Latest。带注释的 `v1.0.0` 标签准确指向构建源码 `37568fb1064253c8bef124098fa63a28efafaa5b`；根包、API、Web 与 iOS 均为 `1.0.0`，iOS build 为 `21`。后续交付记录提交仅更新文档，标签保留在已验证的构建源码上，无需重新部署。
 
-网站由 [Deploy 42453164268](https://github.com/Cinnaio/zhi-zhou/actions/runs/42453164268) 于 14:08:29 完成生产激活，部署作业于 14:08:33 成功结束。Ubuntu 22.04 x64、Node `22.23.4` 的干净安装、API/Web 类型检查、Lint、88 项 API 与 27 项 Web 关键回归、5 组发布失败恢复测试通过，1 项可选浏览器测试跳过。生产构建、3,192 个文件的完整清单校验、随包依赖／Sharp 检查及临时 PostgreSQL 16 上的迁移与最终归档业务冒烟通过；保留既有大分块提示，未运行全量 CI 测试。
+网站由 [Deploy 42453164268](https://github.com/Cinnaio/Catslibrary/actions/runs/42453164268) 于 14:08:29 完成生产激活，部署作业于 14:08:33 成功结束。Ubuntu 22.04 x64、Node `22.23.4` 的干净安装、API/Web 类型检查、Lint、88 项 API 与 27 项 Web 关键回归、5 组发布失败恢复测试通过，1 项可选浏览器测试跳过。生产构建、3,192 个文件的完整清单校验、随包依赖／Sharp 检查及临时 PostgreSQL 16 上的迁移与最终归档业务冒烟通过；保留既有大分块提示，未运行全量 CI 测试。
 
 部署使用本次验收原包 `release-37568fb1064253c8bef124098fa63a28efafaa5b-1`（工件 ID `13607150298`，Actions 保留至 2026-11-22 14:07）。服务器服务状态、就绪与目标源码 SHA 检查通过，服务器本机健康接口、首页、入口 `/assets/index-BLBmtr6-.js` 和书目接口正常，未触发回退。本次没有新增迁移，延续已交付的迁移 077；未额外创建数据库备份，最近一次生产备份见下方 0.11.2 的 13:11:39 记录。本轮未独立执行公网或登录后完整界面验收。
 
-iOS 由 [Build and Test iOS 42453167320](https://github.com/Cinnaio/zhi-zhou/actions/runs/42453167320) 于 14:10:43 完成。macOS 15、Xcode `26.3 / 17C529` 下 97 项 Core 测试全通过，Release 构建、隐私清单和网络传输配置检查通过。测试与构建仍为独立 job，本次分别确认成功。工件 `ZhiZhou-unsigned-ipa` 的 ID 为 `13606476705`，Actions 保留至 2027-02-06 14:03；下载后核对 ZIP 完整性、`com.zhizhou.app`、`1.0.0 / build 21`、最低系统 26.0、隐私清单和未开启任意网络传输。包未签名，未执行 App Store／TestFlight 上架、签名安装或实体设备验收。
+iOS 由 [Build and Test iOS 42453167320](https://github.com/Cinnaio/Catslibrary/actions/runs/42453167320) 于 14:10:43 完成。macOS 15、Xcode `26.3 / 17C529` 下 97 项 Core 测试全通过，Release 构建、隐私清单和网络传输配置检查通过。测试与构建仍为独立 job，本次分别确认成功。工件 `ZhiZhou-unsigned-ipa` 的 ID 为 `13606476705`，Actions 保留至 2027-02-06 14:03；下载后核对 ZIP 完整性、`com.zhizhou.app`、`1.0.0 / build 21`、最低系统 26.0、隐私清单和未开启任意网络传输。包未签名，未执行 App Store／TestFlight 上架、签名安装或实体设备验收。
 
-同一源码的 [Backup recovery 42453157427](https://github.com/Cinnaio/zhi-zhou/actions/runs/42453157427) 成功，68 项真实备份恢复集成全部通过、零跳过；该结果属于隔离集成环境，不代表恢复了生产数据库。
+同一源码的 [Backup recovery 42453157427](https://github.com/Cinnaio/Catslibrary/actions/runs/42453157427) 成功，68 项真实备份恢复集成全部通过、零跳过；该结果属于隔离集成环境，不代表恢复了生产数据库。
 
 Release 共附 5 个文件：`release.tgz`、`release.tgz.sha256`、`release-manifest.json`、`ZhiZhou-unsigned.ipa` 和 `SHA256SUMS`，不依赖 Actions 的短期工件保留期。已下载并逐项复核 Linux 文件清单与 IPA 内容；上传后再次核对 GitHub 返回的全部附件大小、状态及 SHA-256，与本地一致。
 
@@ -1945,7 +1952,7 @@ Release 共附 5 个文件：`release.tgz`、`release.tgz.sha256`、`release-man
 
 ## API/Web 0.11.2 正式发布（2026-11-08）
 
-2026-11-08 13:16:25（Asia/Shanghai），[Deploy 42449842516](https://github.com/Cinnaio/zhi-zhou/actions/runs/42449842516) 完成源码 `4030914e35752c42dc4e6ee58514e4092686881c` 的 API/Web `0.11.2` 激活，部署作业于 13:16:29 记录成功。进度同步、额度预留和版本记录分别为 `65205de9`、`17d79960`、`4030914e`，均已推送到 `origin/main`；同一源码的 [Backup recovery 42449694157](https://github.com/Cinnaio/zhi-zhou/actions/runs/42449694157) 成功，真实备份恢复集成共 68 项通过、零跳过。
+2026-11-08 13:16:25（Asia/Shanghai），[Deploy 42449842516](https://github.com/Cinnaio/Catslibrary/actions/runs/42449842516) 完成源码 `4030914e35752c42dc4e6ee58514e4092686881c` 的 API/Web `0.11.2` 激活，部署作业于 13:16:29 记录成功。进度同步、额度预留和版本记录分别为 `65205de9`、`17d79960`、`4030914e`，均已推送到 `origin/main`；同一源码的 [Backup recovery 42449694157](https://github.com/Cinnaio/Catslibrary/actions/runs/42449694157) 成功，真实备份恢复集成共 68 项通过、零跳过。
 
 Ubuntu 22.04 x64、固定 Node `22.23.4` 下完成干净依赖安装、API/Web 类型检查、Lint、88 项 API 与 27 项 Web 关键回归，以及 5 组发布失败恢复测试；1 项可选真实浏览器测试跳过。生产构建、3,192 个文件的完整清单校验、随包依赖／Sharp 检查、临时 PostgreSQL 16 中的全部迁移和最终归档业务冒烟通过。构建仍保留现有大分块提示，本次未运行全量 CI 测试。
 
@@ -1959,7 +1966,7 @@ Ubuntu 22.04 x64、固定 Node `22.23.4` 下完成干净依赖安装、API/Web �
 
 ## iOS 0.4.1 / build 20 构建交付（2026-11-08）
 
-2026-11-08 13:17（Asia/Shanghai），[Build and Test iOS 42449698524](https://github.com/Cinnaio/zhi-zhou/actions/runs/42449698524) 对已推送源码 `4030914e35752c42dc4e6ee58514e4092686881c` 构建成功。macOS 15 runner 上 97 项 Core 测试全部通过，包含本批新增的 5 项进度确认与失败隔离用例；使用 Xcode `26.3 / 17C529` 完成 Release 构建、隐私清单与网络传输配置检查，并上传未签名 IPA。工作流中的测试与构建仍是独立 job，本次分别核对两者成功，不将“存在工件”替代测试结果；F8 的门禁调整仍留在后续批次。
+2026-11-08 13:17（Asia/Shanghai），[Build and Test iOS 42449698524](https://github.com/Cinnaio/Catslibrary/actions/runs/42449698524) 对已推送源码 `4030914e35752c42dc4e6ee58514e4092686881c` 构建成功。macOS 15 runner 上 97 项 Core 测试全部通过，包含本批新增的 5 项进度确认与失败隔离用例；使用 Xcode `26.3 / 17C529` 完成 Release 构建、隐私清单与网络传输配置检查，并上传未签名 IPA。工作流中的测试与构建仍是独立 job，本次分别核对两者成功，不将“存在工件”替代测试结果；F8 的门禁调整仍留在后续批次。
 
 工件 `ZhiZhou-unsigned-ipa`，ID `13605097047`，保留至 2027-02-06 13:10（Asia/Shanghai）。已按该运行下载并核对 `ZhiZhou-unsigned.ipa`：大小 11,769,127 B，SHA-256 为 `9f6fef1a87b77d1f705cbdc3a51c64cbfd6e3eddfe3ba3125232ace112bd7b9a`；ZIP 完整性检查通过，包内标识 `com.zhizhou.app`、版本 `0.4.1`、build `20` 一致，隐私清单存在，未开启任意网络传输。运行信息和本地摘要分别保存在本次下载目录的 `build-run.json` 与 `ipa-verification.json`。
 
@@ -1985,7 +1992,7 @@ iOS 对 400／403／404／410／422 单本错误保留待同步记录并继续�
 
 ## API/Web 0.11.1 正式发布（2026-11-08）
 
-2026-11-08 07:51:09（Asia/Shanghai），[Deploy 42426735094](https://github.com/Cinnaio/zhi-zhou/actions/runs/42426735094) 完成源码 `34c80e3e5c273f8b2ba7dd81fb223d00b02f3c9d` 的 API/Web `0.11.1` 激活，部署作业于 07:51:13 记录成功。源码已推送到 `origin/main`，同一源码的 [Backup recovery 42426734555](https://github.com/Cinnaio/zhi-zhou/actions/runs/42426734555) 成功。本次无新增依赖或迁移，生产迁移保持 076；根包 `0.5.0`、iOS `0.4.0 / build 19` 不变。
+2026-11-08 07:51:09（Asia/Shanghai），[Deploy 42426735094](https://github.com/Cinnaio/Catslibrary/actions/runs/42426735094) 完成源码 `34c80e3e5c273f8b2ba7dd81fb223d00b02f3c9d` 的 API/Web `0.11.1` 激活，部署作业于 07:51:13 记录成功。源码已推送到 `origin/main`，同一源码的 [Backup recovery 42426734555](https://github.com/Cinnaio/Catslibrary/actions/runs/42426734555) 成功。本次无新增依赖或迁移，生产迁移保持 076；根包 `0.5.0`、iOS `0.4.0 / build 19` 不变。
 
 Ubuntu 22.04 x64、固定 Node `22.23.4` 下完成干净依赖安装、API/Web 类型检查、Lint、88 项 API 与 21 项 Web 关键回归，以及 5 组发布测试；1 项可选测试跳过。Web/API 生产构建、3,191 个文件的完整清单校验、随包运行时／直接依赖／Sharp 检查、临时 PostgreSQL 16 上的迁移及最终解包产物业务冒烟均通过。构建保留现有大分块提示；本次未运行全量 CI 测试。
 
@@ -2013,7 +2020,7 @@ API 新增可选 `blockedReason` 字段，Web 总览／追更窗口据此显示�
 
 ## API/Web 0.11.0 正式发布（2026-11-07）
 
-2026-11-07 22:48:45（Asia/Shanghai），[Deploy 42383012539](https://github.com/Cinnaio/zhi-zhou/actions/runs/42383012539) 完成源码 `0c3de88a37d7d6ef0d161771b6b11337acde6df1` 的 API/Web `0.11.0` 激活，工作流于 22:48:50 记录成功。本次交付包含首屏与目录优化、章节搜索缓存、AI 任务租约、管理员二次验证调整及 Web 全站动效；源码已推送到 `origin/main`。同一源码的 [Backup recovery 42382817931](https://github.com/Cinnaio/zhi-zhou/actions/runs/42382817931) 也已成功。
+2026-11-07 22:48:45（Asia/Shanghai），[Deploy 42383012539](https://github.com/Cinnaio/Catslibrary/actions/runs/42383012539) 完成源码 `0c3de88a37d7d6ef0d161771b6b11337acde6df1` 的 API/Web `0.11.0` 激活，工作流于 22:48:50 记录成功。本次交付包含首屏与目录优化、章节搜索缓存、AI 任务租约、管理员二次验证调整及 Web 全站动效；源码已推送到 `origin/main`。同一源码的 [Backup recovery 42382817931](https://github.com/Cinnaio/Catslibrary/actions/runs/42382817931) 也已成功。
 
 Ubuntu 22.04 x64、固定 Node `22.23.4` 下完成干净依赖安装、API/Web 类型检查、Lint、关键回归、5 组发布测试及 Web/API 构建；最终归档通过 3,191 个文件的完整清单校验、随包运行时／依赖／Sharp 检查和临时 PostgreSQL 16 上的迁移、启动及业务冒烟。实际部署工件为 `release-0c3de88a37d7d6ef0d161771b6b11337acde6df1-1`（ID `13578312815`，保留至 2026-11-21），`release.tgz` SHA-256 为 `70c1042b3e83ef20631b817656189b096f9624d6188e1a4ef82dadbb0dcea701`；部署直接使用本次验收通过的原包。
 
@@ -2053,7 +2060,7 @@ API 与 Web 应配套更新；iOS 去掉密码后的账号操作需要本次 API
 
 ## API/Web 0.10.0 正式发布（2026-11-07）
 
-2026-11-07 19:45:42（Asia/Shanghai），[Deploy 42369231579](https://github.com/Cinnaio/zhi-zhou/actions/runs/42369231579) 在生产完成源码 `69245022c559cb21f7794295cb122b14ea8f21ae` 的 API/Web `0.10.0` 激活，工作流于 19:45:48 记录成功。固定 Node `22.23.4` 的 Linux x64 干净安装、类型检查、Lint、109 项定向回归（API 88、Web 21，另 1 项真实浏览器用例跳过）、5 组发布测试及 Web/API 构建通过；最终归档经完整清单校验、随包运行时／依赖／Sharp 检查和临时 PostgreSQL 16 的迁移、启动与业务冒烟后，原包直接用于部署。同一源码的 [Backup recovery 42369229292](https://github.com/Cinnaio/zhi-zhou/actions/runs/42369229292) 也已成功。
+2026-11-07 19:45:42（Asia/Shanghai），[Deploy 42369231579](https://github.com/Cinnaio/Catslibrary/actions/runs/42369231579) 在生产完成源码 `69245022c559cb21f7794295cb122b14ea8f21ae` 的 API/Web `0.10.0` 激活，工作流于 19:45:48 记录成功。固定 Node `22.23.4` 的 Linux x64 干净安装、类型检查、Lint、109 项定向回归（API 88、Web 21，另 1 项真实浏览器用例跳过）、5 组发布测试及 Web/API 构建通过；最终归档经完整清单校验、随包运行时／依赖／Sharp 检查和临时 PostgreSQL 16 的迁移、启动与业务冒烟后，原包直接用于部署。同一源码的 [Backup recovery 42369229292](https://github.com/Cinnaio/Catslibrary/actions/runs/42369229292) 也已成功。
 
 实际部署工件为 `release-69245022c559cb21f7794295cb122b14ea8f21ae-1`（ID `13573072377`），含 3,179 个清单文件，保留至 2026-11-21。`release.tgz` SHA-256 为 `c3902d4b1158074c2bf0122cbab22717a82a57d89a636a48123036dbe307311d`，与独立验收及首次失败运行的归档不同。服务器已使用协议 2 启动器和 `/var/www/zhi-zhou/api/dist/runtime/node`，实际运行版本为 `22.23.4`；服务在 19:45:37 启动，复核时为 active/running、自动重启次数为 0。切换后第 2 次就绪检查通过，返回 `ready: true`、版本 `0.10.0` 和上述完整 SHA。
 
@@ -2065,13 +2072,13 @@ API 与 Web 应配套更新；iOS 去掉密码后的账号操作需要本次 API
 
 2026-11-07 19:32:15（Asia/Shanghai）已在生产安装协议 2 发布工具、校验器、Node 策略与 systemd 启动器，准备阶段未重启服务。旧工具、服务配置及 sudoers 备份位于服务器 `/var/www/zhi-zhou-backups/protocol2-setup-20261107-193214-88cf1fdb`；启动器的旧产物分支保留原 `/usr/bin/npm start`，新产物使用随包 Node。原服务账号、环境配置与数据目录保持不变，既有部署 sudoers 通过语法检查。部署前比对 74 个迁移文件摘要，与当前源码完全一致。
 
-首次 [Deploy 42368603767](https://github.com/Cinnaio/zhi-zhou/actions/runs/42368603767) 对源码 `88cf1fdbfa8b0d460577952f8bbf4a29b6915e12` 的 Linux 构建、108 项定向回归、5 组发布测试及 PostgreSQL 发布包冒烟均成功，但生产激活后就绪返回 503，于 19:36:37 触发自动回退，19:36:39 旧版存活检查通过，随后公网首页与书目接口均为 200。此次未完成新版本交付，旧 API `0.9.0`／Web `0.9.1` 继续服务。生产启动日志确认迁移已是最新；以只读数据库连接诊断发现，第 006 号记录保留历史名称 `006_scrape_source_connectivity.sql`，其余迁移名称匹配、备份维护关闭，数据库查询及相关字段均正常。
+首次 [Deploy 42368603767](https://github.com/Cinnaio/Catslibrary/actions/runs/42368603767) 对源码 `88cf1fdbfa8b0d460577952f8bbf4a29b6915e12` 的 Linux 构建、108 项定向回归、5 组发布测试及 PostgreSQL 发布包冒烟均成功，但生产激活后就绪返回 503，于 19:36:37 触发自动回退，19:36:39 旧版存活检查通过，随后公网首页与书目接口均为 200。此次未完成新版本交付，旧 API `0.9.0`／Web `0.9.1` 继续服务。生产启动日志确认迁移已是最新；以只读数据库连接诊断发现，第 006 号记录保留历史名称 `006_scrape_source_connectivity.sql`，其余迁移名称匹配、备份维护关闭，数据库查询及相关字段均正常。
 
 修复源码为 `69245022`，只为上述已知历史名称增加兼容：必须同时存在准确记账的 007 审计修复和 010 连通性迁移，并用实际 SQL 检查审计、连通性及目录字段。未知改名、缺失或错误修复迁移、字段缺失及维护状态仍拒绝就绪；不修改真实迁移记录或新增迁移。继续纳入当时尚未成功交付的 API/Web `0.10.0`，根包 `0.5.0`、iOS `0.4.0 / build 19` 不变。定向 readiness／迁移回归 10 项通过，覆盖历史名称、修复缺失／改名及实际字段缺失；API 类型检查、修改文件 Lint 与差异检查通过。上述增补 SQL 在生产只读连接执行成功，未启动额外业务进程。后续正式 Deploy 已重新构建、验收并成功交付，结果见上节；首次失败运行保留为自动回退的实际证据。
 
 ## 独立发布包验收流程（2026-11-07，源码候选）
 
-实际远程验收结果：2026-11-07 19:14:46（Asia/Shanghai），[Verify release package 42367039928](https://github.com/Cinnaio/zhi-zhou/actions/runs/42367039928) 对已推送源码 `d779a4d93385e7ec9e0a329b2f0750977e99d87b` 验收成功。Ubuntu 22.04 x64 runner 上完成干净依赖安装、类型检查、Lint、108 项定向回归（API 87、Web 21，另 1 项真实浏览器用例跳过）、5 组发布测试以及 Web/API 构建；最终归档通过完整清单校验，解包后的固定 Node `22.23.4`、全部 API 直接依赖与 Sharp 可用。在临时 PostgreSQL 16 上，实际发布包迁移、启动、版本／源码 SHA、数据库就绪、首页、入口资源和只读书目接口检查均通过。此次推送触发的 [Backup recovery 42366979841](https://github.com/Cinnaio/zhi-zhou/actions/runs/42366979841) 也成功，真实 PostgreSQL／SFTP 备份与恢复测试 67 项通过、0 项跳过。
+实际远程验收结果：2026-11-07 19:14:46（Asia/Shanghai），[Verify release package 42367039928](https://github.com/Cinnaio/Catslibrary/actions/runs/42367039928) 对已推送源码 `d779a4d93385e7ec9e0a329b2f0750977e99d87b` 验收成功。Ubuntu 22.04 x64 runner 上完成干净依赖安装、类型检查、Lint、108 项定向回归（API 87、Web 21，另 1 项真实浏览器用例跳过）、5 组发布测试以及 Web/API 构建；最终归档通过完整清单校验，解包后的固定 Node `22.23.4`、全部 API 直接依赖与 Sharp 可用。在临时 PostgreSQL 16 上，实际发布包迁移、启动、版本／源码 SHA、数据库就绪、首页、入口资源和只读书目接口检查均通过。此次推送触发的 [Backup recovery 42366979841](https://github.com/Cinnaio/Catslibrary/actions/runs/42366979841) 也成功，真实 PostgreSQL／SFTP 备份与恢复测试 67 项通过、0 项跳过。
 
 验收工件 `release-d779a4d93385e7ec9e0a329b2f0750977e99d87b-1`（ID `13572421248`）包含 Linux x64 完整归档、摘要和清单，清单覆盖 3,179 个文件，保留至 2026-11-21。`release.tgz` SHA-256 为 `91404a10e736ccd7235dbb784f46a6a2779f612bccff7c24574717749769eeb9`；这是归档本身的摘要，与 Actions 工件 ZIP 的摘要不同。本次后续提交仅记录验收结果，未改变已验收业务源码或工作流。API/Web 仍为 `0.10.0` 待部署候选，尚未安装服务器协议 2 工具、修改生产配置、运行 Deploy 或进行浏览器／设备验收；正式 Deploy 会再次验证当次选择的提交。下方“未推送／未运行远程验收”等为各次本地提交时状态，以本段实际结果为准。
 
@@ -2127,7 +2134,7 @@ API 将邮件请求大小限制绑定到具体接口，头像单独预留 multip
 
 ## 安全中心导航统一（2026-11-07）
 
-已核对上一版本：源码 `05652b27b55d955789637dc65fab17271b437cad` 的 [Deploy 42337405788](https://github.com/Cinnaio/zhi-zhou/actions/runs/42337405788) 于 2026-11-07 12:13:51（Asia/Shanghai）记录完成，构建、产物检查、上传、切换重启和生产验证均成功，对应 API／Web `0.9.0`。下方早期候选记录保留开发阶段事实，以实际发布记录为准；本次未修改生产配置。
+已核对上一版本：源码 `05652b27b55d955789637dc65fab17271b437cad` 的 [Deploy 42337405788](https://github.com/Cinnaio/Catslibrary/actions/runs/42337405788) 于 2026-11-07 12:13:51（Asia/Shanghai）记录完成，构建、产物检查、上传、切换重启和生产验证均成功，对应 API／Web `0.9.0`。下方早期候选记录保留开发阶段事实，以实际发布记录为准；本次未修改生产配置。
 
 本次 Web 修复候选递增至 `0.9.1`，同步 `package-lock.json` 的 Web workspace 版本。安全中心侧栏与页内分段导航共用注册表中的标签和顺序，依次为安全概览、邮件服务、防护策略、邮件记录、风控事件、封禁与例外。普通管理员先筛选可访问子入口，再生成父入口，避免概览前移后整个安全中心被隐藏，仍仅显示邮件记录和风控事件。
 
@@ -2135,7 +2142,7 @@ API 将邮件请求大小限制绑定到具体接口，头像单独预留 multip
 
 导航注册表 6 项、后台外壳 2 项、站点设置 12 项、安全中心 9 项，共 29 项定向回归通过，覆盖普通管理员可访问入口、旧邮件地址、分区切换与草稿保留。Web 类型、组件依赖与样式边界、版本一致性及差异检查通过；定向 ESLint 无错误，安全中心已有 Hooks 写法仍有 8 条警告。未运行完整测试套件、本地生产构建、浏览器自动化或截图。
 
-实际发布结果：2026-11-07 12:22:43（Asia/Shanghai），[Deploy 42338075132](https://github.com/Cinnaio/zhi-zhou/actions/runs/42338075132) 在生产激活 `8728d921` 的 Web `0.9.1`，API 保持 `0.9.0`。依赖安装、类型检查、GitHub runner 生产构建、产物校验、上传、切换重启及生产验证全部成功，健康检查第一次即通过，工作流于 12:22:51 记录完成。服务器本机 `/api/health`、首页与入口资源 `/assets/index-CEzMypZR.js` 均为 200；随后公网健康接口与首页复核均为 200。未运行 iOS 构建或真机验收，未对真实账号执行邮件配置或投递操作。后续发布记录提交仅修改文档，无需重复部署。
+实际发布结果：2026-11-07 12:22:43（Asia/Shanghai），[Deploy 42338075132](https://github.com/Cinnaio/Catslibrary/actions/runs/42338075132) 在生产激活 `8728d921` 的 Web `0.9.1`，API 保持 `0.9.0`。依赖安装、类型检查、GitHub runner 生产构建、产物校验、上传、切换重启及生产验证全部成功，健康检查第一次即通过，工作流于 12:22:51 记录完成。服务器本机 `/api/health`、首页与入口资源 `/assets/index-CEzMypZR.js` 均为 200；随后公网健康接口与首页复核均为 200。未运行 iOS 构建或真机验收，未对真实账号执行邮件配置或投递操作。后续发布记录提交仅修改文档，无需重复部署。
 
 ## 邮箱域名黑白名单（2026-11-07，源码候选）
 
@@ -2191,7 +2198,7 @@ API／Web 分别从已发布 `0.8.0`／`0.8.4` 递增至 `0.8.1`／`0.8.5`，同
 
 静态检查：API／Web TypeScript 类型检查、Web 组件依赖与样式边界检查、workspace 版本一致性及差异检查通过。同步调整既有共享下拉与 AI 写作测试的期望／接口 mock，但按用户要求未执行测试；尚未进行生产构建、部署或手机实际交互验收。
 
-实际发布结果：2026-11-07 00:39:15（Asia/Shanghai），[Deploy 42254056679](https://github.com/Cinnaio/zhi-zhou/actions/runs/42254056679) 对源码 `e60beec08d5fcf7c0ba4d9319f840d86c4b36dda` 的服务器校验完成，工作流结束且结果为 success。GitHub 托管 runner 的依赖安装、API／Web 类型检查、生产构建、产物完整性校验、上传、版本激活与服务重启均成功；服务器先备份当前产物，再切换 Web `0.8.5`／API `0.8.1` 配套产物，无新增迁移。
+实际发布结果：2026-11-07 00:39:15（Asia/Shanghai），[Deploy 42254056679](https://github.com/Cinnaio/Catslibrary/actions/runs/42254056679) 对源码 `e60beec08d5fcf7c0ba4d9319f840d86c4b36dda` 的服务器校验完成，工作流结束且结果为 success。GitHub 托管 runner 的依赖安装、API／Web 类型检查、生产构建、产物完整性校验、上传、版本激活与服务重启均成功；服务器先备份当前产物，再切换 Web `0.8.5`／API `0.8.1` 配套产物，无新增迁移。
 
 服务器本机健康接口、首页及入口资源 `/assets/index-Cxta51zY.js` 均为 200；00:42:07 另从公网核对首页、`/api/health` 及同一入口资源，均为 200。功能提交已推送 main，本次后续发布结果提交仅修改文档，无需再次部署。未启动 iOS 构建或进行手机实际交互验收；上方“尚未进行生产构建、部署”是提交前阶段记录，以本段实际发布结果为准。
 
@@ -2203,13 +2210,13 @@ API／Web 分别从已发布 `0.8.0`／`0.8.4` 递增至 `0.8.1`／`0.8.5`，同
 
 Web 版本与锁文件 workspace 同步由 `0.8.3` 递增为 `0.8.4`；API `0.8.0`、根包、iOS、依赖及数据库不变。源码为本条所在的手机作品库布局提交，基于已推送的发布记录 `e324d395`；用户已授权提交、推送并运行网站 Deploy，推送后手动启动现有工作流，由托管 runner 执行类型检查、生产构建、产物校验与服务器发布，实际结果完成后另记。按用户要求不运行本地测试、浏览器自动化或截图，由用户现有本地开发服务器查看；本地仅作源码、样式与差异静态检查，实际手机视觉和触控效果仍待用户确认，本次不启动 iOS 构建。
 
-实际发布结果：2026-11-06 23:58:32（Asia/Shanghai），[Deploy 42247662214](https://github.com/Cinnaio/zhi-zhou/actions/runs/42247662214) 对源码 `ce86af80910715470f5d3f64d7337e2f1cb5385f` 的服务器校验完成，工作流已完成且结果为 success。GitHub 托管 runner 的依赖安装、类型检查、生产构建、产物完整性校验、上传、版本激活与服务重启均成功；服务器先备份当前产物，再切换 Web `0.8.4`／API `0.8.0` 配套产物，无新增迁移。
+实际发布结果：2026-11-06 23:58:32（Asia/Shanghai），[Deploy 42247662214](https://github.com/Cinnaio/Catslibrary/actions/runs/42247662214) 对源码 `ce86af80910715470f5d3f64d7337e2f1cb5385f` 的服务器校验完成，工作流已完成且结果为 success。GitHub 托管 runner 的依赖安装、类型检查、生产构建、产物完整性校验、上传、版本激活与服务重启均成功；服务器先备份当前产物，再切换 Web `0.8.4`／API `0.8.0` 配套产物，无新增迁移。
 
 服务器本机健康接口、首页及入口资源 `/assets/index-8vkzs3Qr.js` 均为 200；23:59:17 另从公网核对首页、`/api/health` 及同一入口资源，均为 200。功能提交已推送 main，本次后续发布结果提交仅修改文档，无需再次部署。未启动 iOS 构建或进行手机真机视觉与触控验收；上方“实际结果完成后另记”是提交前的阶段记录，以本段发布结果为准。
 
 ## 手机认证页海报横竖屏适配（2026-11-06）
 
-已核对上一版 Web `0.8.2` 源码 `6f7c899418d2d2d1a93700e37883f0f17b67cf18` 的 [Deploy 42231905317](https://github.com/Cinnaio/zhi-zhou/actions/runs/42231905317) 已完成且结果为 success。本次 Web 递增至 `0.8.3` 待发布候选，同步 workspace 锁文件；API `0.8.0`、根包、iOS 及依赖不变，无接口或数据库迁移。源码为本条所在的认证页布局修正提交，基于上述提交，仅本地提交，未推送、生产构建或部署。
+已核对上一版 Web `0.8.2` 源码 `6f7c899418d2d2d1a93700e37883f0f17b67cf18` 的 [Deploy 42231905317](https://github.com/Cinnaio/Catslibrary/actions/runs/42231905317) 已完成且结果为 success。本次 Web 递增至 `0.8.3` 待发布候选，同步 workspace 锁文件；API `0.8.0`、根包、iOS 及依赖不变，无接口或数据库迁移。源码为本条所在的认证页布局修正提交，基于上述提交，仅本地提交，未推送、生产构建或部署。
 
 手机通过主触屏与屏幕短边不超过 700px 识别，竖屏隐藏海报，横屏使用左图 45%／右表单 55%，不再被通用的 760px 矮屏隐藏规则覆盖；Pad 与 PC 保留原布局。方向来自屏幕而非输入键盘压缩后的视口，旋转时复用现有表单节点并保留输入。根据用户后续横屏截图，修正旧短屏规则造成的账号密码和登录按钮并排挤压：手机横屏统一 Logo 与标题同行、品牌名称位于图片侧，字段及操作纵向排列，密码标签高度与其他标签协调；工具栏独立占位；按用户最新要求，右侧表单固定高 360px 并受剩余视口高度约束，取消滚动，切换认证模式不撑高外框。短横屏通过 30–36px 控件、紧凑间距适配，低于或等于 360px 时隐藏表单装饰标题，品牌继续位于海报侧。账号和密码输入文字及占位提示统一为 13px，字段标签及输入框尺寸保持原样。保留海报、横屏安全区及现有认证流程。
 
@@ -2221,11 +2228,11 @@ Web 版本与锁文件 workspace 同步由 `0.8.3` 递增为 `0.8.4`；API `0.8.
 
 本次用户已授权提交、推送并运行网站部署，将布局提交 `d631ab7d` 与输入缩放修正一并交付。发布前已重新查询，上一版 Web `0.8.2` 的 Deploy `42231905317` 为 success，远端 main 为 `6f7c899418d2d2d1a93700e37883f0f17b67cf18`，因此本次沿用尚未发布的 `0.8.3`，不额外递增版本。推送后手动启动现有 Deploy 工作流，由托管 runner 执行类型检查、生产构建、产物校验及服务器发布；实际结果完成后另记，工作流启动不代表已经上线，不启动 iOS 构建。
 
-实际发布结果：2026-11-06 23:14:40（Asia/Shanghai），[Deploy 42240940875](https://github.com/Cinnaio/zhi-zhou/actions/runs/42240940875) 对源码 `0bed3467764b3afbccfee495a874b75aea1c5c3a` 的服务器校验完成，工作流于 23:14:44 结束且结果为 success。GitHub 托管 runner 的依赖安装、类型检查、生产构建、产物完整性校验、上传、版本激活与服务重启均成功；服务器先备份当前产物，再切换 Web `0.8.3`／API `0.8.0` 配套产物，无新增迁移。服务器本机健康接口、首页及入口资源 `/assets/index-WjUaykSr.js` 均为 200，随后额外从公网访问首页和 `/api/health` 均为 200，公网 HTML 引用相同入口。功能提交与上一笔布局提交均已推送 main，本次后续发布结果提交仅修改文档，无需再次部署。未启动 iOS 构建或进行手机 Safari 真机验收；上方“仅本地／未构建部署”保留为当时的开发阶段记录，以本段实际发布结果为准。
+实际发布结果：2026-11-06 23:14:40（Asia/Shanghai），[Deploy 42240940875](https://github.com/Cinnaio/Catslibrary/actions/runs/42240940875) 对源码 `0bed3467764b3afbccfee495a874b75aea1c5c3a` 的服务器校验完成，工作流于 23:14:44 结束且结果为 success。GitHub 托管 runner 的依赖安装、类型检查、生产构建、产物完整性校验、上传、版本激活与服务重启均成功；服务器先备份当前产物，再切换 Web `0.8.3`／API `0.8.0` 配套产物，无新增迁移。服务器本机健康接口、首页及入口资源 `/assets/index-WjUaykSr.js` 均为 200，随后额外从公网访问首页和 `/api/health` 均为 200，公网 HTML 引用相同入口。功能提交与上一笔布局提交均已推送 main，本次后续发布结果提交仅修改文档，无需再次部署。未启动 iOS 构建或进行手机 Safari 真机验收；上方“仅本地／未构建部署”保留为当时的开发阶段记录，以本段实际发布结果为准。
 
 ## 手机登录表单字号调整（2026-11-06）
 
-已核对上一版 Web `0.8.1` 源码 `b4006cae1032267e60d27a4490d507d9a78bfcc8` 的 [Deploy 42221693005](https://github.com/Cinnaio/zhi-zhou/actions/runs/42221693005) 结果为 success。本次将手机登录、注册及找回密码表单的输入字号从 16px 调整为 14px，包含占位提示和实际输入；控件高度、密码显示切换、保持登录及认证流程保留。
+已核对上一版 Web `0.8.1` 源码 `b4006cae1032267e60d27a4490d507d9a78bfcc8` 的 [Deploy 42221693005](https://github.com/Cinnaio/Catslibrary/actions/runs/42221693005) 结果为 success。本次将手机登录、注册及找回密码表单的输入字号从 16px 调整为 14px，包含占位提示和实际输入；控件高度、密码显示切换、保持登录及认证流程保留。
 
 Web 从 `0.8.1` 递增至 `0.8.2`，同步 workspace 锁文件；API `0.8.0`、根包、iOS 与依赖不变，无接口或数据库迁移。源码对应本条所在的登录表单字号提交。已完成差异检查，未运行测试套件或浏览器验收；用户已授权提交、推送并启动网站 Deploy，且要求不等待返回，构建与部署结果以新提交的 Actions 为准。
 
@@ -2259,19 +2266,19 @@ Web 从已部署的 `0.8.0` 递增至 `0.8.1` 补丁候选，同步 workspace �
 
 ## 封面压缩展示图（2026-11-06）
 
-发布前已核对上一版本 `152eb3f09af89686e6eef5bca100972781544605` 的 [Deploy](https://github.com/Cinnaio/zhi-zhou/actions/runs/42199380102) 成功。新增原图留存和压缩展示图功能，API/Web 分别从 `0.7.0` 递增至 `0.8.0`，同步 workspace 锁文件；根包 `0.5.0`、iOS `0.3.0 / build 18` 不变，不交付新 IPA。源码为本条所在的封面压缩提交；用户已授权提交、推送并运行网站 Deploy，实际构建与部署结果在工作流完成后单独记录。
+发布前已核对上一版本 `152eb3f09af89686e6eef5bca100972781544605` 的 [Deploy](https://github.com/Cinnaio/Catslibrary/actions/runs/42199380102) 成功。新增原图留存和压缩展示图功能，API/Web 分别从 `0.7.0` 递增至 `0.8.0`，同步 workspace 锁文件；根包 `0.5.0`、iOS `0.3.0 / build 18` 不变，不交付新 IPA。源码为本条所在的封面压缩提交；用户已授权提交、推送并运行网站 Deploy，实际构建与部署结果在工作流完成后单独记录。
 
 上线时 API 在监听请求前按现有启动流程应用新增迁移 071，配套交付 Web 列表的 320px 图片地址。原图、封面版本与历史、ZIP 导入回滚及导出格式保持不变；旧客户端后续下载默认得到 1024px 展示图，旧图按需建立缓存，不批量改写原图。新增展示表纳入现有全库备份，迁移后的备份为 schema 71，恢复仍按既有版本兼容检查执行。实现与缓存清理策略见 [封面原图与压缩展示图](cover-display-images.md)。
 
 验证：API/Web 类型、Web 组件边界、相关 API 与 URL 工具的定向 ESLint、workspace 版本一致性及差异检查通过。API 封面展示 7 项、源站封面同步 9 项、ZIP 导入导出 11 项、AI 准备数据／候选采纳／历史恢复 4 项定向回归通过，共 31 项；覆盖原图字节、尺寸与 MIME、无收益和动画回退、并发补图、缓存替换与条件请求门禁。Web 封面相关 3 项定向用例通过，扩展运行的 18 项中 17 项通过、1 项批量导出按钮名称断言失败；以 HEAD 原始测试副本重跑同一用例复现，未改动无关导出功能或测试。未运行完整测试套件、生产构建、生产迁移或部署，也未进行真实源站／AI 图片的主观画质验收和原生编译。
 
-实际发布结果：2026-11-06 19:09:40（Asia/Shanghai），[Deploy 42207863513](https://github.com/Cinnaio/zhi-zhou/actions/runs/42207863513) 已在生产激活源码 `af41f1edb9064556953d8f17cfb78d143cf475a4` 的 API/Web `0.8.0`，工作流于 19:09:47 完成且结果为 success。GitHub 托管 runner 的依赖安装、类型检查、生产构建、产物完整性校验、上传、版本切换与重启全部成功；服务器记录备份旧产物并切换配套 API/Web。新增迁移 071 随 API 产物交付，API 按上述启动流程在接收请求前处理迁移。
+实际发布结果：2026-11-06 19:09:40（Asia/Shanghai），[Deploy 42207863513](https://github.com/Cinnaio/Catslibrary/actions/runs/42207863513) 已在生产激活源码 `af41f1edb9064556953d8f17cfb78d143cf475a4` 的 API/Web `0.8.0`，工作流于 19:09:47 完成且结果为 success。GitHub 托管 runner 的依赖安装、类型检查、生产构建、产物完整性校验、上传、版本切换与重启全部成功；服务器记录备份旧产物并切换配套 API/Web。新增迁移 071 随 API 产物交付，API 按上述启动流程在接收请求前处理迁移。
 
 生产校验：服务存活，服务器本机健康接口、首页及入口资源 `/assets/index-ByugPeYE.js` 均为 200；随后额外从公网访问 `https://catrr.uk/api/health` 与首页均为 200。此次仅运行网站 Deploy，未启动 iOS 构建、生成 IPA 或进行真机验收，也未运行真实 AI 生成或主观画质对比。上一段“未构建／部署”是提交前的本地验证边界，以本段实际发布结果为准；本次后续发布记录提交只修改文档，无需再次部署。
 
 ## Web / iOS 书内正文搜索（2026-11-06）
 
-发布前查询 GitHub Actions：上一提交 `34dbf01c1579750ec7fde239252e2cb62b8621a3` 的 [Deploy](https://github.com/Cinnaio/zhi-zhou/actions/runs/42194336301) 与 [iOS 构建](https://github.com/Cinnaio/zhi-zhou/actions/runs/42194357636) 均已成功，覆盖 API/Web `0.6.0` 和 iOS `0.2.0 / build 17`。因此本次新功能将 API/Web 升至 `0.7.0`、iOS 升至 `0.3.0 / build 18`，同步 workspace 锁文件，根包保持 `0.5.0`。新增搜索及原生读取纯文本的可选协议，API 与两端需配套更新，无数据库迁移；新增 entities 8.0.0 运行依赖并通过 tsup 随 API 产物打包，兼容现有只上传 dist 的发布流程。
+发布前查询 GitHub Actions：上一提交 `34dbf01c1579750ec7fde239252e2cb62b8621a3` 的 [Deploy](https://github.com/Cinnaio/Catslibrary/actions/runs/42194336301) 与 [iOS 构建](https://github.com/Cinnaio/Catslibrary/actions/runs/42194357636) 均已成功，覆盖 API/Web `0.6.0` 和 iOS `0.2.0 / build 17`。因此本次新功能将 API/Web 升至 `0.7.0`、iOS 升至 `0.3.0 / build 18`，同步 workspace 锁文件，根包保持 `0.5.0`。新增搜索及原生读取纯文本的可选协议，API 与两端需配套更新，无数据库迁移；新增 entities 8.0.0 运行依赖并通过 tsup 随 API 产物打包，兼容现有只上传 dist 的发布流程。
 
 源码为本条所在的书内搜索提交。用户已授权提交、推送、运行网站部署和 iOS 构建，并明确不等待完成；推送后手动启动 Deploy 与 Build and Test iOS (unsigned IPA)，工作流启动不代表部署成功或 IPA 已生成，亦未完成真机验收。
 

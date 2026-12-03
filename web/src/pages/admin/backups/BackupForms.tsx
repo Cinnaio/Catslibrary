@@ -20,7 +20,7 @@ const blank: BackupTargetInput = {
   required: true,
   host: '',
   port: 22,
-  path: '/backups/zhi-zhou',
+  path: '/backups/catslibrary',
   username: '',
   hostKey: '',
   bucket: '',

@@ -38,7 +38,7 @@
 | A09 | client.ts 可将内容过滤/拒绝当空回复；image.ts 与文本共享相似重试模式 | 识别明确拒绝，禁止进入自动重试和后续生图 |
 | A10 | 上轮对照脚本误触达真实 provider 并返回 401 | 本轮测试和样本生成必须使用拒绝未知网络的封闭 mock |
 
-必读：api/src/services/ai/{writing,cover,cover-prompt,cover-styles,cover-romance,style-profile,relationship-profile,plot-state,profile-source,profile-overrides,client,image,tasks,generations,settings}.ts；api/src/routes/ai.ts；api/src/index.ts；对应测试、phase2-fixtures；iOS ZhiZhou/Models/AdminAIModels.swift 和相关 smoke。
+必读：api/src/services/ai/{writing,cover,cover-prompt,cover-styles,cover-romance,style-profile,relationship-profile,plot-state,profile-source,profile-overrides,client,image,tasks,generations,settings}.ts；api/src/routes/ai.ts；api/src/index.ts；对应测试、phase2-fixtures；iOS Catslibrary/Models/AdminAIModels.swift 和相关 smoke。
 
 ## 3. Astra 已定的数据来源策略
 
@@ -371,8 +371,8 @@ user 用序列化结构或明确块边界按固定顺序传入材料，源文本
 API/Web 仓库根目录，每条独立执行，检查实际退出码，不用后项成功覆盖前项失败：
 
 ```powershell
-npm run test --workspace=@zhi-zhou/api -- --run src/services/ai/writing.test.ts src/services/ai/cover.test.ts src/services/ai/cover-prompt.test.ts src/services/ai/cover-styles.test.ts src/services/ai/cover-romance.test.ts src/services/ai/phase2-fixtures.test.ts
-npm run test --workspace=@zhi-zhou/api -- --run src/routes/ai.test.ts
+npm run test --workspace=api -- --run src/services/ai/writing.test.ts src/services/ai/cover.test.ts src/services/ai/cover-prompt.test.ts src/services/ai/cover-styles.test.ts src/services/ai/cover-romance.test.ts src/services/ai/phase2-fixtures.test.ts
+npm run test --workspace=api -- --run src/routes/ai.test.ts
 npm run typecheck
 npm run lint
 npm test

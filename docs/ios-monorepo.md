@@ -1,6 +1,6 @@
 # iOS 并仓与跨端开发
 
-自 2026-11-03 起，iOS 客户端源码统一在 `Cinnaio/zhi-zhou` 的 `ios/` 中维护。Web/API 继续使用 npm workspaces；iOS 继续使用 SwiftUI、Swift Package 和 XcodeGen，不加入 npm workspaces。
+自 2026-11-03 起，iOS 客户端源码统一在 `Cinnaio/Catslibrary` 的 `ios/` 中维护。Web/API 继续使用 npm workspaces；iOS 继续使用 SwiftUI、Swift Package 和 XcodeGen，不加入 npm workspaces。
 
 ## 目录与历史
 
@@ -9,10 +9,10 @@ api/                         Hono 服务端
 web/                         React 网页端
 shared/                      TypeScript 类型与纯函数
 ios/
-  ZhiZhou/                   SwiftUI 客户端
-  ZhiZhouCore/               独立 Swift Package 与核心测试
-  ZhiZhouTests/              原生单元测试
-  ZhiZhouUITests/            iPhone / iPad UI 测试
+  Catslibrary/               SwiftUI 客户端
+  CatslibraryCore/           独立 Swift Package 与核心测试
+  CatslibraryTests/          原生单元测试
+  CatslibraryUITests/        iPhone / iPad UI 测试
   project.yml                XcodeGen 工程描述
   scripts/                   iOS 检查与构建辅助脚本
   docs/                      原 iOS 项目的设计与验收记录
@@ -37,9 +37,9 @@ Web/API 的开发、构建和测试命令保持在仓库根目录运行。iOS �
 
 ```bash
 cd ios
-swift test --package-path ZhiZhouCore
+swift test --package-path CatslibraryCore
 xcodegen generate
-open ZhiZhou.xcodeproj
+open Catslibrary.xcodeproj
 ```
 
 Windows 可从仓库根目录运行已有源码检查，例如：
@@ -51,7 +51,7 @@ pwsh -File ios/scripts/admin-operation-smoke.ps1
 
 这些脚本通过自身位置定位 `ios/`，无需切换当前目录。SwiftUI 编译、Core 测试和模拟器验收仍需 macOS/Xcode；源码检查不能替代原生构建。
 
-涉及 API 返回字段、权限或任务状态的变更，在同一分支中同步检查 `api/`、`shared/`、`web/` 和 `ios/ZhiZhou/Models/`、`ios/ZhiZhou/Networking/`。TypeScript 类型不会自动生成 Swift 模型。
+涉及 API 返回字段、权限或任务状态的变更，在同一分支中同步检查 `api/`、`shared/`、`web/` 和 `ios/Catslibrary/Models/`、`ios/Catslibrary/Networking/`。TypeScript 类型不会自动生成 Swift 模型。
 
 根目录 ESLint/Prettier 不扫描 `ios/`，避免把 Swift、原生资源和历史 HTML 文档纳入 Node 工具链；iOS 构建产物、缓存、审计输出和下载工件由 `ios/.gitignore` 排除。
 
@@ -62,7 +62,7 @@ pwsh -File ios/scripts/admin-operation-smoke.ps1
 - `deploy.yml`：仅通过 `workflow_dispatch` 手动部署网站。在 Actions 中选择 **Deploy → Run workflow**，选择要部署的分支；推送和 PR 均不自动部署。
 - `ci.yml`、`backup-recovery.yml`：保留现有自动检查与手动入口；仅 iOS 目录或 iOS 工作流变更时跳过，同时修改 Web/API 时按原有规则检查。
 - 工作流的 shell 命令默认在 `ios/` 执行；cache/upload 等 action 的路径以仓库根目录为准，显式使用 `ios/` 前缀。缓存采用新版本 key，避免复用旧仓库布局。
-- IPA 工件名继续为 `ZhiZhou-unsigned-ipa`，内部文件名为 `ZhiZhou-unsigned.ipa`。在 **Cinnaio/zhi-zhou → Actions → Build and Test iOS** 下载对应提交的工件；本地自动下载脚本如有旧仓库默认值，应改为 `Cinnaio/zhi-zhou`。
+- 在 **Cinnaio/Catslibrary → Actions → Build and Test iOS** 下载当前提交的 `Catslibrary-unsigned-ipa` 工件，内部文件名为 `Catslibrary-unsigned.ipa`。快速构建工件为 `Catslibrary-unsigned-ipa-fast`。
 - Web/API 与 iOS 版本号、构建和发布节奏保持独立。只有服务器部署流程会发布 Web/API，构建 IPA 不会安装到设备。
 
 需要发布网站或生成 IPA 时分别手动启动对应工作流；推送 `main` 只更新源码，不自动发布网站或构建 iOS。

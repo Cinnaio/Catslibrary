@@ -3,13 +3,13 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 function Read-Utf8([string]$Path) {
     [System.IO.File]::ReadAllText((Join-Path $projectRoot $Path), [System.Text.Encoding]::UTF8)
 }
-$inbox = Read-Utf8 'ZhiZhou/Views/MessageCenterView.swift'
-$watches = Read-Utf8 'ZhiZhou/Views/MessageBookSubscriptionsView.swift'
-$settings = Read-Utf8 'ZhiZhou/Views/MessageSettingsView.swift'
-$reminder = Read-Utf8 'ZhiZhou/Views/ReadingReminderView.swift'
-$media = Read-Utf8 'ZhiZhou/Views/ReaderMediaView.swift'
-$guard = Read-Utf8 'ZhiZhouCore/Sources/ZhiZhouCore/ListRequestGuard.swift'
-$tests = Read-Utf8 'ZhiZhouUITests/FrontendAuditTests.swift'
+$inbox = Read-Utf8 'Catslibrary/Views/MessageCenterView.swift'
+$watches = Read-Utf8 'Catslibrary/Views/MessageBookSubscriptionsView.swift'
+$settings = Read-Utf8 'Catslibrary/Views/MessageSettingsView.swift'
+$reminder = Read-Utf8 'Catslibrary/Views/ReadingReminderView.swift'
+$media = Read-Utf8 'Catslibrary/Views/ReaderMediaView.swift'
+$guard = Read-Utf8 'CatslibraryCore/Sources/CatslibraryCore/ListRequestGuard.swift'
+$tests = Read-Utf8 'CatslibraryUITests/FrontendAuditTests.swift'
 $failures = [System.Collections.Generic.List[string]]::new()
 function Require-MessageContract([string]$Name, [bool]$Condition) {
     if (-not $Condition) { $failures.Add($Name) }

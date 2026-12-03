@@ -53,4 +53,4 @@ npm run test:backup-integration
 - 工具不存在时脚本返回非零退出码，临时目录被清理；完整测试完成后，临时 PostgreSQL/SFTP 服务停止并删除集群目录。
 - API 类型检查、构建、本次修改文件 ESLint、Prettier 和 Git diff 检查通过。
 
-GitHub 首次运行也已完成：[Backup recovery #1](https://github.com/Cinnaio/zhi-zhou/actions/runs/38010559639)，对应代码提交 `98a1cb0`。Ubuntu 24.04 / PostgreSQL 16 环境成功完成依赖安装和真实恢复验证，9 个文件、64 项全部通过，零跳过，Vitest 执行时间 17.22 秒。
+GitHub 首次运行也已完成：[Backup recovery #1](https://github.com/Cinnaio/Catslibrary/actions/runs/38010559639)，对应代码提交 `98a1cb0`。Ubuntu 24.04 / PostgreSQL 16 环境成功完成依赖安装和真实恢复验证，9 个文件、64 项全部通过，零跳过，Vitest 执行时间 17.22 秒。

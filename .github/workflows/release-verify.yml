@@ -65,16 +65,16 @@ jobs:
       - name: Lint and critical regressions
         run: |
           npm run lint -- --quiet
-          npm run test --workspace=@zhi-zhou/api -- src/services/readiness.test.ts src/routes/auth.test.ts src/routes/account-security.test.ts src/routes/browser-security.test.ts src/services/scraper/fetch.test.ts src/services/outbound-fetch.test.ts src/routes/web.test.ts src/routes/ai-agent.test.ts src/services/ai/agent-retrieval.test.ts src/services/ai/agent-usage.test.ts src/services/ai/usage.test.ts src/services/ai/client.test.ts src/services/ai/tasks.test.ts --maxWorkers=2 --minWorkers=1
-          npm run test --workspace=@zhi-zhou/web -- src/lib/progress-sync.test.ts src/lib/api.progress.test.ts src/context/SessionContext.progress.test.tsx src/pages/admin/ai/AiAgentMemory.test.tsx src/pages/admin/ai/AiAgentPanel.test.tsx src/pages/admin/ai/AiAgentSources.test.tsx src/pages/admin/ai/AiAgentUsage.test.tsx src/pages/admin/ai/agent-task-state.test.ts src/lib/ai-task-stream.test.ts --maxWorkers=2 --minWorkers=1
+          npm run test --workspace=api -- src/services/readiness.test.ts src/routes/auth.test.ts src/routes/account-security.test.ts src/routes/browser-security.test.ts src/services/scraper/fetch.test.ts src/services/outbound-fetch.test.ts src/routes/web.test.ts src/routes/ai-agent.test.ts src/services/ai/agent-retrieval.test.ts src/services/ai/agent-usage.test.ts src/services/ai/usage.test.ts src/services/ai/client.test.ts src/services/ai/tasks.test.ts --maxWorkers=2 --minWorkers=1
+          npm run test --workspace=web -- src/lib/progress-sync.test.ts src/lib/api.progress.test.ts src/context/SessionContext.progress.test.tsx src/pages/admin/ai/AiAgentMemory.test.tsx src/pages/admin/ai/AiAgentPanel.test.tsx src/pages/admin/ai/AiAgentSources.test.tsx src/pages/admin/ai/AiAgentUsage.test.tsx src/pages/admin/ai/agent-task-state.test.ts src/lib/ai-task-stream.test.ts --maxWorkers=2 --minWorkers=1
           python3 scripts/test-release.py
           node --test scripts/test-private-deploy.mjs
 
       - name: Story memory and analysis regressions
         run: |
-          npm run test --workspace=@zhi-zhou/api -- src/services/ai/story-ledger.test.ts src/services/ai/story-ledger-integrity.test.ts src/services/ai/story-ledger-state.test.ts src/services/ai/story-ledger-contracts.test.ts src/services/ai/story-ledger-review.test.ts src/routes/story-ledger.test.ts src/services/ai/writing-memory.test.ts --maxWorkers=1 --minWorkers=1
-          npm run test --workspace=@zhi-zhou/api -- src/services/ai/story-graph.test.ts src/services/ai/writing-workflow.test.ts --maxWorkers=1 --minWorkers=1
-          npm run test --workspace=@zhi-zhou/web -- src/pages/admin/ai/AiWritingPanel.test.tsx --maxWorkers=1 --minWorkers=1
+          npm run test --workspace=api -- src/services/ai/story-ledger.test.ts src/services/ai/story-ledger-integrity.test.ts src/services/ai/story-ledger-state.test.ts src/services/ai/story-ledger-contracts.test.ts src/services/ai/story-ledger-review.test.ts src/routes/story-ledger.test.ts src/services/ai/writing-memory.test.ts --maxWorkers=1 --minWorkers=1
+          npm run test --workspace=api -- src/services/ai/story-graph.test.ts src/services/ai/writing-workflow.test.ts --maxWorkers=1 --minWorkers=1
+          npm run test --workspace=web -- src/pages/admin/ai/AiWritingPanel.test.tsx --maxWorkers=1 --minWorkers=1
 
       # 产物里不能混入前一次构建的旧哈希资源。
       - name: Build
@@ -105,12 +105,12 @@ jobs:
           "
 
       - name: Assemble isolated production runtime
-        run: npm run release:package -- --output "$RUNNER_TEMP/zhizhou-release"
+        run: npm run release:package -- --output "$RUNNER_TEMP/catslibrary-release"
 
       - name: Package release
         id: archive
         run: |
-          tar -czf release.tgz -C "$RUNNER_TEMP/zhizhou-release" web/dist api/dist
+          tar -czf release.tgz -C "$RUNNER_TEMP/catslibrary-release" web/dist api/dist
           sha256sum release.tgz > release.tgz.sha256
           printf 'sha256=%s\n' "$(cut -d ' ' -f 1 release.tgz.sha256)" >> "$GITHUB_OUTPUT"
 
@@ -120,20 +120,20 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, runpy, shutil
           validate = runpy.run_path('scripts/validate-release.py')['validate_archive']
-          destination = pathlib.Path(os.environ['RUNNER_TEMP']) / 'zhizhou-release-verified'
+          destination = pathlib.Path(os.environ['RUNNER_TEMP']) / 'catslibrary-release-verified'
           destination.mkdir()
           node_version = pathlib.Path('.node-version').read_text('utf-8').strip()
           manifest = validate('release.tgz', destination, os.environ['RELEASE_SHA'], node_version)
           shutil.copyfile(destination / 'api/dist/release.json', 'release-manifest.json')
           print(f"归档校验通过: {manifest['platform']}/{manifest['arch']}, {len(manifest['files'])} files")
           PY
-          "$RUNNER_TEMP/zhizhou-release-verified/api/dist/runtime/node" "$RUNNER_TEMP/zhizhou-release-verified/api/dist/check-release-runtime.mjs"
+          "$RUNNER_TEMP/catslibrary-release-verified/api/dist/runtime/node" "$RUNNER_TEMP/catslibrary-release-verified/api/dist/check-release-runtime.mjs"
 
       - name: Smoke test the extracted release with PostgreSQL
         env:
           RELEASE_SMOKE_DATABASE_URL: postgres://release_smoke:release_smoke@127.0.0.1:5432/release_smoke
           RELEASE_SMOKE_BUSINESS: '1'
-        run: npm run release:smoke -- "$RUNNER_TEMP/zhizhou-release-verified"
+        run: npm run release:smoke -- "$RUNNER_TEMP/catslibrary-release-verified"
 
       - name: Confirm the tested archive is unchanged
         run: sha256sum --check --strict release.tgz.sha256

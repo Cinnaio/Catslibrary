@@ -67,7 +67,7 @@ export async function testRemote(row: TargetRow, db?: Db) {
       const dir = await mkdtemp(path.join(backupRoot(), 'work', 'test-')),
         file = path.join(dir, 'probe'),
         retrieved = path.join(dir, 'retrieved')
-      const object = `${remote}/.zhi-zhou-test-${randomUUID()}`
+      const object = `${remote}/.catslibrary-test-${randomUUID()}`
       try {
         await writeFile(file, randomUUID(), { mode: 0o600 })
         await run(['copyto', file, object])

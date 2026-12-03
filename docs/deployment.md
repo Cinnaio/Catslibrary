@@ -12,7 +12,7 @@
 
 - 发布包验收：进入仓库 **Actions → Verify release package → Run workflow**，选择待验证分支；只构建、验证并保存发布工件，不连接生产服务器，也不需要 `DEPLOY_*` Secrets。
 - 网站：进入仓库 **Actions → Deploy → Run workflow**，工作流分支选择 `main`，按下文参数构建核心＋私有书源并部署。
-- iOS：进入 **Actions → Build and Test iOS (unsigned IPA) → Run workflow**，选择分支并运行；完成后下载 `ZhiZhou-unsigned-ipa` 工件。
+- iOS：进入 **Actions → Build and Test iOS (unsigned IPA) → Run workflow**，选择分支并运行；完成后下载 `Catslibrary-unsigned-ipa` 工件。
 - 普通 CI 与备份集成检查继续按各自工作流的现有规则触发。
 
 `.github/workflows/release-verify.yml` 同时支持手动运行与工作流调用。首次使用前须先把工作流推送到仓库默认分支，才能从 Actions 页面手动选择；远程执行使用所选分支的提交，不能验证尚未推送的本地修改。单独验收依次执行：
@@ -96,7 +96,7 @@ npm run deploy:private -- --build-only
 
 1. 在私有构建工作区检出核心的指定提交，再将适配器的指定提交检出到 `api/private-sources/`。入口 `index.ts` 导出 `installedAdapters` 数组，元素使用 `api/src/services/scraper/sources.ts` 的 `ScrapeAdapter` 类型。
 2. 使用 `.node-version` 的 Node 执行 `npm ci`。从两个检出目录分别取得完整提交 SHA，设置 `RELEASE_SHA`、`CATSLIBRARY_SOURCE_ADAPTER_SHA`，以及 `CATSLIBRARY_PRIVATE_SOURCES=1`，再运行 `npm run build`。发布清单会记录核心和适配器的提交。
-3. 用 `npm run test:private --workspace=@zhi-zhou/api` 运行适配器测试。它从私有适配器快照准备卸载兼容场景的域名配置，仅供测试进程使用。再用核心的 `npm run release:package` 和 `npm run release:smoke` 验收私有包，核对 `api/dist/release.json` 的 `sourceAdapterRevision` 与检出的适配器提交一致后上传到目标实例。
+3. 用 `npm run test:private --workspace=api` 运行适配器测试。它从私有适配器快照准备卸载兼容场景的域名配置，仅供测试进程使用。再用核心的 `npm run release:package` 和 `npm run release:smoke` 验收私有包，核对 `api/dist/release.json` 的 `sourceAdapterRevision` 与检出的适配器提交一致后上传到目标实例。
 
 适配器仓库可运行随源码提供的 **Verify private release package**。工作流以指定的核心 SHA 和当前适配器 SHA 构建，在临时 PostgreSQL 上验收，并在私有仓库保存归档。
 
@@ -106,7 +106,7 @@ npm run deploy:private -- --build-only
 
 ### 服务器发布工具
 
-`zhizhou-release`（仓库内 `scripts/zhizhou-release.sh`）使用协议 **3**，发布归档格式仍为 **2**。`--deployment-state` 只输出线上核心与适配器 SHA；`SHA --expect-current <核心或none> <适配器或none> --archive-sha256 <摘要>` 在锁内核对预期版本与原始归档。上传文件先复制到 root 独占写入的暂存目录，摘要与解包共用该快照，避免同 SHA 并发上传替换文件。其行为：
+`zhizhou-release`（仓库内 `scripts/catslibrary-release.sh`）使用协议 **3**，发布归档格式仍为 **2**。`--deployment-state` 只输出线上核心与适配器 SHA；`SHA --expect-current <核心或none> <适配器或none> --archive-sha256 <摘要>` 在锁内核对预期版本与原始归档。上传文件先复制到 root 独占写入的暂存目录，摘要与解包共用该快照，避免同 SHA 并发上传替换文件。其行为：
 
 - 在站点所在文件系统内创建独立暂存目录；拒绝越界路径、软硬链接、特殊文件、重复路径、超限包以及清单不符的文件，核对平台、CPU、Node 策略、源码 SHA、完整摘要和锁文件
 - 线上清单无法解析、私有版本字段非法、纯核心包覆盖已有私有书源、预期线上版本变化或指定的归档摘要不符时，在停服前拒绝；不提供自动卸载私有书源的绕过开关
@@ -124,13 +124,13 @@ npm run deploy:private -- --build-only
 
 **服务器**：从已审核的本次源码更新发布脚本、校验器、Node 策略及启动器。现有协议 1／2 工具没有本次保护；新入口和工作流会提前拒绝旧工具。以下是待运维执行的准备步骤，本地修改这些文件不代表服务器已更新。
 
-先核对 `zhizhou.service` 的 `User`、`ExecStart`、环境配置与原 Node 路径。脚本默认站点 `/var/www/zhi-zhou`、用户 `cinnaio`、端口 8080；部署不同路径时统一修改脚本常量。启动器遇到旧产物会使用 PATH 中的 `node`，若旧服务使用其他绝对路径，应在启动器的旧版分支保留该命令，保证首次升级失败时可启动旧版本。服务器需具备 Bash、Python 3.10+、curl、tar、flock、runuser 和 systemd。
+先核对 `zhizhou.service` 的 `User`、`ExecStart`、环境配置与原 Node 路径。仓库内的脚本以 Catslibrary 命名，安装时沿用下方路径及服务名，兼容已有的 systemd、sudoers 和部署工作流配置。脚本默认站点 `/var/www/zhi-zhou`、用户 `cinnaio`、端口 8080；部署不同路径时统一修改脚本常量。启动器遇到旧产物会使用 PATH 中的 `node`，若旧服务使用其他绝对路径，应在启动器的旧版分支保留该命令，保证首次升级失败时可启动旧版本。服务器需具备 Bash、Python 3.10+、curl、tar、flock、runuser 和 systemd。
 
 ```bash
 systemctl show zhizhou.service -p User -p ExecStart -p WorkingDirectory
 sudo install -d -o root -g root -m 0755 /usr/local/lib/zhizhou
-sudo install -o root -g root -m 0755 scripts/zhizhou-release.sh /usr/local/bin/zhizhou-release
-sudo install -o root -g root -m 0755 scripts/zhizhou-start.sh /usr/local/bin/zhizhou-start
+sudo install -o root -g root -m 0755 scripts/catslibrary-release.sh /usr/local/bin/zhizhou-release
+sudo install -o root -g root -m 0755 scripts/catslibrary-start.sh /usr/local/bin/zhizhou-start
 sudo install -o root -g root -m 0644 scripts/validate-release.py /usr/local/lib/zhizhou/validate-release.py
 sudo install -o root -g root -m 0644 .node-version /usr/local/lib/zhizhou/node-version
 sudo install -d -m 0755 /etc/systemd/system/zhizhou.service.d
@@ -147,7 +147,7 @@ sudo /usr/local/bin/zhizhou-release --protocol-version  # 应输出 3
 把 Actions 的公钥追加到该账号的 `~/.ssh/authorized_keys`。可用 `restrict` 关闭转发和 PTY，同时保留工作流需要的上传与远程命令执行：
 
 ```
-restrict ssh-ed25519 AAAA... github-actions-deploy@zhi-zhou
+restrict ssh-ed25519 AAAA... github-actions-deploy@catslibrary
 ```
 
 该密钥仍可执行部署账号的普通命令，提权受上述 sudo 规则约束；`restrict` 本身不限制来源 IP。若另行配置强制命令网关，须支持 SFTP 上传、协议查询、发布与只读验证，仓库未提供这样的网关。

@@ -6,9 +6,9 @@ const base = process.env.WEB_LOADING_CHECK_BASE || 'http://127.0.0.1:5188'
 const origin = new URL(base).origin
 const fontOrigins = new Set(['https://fonts.googleapis.com', 'https://fonts.gstatic.com'])
 const branding = {
-  name: '知舟',
+  name: 'Cat’s Library',
   tagline: '一个安静的中文小说书库',
-  homeTitle: '知舟 — 小说阅读',
+  homeTitle: 'Cat’s Library — 小说阅读',
   description: '中文小说阅读',
   logoUrl: '/images/logo.png',
   faviconUrl: '/images/logo.png',
@@ -88,7 +88,7 @@ try {
       assert(!requested.some((path) => /\/(Admin|Reader|CartesianChart)-.*\.js$/.test(path)), '首页不应下载后台、阅读器或图表')
       await page.evaluate(async () => {
         for (const weight of [400, 700, 900]) {
-          const loaded = await document.fonts.load(`${weight} 16px "Noto Serif SC"`, '知舟中文阅读')
+          const loaded = await document.fonts.load(`${weight} 16px "Noto Serif SC"`, '书架、目录与正文')
           if (!loaded.length || loaded.some((font) => font.status !== 'loaded')) throw new Error('Google Fonts 阅读字体未成功加载')
         }
       })

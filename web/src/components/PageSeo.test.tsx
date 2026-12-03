@@ -14,7 +14,7 @@ const robots = () => document.querySelector<HTMLMetaElement>('meta[name="robots"
 describe('SPA SEO metadata', () => {
   it('preserves initial server indexability under StrictMode then resets on private navigation', async () => {
     document.head.innerHTML =
-      '<meta name="zhizhou-seo-origin" content="https://read.example.com"><meta name="robots" content="index, follow"><link rel="canonical" href="https://read.example.com/novel/general">'
+      '<meta name="catslibrary-seo-origin" content="https://read.example.com"><meta name="robots" content="index, follow"><link rel="canonical" href="https://read.example.com/novel/general">'
     const router = createMemoryRouter([{ path: '*', element: <PageSeo /> }], { initialEntries: ['/novel/general'] })
     render(
       <StrictMode>
@@ -38,7 +38,7 @@ describe('SPA SEO metadata', () => {
     expect(document.querySelector('link[rel="canonical"]')).toBeNull()
   })
   it('updates loaded novel metadata safely and can revoke indexability', () => {
-    document.head.innerHTML = '<meta name="zhizhou-seo-origin" content="https://read.example.com">'
+    document.head.innerHTML = '<meta name="catslibrary-seo-origin" content="https://read.example.com">'
     setPageSeo(true, '<script>简介</script>', '/novel/general')
     expect(robots()).toBe('index, follow')
     expect(document.querySelector('script')).toBeNull()

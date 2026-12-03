@@ -161,7 +161,7 @@ export function createWebRoutes(
     template = template.replace(/<meta\s+name="(?:robots|description)"[^>]*>/g, '').replace(/<title>[^<]*<\/title>/, '')
     template = template.replace(/<link\s+rel="icon"[^>]*>/g, '')
     const brandingHead = `<link rel="icon" type="image/png" href="${escHtml(branding.faviconUrl)}"><script id="site-branding" type="application/json">${JSON.stringify(branding).replace(/</g, '\\u003c')}</script>`
-    const head = `<title>${escHtml(title)}</title><meta name="robots" content="${robots}"><meta name="description" content="${escHtml(description)}">${canonical ? `<link rel="canonical" href="${escHtml(canonical)}">` : ''}${origin() && configured() && status === 200 ? `<meta name="zhizhou-seo-origin" content="${escHtml(origin())}">` : ''}`
+    const head = `<title>${escHtml(title)}</title><meta name="robots" content="${robots}"><meta name="description" content="${escHtml(description)}">${canonical ? `<link rel="canonical" href="${escHtml(canonical)}">` : ''}${origin() && configured() && status === 200 ? `<meta name="catslibrary-seo-origin" content="${escHtml(origin())}">` : ''}`
     c.header('X-Robots-Tag', robots)
     c.header('Cache-Control', 'private, no-store')
     c.header('Vary', 'Cookie, Authorization')

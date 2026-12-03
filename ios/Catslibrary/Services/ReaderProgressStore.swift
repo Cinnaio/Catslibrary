@@ -1,0 +1,99 @@
+import Foundation
+import CatslibraryCore
+
+/// App 层的进度上传适配器；持久化与 outbox 状态机由 Core module 负责。
+@MainActor
+final class ReaderProgressStore {
+    static let shared = ReaderProgressStore()
+
+    private let outbox: ReaderProgressOutbox
+
+    init(localStore: ReaderLocalStore = ReaderLocalStore()) {
+        outbox = ReaderProgressOutbox(
+            localStore: localStore,
+            uploader: { body, userID in
+                let encoded = try APIClient.shared.jsonBody(body)
+                try await Self.write("POST", "/api/progress", body: encoded,
+                                     userID: userID, novelID: body.novelId, clientUpdatedAt: body.clientUpdatedAt)
+            },
+            deleter: { novelID, clientUpdatedAt, userID in
+                let query = ReaderQuery.encode([
+                    "novelId": novelID,
+                    "clientUpdatedAt": String(clientUpdatedAt),
+                ])
+                try await Self.write("DELETE", "/api/progress?\(query)",
+                                     userID: userID, novelID: novelID, clientUpdatedAt: clientUpdatedAt)
+            }
+        )
+    }
+
+    private static func write(_ method: String, _ path: String, body: Data? = nil,
+                              userID: String, novelID: String, clientUpdatedAt: Int64) async throws {
+        do {
+            let receipt: ProgressWriteAcknowledgement = try await APIClient.shared.request(method, path, body: body, auth: true)
+            try receipt.validate(userID: userID, novelID: novelID, clientUpdatedAt: clientUpdatedAt, deleting: method == "DELETE")
+        } catch APIError.http(let status, let message) where [400, 403, 404, 410, 422].contains(status) {
+            throw ProgressSyncError.itemRejected(message ?? "这本作品暂时无法同步（HTTP \(status)）")
+        }
+    }
+
+    var activeUserID: String? { outbox.activeUserID }
+    var sessionID: UUID { outbox.sessionID }
+    var pendingCount: Int { outbox.pendingCount }
+    var pendingDeleteCount: Int { outbox.pendingDeleteCount }
+    var lastSyncError: String? { outbox.lastSyncError }
+
+    func pendingBody(for novelID: String) -> SaveProgressBody? {
+        outbox.pendingBody(for: novelID)
+    }
+
+    func latestBody(for novelID: String) -> SaveProgressBody? {
+        outbox.latestBody(for: novelID)
+    }
+
+    func rememberRemote(_ response: ProgressResponse, novelID: String, chapters: [ChapterMeta], pageMode: String) {
+        if let deleted = response.tombstone, deleted.novelId == novelID {
+            outbox.rememberRemoteDeletion(novelID: novelID, deletedAt: deleted.deletedAt)
+        }
+        if let progress = response.progress, progress.novelId == novelID {
+            let chapter = chapters.first { $0.id == progress.chapterId }
+            outbox.rememberRemote(SaveProgressBody(
+                novelId: novelID, chapterId: progress.chapterId,
+                chapterTitle: chapter?.title ?? "", chapterOrder: chapter?.order ?? 0,
+                scrollPercent: progress.scrollPercent, pageMode: pageMode, clientUpdatedAt: progress.updatedAt
+            ))
+        }
+    }
+
+    /// 删除服务端阅读记录，并将删除操作放入同一个 outbox，避免旧进度在
+    /// 网络恢复后把已删除记录重新创建。
+    func delete(novelID: String) async -> Bool {
+        guard !novelID.isEmpty, let userID = activeUserID else { return false }
+        let sessionID = outbox.sessionID
+        outbox.discard(novelID: novelID)
+        await flush()
+        await outbox.waitForIdle()
+        guard activeUserID == userID, outbox.sessionID == sessionID else { return false }
+        let synced = outbox.pendingDelete(for: novelID) == nil
+        if synced { LibraryWidgetStore.shared.invalidateReading(novelID: novelID) }
+        return synced
+    }
+
+    func activate(userID: String) {
+        outbox.activate(userID: userID)
+    }
+
+    func deactivate() {
+        outbox.deactivate()
+    }
+
+    func enqueue(_ body: SaveProgressBody) {
+        outbox.enqueue(body)
+    }
+
+    func flush() async {
+        guard APIClient.shared.isAuthenticated else { return }
+        await outbox.flush()
+        LibraryWidgetStore.shared.refresh()
+    }
+}

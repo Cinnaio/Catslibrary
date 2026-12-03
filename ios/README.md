@@ -1,6 +1,6 @@
 # Cat’s Library iOS（SwiftUI 原生客户端）
 
-Cat’s Library（[zhi-zhou](https://github.com/Cinnaio/zhi-zhou)）的 SwiftUI 原生 iOS 客户端，对接Cat’s Library自托管实例的 REST API。源码位于同一仓库的 `ios/`，与 `web/`、`api/` 一起维护，保留独立的 Xcode 构建、版本号和 IPA 发布流程。可在 Windows 上开发，用 GitHub Actions 云端构建，再通过自签（sideload）安装到 iPhone。
+Cat’s Library 的 SwiftUI 原生 iOS 客户端对接自托管实例的 REST API。源码位于同一仓库的 `ios/`，与 `web/`、`api/` 一起维护，保留独立的 Xcode 构建、版本号和 IPA 发布流程。可在 Windows 上开发，用 GitHub Actions 云端构建，再通过自签（sideload）安装到 iPhone。
 
 本文的文件路径和本地构建命令以 `ios/` 为工作目录；先从仓库根目录执行 `cd ios`。工作流统一位于仓库根目录的 [`.github/workflows/`](../.github/workflows/)。迁移来源、跨端开发与发布约定见 [iOS 并仓说明](../docs/ios-monorepo.md)。
 
@@ -9,7 +9,7 @@ Cat’s Library（[zhi-zhou](https://github.com/Cinnaio/zhi-zhou)）的 SwiftUI 
 - **SwiftUI + iOS 26+（Liquid Glass 液态玻璃）**，XcodeGen 描述工程（`project.yml` → `xcodegen generate` 生成 `.xcodeproj`，无需本地 Mac 也能被 CI 构建）
 - **固定服务器地址**：应用内置硬编码 `https://catrr.uk`，无需用户配置
 - **API 对接**：复用Cat’s Library REST API（`/api/novels`、`/api/chapters`、`/api/auth`、`/api/progress`、`/api/bookshelf`、`/api/auth/reader-settings` 等），字段与仓库 `shared/types.ts` 一一对应
-- **鉴权**：Bearer Token 存 Keychain（`ZhiZhou/Networking/Keychain.swift`），登录用 `remember` 长会话
+- **鉴权**：Bearer Token 存 Keychain（`Catslibrary/Networking/Keychain.swift`），登录用 `remember` 长会话
 - **阅读设置同步**：使用 `/api/auth/reader-settings` 的独立 `ios` 分区（LWW 合并），首次迁移由后端继承旧 `mobile` 快照；账号内容模式保持共享
 - **阅读图片**：章节插图按段落锚点展示，支持显示开关、大图缩放、失败重试；图片段评与 Web 互通。分页模式在锚点处使用独立插图页，图片不写入离线下载或封面缓存。实现与验收见 [第一批跨端对齐](docs/web-ios-parity-phase1.md)
 - **阅读器节拍指令**：成人内容权限确认后，通过顶部计时图标打开原生面板；收起与切章保留会话，后台自动暂停，设置和最近 30 条记录按站点／账号保存在本机。复用随包 Web 规则引擎，维护与验收边界见 [节拍接入说明](docs/reader-edge-2026-11-08.md)。`1.1.0 / build 22` 未签名 IPA 已于 2026-11-08 构建成功并核对包内容，尚未完成真机验收。
@@ -17,7 +17,7 @@ Cat’s Library（[zhi-zhou](https://github.com/Cinnaio/zhi-zhou)）的 SwiftUI 
 - **存储管理**：用户可设置 32–8192 MB 的自动缓存预算；主动下载章节独立持久保存，清理自动缓存会保留离线下载。书架分页、目录搜索及验收边界见 [缓存与阅读体验改善](docs/storage-reading-improvements-2026-11-04.md)
 - **移动管理工作台**：从当前作品进入管理，集中查看近期任务、创作草稿与最近管理作品；创作输入按账号和作品在本机保存。流程与后端配套要求见 [作品工作台与创作流程](docs/mobile-admin-workspace-2026-11-04.md)
 - **操作控件**：导航、底部标签、表单、编辑光标与主操作使用 iOS 默认配色和原生按钮状态；工程不设置全局品牌强调色，玻璃控件不染色。内容纸面、书封与统计图主题独立保留。
-- **设计系统**：`ZhiZhou/Theme/Theme.swift` —— 语义色跟随系统浅/深外观（无强制浅色），阅读器纸面独立主题（跟随系统/护眼/羊皮/夜间）
+- **设计系统**：`Catslibrary/Theme/Theme.swift` —— 语义色跟随系统浅/深外观（无强制浅色），阅读器纸面独立主题（跟随系统/护眼/羊皮/夜间）
 
 ## 账号权限与邮件（0.2.0 候选）
 
@@ -29,8 +29,8 @@ Cat’s Library（[zhi-zhou](https://github.com/Cinnaio/zhi-zhou)）的 SwiftUI 
 
 ```
 project.yml                        XcodeGen 工程描述
-ZhiZhou/
-  ZhiZhouApp.swift                 App 入口
+Catslibrary/
+  CatslibraryApp.swift             App 入口
   Support/Info.plist               应用基础配置（固定 HTTPS）
   Support/PrivacyInfo.xcprivacy    Apple 隐私清单（UserDefaults / 文件大小访问原因）
   Assets.xcassets/AppIcon.appiconset   App 图标（1024 单尺寸，可替换）
@@ -71,21 +71,21 @@ ZhiZhou/
       AdminScrapeSourcesView       源管理（启停 / 删除 / 测试 / 连通性）
       AdminProxyView               代理设置（配置 / 测试 / 日志）
       AdminAIServiceView           AI 服务入口（状态 / 供应商 / 参数 / 任务 / 审计）
-ZhiZhouCore/
+CatslibraryCore/
   Package.swift                     平台无关的阅读核心模块
-  Sources/ZhiZhouCore/              设置、进度、本地存储、安全策略、缓存
-  Tests/ZhiZhouCoreTests/           可在 macOS 直接运行的核心行为测试
+  Sources/CatslibraryCore/          设置、进度、本地存储、安全策略、缓存
+  Tests/CatslibraryCoreTests/        可在 macOS 直接运行的核心行为测试
 ../.github/workflows/build-ios.yml macOS 测试、校验 → 未签名 .ipa
 ../.github/workflows/frontend-audit.yml  iPhone / iPad 原生 UI 验证
 ```
 
-> 服务器地址已固定为 `https://catrr.uk`（`ZhiZhou/Networking/ServerConfig.swift`），不再提供填写/修改入口。
+> 服务器地址已固定为 `https://catrr.uk`（`Catslibrary/Networking/ServerConfig.swift`），不再提供填写/修改入口。
 
 ## 开发流程（Windows + GitHub Actions + 自签）
 
 ```
-1. 在 Cinnaio/zhi-zhou 仓库的分支中修改 ios/；接口变更同时更新 api/、shared/、web/ 中的相关实现
-2. 在仓库 Actions → Build and Test iOS (unsigned IPA) → Run workflow 选择分支并手动运行 → 下载 ZhiZhou-unsigned-ipa artifact（推送和 PR 不自动构建）
+1. 在 Cinnaio/Catslibrary 仓库的分支中修改 ios/；接口变更同时更新 api/、shared/、web/ 中的相关实现
+2. 在仓库 Actions → Build and Test iOS (unsigned IPA) → Run workflow 选择分支并手动运行 → 下载 Catslibrary-unsigned-ipa artifact（推送和 PR 不自动构建）
 3. Windows 上安装 Sideloadly（或 AltStore）→ 输入 Apple ID 签名 → USB 安装到 iPhone
 ```
 
@@ -93,7 +93,7 @@ ZhiZhouCore/
 
 手动运行时，`build_mode` 默认 `release`，保留正式 Swift 优化；日常功能或界面验收可选 `fast`，使用增量编译并关闭 Swift 优化。两种模式都使用 Release 配置，保留包内版本、Widget、隐私清单和 ATS 校验。
 
-`release` 下载 `ZhiZhou-unsigned-ipa`，`fast` 下载 `ZhiZhou-unsigned-ipa-fast`；两者内部文件名均为 `ZhiZhou-unsigned.ipa`。快速包不用于运行性能验收或正式交付。首次使用新缓存需要重新编译，实际收益须以云端日志为准；详细缓存规则和交付状态见[发布与版本管理](../docs/releasing.md)。
+`release` 下载 `Catslibrary-unsigned-ipa`，`fast` 下载 `Catslibrary-unsigned-ipa-fast`；两者内部文件名均为 `Catslibrary-unsigned.ipa`。快速包不用于运行性能验收或正式交付。首次使用新缓存需要重新编译，实际收益须以云端日志为准；详细缓存规则和交付状态见[发布与版本管理](../docs/releasing.md)。
 
 ### 自签的三种方式
 
@@ -109,7 +109,7 @@ ZhiZhouCore/
 ### 自签安装步骤（免费 Apple ID 为例）
 
 1. iPhone 上安装 **AltStore**（电脑装 AltServer，手机同网络自动续签）或直接用 **Sideloadly**（Windows 版）
-2. 下载 Actions 产出的 `ZhiZhou-unsigned.ipa`
+2. 下载 Actions 产出的 `Catslibrary-unsigned.ipa`
 3. Sideloadly：选择 ipa → 填 Apple ID → 安装（首次需在 iPhone 设置里信任证书：设置 → 通用 → VPN 与设备管理）
 4. 每 7 天重签一次（AltStore 自动 / Sideloadly 手动）
 
@@ -173,8 +173,8 @@ Cat’s Library服务器若使用**自签名证书**（mkcert/openssl 自签）�
 ## 构建细节
 
 - 生成工程：`xcodegen generate`（需 XcodeGen，CI 已装）
-- 核心测试：`swift test --package-path ZhiZhouCore`（无需启动 iOS 模拟器）
-- 本地有 Mac 时：`open ZhiZhou.xcodeproj` 后直接 ⌘R 运行模拟器
+- 核心测试：`swift test --package-path CatslibraryCore`（无需启动 iOS 模拟器）
+- 本地有 Mac 时：`open Catslibrary.xcodeproj` 后直接 ⌘R 运行模拟器
 - 修改 Info.plist 后需在 `project.yml` 保持 `INFOPLIST_FILE` 指向不变
 
 ---

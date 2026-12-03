@@ -12,7 +12,7 @@ on:
       - 'web/src/lib/ai-task-stream.ts'
       - 'web/src/lib/api.ts'
       - 'web/src/lib/progress-sync.ts'
-      - 'ios/ZhiZhouCore/**'
+      - 'ios/CatslibraryCore/**'
       - '.github/workflows/api-client-contracts.yml'
   workflow_dispatch:
 
@@ -24,4 +24,4 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - run: swift test --package-path ios/ZhiZhouCore --filter APIResponseContractTests
+      - run: swift test --package-path ios/CatslibraryCore --filter APIResponseContractTests

@@ -43,7 +43,7 @@ npm run dev
 | 想做什么 | 从这里开始 |
 | --- | --- |
 | 在服务器上运行自己的站点 | [部署指南](docs/deployment.md) |
-| 为自己的站点构建 iPhone 客户端 | [iOS 构建与安装](ios/README.md) · [修改内置站点地址](ios/ZhiZhou/Networking/ServerConfig.swift) |
+| 为自己的站点构建 iPhone 客户端 | [iOS 构建与安装](ios/README.md) · [修改内置站点地址](ios/Catslibrary/Networking/ServerConfig.swift) |
 | 配置模型、连载更新或备份 | [功能与配置](docs/configuration.md) · [对话创作](docs/ai-agent.md) |
 | 开发 Web、API 或 iOS | [开发指南](docs/development.md) · [设计规范](DESIGN.md) |
 | 查看版本变化和交付记录 | [更新记录](CHANGELOG.md) · [发布与版本管理](docs/releasing.md) |

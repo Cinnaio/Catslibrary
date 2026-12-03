@@ -219,7 +219,7 @@ function handleAuthResponse(
   if (requestToken === getToken() &&
     (response.status === 401 || (response.status === 403 && data.code === 'restricted_content' && data.reason === 'login_required'))) {
     clearToken()
-    window.dispatchEvent(new Event('zhizhou-session-expired'))
+    window.dispatchEvent(new Event('catslibrary-session-expired'))
   }
 }
 

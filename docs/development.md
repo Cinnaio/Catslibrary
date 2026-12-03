@@ -62,7 +62,7 @@ web/            React 前端
   src/lib/        API 客户端与工具
 shared/         前后端共享的类型与纯函数（广告清洗、工具函数）
 ios/            SwiftUI 原生客户端、Core 模块、测试与 XcodeGen 工程
-scripts/        开发编排脚本与发布辅助脚本（zhizhou-release.sh）
+scripts/        开发编排脚本与发布辅助脚本（catslibrary-release.sh）
 data/           运行时数据（runtime-config.json 等，已 gitignore）
 ```
 
@@ -70,8 +70,8 @@ data/           运行时数据（runtime-config.json 等，已 gitignore）
 
 ```bash
 npm test                            # 全部
-npm test --workspace=@zhi-zhou/api  # 仅后端
-npm test --workspace=@zhi-zhou/web  # 仅前端
+npm test --workspace=api  # 仅后端
+npm test --workspace=web  # 仅前端
 ```
 
 后端测试用 pglite 提供真实 PostgreSQL 语义（含 pg_trgm 扩展），覆盖认证、内容、社交、抓取、AI 与迁移等端到端场景。

@@ -1,7 +1,8 @@
 import type { BookImportPayload } from '@shared/types'
 import { safeJsonParse } from '../db/mappers'
 
-const MARKER = '知舟书籍导出 v1'
+const MARKER = 'Cat’s Library 书籍导出 v1'
+const LEGACY_MARKER = '知舟书籍导出 v1'
 const CATEGORIES_PREFIX = '分类：'
 const line = (value: string) =>
   value
@@ -41,7 +42,8 @@ export function parseExportText(
     .replace(/^\uFEFF/, '')
     .replace(/\r\n?/g, '\n')
     .split('\n')
-  if (lines[0] !== MARKER || !lines[1]?.startsWith('书名：') || !lines[2]?.startsWith('作者：')) return null
+  if (lines[0] !== MARKER && lines[0] !== LEGACY_MARKER) return null
+  if (!lines[1]?.startsWith('书名：') || !lines[2]?.startsWith('作者：')) return null
   const payload: BookImportPayload = { title: lines[1].slice(3), author: lines[2].slice(3), description: '', chapters: [] }
   let descriptionIndex = 3
   const categoryLine = lines[descriptionIndex]

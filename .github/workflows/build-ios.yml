@@ -49,7 +49,7 @@ jobs:
         run: python3 -B scripts/test-ci-build-cache.py
 
       - name: Run unit tests
-        run: swift test --package-path ZhiZhouCore
+        run: swift test --package-path CatslibraryCore
 
   build:
     name: Build unsigned IPA (${{ inputs.build_mode || 'release' }})
@@ -107,11 +107,11 @@ jobs:
 
       - name: Validate property lists
         run: |
-          plutil -lint ZhiZhouWidgets/Info.plist
-          plutil -lint ZhiZhouWidgets/ZhiZhouWidgets.entitlements
-          plutil -lint ZhiZhou/Support/ZhiZhou.entitlements
-          plutil -lint ZhiZhou/Support/Info.plist
-          plutil -lint ZhiZhou/Support/PrivacyInfo.xcprivacy
+          plutil -lint CatslibraryWidgets/Info.plist
+          plutil -lint CatslibraryWidgets/CatslibraryWidgets.entitlements
+          plutil -lint Catslibrary/Support/Catslibrary.entitlements
+          plutil -lint Catslibrary/Support/Info.plist
+          plutil -lint Catslibrary/Support/PrivacyInfo.xcprivacy
 
       - name: Build (unsigned)
         run: |
@@ -124,8 +124,8 @@ jobs:
             OPTIMIZATION_LEVEL=-Onone
           fi
           xcodebuild \
-            -project ZhiZhou.xcodeproj \
-            -scheme ZhiZhou \
+            -project Catslibrary.xcodeproj \
+            -scheme Catslibrary \
             -configuration Release \
             -derivedDataPath DerivedData \
             -destination 'generic/platform=iOS' \
@@ -154,11 +154,11 @@ jobs:
             echo "::error::未找到 Release .app 产物"
             exit 1
           fi
-          test -f "$APP_PATH/PlugIns/ZhiZhouWidgets.appex/Info.plist"
-          test -f "$APP_PATH/PlugIns/ZhiZhouWidgets.appex/ZhiZhouWidgets"
-          plutil -lint "$APP_PATH/PlugIns/ZhiZhouWidgets.appex/Info.plist"
-          test "$(plutil -extract CFBundleShortVersionString raw -o - "$APP_PATH/Info.plist")" = "$(plutil -extract CFBundleShortVersionString raw -o - "$APP_PATH/PlugIns/ZhiZhouWidgets.appex/Info.plist")"
-          test "$(plutil -extract CFBundleVersion raw -o - "$APP_PATH/Info.plist")" = "$(plutil -extract CFBundleVersion raw -o - "$APP_PATH/PlugIns/ZhiZhouWidgets.appex/Info.plist")"
+          test -f "$APP_PATH/PlugIns/CatslibraryWidgets.appex/Info.plist"
+          test -f "$APP_PATH/PlugIns/CatslibraryWidgets.appex/CatslibraryWidgets"
+          plutil -lint "$APP_PATH/PlugIns/CatslibraryWidgets.appex/Info.plist"
+          test "$(plutil -extract CFBundleShortVersionString raw -o - "$APP_PATH/Info.plist")" = "$(plutil -extract CFBundleShortVersionString raw -o - "$APP_PATH/PlugIns/CatslibraryWidgets.appex/Info.plist")"
+          test "$(plutil -extract CFBundleVersion raw -o - "$APP_PATH/Info.plist")" = "$(plutil -extract CFBundleVersion raw -o - "$APP_PATH/PlugIns/CatslibraryWidgets.appex/Info.plist")"
           test "$(plutil -extract CFBundleShortVersionString raw -o - "$APP_PATH/Info.plist")" = "$EXPECTED_VERSION"
           test "$(plutil -extract CFBundleVersion raw -o - "$APP_PATH/Info.plist")" = "$EXPECTED_BUILD"
           test -f "$APP_PATH/PrivacyInfo.xcprivacy"
@@ -178,14 +178,14 @@ jobs:
           rm -rf Payload
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          zip -qry ZhiZhou-unsigned.ipa Payload
-          ls -lh ZhiZhou-unsigned.ipa
+          zip -qry Catslibrary-unsigned.ipa Payload
+          ls -lh Catslibrary-unsigned.ipa
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.IOS_BUILD_MODE == 'fast' && 'ZhiZhou-unsigned-ipa-fast' || 'ZhiZhou-unsigned-ipa' }}
-          path: ios/ZhiZhou-unsigned.ipa
+          name: ${{ env.IOS_BUILD_MODE == 'fast' && 'Catslibrary-unsigned-ipa-fast' || 'Catslibrary-unsigned-ipa' }}
+          path: ios/Catslibrary-unsigned.ipa
           if-no-files-found: error
 
       - name: Record build input timestamps

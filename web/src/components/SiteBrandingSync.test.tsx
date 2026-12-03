@@ -43,7 +43,7 @@ describe('品牌同步边界', () => {
     expect(screen.getByText('最新品牌')).toBeInTheDocument()
   })
   it('品牌描述更新不会覆盖已加载公开小说 SEO', async () => {
-    const origin = document.createElement('meta'); origin.name = 'zhizhou-seo-origin'; origin.content = 'https://read.example.com'; document.head.append(origin)
+    const origin = document.createElement('meta'); origin.name = 'catslibrary-seo-origin'; origin.content = 'https://read.example.com'; document.head.append(origin)
     setPageSeo(true, '作品简介', '/novel/book')
     render(<MemoryRouter initialEntries={['/novel/book']}><PageSeo /></MemoryRouter>)
     act(() => setSiteBranding({ ...DEFAULT_SITE_BRANDING, description: '新的站点介绍' }))

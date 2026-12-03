@@ -2,7 +2,7 @@
 
 Primary target: `web/src/pages/admin/ContentRatingsTab.tsx`
 
-Mode: Operate。用户在评估独立 HTML 预览后要求「先落实到项目看一下效果」。沿用已选预览方向，扩展知舟既有后台世界；这次批准覆盖本页落地，不代表批准替换全站设计系统。
+Mode: Operate。用户在评估独立 HTML 预览后要求「先落实到项目看一下效果」。沿用已选预览方向，扩展Cat’s Library既有后台世界；这次批准覆盖本页落地，不代表批准替换全站设计系统。
 
 继承依据：[PRODUCT.md](../../product.md)、[DESIGN.md](../../../DESIGN.md)、[设计扩展](../design.json)、[后台共享契约](../../admin-style-system.md)。四份文件保持原样。历史预览记录保留在 [预览方向](content-ratings-claude-preview.md) 和 [预览说明](../../content-ratings-claude-preview-2026-10-01.md)。
 

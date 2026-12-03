@@ -36,12 +36,12 @@ export default function SecurityChallengeDialog() {
     }
     window.addEventListener('zz-security-challenge', show)
     window.addEventListener('zz-challenge-finished', finished)
-    window.addEventListener('zhizhou-session-expired', cancel)
+    window.addEventListener('catslibrary-session-expired', cancel)
     window.addEventListener('storage', changed)
     return () => {
       window.removeEventListener('zz-security-challenge', show)
       window.removeEventListener('zz-challenge-finished', finished)
-      window.removeEventListener('zhizhou-session-expired', cancel)
+      window.removeEventListener('catslibrary-session-expired', cancel)
       window.removeEventListener('storage', changed)
       current.current?.finish(null)
     }

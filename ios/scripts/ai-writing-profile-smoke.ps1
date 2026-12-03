@@ -1,9 +1,9 @@
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$writingViewPath = Join-Path $projectRoot "ZhiZhou/Views/Admin/AdminAIWritingView.swift"
+$writingViewPath = Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIWritingView.swift"
 $writingView = [System.IO.File]::ReadAllText($writingViewPath, [System.Text.UTF8Encoding]::new($false))
-$profileComponent = [System.IO.File]::ReadAllText((Join-Path $projectRoot "ZhiZhou/Views/Admin/AdminAIProfileRow.swift"), [System.Text.UTF8Encoding]::new($false))
+$profileComponent = [System.IO.File]::ReadAllText((Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIProfileRow.swift"), [System.Text.UTF8Encoding]::new($false))
 $failures = [System.Collections.Generic.List[string]]::new()
 
 function Require-ProfilePattern {

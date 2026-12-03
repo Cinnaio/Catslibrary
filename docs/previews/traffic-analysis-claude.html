@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>流量分析 · 知舟设计预览</title>
+    <title>流量分析 · Cat’s Library设计预览</title>
     <style>
       :root {
         --accent: #8b6045;
@@ -909,7 +909,7 @@
       <aside class="sidebar" aria-label="管理导航预览">
         <div class="brand">
           <svg class="icon"><use href="#i-book" /></svg>
-          <div><strong>知舟</strong><span>馆藏运营台</span></div>
+          <div><strong>Cat’s Library</strong><span>馆藏运营台</span></div>
         </div>
         <div class="nav-group">监控</div>
         <div class="nav-item">
@@ -1362,7 +1362,7 @@
       document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()))
       $('export').addEventListener('click', () => {
         const output = [
-          ['知舟流量分析示例', 'HTML 预览数据'],
+          ['Cat’s Library流量分析示例', 'HTML 预览数据'],
           ['周期', String(state.range) + ' 日'],
           ['日期', 'PV', 'UV'],
           ...rows().map((d) => [d.date, d.pv, d.uv]),
@@ -1377,7 +1377,7 @@
         const u = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
         const a = document.createElement('a')
         a.href = u
-        a.download = 'zhizhou-traffic-preview-' + state.range + 'd.csv'
+        a.download = 'catslibrary-traffic-preview-' + state.range + 'd.csv'
         a.click()
         setTimeout(() => URL.revokeObjectURL(u), 1000)
         showToast('已导出当前范围的示例聚合数据。')

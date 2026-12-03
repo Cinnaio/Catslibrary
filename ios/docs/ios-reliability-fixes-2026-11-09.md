@@ -46,7 +46,7 @@
 
 ## 已新增、尚未执行的回归用例
 
-`ZhiZhouCore` 新增六项：
+`CatslibraryCore` 新增六项：
 
 1. 上传确认后重新创建 outbox，仍可离线读取最新位置，且不同账号隔离。
 2. 较旧远端位置不覆盖本机位置，较新远端位置不被重新加入上传队列。
@@ -55,9 +55,9 @@
 5. 覆盖写入与迁入离线目录后，缓存预算保持正确。
 6. 缓存重启重建索引、跨账号淘汰与账号清理后，预算保持正确。
 
-`ZhiZhouTests` 新增一项：在离线刷新等待文件校验时删除章节，恢复校验后旧清单不能把章节加回来，重建 store 后仍保持删除结果。用例通过注入文件操作隔离真实网络和其他账号文件。
+`CatslibraryTests` 新增一项：在离线刷新等待文件校验时删除章节，恢复校验后旧清单不能把章节加回来，重建 store 后仍保持删除结果。用例通过注入文件操作隔离真实网络和其他账号文件。
 
-当前 Windows 无 Swift/Xcode，以上七项 XCTest **未执行**。已有 Core 用例也未在本轮重新运行。macOS 上先运行 `ProgressReliabilityTests`、`CacheStorageTests`，并通过 `ZhiZhouReaderTests` scheme 执行 `OfflineReadingStoreTests`；再按审查报告场景覆盖阅读器和 iPad UI。发布前需完成 Release 编译和归档检查。
+当前 Windows 无 Swift/Xcode，以上七项 XCTest **未执行**。已有 Core 用例也未在本轮重新运行。macOS 上先运行 `ProgressReliabilityTests`、`CacheStorageTests`，并通过 `CatslibraryReaderTests` scheme 执行 `OfflineReadingStoreTests`；再按审查报告场景覆盖阅读器和 iPad UI。发布前需完成 Release 编译和归档检查。
 
 ## 交付状态与剩余工作
 

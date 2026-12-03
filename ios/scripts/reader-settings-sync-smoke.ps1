@@ -1,8 +1,8 @@
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$models = Get-Content (Join-Path $projectRoot "ZhiZhou/Models/Models.swift") -Raw
-$store = Get-Content (Join-Path $projectRoot "ZhiZhou/Services/ReaderSettingsStore.swift") -Raw
+$models = Get-Content (Join-Path $projectRoot "Catslibrary/Models/Models.swift") -Raw
+$store = Get-Content (Join-Path $projectRoot "Catslibrary/Services/ReaderSettingsStore.swift") -Raw
 
 $failures = [System.Collections.Generic.List[string]]::new()
 

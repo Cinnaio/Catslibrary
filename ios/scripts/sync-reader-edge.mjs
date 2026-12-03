@@ -7,7 +7,7 @@ import ts from 'typescript'
 // Xcode consumes the checked-in resource and does not need Node or a network fetch.
 const sourceURL = new URL('../../web/src/lib/edge.ts', import.meta.url)
 const adapterURL = new URL('./reader-edge-adapter.js', import.meta.url)
-const outputURL = new URL('../ZhiZhou/Resources/ReaderEdgeRuntime.js', import.meta.url)
+const outputURL = new URL('../Catslibrary/Resources/ReaderEdgeRuntime.js', import.meta.url)
 const source = (await readFile(sourceURL, 'utf8')).replace(/\r\n/g, '\n')
 const adapter = (await readFile(adapterURL, 'utf8')).replace(/\r\n/g, '\n')
 const digest = createHash('sha256').update(source).update(adapter).digest('hex')
@@ -35,7 +35,7 @@ if (process.argv.includes('--check')) {
   if (current !== output) throw new Error('iOS 节拍规则资源已过期，请运行 node ios/scripts/sync-reader-edge.mjs')
   console.log('iOS 节拍规则资源与 Web 源码一致。')
 } else {
-  await mkdir(new URL('../ZhiZhou/Resources/', import.meta.url), { recursive: true })
+  await mkdir(new URL('../Catslibrary/Resources/', import.meta.url), { recursive: true })
   await writeFile(outputURL, output)
   console.log('已同步 iOS 节拍规则资源。')
 }

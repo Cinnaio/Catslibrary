@@ -1,47 +1,49 @@
 # XcodeGen 工程描述文件：纯文本描述 Xcode 工程，CI 上用 `xcodegen generate` 生成 .xcodeproj
 # 语法参考：https://github.com/yonaskolb/XcodeGen
-name: ZhiZhou
+name: Catslibrary
 
 options:
-  bundleIdPrefix: com.zhizhou
+  bundleIdPrefix: com.catslibrary
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
 
 packages:
-  ZhiZhouCore:
-    path: ZhiZhouCore
+  CatslibraryCore:
+    path: CatslibraryCore
 
 settings:
   base:
+    # 保留已安装客户端和小组件的共享容器标识。
     LIBRARY_WIDGET_APP_GROUP: group.com.zhizhou.app
 
 targets:
-  ZhiZhou:
+  Catslibrary:
     type: application
     platform: iOS
     dependencies:
-      - package: ZhiZhouCore
-      - target: ZhiZhouWidgets
+      - package: CatslibraryCore
+      - target: CatslibraryWidgets
         embed: true
     sources:
       - path: WidgetShared
-      - path: ZhiZhou
+      - path: Catslibrary
         excludes:
           - "Support/Info.plist"
           - "Support/PrivacyInfo.xcprivacy"
           - "Resources/ReaderEdgeRuntime.js"
-      - path: ZhiZhou/Support/PrivacyInfo.xcprivacy
+      - path: Catslibrary/Support/PrivacyInfo.xcprivacy
         buildPhase: resources
-      - path: ZhiZhou/Resources/ReaderEdgeRuntime.js
+      - path: Catslibrary/Resources/ReaderEdgeRuntime.js
         buildPhase: resources
     settings:
       base:
+        # 保留签名身份，使用同一签名升级时可以访问原有本机数据。
         PRODUCT_BUNDLE_IDENTIFIER: com.zhizhou.app
         MARKETING_VERSION: "1.9.0"
-        CURRENT_PROJECT_VERSION: 45
-        INFOPLIST_FILE: ZhiZhou/Support/Info.plist
-        CODE_SIGN_ENTITLEMENTS: ZhiZhou/Support/ZhiZhou.entitlements
+        CURRENT_PROJECT_VERSION: 46
+        INFOPLIST_FILE: Catslibrary/Support/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Catslibrary/Support/Catslibrary.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # 不指定全局 AccentColor：操作控件使用系统默认配色。
         CODE_SIGN_STYLE: Automatic
@@ -49,80 +51,80 @@ targets:
         SWIFT_VERSION: "5.0"
         ENABLE_PREVIEWS: YES
 
-  ZhiZhouWidgets:
+  CatslibraryWidgets:
     type: app-extension
     platform: iOS
     sources:
-      - path: ZhiZhouWidgets
+      - path: CatslibraryWidgets
         excludes:
           - "Info.plist"
-          - "ZhiZhouWidgets.entitlements"
+          - "CatslibraryWidgets.entitlements"
       - path: WidgetShared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhizhou.app.widgets
-        PRODUCT_NAME: ZhiZhouWidgets
+        PRODUCT_NAME: CatslibraryWidgets
         MARKETING_VERSION: "1.9.0"
-        CURRENT_PROJECT_VERSION: 45
-        INFOPLIST_FILE: ZhiZhouWidgets/Info.plist
-        CODE_SIGN_ENTITLEMENTS: ZhiZhouWidgets/ZhiZhouWidgets.entitlements
+        CURRENT_PROJECT_VERSION: 46
+        INFOPLIST_FILE: CatslibraryWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: CatslibraryWidgets/CatslibraryWidgets.entitlements
         CODE_SIGN_STYLE: Automatic
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
 
-  ZhiZhouTests:
+  CatslibraryTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - path: ZhiZhouTests
+      - path: CatslibraryTests
     dependencies:
-      - target: ZhiZhou
+      - target: Catslibrary
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
 
-  ZhiZhouUITests:
+  CatslibraryUITests:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - path: ZhiZhouUITests
+      - path: CatslibraryUITests
     dependencies:
-      - target: ZhiZhou
+      - target: Catslibrary
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
-        TEST_TARGET_NAME: ZhiZhou
+        TEST_TARGET_NAME: Catslibrary
 
 schemes:
-  ZhiZhou:
+  Catslibrary:
     build:
       targets:
-        ZhiZhou: all
+        Catslibrary: all
     run:
       config: Debug
     archive:
       config: Release
 
-  ZhiZhouReaderTests:
+  CatslibraryReaderTests:
     build:
       targets:
-        ZhiZhou: all
-        ZhiZhouTests: [test]
+        Catslibrary: all
+        CatslibraryTests: [test]
     test:
       config: Debug
       targets:
-        - ZhiZhouTests
+        - CatslibraryTests
 
-  ZhiZhouAudit:
+  CatslibraryAudit:
     build:
       targets:
-        ZhiZhou: all
-        ZhiZhouUITests: [test]
+        Catslibrary: all
+        CatslibraryUITests: [test]
     test:
       config: Debug
       targets:
-        - ZhiZhouUITests
+        - CatslibraryUITests

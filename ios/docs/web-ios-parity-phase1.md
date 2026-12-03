@@ -20,7 +20,7 @@
 
 本地已通过：阅读设置／阅读器／图片缓存三份 PowerShell 静态检查、Swift 语法树检查、Impeccable 检测和 git diff --check。Web/API 仓库现有 reader-settings、chapter-illustrations、thought-images 共 21 个相关测试通过；它们验证服务端契约，不代替原生客户端测试。
 
-Windows 本地静态检查和 Swift 语法树检查不代表 Swift 类型检查、TextKit 运行或真机验证。新增 Core 用例需在 macOS 上运行 `swift test --package-path ZhiZhouCore`；UI 用例由现有 Native frontend audit 在 iPhone/iPad 模拟器执行。
+Windows 本地静态检查和 Swift 语法树检查不代表 Swift 类型检查、TextKit 运行或真机验证。新增 Core 用例需在 macOS 上运行 `swift test --package-path CatslibraryCore`；UI 用例由现有 Native frontend audit 在 iPhone/iPad 模拟器执行。
 
 仍需原生构建及设备验收：中途阅读时隐藏/恢复插图、迟到元数据、不同尺寸图片加载、屏幕旋转、Dynamic Type、切章/退出/关闭 R18 时的图片消失、403 拒绝后禁止继续展示。后端必须已部署 ios 分区与插图/图片段评接口。
 
@@ -48,6 +48,6 @@ APIRequestURL 现在用 URLComponents 的 percentEncodedPath / percentEncodedQue
 
 ThoughtSelectableTextView 现在在调用 super.init 之前把根 NSTextStorage 保存为强引用属性，并保持到文本视图销毁；外部传入的文本系统及 coder 初始化保持原有路径。保留插图 URL、段评锚点和波浪线功能。
 
-新增 ZhiZhouTests 原生测试目标及 4 项测试：默认初始化后的正文布局、多尺寸测量、初始化局部变量退出后的波浪线绘制、外部文本系统保持、视图销毁后对象链释放（前两项合并在同一测试方法）。Native frontend audit 在交互测试前以 -O 运行这些测试，覆盖仅在优化编译中出现的对象生命周期问题。
+新增 CatslibraryTests 原生测试目标及 4 项测试：默认初始化后的正文布局、多尺寸测量、初始化局部变量退出后的波浪线绘制、外部文本系统保持、视图销毁后对象链释放（前两项合并在同一测试方法）。Native frontend audit 在交互测试前以 -O 运行这些测试，覆盖仅在优化编译中出现的对象生命周期问题。
 
 当前 Windows 无 UIKit / Xcode，尚未原生执行修复前的崩溃复现及修复后的测试；这是基于源码与官方对象持有契约确认的生命周期缺陷，不替代具体设备崩溃堆栈及修复包验收。

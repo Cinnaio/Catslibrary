@@ -135,8 +135,8 @@ API Agent 路由共 70 项，配合检索 17 项、任务租约 7 项；Web 对�
 Web `AiAgentMemory.test.tsx` 的 5 项回归检查来源、显式确认、失败草稿、编辑／移除、替换前后内容、回复中只读、加载失败与切换会话后的迟到响应；原有对话 11 项回归继续执行。iOS `AIAgentTests.swift` 新增 2 项协议解码测试，覆盖提议／历史状态、来源、摘要与旧响应可选字段兼容；Windows 未执行这些 XCTest。
 
 ```powershell
-npm run test --workspace=@zhi-zhou/api -- src/routes/ai-agent.test.ts src/services/ai/agent-retrieval.test.ts
-npm run test --workspace=@zhi-zhou/web -- src/pages/admin/ai/AiAgentMemory.test.tsx src/pages/admin/ai/AiAgentPanel.test.tsx src/pages/admin/ai/AiAgentSources.test.tsx
+npm run test --workspace=api -- src/routes/ai-agent.test.ts src/services/ai/agent-retrieval.test.ts
+npm run test --workspace=web -- src/pages/admin/ai/AiAgentMemory.test.tsx src/pages/admin/ai/AiAgentPanel.test.tsx src/pages/admin/ai/AiAgentSources.test.tsx
 ```
 
 上述 API/Web 文件已加入发布验证工作流；不因模型供应商不同跳过权限与版本约束检查。

@@ -8,7 +8,7 @@ p1_count: 3
 timestamp: 2026-08-09T09-46-46Z
 slug: web-src-pages-admin
 ---
-# Critique: 知舟 Admin Operations Panel
+# Critique: Cat’s Library Admin Operations Panel
 
 **Method: dual-agent (A: a6e011e0e8fa50e5f · B: af98c39416845b69c)**
 
@@ -89,7 +89,7 @@ A genuinely well-crafted Operate surface with a strong, distinct identity — th
 
 ## Minor Observations
 
-- `document.title` stays "知舟 — 小说阅读" on /admin; a "知舟管理台" title helps tab recognition.
+- `document.title` stays "Cat’s Library — 小说阅读" on /admin; a "Cat’s Library管理台" title helps tab recognition.
 - Empty novel selector shows "没有匹配的选项" — should say "暂无小说" for an empty library.
 - Batch-log footer hardcodes "跳过 0" even when skips occur.
 - Dashboard says "即时状态" but only refreshes manually.

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>AI 服务 · 知舟设计预览</title>
+    <title>AI 服务 · Cat’s Library设计预览</title>
     <style>
       :root {
         --canvas: #f0ede8;
@@ -1346,7 +1346,7 @@
       <aside class="sidebar" id="sidebar">
         <div class="brand">
           <span class="brand-mark">舟</span>
-          <div><strong>知舟</strong><small>馆藏运营台</small></div>
+          <div><strong>Cat’s Library</strong><small>馆藏运营台</small></div>
         </div>
         <div class="nav-link nav-static">
           <svg><use href="#i-grid" /></svg>后台总览
@@ -2144,7 +2144,7 @@
         { color: 'blue', name: '雨夜旧街' },
       ]
       function art(c) {
-        return `<div class="cover-art ${c.color}" role="img" aria-label="${esc(c.name)}封面版式示意"><b>${esc($('#cover-novel').value.split(' · ')[0])}</b><small>知舟 · 封面示意</small></div>`
+        return `<div class="cover-art ${c.color}" role="img" aria-label="${esc(c.name)}封面版式示意"><b>${esc($('#cover-novel').value.split(' · ')[0])}</b><small>Cat’s Library · 封面示意</small></div>`
       }
       function renderCovers() {
         if (selectedCover >= covers.length) selectedCover = 0

@@ -26,7 +26,7 @@ describe.skipIf(!connection)('真实 PostgreSQL 全链路（仅专用测试库�
     vi.stubEnv('DATABASE_URL', connection!)
     vi.stubEnv('BACKUP_ENCRYPTION_KEY', Buffer.alloc(32, 9).toString('base64'))
     vi.stubEnv('BACKUP_REHEARSAL_DATABASE_URL', process.env.BACKUP_INTEGRATION_REHEARSAL_URL || '')
-    root = await mkdtemp(path.join(tmpdir(), 'zhi-zhou-backup-integration-'))
+    root = await mkdtemp(path.join(tmpdir(), 'catslibrary-backup-integration-'))
     vi.stubEnv('BACKUP_ROOT', root)
     vi.stubEnv('BACKUP_CONFIG_FILE', path.join(root, 'backup-config.json'))
     await runMigrations(db)

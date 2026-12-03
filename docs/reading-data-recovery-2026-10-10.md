@@ -31,8 +31,8 @@ API 测试覆盖认证、确认账号、只读预览、内容权限、过期/变
 
 ```bash
 # 终端一
-npm run build --workspace=@zhi-zhou/web
-npm run preview --workspace=@zhi-zhou/web -- --host 127.0.0.1 --port 5189
+npm run build --workspace=web
+npm run preview --workspace=web -- --host 127.0.0.1 --port 5189
 # 终端二
 node scripts/check-reading-data.mjs
 ```
@@ -51,4 +51,4 @@ node scripts/check-reading-data.mjs
 
 功能代码提交：`21ea77c`（服务端、迁移及真实数据库验证）、`a62104e`（个人中心入口、浏览器数据解析及验证）。
 
-GitHub [Backup recovery 验证](https://github.com/Cinnaio/zhi-zhou/actions/runs/38011980779) 对提交 `a62104e` 已成功完成：Ubuntu 24.04 / PostgreSQL 16，10 个文件、66 项通过，零跳过，Vitest 执行时间 18.23 秒。
+GitHub [Backup recovery 验证](https://github.com/Cinnaio/Catslibrary/actions/runs/38011980779) 对提交 `a62104e` 已成功完成：Ubuntu 24.04 / PostgreSQL 16，10 个文件、66 项通过，零跳过，Vitest 执行时间 18.23 秒。

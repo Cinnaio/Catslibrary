@@ -1,5 +1,5 @@
 {
-  "name": "zhi-zhou",
+  "name": "catslibrary",
   "version": "1.0.0",
   "private": true,
   "description": "Cat’s Library — AI 中文小说阅读站（基于 Novel-KV 全量重写：React + Hono + TypeScript）",
@@ -10,10 +10,10 @@
   ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "dev:web": "npm run dev --workspace=@zhi-zhou/web",
-    "dev:api": "npm run dev --workspace=@zhi-zhou/api",
-    "dev:private": "npm run dev:private --workspace=@zhi-zhou/api",
-    "build": "npm run build --workspace=@zhi-zhou/web && npm run build --workspace=@zhi-zhou/api",
+    "dev:web": "npm run dev --workspace=web",
+    "dev:api": "npm run dev --workspace=api",
+    "dev:private": "npm run dev:private --workspace=api",
+    "build": "npm run build --workspace=web && npm run build --workspace=api",
     "deploy:private": "node scripts/deploy-private.mjs",
     "release:package": "node scripts/package-release.mjs",
     "release:smoke": "node scripts/smoke-release.mjs",
@@ -34,10 +34,10 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --check .",
     "format:write": "prettier --write .",
-    "db:migrate": "npm run db:migrate --workspace=@zhi-zhou/api",
+    "db:migrate": "npm run db:migrate --workspace=api",
     "admin:recover": "tsx --tsconfig api/tsconfig.json api/scripts/recover-super-admin.ts",
     "backup:recover": "tsx --tsconfig api/tsconfig.json api/scripts/backup-recovery.ts",
-    "start": "npm run start --workspace=@zhi-zhou/api"
+    "start": "npm run start --workspace=api"
   },
   "devDependencies": {
     "eslint": "^10.8.1",

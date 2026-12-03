@@ -175,8 +175,8 @@
 API 仓库根目录按顺序执行（每项失败先处理，不能用后项成功覆盖前项退出码）：
 
 ```powershell
-npm run test --workspace=@zhi-zhou/api -- --run src/services/ai/cover.test.ts src/services/ai/cover-styles.test.ts src/services/ai/cover-romance.test.ts src/services/ai/phase2-fixtures.test.ts
-npm run test --workspace=@zhi-zhou/api -- --run src/routes/ai.test.ts
+npm run test --workspace=api -- --run src/services/ai/cover.test.ts src/services/ai/cover-styles.test.ts src/services/ai/cover-romance.test.ts src/services/ai/phase2-fixtures.test.ts
+npm run test --workspace=api -- --run src/routes/ai.test.ts
 npm run typecheck
 npm run lint
 npm test

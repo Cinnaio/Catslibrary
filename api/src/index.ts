@@ -96,7 +96,7 @@ async function start() {
 
   if (config.configured) {
     const applied = await migrate({ keepPoolOpen: true })
-    if (applied.length) console.log(`[zhi-zhou api] applied migrations: ${applied.join(', ')}`)
+    if (applied.length) console.log(`[catslibrary api] applied migrations: ${applied.join(', ')}`)
     await assertSuperAdministrator(getDb())
     const recovering = await maintenance(getDb())
     if (recovering) requireBackupGate()
@@ -104,19 +104,19 @@ async function start() {
       // New installs and old databases must be rated before this process accepts
       // requests: the reader now uses content_rating as its sole R18 signal.
       const ratingPrefill = await prefillUnknownContentRatings(getDb())
-      console.log(`[zhi-zhou api] content rating prefill: scanned=${ratingPrefill.scanned}, applied=${ratingPrefill.applied}, unknown=${ratingPrefill.unknown}`)
+      console.log(`[catslibrary api] content rating prefill: scanned=${ratingPrefill.scanned}, applied=${ratingPrefill.applied}, unknown=${ratingPrefill.unknown}`)
       const reclaimed = await reclaimStaleAiTasks(getDb(), { excludeKinds: ['cover_prompt'] })
-      if (reclaimed) console.log(`[zhi-zhou api] reclaimed ${reclaimed} stale AI task(s)`)
+      if (reclaimed) console.log(`[catslibrary api] reclaimed ${reclaimed} stale AI task(s)`)
       // 有效租约保持原样；过期图片/写作任务交给管理员确认重试。
       const interrupted = await failInterruptedAiTasks(getDb(), { excludeKinds: ['cover_prompt'] })
-      if (interrupted) console.log('[zhi-zhou api] marked ' + interrupted + ' interrupted AI task(s) as failed')
+      if (interrupted) console.log('[catslibrary api] marked ' + interrupted + ' interrupted AI task(s) as failed')
       // 已结束任务按保留期清理（天数在管理端「参数调优」可配）
       const settings = await getAiSettings(getDb())
       const pruned = await pruneFinishedAiTasks(getDb(), settings.taskRetentionDays)
-      if (pruned) console.log(`[zhi-zhou api] pruned ${pruned} finished AI task(s) older than ${settings.taskRetentionDays}d`)
+      if (pruned) console.log(`[catslibrary api] pruned ${pruned} finished AI task(s) older than ${settings.taskRetentionDays}d`)
       await pruneImportSnapshots(getDb())
       const prunedAdminOperations = await pruneAdminOperationAudit(getDb())
-      if (prunedAdminOperations) console.log(`[zhi-zhou api] pruned ${prunedAdminOperations} admin operation audit record(s) older than 180d`)
+      if (prunedAdminOperations) console.log(`[catslibrary api] pruned ${prunedAdminOperations} admin operation audit record(s) older than 180d`)
     }
   }
 
@@ -149,12 +149,12 @@ async function start() {
     try {
       await withBusinessActivity(getDb(), async () => {
         const reclaimed = await reclaimStaleAiTasks(getDb(), { excludeKinds: ['cover_prompt'] })
-        if (reclaimed) console.log(`[zhi-zhou api] reclaimed ${reclaimed} stale AI task(s)`)
+        if (reclaimed) console.log(`[catslibrary api] reclaimed ${reclaimed} stale AI task(s)`)
         const resumed = await resumeInterruptedCoverPromptTasks()
-        if (resumed) console.log(`[zhi-zhou api] resumed ${resumed} expired cover prompt task(s)`)
+        if (resumed) console.log(`[catslibrary api] resumed ${resumed} expired cover prompt task(s)`)
         await pruneProviderCallResponses(getDb())
       })
-    } catch (err) { console.error('[zhi-zhou api] AI task maintenance failed:', err) }
+    } catch (err) { console.error('[catslibrary api] AI task maintenance failed:', err) }
     finally { aiTaskMaintenanceRunning = false }
   }
   const aiTaskReclaimTimer = config.configured ? setInterval(() => void checkAiTasks(), AI_TASK_RECLAIM_INTERVAL_MS) : undefined
@@ -232,7 +232,7 @@ async function start() {
   }, 10000)
   backupTimer.unref()
   void checkBackups()
-  console.log(`[zhi-zhou api] listening on http://127.0.0.1:${config.port}  (db: ${config.configured ? 'configured' : 'needsSetup'})`)
+  console.log(`[catslibrary api] listening on http://127.0.0.1:${config.port}  (db: ${config.configured ? 'configured' : 'needsSetup'})`)
 
   function shutdown() {
     clearInterval(mailTimer)
@@ -253,6 +253,6 @@ async function start() {
 }
 
 start().catch((err) => {
-  console.error('[zhi-zhou api] startup failed:', err)
+  console.error('[catslibrary api] startup failed:', err)
   process.exitCode = 1
 })

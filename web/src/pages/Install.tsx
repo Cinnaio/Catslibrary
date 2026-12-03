@@ -69,7 +69,7 @@ export default function Install() {
     port: '5432',
     user: '',
     password: '',
-    database: 'zhi_zhou',
+    database: 'catslibrary',
     ssl: false,
   })
 
@@ -284,7 +284,7 @@ export default function Install() {
                       </div>
 
                       <FormField htmlFor="db-name" label="数据库名">
-                        <Input placeholder="zhi_zhou" value={db.database} onChange={(e) => setDbField('database', e.target.value)} />
+                        <Input placeholder="catslibrary" value={db.database} onChange={(e) => setDbField('database', e.target.value)} />
                       </FormField>
 
                       <div className={styles.sslRow}>

@@ -15,7 +15,7 @@ const input = (overrides: Partial<MailSettingsInput> = {}): MailSettingsInput =>
 })
 
 beforeEach(async () => {
-  configDirectory = await mkdtemp(path.join(tmpdir(), 'zhi-zhou-smtp-config-test-'))
+  configDirectory = await mkdtemp(path.join(tmpdir(), 'catslibrary-smtp-config-test-'))
   vi.stubEnv('MAIL_CONFIG_FILE', path.join(configDirectory, 'mail-config.json'))
   smtp.create.mockReset().mockReturnValue({ sendMail: smtp.send, verify: smtp.verify })
   smtp.verify.mockReset().mockResolvedValue(true)
@@ -55,7 +55,7 @@ describe('SMTP 与开发邮件箱', () => {
     expect(smtp.send).not.toHaveBeenCalled()
   })
   it('开发邮件箱保存可打开的邮件链接，无网络投递', async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), 'zhi-zhou-mail-test-'))
+    const directory = await mkdtemp(path.join(tmpdir(), 'catslibrary-mail-test-'))
     try {
       vi.stubEnv('NODE_ENV', 'test'); vi.stubEnv('SMTP_URL', ''); vi.stubEnv('MAIL_OUTBOX_DIR', directory)
       await sendAccountMail('reader@example.test', '验证邮箱', 'https://reader.example.test/verify-email#token=fixture')

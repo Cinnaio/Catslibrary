@@ -68,7 +68,7 @@ describe('账户审计目录', () => {
     expect(dialog.getByText(userAgent)).toBeInTheDocument()
   })
   it('原生客户端识别兼容版本变化，不将其他 Apple 客户端或 Safari 误标为Cat’s Library App', () => {
-    expect(accountDeviceSummary('ZhiZhou/42 CFNetwork/4000 Darwin/28.1')).toBe('Cat’s Library iOS App')
+    expect(accountDeviceSummary('Catslibrary/45 CFNetwork/4000 Darwin/28.1')).toBe('Cat’s Library iOS App')
     expect(accountDeviceSummary('OtherApp/16 CFNetwork/3896 Darwin/27.0.0')).toBe('其他浏览器 · 其他设备')
     expect(accountDeviceSummary('ZhiZhou/16')).toBe('其他浏览器 · 其他设备')
     expect(accountDeviceSummary('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1')).toBe('Safari · iOS')

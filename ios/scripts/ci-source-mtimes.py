@@ -10,11 +10,11 @@ from pathlib import Path
 
 def inputs(root):
     tracked = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "ZhiZhou", "ZhiZhouCore", "ZhiZhouWidgets", "WidgetShared", "project.yml"],
+        ["git", "ls-files", "-z", "--", "Catslibrary", "CatslibraryCore", "CatslibraryWidgets", "WidgetShared", "project.yml"],
         cwd=root,
     ).decode("utf-8").split("\0")
     paths = {root / name for name in tracked if name}
-    paths.update((root / "ZhiZhou.xcodeproj").rglob("*"))
+    paths.update((root / "Catslibrary.xcodeproj").rglob("*"))
     return sorted(path for path in paths if path.is_file() and not path.is_symlink())
 
 

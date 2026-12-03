@@ -1,9 +1,9 @@
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$readerView = Get-Content (Join-Path $projectRoot "ZhiZhou/Views/ReaderView.swift") -Raw
-$selectableTextView = Get-Content (Join-Path $projectRoot "ZhiZhou/Views/SelectableTextView.swift") -Raw
-$infoPlist = Get-Content (Join-Path $projectRoot "ZhiZhou/Support/Info.plist") -Raw
+$readerView = Get-Content (Join-Path $projectRoot "Catslibrary/Views/ReaderView.swift") -Raw
+$selectableTextView = Get-Content (Join-Path $projectRoot "Catslibrary/Views/SelectableTextView.swift") -Raw
+$infoPlist = Get-Content (Join-Path $projectRoot "Catslibrary/Support/Info.plist") -Raw
 
 $failures = [System.Collections.Generic.List[string]]::new()
 

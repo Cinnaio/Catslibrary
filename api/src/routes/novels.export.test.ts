@@ -147,7 +147,9 @@ describe('管理员书籍导出', () => {
         index,
       ])
     const res = await request({ novelIds: ['roundtrip'] }, 'admin')
-    const parsed = parseTextImport(await res.text(), '往返书.txt')
+    const text = await res.text()
+    expect(text).toMatch(/^Cat’s Library 书籍导出 v1\r?\n/)
+    const parsed = parseTextImport(text, '往返书.txt')
     expect(parsed.title).toBe('往返书')
     expect(parsed.categories).toEqual(categories)
     expect(parsed.description).toBe('两行简介\n第二行')

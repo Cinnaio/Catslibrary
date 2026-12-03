@@ -40,7 +40,7 @@ class BuildCacheTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         self.write("ios/project.yml", PROJECT)
-        for name in ["ios/ZhiZhouCore/Package.swift", ".github/workflows/build-ios.yml",
+        for name in ["ios/CatslibraryCore/Package.swift", ".github/workflows/build-ios.yml",
                      "ios/scripts/ci-build-cache.py", "ios/scripts/ci-source-mtimes.py"]:
             self.write(name, "fixture\n")
 
@@ -63,7 +63,7 @@ class BuildCacheTests(unittest.TestCase):
     def test_build_structure_and_cache_helpers_invalidate_fingerprint(self):
         before = cache.cache_metadata(self.root)["fingerprint"]
         for name, content in [("ios/project.yml", PROJECT.replace('"5.0"', '"6.0"')),
-                              ("ios/ZhiZhouCore/Package.swift", "new dependency"),
+                              ("ios/CatslibraryCore/Package.swift", "new dependency"),
                               (".github/workflows/build-ios.yml", "changed compiler flags"),
                               ("ios/scripts/ci-build-cache.py", "new fingerprint logic"),
                               ("ios/scripts/ci-source-mtimes.py", "new mtime logic")]:
@@ -75,7 +75,7 @@ class BuildCacheTests(unittest.TestCase):
 
     def test_tracked_package_lock_addition_change_and_removal_invalidate(self):
         original = cache.cache_metadata(self.root)["fingerprint"]
-        name = "ios/ZhiZhou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        name = "ios/Catslibrary.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
         self.write(name, '{"pins": ["v1"]}')
         self.track(name)
         first = cache.cache_metadata(self.root)["fingerprint"]
@@ -96,12 +96,12 @@ class BuildCacheTests(unittest.TestCase):
                 cache.project_metadata(text)
 
     def test_source_edits_do_not_change_cache_bucket_or_restore_stale_timestamps(self):
-        names = ["ios/ZhiZhou/View.swift", "ios/ZhiZhouCore/Core.swift", "ios/ZhiZhouWidgets/Widget.swift",
+        names = ["ios/Catslibrary/View.swift", "ios/CatslibraryCore/Core.swift", "ios/CatslibraryWidgets/Widget.swift",
                  "ios/WidgetShared/Shared.swift", "ios/project.yml"]
         for name in names[:-1]:
             self.write(name, "let value = 1\n")
         self.track(*names)
-        generated = self.write("ios/ZhiZhou.xcodeproj/project.pbxproj", "generated old version")
+        generated = self.write("ios/Catslibrary.xcodeproj/project.pbxproj", "generated old version")
         inputs = [self.root / name for name in names] + [generated]
         for path in inputs:
             os.utime(path, ns=(1_600_000_000_000_000_000, 1_600_000_000_000_000_000))

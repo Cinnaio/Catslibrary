@@ -12,13 +12,13 @@
 
 本地已通过 29 项共享引擎／Web 定向回归及 Web 类型检查；Node 桥接检查覆盖三项银行操作、开关与加时归一化、反馈和历史汇总，与共享引擎逐步对照一致。生成资源 `--check`、Python 摘要和 Git 差异检查通过。这些结果验证 JavaScript 规则和资源，未执行 Swift 原生代码。
 
-本轮只完成源码及本地检查，不生成 IPA；当前版本来源仍为 `ios/project.yml` 的既有 `1.1.1 / build 23` 候选，新功能正式交付前另按发布规则调整版本。此前 build 22 的成功记录不能作为本轮 Swift 编译证据。新增原生测试覆盖开关持久化、旧加时／记录兼容、银行操作及汇总，仍需在 macOS 的 `ZhiZhouReaderTests` scheme 中定向运行 `ReaderEdgeRuntimeTests`。设备验收还需包含小屏／大字号两档申报、银行原因说明与提前许可倒计时。
+本轮只完成源码及本地检查，不生成 IPA；当前版本来源仍为 `ios/project.yml` 的既有 `1.1.1 / build 23` 候选，新功能正式交付前另按发布规则调整版本。此前 build 22 的成功记录不能作为本轮 Swift 编译证据。新增原生测试覆盖开关持久化、旧加时／记录兼容、银行操作及汇总，仍需在 macOS 的 `CatslibraryReaderTests` scheme 中定向运行 `ReaderEdgeRuntimeTests`。设备验收还需包含小屏／大字号两档申报、银行原因说明与提前许可倒计时。
 
 ## 云构建跟进
 
-源码 `950f549a` 已提交并推送。2026-11-08 23:11（Asia/Shanghai），首轮 [iOS 构建 42493216217](https://github.com/Cinnaio/zhi-zhou/actions/runs/42493216217) 在 `ReaderView.body` 遇到 Swift 类型推断超时；Core 测试和资源摘要检查已通过，未产出 IPA。修复提交 `0443b21c` 将阅读器布局、弹层和生命周期拆成独立的 opaque View 表达式，保留既有状态拥有者与修饰顺序；首轮没有交付安装包，因此继续使用同一 `1.1.0 / build 22` 候选重建。
+源码 `950f549a` 已提交并推送。2026-11-08 23:11（Asia/Shanghai），首轮 [iOS 构建 42493216217](https://github.com/Cinnaio/Catslibrary/actions/runs/42493216217) 在 `ReaderView.body` 遇到 Swift 类型推断超时；Core 测试和资源摘要检查已通过，未产出 IPA。修复提交 `0443b21c` 将阅读器布局、弹层和生命周期拆成独立的 opaque View 表达式，保留既有状态拥有者与修饰顺序；首轮没有交付安装包，因此继续使用同一 `1.1.0 / build 22` 候选重建。
 
-[iOS 重建 42493817400](https://github.com/Cinnaio/zhi-zhou/actions/runs/42493817400) 于 23:23:07 成功完成。macOS 15、Xcode `26.3 / 17C529` 下 97 项 Core 测试全部通过，Release 构建、规则资源摘要和隐私清单检查通过。工件 `ZhiZhou-unsigned-ipa`（ID `13623110799`）已下载，ZIP 完整性、版本／构建号、最低系统 26.0、隐私清单及网络传输配置正确；随包规则与源码在统一换行后完全一致。产物摘要及配套 Web `1.2.0` 部署结果见 [交付记录](../../docs/releasing.md#阅读器节拍功能交付2026-11-08)。
+[iOS 重建 42493817400](https://github.com/Cinnaio/Catslibrary/actions/runs/42493817400) 于 23:23:07 成功完成。macOS 15、Xcode `26.3 / 17C529` 下 97 项 Core 测试全部通过，Release 构建、规则资源摘要和隐私清单检查通过。工件 `Catslibrary-unsigned-ipa`（ID `13623110799`）已下载，ZIP 完整性、版本／构建号、最低系统 26.0、隐私清单及网络传输配置正确；随包规则与源码在统一换行后完全一致。产物摘要及配套 Web `1.2.0` 部署结果见 [交付记录](../../docs/releasing.md#阅读器节拍功能交付2026-11-08)。
 
 ## 入口与会话
 
@@ -30,7 +30,7 @@
 
 ## 规则维护
 
-规则与既有内容只维护 `web/src/lib/edge.ts`。`ios/scripts/reader-edge-adapter.js` 仅封装 JSON 桥接和内存读取适配，`ReaderEdgeRuntime` 使用 JavaScriptCore 执行随包纯逻辑。不要手改生成的 `ZhiZhou/Resources/ReaderEdgeRuntime.js`。
+规则与既有内容只维护 `web/src/lib/edge.ts`。`ios/scripts/reader-edge-adapter.js` 仅封装 JSON 桥接和内存读取适配，`ReaderEdgeRuntime` 使用 JavaScriptCore 执行随包纯逻辑。不要手改生成的 `Catslibrary/Resources/ReaderEdgeRuntime.js`。
 
 在仓库根目录运行：
 
@@ -53,6 +53,6 @@ python ios/scripts/check-reader-edge-resource.py
 
 2026-11-08 初版源码通过短时 Node 桥接检查：同种子同操作与 Web 引擎逐步一致，覆盖五种结局、等待／许可暂停恢复、运行中断暂停、丢弃、独立实例和记录验证；资源源码一致性、摘要以及差异检查通过。初版远程构建和产物核对已完成，未追加完整测试套件、截图或浏览器自动化。
 
-已补充 `ZhiZhouTests/ReaderEdgeRuntimeTests.swift`，检查原生资源加载、Codable、暂停阶段、本机账号／站点隔离及异常时长格式化。云端已完成应用 Swift 编译，但标准构建工作流仅运行 `ZhiZhouCore`，未执行这些 XCTest。后续在 Xcode 中使用 `ZhiZhouReaderTests` scheme，并仅选择 `ReaderEdgeRuntimeTests` 即可定向运行。
+已补充 `CatslibraryTests/ReaderEdgeRuntimeTests.swift`，检查原生资源加载、Codable、暂停阶段、本机账号／站点隔离及异常时长格式化。云端已完成应用 Swift 编译，但标准构建工作流仅运行 `CatslibraryCore`，未执行这些 XCTest。后续在 Xcode 中使用 `CatslibraryReaderTests` scheme，并仅选择 `ReaderEdgeRuntimeTests` 即可定向运行。
 
 真机仍需确认：小屏和辅助功能字号的工具栏／状态条布局、滚动和分页切章、收起面板后继续、权限失效即时清理、锁屏／来电／耳机切换后的暂停、静音与语音、记录保存和清空。IPA 未签名，未执行 App Store／TestFlight 上架；构建与包内容检查不代表设备验收。

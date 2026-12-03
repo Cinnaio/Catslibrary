@@ -1,9 +1,9 @@
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$components = Get-Content (Join-Path $projectRoot "ZhiZhou/Views/Admin/AdminComponents.swift") -Raw
-$adminApi = Get-Content (Join-Path $projectRoot "ZhiZhou/Networking/AdminAPI.swift") -Raw
-$adminViews = (Get-ChildItem (Join-Path $projectRoot "ZhiZhou/Views/Admin") -Filter "*.swift" |
+$components = Get-Content (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminComponents.swift") -Raw
+$adminApi = Get-Content (Join-Path $projectRoot "Catslibrary/Networking/AdminAPI.swift") -Raw
+$adminViews = (Get-ChildItem (Join-Path $projectRoot "Catslibrary/Views/Admin") -Filter "*.swift" |
     ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
 
 $failures = [System.Collections.Generic.List[string]]::new()

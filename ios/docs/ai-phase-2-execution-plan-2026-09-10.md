@@ -187,7 +187,7 @@ API/Web：先运行受影响 Vitest 文件，再在收口执行 `npm run typeche
 
 iOS Windows：运行 admin-operation/image-cache/navigation smoke 与 diff check；记录实际 PowerShell 版本，失败不得称通过。
 
-macOS：`swift test --package-path ZhiZhouCore`；`xcodegen generate`；沿用 build-ios.yml 的 unsigned Release 命令；沿用 frontend-audit.yml 的 ZhiZhouAudit scheme，在小屏手机和 iPad 执行 UI tests。缺 macOS 时列未验证项，不改 CI 架构或擅自推送。
+macOS：`swift test --package-path CatslibraryCore`；`xcodegen generate`；沿用 build-ios.yml 的 unsigned Release 命令；沿用 frontend-audit.yml 的 CatslibraryAudit scheme，在小屏手机和 iPad 执行 UI tests。缺 macOS 时列未验证项，不改 CI 架构或擅自推送。
 
 交付每片：实现文件、行为变化、验证用例、失败原因/剩余边界。既有 lint warning 不要求全站清理，但必须确认本批没有新增未说明警告。生产发布需要另行授权，顺序后端含增量迁移先于 iOS；旧服务端返回新增端点 404 时隐藏相关动作并说明需要更新服务端，不伪造成功。
 

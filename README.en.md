@@ -45,7 +45,7 @@ The linked guides are in Chinese.
 | I want to… | Start here |
 | --- | --- |
 | Run my own site on a server | [Deployment guide](docs/deployment.md) |
-| Build the iPhone app for my site | [iOS build and installation guide](ios/README.md) · [Change the built-in server address](ios/ZhiZhou/Networking/ServerConfig.swift) |
+| Build the iPhone app for my site | [iOS build and installation guide](ios/README.md) · [Change the built-in server address](ios/Catslibrary/Networking/ServerConfig.swift) |
 | Configure a model, chapter updates, or backups | [Configuration guide](docs/configuration.md) · [Writing with the assistant](docs/ai-agent.md) |
 | Work on the web app, API, or iOS client | [Development guide](docs/development.md) · [Design guidelines](DESIGN.md) |
 | Check what changed and what shipped | [Changelog](CHANGELOG.md) · [Release records](docs/releasing.md) |

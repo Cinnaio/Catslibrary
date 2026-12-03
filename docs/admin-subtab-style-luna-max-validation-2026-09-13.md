@@ -71,13 +71,13 @@
 
 | 阶段 | 命令 | 结果 | 关键输出/备注 |
 | --- | --- | --- | --- |
-| P0 基线 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | 起始基线通过 |
-| P0 基线 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 19 个测试文件、67 个测试 |
-| P0 基线 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 有既有 CSS 解析警告和大 chunk 警告 |
+| P0 基线 | `npm run typecheck --workspace=web` | 通过 | 起始基线通过 |
+| P0 基线 | `npm run test --workspace=web` | 通过 | 19 个测试文件、67 个测试 |
+| P0 基线 | `npm run build --workspace=web` | 通过 | 有既有 CSS 解析警告和大 chunk 警告 |
 | P0 基线 | `git diff --check` | 通过 | 起始无已跟踪 diff |
-| P7 最终 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | 19 个目标页及共享层类型通过 |
-| P7 最终 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 19 个测试文件、67 个测试 |
-| P7 最终 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 2633 modules；CSS 400.52 kB（gzip 61.62），Admin JS 823.78 kB（gzip 234.16）；仅有大 chunk 警告，原 CSS 解析警告已消失 |
+| P7 最终 | `npm run typecheck --workspace=web` | 通过 | 19 个目标页及共享层类型通过 |
+| P7 最终 | `npm run test --workspace=web` | 通过 | 19 个测试文件、67 个测试 |
+| P7 最终 | `npm run build --workspace=web` | 通过 | 2633 modules；CSS 400.52 kB（gzip 61.62），Admin JS 823.78 kB（gzip 234.16）；仅有大 chunk 警告，原 CSS 解析警告已消失 |
 | P7 最终 | `npx eslint`（本轮 TSX + `SourcesView.tsx`） | 通过 | 0 errors、23 warnings；warning 集中在 React hooks/ref 规则，未发现本轮 class/结构改造带来的错误 |
 | P7 最终 | `npx prettier --check`（本轮 CSS、AdminWorkspace、两份 Markdown） | 通过 | All matched files use Prettier code style |
 | P7 最终 | `git diff --check` | 通过 | 提交前暂存内容无 whitespace error |

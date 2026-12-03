@@ -202,7 +202,7 @@ describe('备份本地配置编辑', () => {
       revision: 1,
       rehearsalSource: 'custom' as const,
       rehearsalConfigured: true,
-      rehearsalLabel: 'database/zhi_zhou_rehearsal_fixture',
+      rehearsalLabel: 'database/catslibrary_rehearsal_fixture',
     }
     mock.createRehearsal.mockResolvedValue({ settings: value })
     mock.saveSettings.mockResolvedValue({ ...value, revision: 2, retryLimit: 0 })
@@ -275,7 +275,7 @@ describe('备份本地配置编辑', () => {
     render(<BackupSettingsForm page={page} disabled={false} onSaved={onSaved} />)
     fireEvent.click(screen.getByRole('button', { name: /主密钥/ }))
     fireEvent.click(screen.getByRole('button', { name: '生成并导出密钥' }))
-    await waitFor(() => expect(mock.saveBlob).toHaveBeenCalledWith(expect.any(Blob), 'zhi-zhou-backup-master-key.json'))
+    await waitFor(() => expect(mock.saveBlob).toHaveBeenCalledWith(expect.any(Blob), 'catslibrary-backup-master-key.json'))
     expect(mock.saveDeployment).not.toHaveBeenCalled()
     expect(mock.toast).toHaveBeenCalledWith(expect.stringContaining('尚未保存'), 'success')
     expect(screen.getByLabelText('备份主密钥')).toHaveValue(masterKey)

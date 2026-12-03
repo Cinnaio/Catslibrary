@@ -37,6 +37,6 @@
 | 单章及整本受限作品主动下载 | UI、下载服务拒绝，safe 接口返回 403 |
 | 封面缓存命中及账号状态轮询 | 保留已解码封面，不因验证 Cookie 刷新重载 |
 
-先部署配套 API，再安装新 IPA；当前源码完成不表示线上已更新。Windows 可运行 API 测试、类型检查与 iOS 静态检查。`swift test --package-path ZhiZhouCore`、完整 SwiftUI/WebKit 编译和真机闪烁验收仍需 macOS/Xcode。
+先部署配套 API，再安装新 IPA；当前源码完成不表示线上已更新。Windows 可运行 API 测试、类型检查与 iOS 静态检查。`swift test --package-path CatslibraryCore`、完整 SwiftUI/WebKit 编译和真机闪烁验收仍需 macOS/Xcode。
 
 2026-10-03 本地验证：R18 访问、社交、业务闭环、分级与站点设置 5 个 API 测试文件共 61 项通过；API/Web 类型检查及修改文件 ESLint 通过。iOS 阅读、导航、设置同步、分级、图片缓存、AI 创作参数和 AI 生命周期 7 项源码静态检查通过。核心 XCTest 已更新，未在 Windows 执行；未声称 Xcode 构建或真机闪烁验收已完成。

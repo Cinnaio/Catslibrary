@@ -62,7 +62,7 @@ try {
         if (path === '/api/site/visits') return json({ ok: true })
         if (path === '/api/auth/sessions') return json({ sessions: [] })
         if (path === '/api/content-policy') return json({ adultContentEnabled: false, turnstileConfigured: false })
-        if (path === '/api/site-settings') return json({ name: '知舟', logoUrl: '/images/logo.png' })
+        if (path === '/api/site-settings') return json({ name: 'Cat’s Library', logoUrl: '/images/logo.png' })
         if (path === '/api/reading-data/operations') return json({ operations: [] })
         if (path === '/api/reading-data/check') {
           if (holdCheck) {

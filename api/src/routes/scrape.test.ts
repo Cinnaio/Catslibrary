@@ -279,7 +279,7 @@ describe('scrape 路由（免网络动作）', () => {
   })
 
   it('管理员可以保存开发代理，Docker 环境代理优先并可测试', async () => {
-    const runtimeDir = mkdtempSync(join(tmpdir(), 'zhi-zhou-proxy-'))
+    const runtimeDir = mkdtempSync(join(tmpdir(), 'catslibrary-proxy-'))
     const previousRuntimeDir = process.env.RUNTIME_CONFIG_DIR
     const previousProxyBase = process.env.PROXY_BASE
     const previousProxyBypass = process.env.PROXY_BYPASS

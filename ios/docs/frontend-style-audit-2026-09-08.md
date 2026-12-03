@@ -1,10 +1,10 @@
-# 知舟 iOS 前端样式审计
+# Cat’s Library iOS 前端样式审计
 
 日期：2026-09-08。
 
 源码基准：`7f4d32afb1d6a321f621f18b440bfed27627e117`。
 
-范围：`ZhiZhou/Views` 全部 49 个 Swift 文件的样式与布局扫描（通用/用户端 20 个、管理端 29 个），对共享层和主要流程逐段检查，并覆盖文件内的编辑、选择、预览 sheet。另检查主题、操作反馈、图片占位和应用壳层。文件数量不等于独立页面数量。
+范围：`Catslibrary/Views` 全部 49 个 Swift 文件的样式与布局扫描（通用/用户端 20 个、管理端 29 个），对共享层和主要流程逐段检查，并覆盖文件内的编辑、选择、预览 sheet。另检查主题、操作反馈、图片占位和应用壳层。文件数量不等于独立页面数量。
 
 方法：当前源码审计，加上已有历史截图参照。本轮查看的截图来自构建 `34170460939`，对应 `5d0a94c`，包括 phone/tablet 和 light/dark；该次运行未全部通过，截图只作视觉参照。当前 HEAD 没有重新渲染或运行真机测试。本轮没有修改 App 源码，也没有启动双设备 UI Actions。
 
@@ -99,7 +99,7 @@
 
 | 页面族 | 已审查文件 | 当前共同规则 | 统一方向 |
 |---|---|---|---|
-| 应用壳层与登录 | `RootView`、`LoginView`、`ZhiZhouApp` | 原生 Tab/导航、独立品牌头、全局反馈 | 统一品牌标记、标题和全局反馈层 |
+| 应用壳层与登录 | `RootView`、`LoginView`、`CatslibraryApp` | 原生 Tab/导航、独立品牌头、全局反馈 | 统一品牌标记、标题和全局反馈层 |
 | 发现与书架 | `HomeView`、`BookshelfView`、`NovelCardView`、`NovelDetailView`、`ChapterListView` | 自绘 ScrollView、List、渐变主卡、玻璃行动条并存 | 连续内容行 + 单一主行动表面 |
 | 离线与阅读 | `OfflineReadingView`、`ReaderView`、`ReaderSettingsView`、`ThoughtPanelView`、`SelectableTextView` | 阅读纸面独立，控制条/设置大量材质 | 纸面作为上下文主题，控制 primitive 共用 |
 | 我的与账户 | `ProfileView`、`ProfileSettingsViews`、`ProfileEditView`、`ChangePasswordView`、`PrivacyNoticeView`、`StorageManagerView` | Profile 平铺，子页分组 Form/List，有离线上下文入口 | 功能导航保留平铺，编辑页原生表单，统一各自页面规则 |
@@ -162,7 +162,7 @@
 - `scripts/admin-operation-smoke.ps1`：通过，保护危险操作确认、操作 ID 与目标快照。
 - `scripts/image-cache-smoke.ps1`：通过，保护图片缓存、请求合并和取消后的更新边界。
 - `git diff --check`：通过。
-- 使用临时安装的 Tree-sitter Swift 解析器对 `ZhiZhou` 下 78 个 Swift 文件与审计 HEAD 做对比，没有新增解析诊断。部分既有 Swift 语法不被该解析器完整支持，因此这是补充检查，不等于 Swift 编译或类型检查；解析器没有加入项目依赖。
+- 使用临时安装的 Tree-sitter Swift 解析器对 `Catslibrary` 下 78 个 Swift 文件与审计 HEAD 做对比，没有新增解析诊断。部分既有 Swift 语法不被该解析器完整支持，因此这是补充检查，不等于 Swift 编译或类型检查；解析器没有加入项目依赖。
 
 ### 验收边界
 

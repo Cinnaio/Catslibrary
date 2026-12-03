@@ -65,7 +65,7 @@
 
 - 新增 `prompt-material.ts`、`prompt-policy.ts`、`prompt-version.ts` 及领域类型/运行时校验；创作流水线版本为 2，封面流水线/模板版本为 3，画像提取版本为 2。旧任务缺字段分别解析为创作 legacy 1、封面 legacy 2；显式未知版本失败，不猜测。
 - `prompt-version.test.ts` 2 个用例覆盖缺省、当前、legacy 和未知值；版本字段贯通写作/封面任务创建、重试和启动恢复。generation 现有 `params.version=6` 未被无关重编号。
-- `npm run typecheck --workspace=@zhi-zhou/api` 已通过；未引入新依赖或额外模型调用。
+- `npm run typecheck --workspace=api` 已通过；未引入新依赖或额外模型调用。
 
 ## R2 执行结果（已验证）
 

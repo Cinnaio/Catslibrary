@@ -37,6 +37,6 @@
 
 ## 仍需 macOS / 设备验证
 
-当前 Windows 没有 Swift/Xcode，未执行 Core XCTest、原生类型检查、模拟器 UI 用例或真机验收。需执行 `swift test --package-path ZhiZhouCore` 与现有 Native frontend audit，并验证紧凑/常规宽度、Dynamic Type、60/120Hz、自动滚动手势中断及图片预览、分页模式、账号/安全模式切换、网络失败和真实 AI 配额响应。
+当前 Windows 没有 Swift/Xcode，未执行 Core XCTest、原生类型检查、模拟器 UI 用例或真机验收。需执行 `swift test --package-path CatslibraryCore` 与现有 Native frontend audit，并验证紧凑/常规宽度、Dynamic Type、60/120Hz、自动滚动手势中断及图片预览、分页模式、账号/安全模式切换、网络失败和真实 AI 配额响应。
 
 版本保留 0.1.0 / build 16。构建工作流负责 Core 测试和 Release 未签名 IPA；原生 UI 交互由独立的 Native frontend audit 工作流或设备验收确认。

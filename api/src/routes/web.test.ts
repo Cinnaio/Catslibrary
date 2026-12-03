@@ -109,7 +109,7 @@ describe('public SEO responses', () => {
     try {
       const response = await routes.request('/')
       expect(response.headers.get('X-Robots-Tag')).toContain('noindex')
-      expect(await response.text()).not.toContain('zhizhou-seo-origin')
+      expect(await response.text()).not.toContain('catslibrary-seo-origin')
       expect((await routes.request('/sitemap.xml')).status).toBe(503)
     } finally {
       siteUrl = 'https://read.example.com'

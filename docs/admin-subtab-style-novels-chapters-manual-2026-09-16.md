@@ -471,9 +471,9 @@ const columns: readonly AdminColumn[] = [
 
 ```powershell
 # P0 基线、每个执行包结束、P7 最终检查
-npm run typecheck --workspace=@zhi-zhou/web
-npm run test --workspace=@zhi-zhou/web
-npm run build --workspace=@zhi-zhou/web
+npm run typecheck --workspace=web
+npm run test --workspace=web
+npm run build --workspace=web
 git diff --check
 
 # 每页：替换成该页实际改动的文件；不要直接复制示例后漏掉其他文件

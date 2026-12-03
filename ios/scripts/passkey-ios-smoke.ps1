@@ -18,14 +18,14 @@ function Require-Contract {
     }
 }
 
-$service = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Networking/PasskeyService.swift')
-$models = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Models/PasskeyModels.swift')
-$login = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Views/LoginView.swift')
-$settings = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Views/PasskeySettingsView.swift')
-$profile = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Views/ProfileSettingsViews.swift')
-$appState = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Services/AppState.swift')
+$service = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Networking/PasskeyService.swift')
+$models = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Models/PasskeyModels.swift')
+$login = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Views/LoginView.swift')
+$settings = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Views/PasskeySettingsView.swift')
+$profile = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Views/ProfileSettingsViews.swift')
+$appState = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Services/AppState.swift')
 $project = Read-Utf8 (Join-Path $projectRoot 'project.yml')
-$entitlements = [xml](Get-Content -Raw -LiteralPath (Join-Path $projectRoot 'ZhiZhou/Support/ZhiZhou.entitlements'))
+$entitlements = [xml](Get-Content -Raw -LiteralPath (Join-Path $projectRoot 'Catslibrary/Support/Catslibrary.entitlements'))
 $documentation = Read-Utf8 (Join-Path $projectRoot 'docs/passkey-native-ios.md')
 $failures = [System.Collections.Generic.List[string]]::new()
 
@@ -67,7 +67,7 @@ Require-Contract 'Bearer login response is handed to existing AppState session a
     $appState.Contains('await activateAccount(response.user)')
 )
 Require-Contract 'XcodeGen target uses the associated domains entitlement' (
-    $project.Contains('CODE_SIGN_ENTITLEMENTS: ZhiZhou/Support/ZhiZhou.entitlements')
+    $project.Contains('CODE_SIGN_ENTITLEMENTS: Catslibrary/Support/Catslibrary.entitlements')
 )
 Require-Contract 'entitlement points at the official relying-party domain' (
     @($entitlements.SelectNodes("/plist/dict/key[.='com.apple.developer.associated-domains']/following-sibling::*[1]/string") | ForEach-Object { $_.InnerText }) -contains 'webcredentials:catrr.uk'

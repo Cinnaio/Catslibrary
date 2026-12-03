@@ -150,9 +150,9 @@ web workspace 有 `dev` / `build` / `preview` / `typecheck` / `test`，**没有*
 
 | 命令 | 结果 |
 | --- | --- |
-| `npm run typecheck --workspace=@zhi-zhou/web` | 通过 |
-| `npm run test --workspace=@zhi-zhou/web` | 通过（20 文件 / 68 测试） |
-| `npm run build --workspace=@zhi-zhou/web` | 通过（保留既有 >500kB chunk 警告） |
+| `npm run typecheck --workspace=web` | 通过 |
+| `npm run test --workspace=web` | 通过（20 文件 / 68 测试） |
+| `npm run build --workspace=web` | 通过（保留既有 >500kB chunk 警告） |
 | `git diff --check` | 通过 |
 | `npx eslint` 五个改动文件 | 2 error（均为既有），5 warning（与基线逐条相同） |
 | Impeccable `detect.mjs` | 返回空数组 |
@@ -207,9 +207,9 @@ web workspace 有 `dev` / `build` / `preview` / `typecheck` / `test`，**没有*
 
 | 命令 | 结果 |
 | --- | --- |
-| `npm run typecheck --workspace=@zhi-zhou/web` | 通过 |
-| `npm run test --workspace=@zhi-zhou/web` | 通过（20 文件 / 68 测试） |
-| `npm run build --workspace=@zhi-zhou/web` | 通过 |
+| `npm run typecheck --workspace=web` | 通过 |
+| `npm run test --workspace=web` | 通过（20 文件 / 68 测试） |
+| `npm run build --workspace=web` | 通过 |
 | `git diff --check` | 通过 |
 | `npx eslint` 三个改动页面 | 4 warning（均为既有 `set-state-in-effect`），无 error、无未使用导入 |
 | Impeccable `detect.mjs` | 返回空数组 |
@@ -250,9 +250,9 @@ web workspace 有 `dev` / `build` / `preview` / `typecheck` / `test`，**没有*
 
 | 命令 | 结果 |
 | --- | --- |
-| `npm run typecheck --workspace=@zhi-zhou/web` | 通过 |
-| `npm run test --workspace=@zhi-zhou/web` | 通过（20 文件 / 68 测试） |
-| `npm run build --workspace=@zhi-zhou/web` | 通过 |
+| `npm run typecheck --workspace=web` | 通过 |
+| `npm run test --workspace=web` | 通过（20 文件 / 68 测试） |
+| `npm run build --workspace=web` | 通过 |
 | `git diff --check` | 通过 |
 | `npx eslint SettingsTab.tsx` | 0 error / 3 warning（既有 `set-state-in-effect`） |
 | Impeccable `detect.mjs` | 返回空数组 |
@@ -297,9 +297,9 @@ P3 表格明确要求「该表含展开详情行，必须保留」「不能为�
 
 | 命令 | 结果 |
 | --- | --- |
-| `npm run typecheck --workspace=@zhi-zhou/web` | 通过 |
-| `npm run test --workspace=@zhi-zhou/web` | 通过（20 文件 / 68 测试） |
-| `npm run build --workspace=@zhi-zhou/web` | 通过 |
+| `npm run typecheck --workspace=web` | 通过 |
+| `npm run test --workspace=web` | 通过（20 文件 / 68 测试） |
+| `npm run build --workspace=web` | 通过 |
 | `git diff --check` | 通过 |
 | `npx eslint`（三个面板） | 0 error / 4 warning，均为既有 `set-state-in-effect` |
 | Impeccable `detect.mjs` | 返回空数组 |
@@ -336,9 +336,9 @@ P3 表格明确要求「该表含展开详情行，必须保留」「不能为�
 
 | 命令 | 结果 |
 | --- | --- |
-| `npm run typecheck --workspace=@zhi-zhou/web` | 通过 |
-| `npm run test --workspace=@zhi-zhou/web` | 通过（20 文件 / 68 测试，含 `SourcesView.test.tsx`） |
-| `npm run build --workspace=@zhi-zhou/web` | 通过 |
+| `npm run typecheck --workspace=web` | 通过 |
+| `npm run test --workspace=web` | 通过（20 文件 / 68 测试，含 `SourcesView.test.tsx`） |
+| `npm run build --workspace=web` | 通过 |
 | `git diff --check` | 通过 |
 | `npx eslint`（ProxyView、SourcesView） | 0 error / 1 warning（既有 `set-state-in-effect`） |
 | Impeccable `detect.mjs` | 返回空数组 |
@@ -379,9 +379,9 @@ P3 表格明确要求「该表含展开详情行，必须保留」「不能为�
 
 | 命令 | 结果 |
 | --- | --- |
-| `npm run typecheck --workspace=@zhi-zhou/web` | 通过 |
-| `npm run test --workspace=@zhi-zhou/web` | 通过（20 文件 / 68 测试，含 `AiWritingPanel.test.tsx`） |
-| `npm run build --workspace=@zhi-zhou/web` | 通过 |
+| `npm run typecheck --workspace=web` | 通过 |
+| `npm run test --workspace=web` | 通过（20 文件 / 68 测试，含 `AiWritingPanel.test.tsx`） |
+| `npm run build --workspace=web` | 通过 |
 | `git diff --check` | 通过 |
 | `npx eslint`（四页 + ProxyView） | 0 error / 7 warning，均为既有 `set-state-in-effect` |
 | Impeccable `detect.mjs` | 返回空数组 |
@@ -428,9 +428,9 @@ P3 表格明确要求「该表含展开详情行，必须保留」「不能为�
 
 ### 3F.6 P6 验证结果| 命令 | 结果 |
 | --- | --- |
-| `npm run typecheck --workspace=@zhi-zhou/web` | 通过 |
-| `npm run test --workspace=@zhi-zhou/web` | 通过（20 文件 / 68 测试） |
-| `npm run build --workspace=@zhi-zhou/web` | 通过 |
+| `npm run typecheck --workspace=web` | 通过 |
+| `npm run test --workspace=web` | 通过（20 文件 / 68 测试） |
+| `npm run build --workspace=web` | 通过 |
 | `git diff --check` | 通过 |
 | `npx eslint`（三个文件） | 0 error / 3 warning，均为既有 `set-state-in-effect` |
 | Impeccable `detect.mjs` | 返回空数组 |
@@ -539,9 +539,9 @@ P3 表格明确要求「该表含展开详情行，必须保留」「不能为�
 
 | 项 | 命令 | 结果 |
 | --- | --- | --- |
-| 范本与目标页类型检查 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 |
-| 单元与集成测试 | `npm run test --workspace=@zhi-zhou/web` | 通过（20 文件 / 68 测试），含 `SourcesView.test.tsx`、`AiWritingPanel.test.tsx`、`AdminShell.test.tsx`、`Admin.test.tsx` |
-| 产物构建 | `npm run build --workspace=@zhi-zhou/web` | 通过 |
+| 范本与目标页类型检查 | `npm run typecheck --workspace=web` | 通过 |
+| 单元与集成测试 | `npm run test --workspace=web` | 通过（20 文件 / 68 测试），含 `SourcesView.test.tsx`、`AiWritingPanel.test.tsx`、`AdminShell.test.tsx`、`Admin.test.tsx` |
+| 产物构建 | `npm run build --workspace=web` | 通过 |
 | API 类型检查 | `npm run typecheck --workspace=api` | 通过 |
 
 ### 4.2 范本代码差异审计
@@ -585,46 +585,46 @@ P3 表格明确要求「该表含展开详情行，必须保留」「不能为�
 
 | 阶段 | 命令 | 结果 | 关键输出/备注 |
 | --- | --- | --- | --- |
-| P0 基线 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | `tsc --noEmit` 无输出 |
-| P0 基线 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 20 文件 / 68 测试 |
-| P0 基线 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 保留既有 >500kB chunk 警告 |
+| P0 基线 | `npm run typecheck --workspace=web` | 通过 | `tsc --noEmit` 无输出 |
+| P0 基线 | `npm run test --workspace=web` | 通过 | 20 文件 / 68 测试 |
+| P0 基线 | `npm run build --workspace=web` | 通过 | 保留既有 >500kB chunk 警告 |
 | P0 基线 | `git diff --check` | 通过 | 无空白问题 |
 | P0 | `npx eslint`（5 个改动文件） | 2 error / 5 warning | 均为既有；基线为 4 error，本次净消除 2 |
 | P0 | Impeccable `detect.mjs --json` | 空数组 | 无机械检出 |
-| P1 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | 无输出 |
-| P1 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 20 文件 / 68 测试 |
-| P1 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 保留既有 >500kB chunk 警告 |
+| P1 | `npm run typecheck --workspace=web` | 通过 | 无输出 |
+| P1 | `npm run test --workspace=web` | 通过 | 20 文件 / 68 测试 |
+| P1 | `npm run build --workspace=web` | 通过 | 保留既有 >500kB chunk 警告 |
 | P1 | `npx eslint`（3 个改动页面） | 0 error / 4 warning | warning 均为既有 `set-state-in-effect` |
 | P1 | Prettier 探针 | 2 文件不符 | HEAD 版即已有 16 / 77 行差异，属既存 |
-| P2 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | 无输出 |
-| P2 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 20 文件 / 68 测试 |
-| P2 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 保留既有 >500kB chunk 警告 |
+| P2 | `npm run typecheck --workspace=web` | 通过 | 无输出 |
+| P2 | `npm run test --workspace=web` | 通过 | 20 文件 / 68 测试 |
+| P2 | `npm run build --workspace=web` | 通过 | 保留既有 >500kB chunk 警告 |
 | P2 | `npx eslint SettingsTab.tsx` | 0 error / 3 warning | warning 均为既有 `set-state-in-effect` |
 | P2 | Impeccable `detect.mjs --json` | 空数组 | 无机械检出 |
-| P3 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | 无输出 |
-| P3 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 20 文件 / 68 测试 |
-| P3 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 保留既有 >500kB chunk 警告 |
+| P3 | `npm run typecheck --workspace=web` | 通过 | 无输出 |
+| P3 | `npm run test --workspace=web` | 通过 | 20 文件 / 68 测试 |
+| P3 | `npm run build --workspace=web` | 通过 | 保留既有 >500kB chunk 警告 |
 | P3 | `npx eslint`（AI 三面板） | 0 error / 4 warning | warning 均为既有 `set-state-in-effect` |
 | P3 | Impeccable `detect.mjs --json` | 空数组 | 无机械检出 |
-| P4 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | 无输出 |
-| P4 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 20 文件 / 68 测试（含 `SourcesView.test.tsx`） |
-| P4 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 保留既有 >500kB chunk 警告 |
+| P4 | `npm run typecheck --workspace=web` | 通过 | 无输出 |
+| P4 | `npm run test --workspace=web` | 通过 | 20 文件 / 68 测试（含 `SourcesView.test.tsx`） |
+| P4 | `npm run build --workspace=web` | 通过 | 保留既有 >500kB chunk 警告 |
 | P4 | `npx eslint`（抓取两视图） | 0 error / 1 warning | warning 为既有 `set-state-in-effect` |
 | P4 | Impeccable `detect.mjs --json` | 空数组 | 无机械检出 |
-| P5 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | 无输出 |
-| P5 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 20 文件 / 68 测试（含 `AiWritingPanel.test.tsx`） |
-| P5 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 保留既有 >500kB chunk 警告 |
+| P5 | `npm run typecheck --workspace=web` | 通过 | 无输出 |
+| P5 | `npm run test --workspace=web` | 通过 | 20 文件 / 68 测试（含 `AiWritingPanel.test.tsx`） |
+| P5 | `npm run build --workspace=web` | 通过 | 保留既有 >500kB chunk 警告 |
 | P5 | `npx eslint` | 0 error / 7 warning | warning 均为既有 `set-state-in-effect` |
 | P5 | Impeccable `detect.mjs --json` | 空数组 | 无机械检出 |
-| P6 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | 无输出 |
-| P6 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 20 文件 / 68 测试 |
-| P6 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 保留既有 >500kB chunk 警告 |
+| P6 | `npm run typecheck --workspace=web` | 通过 | 无输出 |
+| P6 | `npm run test --workspace=web` | 通过 | 20 文件 / 68 测试 |
+| P6 | `npm run build --workspace=web` | 通过 | 保留既有 >500kB chunk 警告 |
 | P6 | `npx eslint`（三页） | 0 error / 3 warning | warning 均为既有 `set-state-in-effect` |
 | P6 | Impeccable `detect.mjs --json` | 空数组 | 无机械检出 |
 | 每包结束 | | | |
-| P7 最终 | `npm run typecheck --workspace=@zhi-zhou/web` | 通过 | 无输出 |
-| P7 最终 | `npm run test --workspace=@zhi-zhou/web` | 通过 | 20 文件 / 68 测试 |
-| P7 最终 | `npm run build --workspace=@zhi-zhou/web` | 通过 | 保留既有 >500kB chunk 警告 |
+| P7 最终 | `npm run typecheck --workspace=web` | 通过 | 无输出 |
+| P7 最终 | `npm run test --workspace=web` | 通过 | 20 文件 / 68 测试 |
+| P7 最终 | `npm run build --workspace=web` | 通过 | 保留既有 >500kB chunk 警告 |
 | P7 最终 | `npm run typecheck --workspace=api` | 通过 | 无输出 |
 | P7 最终 | `git diff --check` | 通过 | 无空白问题 |
 | P7 最终 | 真实浏览器 CSSOM 断言（Chrome 1419 规则） | 全部通过 | 关键规则存在、已删规则确为 0、无控制台错误 |

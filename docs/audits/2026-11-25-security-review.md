@@ -1,4 +1,4 @@
-**纸舟安全审查 · 2026-11-25**
+**Cat’s Library安全审查 · 2026-11-25**
 
 本轮只做**安全向**审查，与 [2026-11-08 深度审查](./2026-11-08-deep-review.md)（可靠性/成本导向）互补。审查基线为 `main` 的 `b6bb1f5f`，工作区干净。
 
@@ -165,9 +165,9 @@ ALLOWED [64:ff9b::7f00:1] / [64:ff9b::a9fe:a9fe](NAT64 映射元数据) / 2002:7
 
 ## L6 · [低] iOS 传输与存储加固缺口
 
-- 无 SSL Pinning：`ios/ZhiZhou/Networking/APIClient.swift:82-216` 只有 `#if DEBUG` 的调试放行分支，Release 完全依赖系统信任链 → 企业证书/MDM/取证代理可解密全部 Bearer 与登录口令。
-- Keychain 未指定 `kSecAttrAccessible`：`ios/ZhiZhou/Networking/Keychain.swift:11-31` 使用默认 `WhenUnlocked`，会话 token 会随加密备份迁移到其他设备。建议 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` + 显式 `kSecAttrSynchronizable: false`。
-- 章节正文/图片缓存未设文件保护等级（`ZhiZhouCore/.../ChapterDiskCache.swift:92-106`），与 `ReaderEdgeLocalStore.swift:34` 的写法不一致。
+- 无 SSL Pinning：`ios/Catslibrary/Networking/APIClient.swift:82-216` 只有 `#if DEBUG` 的调试放行分支，Release 完全依赖系统信任链 → 企业证书/MDM/取证代理可解密全部 Bearer 与登录口令。
+- Keychain 未指定 `kSecAttrAccessible`：`ios/Catslibrary/Networking/Keychain.swift:11-31` 使用默认 `WhenUnlocked`，会话 token 会随加密备份迁移到其他设备。建议 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` + 显式 `kSecAttrSynchronizable: false`。
+- 章节正文/图片缓存未设文件保护等级（`CatslibraryCore/.../ChapterDiskCache.swift:92-106`），与 `ReaderEdgeLocalStore.swift:34` 的写法不一致。
 
 ## L7 · [低] `GET /api/ai/settings` 向普通管理员回显上游 baseUrl
 
@@ -199,7 +199,7 @@ ALLOWED [64:ff9b::7f00:1] / [64:ff9b::a9fe:a9fe](NAT64 映射元数据) / 2002:7
 | M1 | [`api/src/services/book-import.ts:1238-1266`](../../api/src/services/book-import.ts#L1238-L1266) | `parseEpubImport` 改用受限解压 `unzipEpubEntries`：在 `filter` 阶段（fflate 分配缓冲之前）按中央目录声明值累计限额 64 MB / 2000 项，并校验条目路径（绝对路径、盘符、`..`、控制字符） | `book-import-zip.test.ts` 新增「伪造 2 GiB 声明」用例：请求被拒、`arrayBuffers` 增量 < 128 MB；正常 EPUB 解析不受影响 |
 | M1/M5 | [`api/src/middlewares/request-body-limit.ts`](../../api/src/middlewares/request-body-limit.ts)、[`api/src/app.ts:53`](../../api/src/app.ts#L53)、[`api/src/routes/book-import.ts:157`](../../api/src/routes/book-import.ts#L157)、[`api/src/routes/ai.ts:1140`](../../api/src/routes/ai.ts#L1140) | `/api/*` 全局请求体兜底 16 MB，上传类按最长前缀放宽（`preview-zip` 70 MB、`preview` 32 MB、`cover/upload` 8 MB）；`/preview`、`/cover/upload` 各自补 `bodyLimit`，在 `formData()` 之前生效 | 探针：匿名 20 MB JSON → 413；`/preview` 20 MB 仍放行；正常体放行。既有逐路由 `bodyLimit`（认证 16 KB、备份 64 KB、插图 10 MB 等）保持不变且更早生效 |
 
-验证记录：`npm run typecheck --workspace=@zhi-zhou/api` 通过；ESLint 对全部改动文件通过；`account-security` / `scrape` / `book-import-zip` 三套共 44 例全绿。`ai.test.ts` 有 1 例 `promptTokens` 断言失败，已在 `HEAD` 基线（stash 后）复现同样失败，属既有问题、与本次改动无关。
+验证记录：`npm run typecheck --workspace=api` 通过；ESLint 对全部改动文件通过；`account-security` / `scrape` / `book-import-zip` 三套共 44 例全绿。`ai.test.ts` 有 1 例 `promptTokens` 断言失败，已在 `HEAD` 基线（stash 后）复现同样失败，属既有问题、与本次改动无关。
 
 ---
 

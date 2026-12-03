@@ -22,7 +22,7 @@ node --test scripts/test-private-deploy.mjs
 npm ci --no-audit --no-fund
 npm run typecheck
 node node_modules/typescript/bin/tsc -p api/private-sources/tsconfig.json --noEmit
-npm run test:private --workspace=@zhi-zhou/api -- private-sources/tests --maxWorkers=1 --minWorkers=1
+npm run test:private --workspace=api -- private-sources/tests --maxWorkers=1 --minWorkers=1
 npm run build
 npm run release:package -- --output "$JOB/package"
 tar -czf "$JOB/release.tgz" -C "$JOB/package" web/dist api/dist

@@ -1,4 +1,4 @@
-**纸舟深度审查 · 2026-11-08**
+**Cat’s Library深度审查 · 2026-11-08**
 
 2026-11-08 后续修复：F1、F2、F4 第一批源码修复已完成，功能提交为 `65205de9`、`17d79960`，发布源码 `4030914e` 已于 13:16（Asia/Shanghai）部署为 API/Web `0.11.2`，迁移 077 与线上就绪／版本复核通过。185 项不同的本地 API／Web 定向回归通过（含 18 项独立 PostgreSQL 用例）；远程 iOS 97 项 Core 测试全通过，包含新增 5 项，并生成 `0.4.1 / build 20` 未签名 IPA，真机验收仍待完成。完整交付边界见 [发布记录](../releasing.md#apiweb-0112-正式发布2026-11-08)。下文保留审查时的基线与证据；原探针中的 F1/F2 已停用，对应正确行为由 `api/src/routes/reader-reliability.test.ts` 验证。F3／F5／F6／F7／F8 仍留在后续批次。
 
@@ -38,7 +38,7 @@ P1 表示应优先处理的数据丢失或成本控制问题；P2 表示应安�
 
 隔离用例在数据库中创建真实的过期测试会话：POST 返回成功但没有写入任何进度；预置一条进度后 DELETE 仍返回成功，原记录没有被删除。不是仅凭 HTTP 状态推测落库结果。
 
-[iOS 网络接入](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/ReaderProgressStore.swift:13)对这两个请求使用 `requestVoid`；[APIClient](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Networking/APIClient.swift:480)不读取 `EmptyResponse` 的业务内容；[待同步队列](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ReaderProgressOutbox.swift:159)只要没有抛错就删除待上传项。因此会话过期后的未同步进度可能从重试队列消失。Web 普通上传已有服务端状态确认，但 [Web 删除入口](E:/Developments/Projects/zhi-zhou/web/src/lib/api.ts:776)也仅凭 `success` 确认本地待同步记录。
+[iOS 网络接入](E:/Developments/Projects/zhi-zhou/ios/Catslibrary/Services/ReaderProgressStore.swift:13)对这两个请求使用 `requestVoid`；[APIClient](E:/Developments/Projects/zhi-zhou/ios/Catslibrary/Networking/APIClient.swift:480)不读取 `EmptyResponse` 的业务内容；[待同步队列](E:/Developments/Projects/zhi-zhou/ios/CatslibraryCore/Sources/CatslibraryCore/ReaderProgressOutbox.swift:159)只要没有抛错就删除待上传项。因此会话过期后的未同步进度可能从重试队列消失。Web 普通上传已有服务端状态确认，但 [Web 删除入口](E:/Developments/Projects/zhi-zhou/web/src/lib/api.ts:776)也仅凭 `success` 确认本地待同步记录。
 
 建议区分无凭据与无效凭据：携带失效会话的写入返回 401；访客兼容响应明确标记未写入。客户端按账号及操作版本验证服务端回执，回执不完整时保留待同步项。
 
@@ -70,7 +70,7 @@ P1 表示应优先处理的数据丢失或成本控制问题；P2 表示应安�
 
 **F4 · [P2] iOS 单本进度失败阻塞整个队列**
 
-位置：[删除队列失败分支](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ReaderProgressOutbox.swift:147)、[上传队列失败分支](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ReaderProgressOutbox.swift:166)。
+位置：[删除队列失败分支](E:/Developments/Projects/zhi-zhou/ios/CatslibraryCore/Sources/CatslibraryCore/ReaderProgressOutbox.swift:147)、[上传队列失败分支](E:/Developments/Projects/zhi-zhou/ios/CatslibraryCore/Sources/CatslibraryCore/ReaderProgressOutbox.swift:166)。
 
 队列先处理删除，再按时间处理上传；任意一次错误都会直接 `return`。如果最早待上传记录指向已删除或不再可见的章节，[进度接口](E:/Developments/Projects/zhi-zhou/api/src/routes/progress.ts:68)持续返回 404，该条记录保留在队首，其余健康作品始终没有机会补传。
 
@@ -80,7 +80,7 @@ P1 表示应优先处理的数据丢失或成本控制问题；P2 表示应安�
 
 **F5 · [P2] 阅读设置直接信任客户端未来时间**
 
-位置：[时间清洗](E:/Developments/Projects/zhi-zhou/api/src/services/reader-settings.ts:142)、[最后写入胜出的比较](E:/Developments/Projects/zhi-zhou/api/src/services/reader-settings.ts:93)、[iOS 本地更新时间](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ReaderSettings.swift:118)、[iOS 上传确认](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/ReaderSettingsStore.swift:385)。
+位置：[时间清洗](E:/Developments/Projects/zhi-zhou/api/src/services/reader-settings.ts:142)、[最后写入胜出的比较](E:/Developments/Projects/zhi-zhou/api/src/services/reader-settings.ts:93)、[iOS 本地更新时间](E:/Developments/Projects/zhi-zhou/ios/CatslibraryCore/Sources/CatslibraryCore/ReaderSettings.swift:118)、[iOS 上传确认](E:/Developments/Projects/zhi-zhou/ios/Catslibrary/Services/ReaderSettingsStore.swift:385)。
 
 时间清洗没有校验有限值、安全范围或未来偏差。某台设备时钟偏快后写入的设置，其时间戳会持续胜过其他正常时间的更新。iOS 每次修改使用当前设备时间，上传后又不读取服务端合并结果，会清掉本地脏标记。
 
@@ -169,7 +169,7 @@ node node_modules/vitest/vitest.mjs run --config docs/audits/2026-11-08.vitest.c
 复查现有监控测试：
 
 ```powershell
-npm run test --workspace=@zhi-zhou/web -- src/pages/admin/monitoring.test.tsx --maxWorkers=1 --minWorkers=1
+npm run test --workspace=web -- src/pages/admin/monitoring.test.tsx --maxWorkers=1 --minWorkers=1
 ```
 
 发布脚本验证结果保留在[本地输出](E:/Developments/Projects/zhi-zhou/docs/audits/2026-11-08-release-output.log)。本轮没有执行全量测试、生产构建、截图、IPA 构建或设备验收。

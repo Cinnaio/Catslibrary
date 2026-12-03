@@ -5,7 +5,7 @@ import { afterAll } from 'vitest'
 
 // 在应用模块加载前隔离部署文件，避免本机密钥启用真实数据库维护连接。
 // 每个测试文件有独立目录；需要真实 PostgreSQL 的集成用例仍显式提供连接。
-const root = mkdtempSync(path.join(tmpdir(), 'zhi-zhou-test-'))
+const root = mkdtempSync(path.join(tmpdir(), 'catslibrary-test-'))
 process.env.ENV_FILE = path.join(root, '.env')
 process.env.RUNTIME_CONFIG_DIR = root
 process.env.BACKUP_CONFIG_FILE = path.join(root, 'backup-config.json')

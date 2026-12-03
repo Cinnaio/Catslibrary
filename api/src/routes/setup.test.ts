@@ -45,8 +45,8 @@ function json(method: string, body?: unknown): RequestInit {
 
 describe('buildDatabaseUrl 连接串组装', () => {
   it('常规字段', () => {
-    const r = buildDatabaseUrl({ host: 'db.local', port: '5433', user: 'app', password: 'secret', database: 'zhi_zhou' })
-    expect(r).toEqual({ url: 'postgres://app:secret@db.local:5433/zhi_zhou' })
+    const r = buildDatabaseUrl({ host: 'db.local', port: '5433', user: 'app', password: 'secret', database: 'catslibrary' })
+    expect(r).toEqual({ url: 'postgres://app:secret@db.local:5433/catslibrary' })
   })
   it('特殊字符 percent-encode', () => {
     const r = buildDatabaseUrl({ host: 'h', port: '5432', user: 'u@x', password: 'p@ss:w/rd#1', database: 'db' })

@@ -7,13 +7,13 @@ function Read-Utf8 {
     [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
 }
 
-$homeView = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Views/HomeView.swift')
-$bookshelfView = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Views/BookshelfView.swift')
-$detailView = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Views/NovelDetailView.swift')
-$adminSourcesView = Read-Utf8 (Join-Path $projectRoot 'ZhiZhou/Views/Admin/AdminScrapeSourcesView.swift')
+$homeView = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Views/HomeView.swift')
+$bookshelfView = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Views/BookshelfView.swift')
+$detailView = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Views/NovelDetailView.swift')
+$adminSourcesView = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Views/Admin/AdminScrapeSourcesView.swift')
 
-$rootView = Get-Content (Join-Path $projectRoot "ZhiZhou/Views/RootView.swift") -Raw
-$windowLayout = Get-Content (Join-Path $projectRoot "ZhiZhou/Theme/ReadingSpaceWindowLayout.swift") -Raw
+$rootView = Get-Content (Join-Path $projectRoot "Catslibrary/Views/RootView.swift") -Raw
+$windowLayout = Get-Content (Join-Path $projectRoot "Catslibrary/Theme/ReadingSpaceWindowLayout.swift") -Raw
 
 $failures = [System.Collections.Generic.List[string]]::new()
 

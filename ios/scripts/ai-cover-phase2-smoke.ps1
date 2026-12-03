@@ -5,9 +5,9 @@ function Read-Utf8([string]$Path) {
     [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($false))
 }
 
-$coverView = Read-Utf8 (Join-Path $projectRoot "ZhiZhou/Views/Admin/AdminAICoverView.swift")
-$adminApi = Read-Utf8 (Join-Path $projectRoot "ZhiZhou/Networking/AdminAPI.swift")
-$models = Read-Utf8 (Join-Path $projectRoot "ZhiZhou/Models/AdminAIModels.swift")
+$coverView = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAICoverView.swift")
+$adminApi = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Networking/AdminAPI.swift")
+$models = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Models/AdminAIModels.swift")
 $failures = [System.Collections.Generic.List[string]]::new()
 
 function Require-Pattern {

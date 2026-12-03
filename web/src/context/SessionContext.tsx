@@ -52,8 +52,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     window.addEventListener('storage', onStorage)
     const onExpired = () => { setUser(null); setLoading(false); void clearBrowserPush().catch(() => undefined) }
-    window.addEventListener('zhizhou-session-expired', onExpired)
-    return () => { window.removeEventListener('storage', onStorage); window.removeEventListener('zhizhou-session-expired', onExpired) }
+    window.addEventListener('catslibrary-session-expired', onExpired)
+    return () => { window.removeEventListener('storage', onStorage); window.removeEventListener('catslibrary-session-expired', onExpired) }
   }, [refresh])
 
   const login = useCallback(async (username: string, password: string, persist = false) => {

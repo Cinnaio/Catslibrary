@@ -325,12 +325,12 @@ Luna 推荐按 S0 → S1 → S2 → S3 → S4 → S5 → S6 串行推进，不�
 
 重点现有文件：
 
-- iOS：`ZhiZhou/Views/Admin/AdminAIWritingView.swift`、`AdminAICoverView.swift`、`AdminAIGenerationsView.swift`、`AdminAITasksView.swift`、`AdminAITaskProgressView.swift`。
-- iOS：`ZhiZhou/Networking/AdminAPI.swift`、`ZhiZhou/Models/AdminAIModels.swift`、`ZhiZhou/Services/AdminAITaskCoordinator.swift`。
-- Core：`ZhiZhouCore/Sources/ZhiZhouCore/AITaskCoordinator.swift` 及其现有测试。
+- iOS：`Catslibrary/Views/Admin/AdminAIWritingView.swift`、`AdminAICoverView.swift`、`AdminAIGenerationsView.swift`、`AdminAITasksView.swift`、`AdminAITaskProgressView.swift`。
+- iOS：`Catslibrary/Networking/AdminAPI.swift`、`Catslibrary/Models/AdminAIModels.swift`、`Catslibrary/Services/AdminAITaskCoordinator.swift`。
+- Core：`CatslibraryCore/Sources/CatslibraryCore/AITaskCoordinator.swift` 及其现有测试。
 - API：`api/src/routes/ai.ts`、`api/src/services/ai/{writing,style-profile,plot-state,relationship-profile,cover,generations,tasks}.ts`、`api/src/services/covers.ts`。
 - Web 最小适配：`web/src/pages/admin/ai/AiCoverPanel.tsx`、对应 `aiApi` 类型/请求封装、已有封面测试。
-- 原生测试基础：`ZhiZhou/Support/VisualAudit.swift`、`ZhiZhouUITests/FrontendAuditTests.swift`，所有 fixture 保持 Debug simulator gate。
+- 原生测试基础：`Catslibrary/Support/VisualAudit.swift`、`CatslibraryUITests/FrontendAuditTests.swift`，所有 fixture 保持 Debug simulator gate。
 
 ## 7. 回归测试清单：先让症状测试失败，再修复
 
@@ -417,7 +417,7 @@ Core 用注入式保存/发布闭包测试顺序和失败分支；API 用 PGlite
 在 API/Web 仓库根目录执行：
 
 ```powershell
-npm run test --workspace=@zhi-zhou/api -- src/services/ai/writing.test.ts src/services/ai/cover.test.ts src/routes/ai.test.ts
+npm run test --workspace=api -- src/services/ai/writing.test.ts src/services/ai/cover.test.ts src/routes/ai.test.ts
 npm run typecheck
 npm run lint
 npm test
@@ -440,10 +440,10 @@ git diff --check
 macOS 必须验证：
 
 ```text
-swift test --package-path ZhiZhouCore
+swift test --package-path CatslibraryCore
 xcodegen generate
-xcodebuild -project ZhiZhou.xcodeproj -scheme ZhiZhou -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-xcodebuild test -project ZhiZhou.xcodeproj -scheme ZhiZhouAudit -destination 'platform=iOS Simulator,id=<已存在且兼容的 simulator UDID>' -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+xcodebuild -project Catslibrary.xcodeproj -scheme Catslibrary -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+xcodebuild test -project Catslibrary.xcodeproj -scheme CatslibraryAudit -destination 'platform=iOS Simulator,id=<已存在且兼容的 simulator UDID>' -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
 ```
 
 - 复用现有 `.github/workflows/build-ios.yml`、`frontend-audit.yml`，不为了本批更换 CI 架构。
@@ -490,7 +490,7 @@ xcodebuild test -project ZhiZhou.xcodeproj -scheme ZhiZhouAudit -destination 'pl
 
 执行记录（2026-09-10，工作区未提交）：
 
-- API 局部：`npm run test --workspace=@zhi-zhou/api -- --run src/routes/ai.test.ts src/services/ai/writing.test.ts src/services/ai/cover.test.ts`，3 个文件、94 个测试通过。
+- API 局部：`npm run test --workspace=api -- --run src/routes/ai.test.ts src/services/ai/writing.test.ts src/services/ai/cover.test.ts`，3 个文件、94 个测试通过。
 - API/Web 全量：`npm test`，29 个测试文件、279 个测试通过；`npm run typecheck` 通过。
 - 静态/构建：`npm run lint` 退出码 0，87 条既有 warning、0 error；`npm run build` 通过，Vite 仍提示部分 chunk 超过 500 kB；两仓库 `git diff --check` 通过。
 - iOS Windows smoke：`scripts/admin-operation-smoke.ps1` 与 `scripts/image-cache-smoke.ps1` 通过；`scripts/navigation-smoke.ps1` 因既有 PowerShell parser error 失败，未修改该脚本，不能据此判定本批导航实现失败。

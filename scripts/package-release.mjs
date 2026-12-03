@@ -25,7 +25,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 if (!/^[0-9a-f]{40}$/.test(buildInfo.releaseSha)) throw new Error('API 必须带完整 RELEASE_SHA 构建')
 if (buildInfo.lockHash !== digest(lock) || buildInfo.nodeVersion !== pinnedNode) throw new Error('构建与锁文件或 Node 版本不一致，请重新构建')
 await mkdir(output) // 不覆盖任何已有产物。
-const scratch = await mkdtemp(join(tmpdir(), 'zhi-zhou-runtime-'))
+const scratch = await mkdtemp(join(tmpdir(), 'catslibrary-runtime-'))
 
 function runNode(script, args, cwd) {
   return new Promise((resolveRun, reject) => {
@@ -40,26 +40,26 @@ try {
     await copyFile(join(root, file), join(scratch, file))
   }
   // 同一个 workspace 锁文件，只安装 API 生产依赖；不触碰开发目录，也不在服务器安装。
-  await runNode(process.env.npm_execpath, ['ci', '--workspace=@zhi-zhou/api', '--omit=dev', '--bin-links=false', '--no-audit', '--no-fund'], scratch)
+  await runNode(process.env.npm_execpath, ['ci', '--workspace=api', '--omit=dev', '--bin-links=false', '--no-audit', '--no-fund'], scratch)
   const target = join(output, 'api/dist')
   await mkdir(dirname(target), { recursive: true })
   await mkdir(join(output, 'web'), { recursive: true })
   const filter = source => !source.endsWith('.map')
   await cp(apiDist, target, { recursive: true, filter })
   await cp(webDist, join(output, 'web/dist'), { recursive: true, filter })
-  const workspaceLink = join(scratch, 'node_modules/@zhi-zhou/api')
+  const apiPackage = JSON.parse(await readFile(join(root, 'api/package.json'), 'utf8'))
+  const workspaceLink = join(scratch, 'node_modules', apiPackage.name)
   if ((await lstat(workspaceLink).catch(() => null))?.isSymbolicLink()) await unlink(workspaceLink)
   await cp(join(scratch, 'node_modules'), join(target, 'node_modules'), { recursive: true, filter })
   const localModules = join(scratch, 'api/node_modules')
   if ((await readdir(localModules).catch(error => { if (error.code === 'ENOENT') return []; throw error })).length) {
     throw new Error('API 存在 workspace 内嵌依赖；发布器须保留其解析层级，不能合并覆盖根依赖')
   }
-  const apiPackage = JSON.parse(await readFile(join(root, 'api/package.json'), 'utf8'))
   const dependencies = {}
   for (const name of Object.keys(apiPackage.dependencies)) {
     dependencies[name] = JSON.parse(await readFile(join(target, 'node_modules', name, 'package.json'), 'utf8')).version
   }
-  await writeFile(join(target, 'package.json'), JSON.stringify({ name: '@zhi-zhou/api-release', private: true, type: 'module', version: buildInfo.apiVersion, dependencies }, null, 2) + '\n')
+  await writeFile(join(target, 'package.json'), JSON.stringify({ name: '@catslibrary/api-release', private: true, type: 'module', version: buildInfo.apiVersion, dependencies }, null, 2) + '\n')
   await copyFile(join(root, 'package-lock.json'), join(target, 'release-lock.json'))
   await copyFile(join(root, 'scripts/check-release-runtime.mjs'), join(target, 'check-release-runtime.mjs'))
   await mkdir(join(target, 'runtime'))

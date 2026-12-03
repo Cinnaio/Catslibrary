@@ -1,4 +1,4 @@
-# 知舟 Passkey 实现契约
+# Cat’s Library Passkey 实现契约
 
 日期：2026-10-19
 
@@ -8,7 +8,7 @@
 
 ## 1. 目标与范围
 
-第一期为知舟 Web 端增加可选的 Passkey（WebAuthn 通行密钥）登录与管理能力：
+第一期为Cat’s Library Web 端增加可选的 Passkey（WebAuthn 通行密钥）登录与管理能力：
 
 - 已有账户可以在登录后添加一个或多个 Passkey。
 - 用户可以在登录页使用 Passkey 登录。
@@ -118,7 +118,7 @@ RP ID 和 origin 是认证信任边界，不能作为普通数据库设置让管
 {
   "enabled": false,
   "registrationEnabled": true,
-  "rpName": "知舟"
+  "rpName": "Cat’s Library"
 }
 ```
 
@@ -309,7 +309,7 @@ PUT /api/admin/site-settings/passkey
 {
   "enabled": false,
   "registrationEnabled": true,
-  "rpName": "知舟"
+  "rpName": "Cat’s Library"
 }
 ```
 
@@ -541,7 +541,7 @@ PASSKEY_RP_ID=localhost
 PASSKEY_ORIGINS=http://localhost:5173
 ```
 
-Passkey 显示名称不走环境变量，进入「站点设置 → Passkey」后通过 `rpName` 配置；本地默认值为 `知舟`。
+Passkey 显示名称不走环境变量，进入「站点设置 → Passkey」后通过 `rpName` 配置；本地默认值为 `Cat’s Library`。
 
 本地进入「站点设置 → Passkey」后可以打开 `enabled`，然后用当前管理员账号测试登录页和个人中心；生产默认仍保持关闭，直到正式域名和 HTTPS 配置完成。
 
@@ -551,7 +551,7 @@ Passkey 显示名称不走环境变量，进入「站点设置 → Passkey」后
 - `127.0.0.1:8787` 只是 Vite 的代理目标，不应作为 Passkey 的 RP ID 或前端 origin；
 - 本地浏览器通常将 `localhost` 和回环地址视为潜在可信来源，因此可以用于开发 WebAuthn；生产环境仍必须使用 HTTPS；
 - 本地数据库重置后，操作系统或浏览器里的旧 Passkey 仍然存在，但服务端已经没有对应的公钥记录，会表现为“凭证不存在”，这不是认证逻辑自动恢复失败；
-- 建议使用单独的浏览器开发配置文件，并给本地凭证命名为“知舟本地开发”；
+- 建议使用单独的浏览器开发配置文件，并给本地凭证命名为“Cat’s Library本地开发”；
 - 手机无法把自己的 `localhost` 解析为开发电脑。需要在手机上测试时，应使用独立的 HTTPS 测试环境或已经在设备上信任的本地 HTTPS 域名，不要直接把手机浏览器指向 `localhost:5173`；
 - 本地 Passkey 与生产 Passkey 天然隔离，因为 RP ID 分别为 `localhost` 和正式站点域名。
 

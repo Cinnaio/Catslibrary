@@ -13,7 +13,7 @@ related_targets: ["web/src/styles/profile.css", "web/src/components/SiteHeader.t
 
 ## OWN-WORLD
 
-沿用 `--bg-secondary` 暖灰画布、`--bg-card` 纸面、`--accent` 暖棕及既有 light/dark 语义色。容器16px圆角、无外描边、阴影、渐变或抬升；封面单独使用共享 `--novel-cover-shadow`。保留知舟品牌及真实封面，不引入 Claude 标识或独立色板。
+沿用 `--bg-secondary` 暖灰画布、`--bg-card` 纸面、`--accent` 暖棕及既有 light/dark 语义色。容器16px圆角、无外描边、阴影、渐变或抬升；封面单独使用共享 `--novel-cover-shadow`。保留Cat’s Library品牌及真实封面，不引入 Claude 标识或独立色板。
 
 ## STORY
 

@@ -7,11 +7,11 @@ function Read-Utf8 {
     [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($false))
 }
 
-$writing = Read-Utf8 (Join-Path $projectRoot "ZhiZhou/Views/Admin/AdminAIWritingView.swift")
-$cover = Read-Utf8 (Join-Path $projectRoot "ZhiZhou/Views/Admin/AdminAICoverView.swift")
-$taskCoordinator = Read-Utf8 (Join-Path $projectRoot "ZhiZhou/Services/AdminAITaskCoordinator.swift")
-$adminApi = Read-Utf8 (Join-Path $projectRoot "ZhiZhou/Networking/AdminAPI.swift")
-$apiClient = Read-Utf8 (Join-Path $projectRoot "ZhiZhou/Networking/APIClient.swift")
+$writing = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIWritingView.swift")
+$cover = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAICoverView.swift")
+$taskCoordinator = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Services/AdminAITaskCoordinator.swift")
+$adminApi = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Networking/AdminAPI.swift")
+$apiClient = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Networking/APIClient.swift")
 $failures = [System.Collections.Generic.List[string]]::new()
 
 function Require-LifecyclePattern {

@@ -4,7 +4,7 @@ import vm from 'node:vm'
 import ts from 'typescript'
 
 // Small cross-runtime contract check; no browser, dev server or native build required.
-const resource = await readFile(new URL('../ZhiZhou/Resources/ReaderEdgeRuntime.js', import.meta.url), 'utf8')
+const resource = await readFile(new URL('../Catslibrary/Resources/ReaderEdgeRuntime.js', import.meta.url), 'utf8')
 const source = await readFile(new URL('../../web/src/lib/edge.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, { compilerOptions: {
   target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS,

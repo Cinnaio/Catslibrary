@@ -16,7 +16,7 @@ const supportsBusiness = info.migrations.some(migration => migration.version ===
 const business = businessRequested && supportsBusiness ? await import('./smoke-release-business.mjs') : undefined
 if (businessRequested && !supportsBusiness) console.log('历史发布包未包含追更追踪迁移，执行基础发布冒烟')
 if (business) await business.seedReleaseBusinessFixture(root, process.env.RELEASE_SMOKE_DATABASE_URL || '')
-const temporary = await mkdtemp(join(tmpdir(), 'zhi-zhou-release-smoke-'))
+const temporary = await mkdtemp(join(tmpdir(), 'catslibrary-release-smoke-'))
 const listener = createServer()
 listener.listen(0, '127.0.0.1')
 await once(listener, 'listening')

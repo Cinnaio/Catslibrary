@@ -6,7 +6,7 @@ from pathlib import Path
 repo = Path(__file__).resolve().parents[2]
 source = (repo / "web/src/lib/edge.ts").read_text(encoding="utf-8")
 adapter = (repo / "ios/scripts/reader-edge-adapter.js").read_text(encoding="utf-8")
-resource = (repo / "ios/ZhiZhou/Resources/ReaderEdgeRuntime.js").read_text(encoding="utf-8")
+resource = (repo / "ios/Catslibrary/Resources/ReaderEdgeRuntime.js").read_text(encoding="utf-8")
 header, source_line, runtime_line, body = resource.split("\n", 3)
 expected_source = sha256((source + adapter).encode("utf-8")).hexdigest()
 expected_runtime = sha256(body.encode("utf-8")).hexdigest()

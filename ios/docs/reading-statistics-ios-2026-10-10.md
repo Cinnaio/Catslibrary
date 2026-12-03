@@ -34,4 +34,4 @@
 
 新增 `ReadingStatisticsTests` 的 8 个 Core 测试覆盖前后台暂停、空闲边界、休眠/时钟变动、北京时间周/日、闰月、历史周期、滚动范围、自定义日期和事件序列化。当前机器没有 Swift/Xcode，未执行这些 Swift 测试，也未编译或运行 SwiftUI 页面。
 
-后续 macOS 应执行 `swift test --package-path ZhiZhouCore` 和 Xcode 26 Release 构建；真机检查两种阅读模式、后台/锁屏、弹窗暂停、离线后恢复、切号、R18 切换、快速日期切换、Dynamic Type 与 VoiceOver。现有 `.github/workflows/build-ios.yml` 自动包含新增源文件和 Core 测试；本次未提交、推送或触发远程构建。
+后续 macOS 应执行 `swift test --package-path CatslibraryCore` 和 Xcode 26 Release 构建；真机检查两种阅读模式、后台/锁屏、弹窗暂停、离线后恢复、切号、R18 切换、快速日期切换、Dynamic Type 与 VoiceOver。现有 `.github/workflows/build-ios.yml` 自动包含新增源文件和 Core 测试；本次未提交、推送或触发远程构建。

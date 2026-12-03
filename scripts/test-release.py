@@ -217,7 +217,7 @@ class ReleaseTests(unittest.TestCase):
                 trusted = root / 'trusted'
                 write(trusted / 'validate-release.py', (ROOT / 'scripts/validate-release.py').read_text('utf-8'))
                 write(trusted / 'node-version', NODE)
-                script = (ROOT / 'scripts/zhizhou-release.sh').read_text('utf-8')
+                script = (ROOT / 'scripts/catslibrary-release.sh').read_text('utf-8')
                 constants = {'SITE_ROOT': site, 'BACKUP_ROOT': root / 'backups', 'VALIDATOR': trusted / 'validate-release.py',
                              'LOCK_FILE': root / 'release.lock', 'ARCHIVE_ROOT': root}
                 for key, path in constants.items():

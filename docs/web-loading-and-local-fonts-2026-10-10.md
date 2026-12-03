@@ -34,8 +34,8 @@
 - 既有阅读器插图浏览器检查验证桌面和手机上的上传预览、保存、大图、移动、删除、撤销和退出，以及段落索引保持。
 
 ```bash
-npm run build --workspace=@zhi-zhou/web -- --manifest
-npm run preview --workspace=@zhi-zhou/web -- --host 127.0.0.1 --port 5188 --strictPort
+npm run build --workspace=web -- --manifest
+npm run preview --workspace=web -- --host 127.0.0.1 --port 5188 --strictPort
 # 在另一个终端中运行：
 WEB_LOADING_CHECK_BASE=http://127.0.0.1:5188 node scripts/check-web-loading.mjs
 READER_CHECK_BASE=http://127.0.0.1:5188 node scripts/check-chapter-illustrations.mjs

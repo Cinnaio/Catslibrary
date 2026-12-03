@@ -57,7 +57,7 @@ PASSKEY_ORIGINS=https://catrr.uk
 及 `/apple-app-site-association` 均返回首页 HTML。该记录是当时状态；发布前应重新
 验证它返回正确的 JSON，且 `webcredentials.apps` 与最终签名的 App 身份一致。
 
-Core 回归测试：`swift test --package-path ZhiZhouCore --filter PasskeySigningSupportTests`。
+Core 回归测试：`swift test --package-path CatslibraryCore --filter PasskeySigningSupportTests`。
 这些测试验证描述文件预检的允许/拒绝边界，不能替代真机系统授权验收。
 
 Windows 本地可以检查 Swift 源码、XcodeGen 配置、entitlements XML 和 API 路径；不能在没有 Xcode 的环境证明 AuthenticationServices 编译、Associated Domains 生效或系统钥匙串弹窗行为。
