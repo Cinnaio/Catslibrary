@@ -23,6 +23,7 @@ struct AdminAgentHistorySidebar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isSearching = false
     @State private var loadingEarlier = false
+    @State private var showsStatusBarBackdrop = false
     @FocusState private var searchFocused: Bool
 
     private var searchTerm: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -159,6 +160,11 @@ struct AdminAgentHistorySidebar: View {
             .contentMargins(.bottom, 16, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .scrollEdgeEffectHidden(true, for: .top)
+            .onScrollGeometryChange(for: Bool.self) { scroll in
+                scroll.contentOffset.y + scroll.contentInsets.top > 1
+            } action: { _, isScrolled in
+                showsStatusBarBackdrop = isScrolled
+            }
             .refreshable { await onRefresh() }
 
             footer
@@ -168,6 +174,15 @@ struct AdminAgentHistorySidebar: View {
         }
         .frame(maxHeight: .infinity)
         .background(ReadingSpace.canvas)
+        .overlay(alignment: .top) {
+            if isPresented && showsStatusBarBackdrop {
+                GeometryReader { geometry in
+                    ReadingSpaceStatusBarBackdrop(topInset: geometry.safeAreaInsets.top, paper: ReadingSpace.canvas)
+                        .offset(y: -geometry.safeAreaInsets.top)
+                }
+                .allowsHitTesting(false)
+            }
+        }
         .onChange(of: isSearching) { _, value in searchFocused = value && isPresented }
         .onChange(of: isPresented) { _, value in
             if !value { searchFocused = false }

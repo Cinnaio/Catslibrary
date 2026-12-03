@@ -43,11 +43,11 @@ struct AdminAIAgentView: View {
     var body: some View {
         Group {
             if appState.user?.isAdmin == true { workspace }
-            else { ContentUnavailableView("需要管理员权限", systemImage: "lock.shield") }
+            else {
+                ContentUnavailableView("需要管理员权限", systemImage: "lock.shield")
+                    .readingSpaceNavigation(softTopEdge: false)
+            }
         }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
         // 历史抽屉开合时保持底部安全区高度。
         .toolbarVisibility(isTabRoot ? (activeSession == nil ? .visible : .hidden) : .automatic, for: .tabBar)
         .task {
@@ -249,9 +249,6 @@ struct AdminAIAgentView: View {
             NavigationStack {
                 mainWorkspace(historyPresented: drawerOpen, showsCreationPortrait: showsCreationPortrait)
                     .background(ReadingSpace.profilePaper)
-                    .navigationTitle("")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbarBackground(.hidden, for: .navigationBar)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
                             historyToggle(isWide: isWide, historyVisible: historyVisible)
@@ -346,7 +343,7 @@ struct AdminAIAgentView: View {
                 .frame(maxWidth: .infinity, alignment: .top)
             }
             .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectHidden(true, for: .top)
+            .readingSpaceNavigation()
             .refreshable { await loadBooks() }
         }
     }

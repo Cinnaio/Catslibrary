@@ -72,7 +72,7 @@ struct ReadingStatsView: View {
         }
         .modifier(ReadingSpaceRoomListStyle())
         .contentMargins(.bottom, 24, for: .scrollContent)
-        .readingSpaceNavigation(softTopEdge: true)
+        .readingSpaceNavigation()
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
@@ -636,7 +636,7 @@ private struct ReadingStatsWorksDetail: View {
         }
         .modifier(ReadingSpaceRoomListStyle())
         .contentMargins(.bottom, 24, for: .scrollContent)
-        .readingSpaceNavigation(softTopEdge: true)
+        .readingSpaceNavigation()
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)

@@ -72,7 +72,7 @@ struct ProfileAccountView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(ReadingSpace.profilePaper)
-        .readingSpaceNavigation(softTopEdge: true)
+        .readingSpaceNavigation()
         .disabled(isLoggingOut || appState.isUpdatingAccount)
         .navigationBarBackButtonHidden(isLoggingOut)
         .sheet(isPresented: $showEditProfile) {
@@ -220,9 +220,6 @@ struct ProfileAboutView: View {
             }
             #endif
         }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .scrollEdgeEffectHidden(true, for: .top)
         .accessibilityIdentifier("profile.about")
     }
 

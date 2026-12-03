@@ -137,7 +137,7 @@ struct OfflineReadingView: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
-        .readingSpaceNavigation(softTopEdge: true)
+        .readingSpaceNavigation()
         .sensoryFeedback(.selection, trigger: interactionFeedback)
         .toolbar {
             if !offlineStore.books.isEmpty {

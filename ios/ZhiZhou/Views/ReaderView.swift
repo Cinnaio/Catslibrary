@@ -63,7 +63,7 @@ let paragraphIndent = "\u{3000}\u{3000}"
 /// 阅读器：滚动/翻页双模式、纸面主题、点击翻页开关、正文双向滑动、按段/页恢复进度。
 ///
 /// 布局：正文占满阅读区（点击中部可收起/展开阅读控制），顶部为系统导航条
-/// （透明背景），底部安全区只在控制栏自身使用材质，保留稳定的阅读区域。
+/// （滚动时柔化经过的正文），底部安全区只在控制栏自身使用材质，保留稳定的阅读区域。
 struct ReaderView: View {
     let novel: Novel
     let preloadedChapters: [ChapterMeta]
@@ -326,11 +326,7 @@ struct ReaderView: View {
             }
         }
         .background(paper.ignoresSafeArea())
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationTitle(chapter?.title ?? "阅读")
-        // 顶部保持固定占位，隐藏整条背景与滚动遮罩；玻璃仅用于控件，收起控制时正文不重排。
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .scrollEdgeEffectHidden(true, for: .top)
+        .readingSpaceNavigation(title: chapter?.title ?? "阅读", paper: paper, softTopEdge: settings.pageMode != "page")
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .bottomBar)
         .statusBarHidden(false)
@@ -990,8 +986,6 @@ struct ReaderView: View {
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .horizontal)
             .background(paper)
-            // 导航与安全区保持通透，仅控件自身采样玻璃材质。
-            .scrollEdgeEffectHidden(true, for: .top)
             .scrollEdgeEffectHidden(true, for: .bottom)
             .contentShape(Rectangle())
             .accessibilityHint("正文左滑下一章，右滑上一章；轻点中央显示阅读控制")

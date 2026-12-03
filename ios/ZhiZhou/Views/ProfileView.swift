@@ -27,6 +27,7 @@ struct ProfileView: View {
     @State private var navigationPath: [ProfileRoute] = []
     @State private var showReaderSettings = false
     @State private var section: ProfileSection = .reading
+    @State private var showsStatusBarBackdrop = false
     @Namespace private var sectionHighlight
 
     var body: some View {
@@ -60,6 +61,16 @@ struct ProfileView: View {
             }
             .scrollIndicators(.hidden)
             .coordinateSpace(.named("profileScroll"))
+            .onScrollGeometryChange(for: Bool.self) { scroll in
+                scroll.contentOffset.y + scroll.contentInsets.top > 1
+            } action: { _, isScrolled in
+                showsStatusBarBackdrop = isScrolled
+            }
+            .overlay(alignment: .top) {
+                if showsStatusBarBackdrop {
+                    ReadingSpaceStatusBarBackdrop(topInset: geometry.safeAreaInsets.top, paper: ReadingSpace.profilePaper)
+                }
+            }
             .ignoresSafeArea(.container, edges: .top)
         }
         .background(ReadingSpace.profilePaper)

@@ -67,7 +67,7 @@ struct NovelDetailView: View {
         }
         .background { ReadingSpace.profilePaper.ignoresSafeArea() }
         .refreshable { await load(refresh: true) }
-        .readingSpaceNavigation(softTopEdge: true)
+        .readingSpaceNavigation()
         .toolbar {
             if appState.user != nil && !isShowingOffline {
                 ToolbarItem(placement: .topBarTrailing) {

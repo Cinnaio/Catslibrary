@@ -54,9 +54,11 @@ struct ReadingSpaceRoomListStyle: ViewModifier {
 }
 
 extension View {
-    /// 阅读与个人内页共用：标题随正文滚动，导航只保留原生操作。
-    func readingSpaceNavigation(softTopEdge: Bool = false) -> some View {
-        modifier(ReadingSpaceNavigation(softTopEdge: softTopEdge))
+    /// 滚动页共用导航，阅读器可传入自己的标题与纸色。
+    func readingSpaceNavigation(
+        title: String = "", paper: Color = ReadingSpace.profilePaper, softTopEdge: Bool = true
+    ) -> some View {
+        modifier(ReadingSpaceNavigation(title: title, paper: paper, softTopEdge: softTopEdge))
     }
 
     func readingSpaceEntrance(_ index: Int = 0) -> some View {
@@ -65,6 +67,8 @@ extension View {
 }
 
 private struct ReadingSpaceNavigation: ViewModifier {
+    let title: String
+    let paper: Color
     let softTopEdge: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -74,12 +78,41 @@ private struct ReadingSpaceNavigation: ViewModifier {
             (ReadingSpaceWindowLayout.usesIPadLayout || reduceTransparency || contrast == .increased)
 
         content
-            .toolbarBackground(softTopEdge ? ReadingSpace.profilePaper : Color.clear, for: .navigationBar)
+            .toolbarBackground(softTopEdge ? paper : Color.clear, for: .navigationBar)
             .toolbarBackground(usesPaperBackground ? .visible : .hidden, for: .navigationBar)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollEdgeEffectHidden(!softTopEdge || usesPaperBackground, for: .top)
-            .navigationTitle("")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// 没有系统导航栏的页面在滚动时保护状态栏，保留横竖屏原有安全区。
+struct ReadingSpaceStatusBarBackdrop: View {
+    let topInset: CGFloat
+    let paper: Color
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if topInset > 0 {
+            let depth = topInset + 22
+            let usesPaper = ReadingSpaceWindowLayout.usesIPadLayout ||
+                reduceTransparency || contrast == .increased
+
+            Rectangle()
+                .fill(usesPaper ? AnyShapeStyle(paper) : AnyShapeStyle(.regularMaterial))
+                .frame(height: depth)
+                .mask {
+                    LinearGradient(stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: topInset / depth),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }
 

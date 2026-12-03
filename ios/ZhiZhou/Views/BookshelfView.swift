@@ -150,7 +150,7 @@ struct BookshelfView: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 AppFeedbackOverlay(center: actionFeedback, edge: .bottom)
             }
-            .readingSpaceNavigation(softTopEdge: true)
+            .readingSpaceNavigation()
             .toolbar { bookshelfToolbar }
             .environment(\.editMode, $editMode)
             .refreshable { await load() }

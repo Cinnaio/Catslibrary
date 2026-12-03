@@ -61,10 +61,7 @@ struct ProfileEditView: View {
             }
         }
         .disabled(isSaving)
-        .scrollEdgeEffectHidden(true, for: .top)
         .presentationBackground(ReadingSpace.profilePaper)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(hasChanges || isSaving || appState.isUpdatingAccount)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -189,9 +186,6 @@ private struct ProfileAvatarEditor: View {
                 AccountSettingsNote(errorMessage, isError: true)
             }
         }
-        .scrollEdgeEffectHidden(true, for: .top)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSaving)
         .interactiveDismissDisabled(isSaving)
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedItem, matching: .images)

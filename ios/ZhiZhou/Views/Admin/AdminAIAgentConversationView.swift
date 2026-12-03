@@ -59,11 +59,8 @@ struct AdminAIAgentConversationView: View {
                     .frame(maxHeight: .infinity)
             }
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .scrollEdgeEffectHidden(true, for: .top)
         .background(usesWorkspaceSurface ? Color.clear : ReadingSpace.profilePaper)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .readingSpaceNavigation()
         .toolbar(.visible, for: .navigationBar)
         .navigationDestination(item: $chapterLink) { link in
             SavedChapterDestination(novelID: link.novelID, chapterID: link.chapterID)

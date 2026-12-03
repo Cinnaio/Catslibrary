@@ -118,7 +118,7 @@ struct SourceRankingsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ReaderPanelPage(softTopEdge: true) {
+            ReaderPanelPage {
                 ReaderPanelHeading("书源榜单")
                 if let response, !response.rankings.isEmpty {
                     rankingMenu(response.rankings)
@@ -340,7 +340,7 @@ struct SourceRankingDetail: View {
             if let novel {
                 NovelDetailView(novel: novel)
             } else if entry.novelId != nil {
-                ReaderPanelPage(softTopEdge: true) {
+                ReaderPanelPage {
                     bookHeader
                     if let errorMessage {
                         LoadErrorNotice(message: errorMessage, isLoading: false) { attempt += 1 }
@@ -363,7 +363,7 @@ struct SourceRankingDetail: View {
 
     private var uncollectedDetail: some View {
         ScrollViewReader { scroll in
-            ReaderPanelPage(softTopEdge: true) {
+            ReaderPanelPage {
                 bookHeader
                 if let errorMessage {
                     LoadErrorNotice(message: errorMessage, isLoading: isLoadingInfo) { attempt += 1 }
