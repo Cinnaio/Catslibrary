@@ -79,17 +79,20 @@ struct ReaderSettingsView: View {
                         get: { settings.illustrationsEnabled },
                         set: { set("readerIllustrations", $0 ? "on" : "off") }
                     ))
+                    .tint(AppTheme.primary)
                     .frame(minHeight: AppLayout.minimumTouchTarget)
                     .accessibilityIdentifier("reader.settings.illustrations")
                     Toggle("左右区域点击翻页", isOn: Binding(
                         get: { settings.clickPagingEnabled },
                         set: { set("readerClickPaging", $0 ? "on" : "off") }
                     ))
+                    .tint(AppTheme.primary)
                     .frame(minHeight: AppLayout.minimumTouchTarget)
                     Toggle("阅读时保持屏幕常亮", isOn: Binding(
                         get: { settings.wakeLockEnabled },
                         set: { set("readerWakeLock", $0 ? "on" : "off") }
                     ))
+                    .tint(AppTheme.primary)
                     .frame(minHeight: AppLayout.minimumTouchTarget)
                     if settings.pageMode == "page" {
                         ReaderPanelNote("在正文区域向左滑动阅读下一页，向右滑动返回上一页。点击中间区域显示或隐藏阅读控制。")
