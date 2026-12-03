@@ -9,6 +9,8 @@ struct NovelDetailView: View {
     @Environment(OfflineReadingStore.self) private var offlineStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .caption) private var chapterNumberWidth: CGFloat = 24
 
     @State private var chapters: [ChapterMeta] = []
@@ -43,6 +45,10 @@ struct NovelDetailView: View {
     @State private var selectionDragMode: OfflineSelectionDragMode?
     @State private var selectionDragLastIndex: Int?
 
+    private var usesOpaqueNavigationBackground: Bool {
+        ReadingSpaceWindowLayout.usesIPadLayout || reduceTransparency || contrast == .increased
+    }
+
     var body: some View {
         let isRestricted = currentNovel.isRestricted
         GeometryReader { geometry in
@@ -67,9 +73,10 @@ struct NovelDetailView: View {
         }
         .background { ReadingSpace.profilePaper.ignoresSafeArea() }
         .refreshable { await load(refresh: true) }
-        .readingSpaceNavigation()
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(ReadingSpace.profilePaper, for: .navigationBar)
-        .toolbarBackground(ReadingSpaceWindowLayout.usesIPadLayout ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(usesOpaqueNavigationBackground ? .visible : .hidden, for: .navigationBar)
         .toolbar {
             if appState.user != nil && !isShowingOffline {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -250,7 +257,8 @@ struct NovelDetailView: View {
         }
         .modifier(ReadingSpaceRoomListStyle())
         .scrollDismissesKeyboard(.interactively)
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .scrollEdgeEffectHidden(usesOpaqueNavigationBackground, for: .top)
     }
 
     @ViewBuilder
