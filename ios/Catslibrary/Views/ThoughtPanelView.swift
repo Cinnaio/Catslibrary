@@ -23,14 +23,12 @@ struct ThoughtPanelView: View {
     private let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding private var draft: String
     @State private var submitError: String?
     @State private var pendingDelete: Thought?
     @State private var deletingIDs: Set<String> = []
-    @State private var discussionHasScrolled = false
+    @State private var discussionHeaderHeight: CGFloat = 0
     @FocusState private var composerFocused: Bool
 
     init(
@@ -83,10 +81,7 @@ struct ThoughtPanelView: View {
                 if !dynamicTypeSize.isAccessibilitySize { composer }
             }
             .background(panelPaper)
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(panelPaper, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .readingSpaceNavigation(paper: panelPaper)
             .toolbar {
                 if !usesScrollingTitle {
                     ToolbarItem(placement: .principal) {
@@ -130,48 +125,43 @@ struct ThoughtPanelView: View {
     }
 
     private var discussionViewport: some View {
-        // 按导航栏和发布区之间的实际尺寸裁切，系统滚动视图的延伸区域不参与绘制。
         GeometryReader { viewport in
+            let bottomPadding: CGFloat = 20
+            let loadingMinHeight = dynamicTypeSize.isAccessibilitySize
+                ? 0 : max(0, viewport.size.height - discussionHeaderHeight - bottomPadding)
+
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if usesScrollingTitle { ReaderPanelHeading(panelTitle) }
-                    paragraphHeader
-                    if let sourceContext, sourceContext.visible {
-                        sourcePicker(label: sourceContext.label)
+                VStack(alignment: .leading, spacing: 0) {
+                    discussionHeader
+                        .padding(.top, 8)
+                        .padding(.bottom, 18)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                            discussionHeaderHeight = $0
+                        }
+                    discussionContent(loadingMinHeight: loadingMinHeight)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        composer.padding(.top, 18)
                     }
-                    discussionContent
-                    if dynamicTypeSize.isAccessibilitySize { composer }
                 }
                 .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
+                .padding(.bottom, bottomPadding)
                 .frame(maxWidth: AppLayout.readableWidth)
                 .frame(maxWidth: .infinity)
             }
             .accessibilityIdentifier("thought.discussion")
             .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectHidden()
-            .onScrollGeometryChange(for: Bool.self) { scroll in
-                scroll.contentOffset.y + scroll.contentInsets.top > 1
-            } action: { _, isScrolled in
-                discussionHasScrolled = isScrolled
-            }
-            .frame(width: viewport.size.width, height: viewport.size.height)
+            .scrollEdgeEffectHidden(true, for: .bottom)
         }
-        .overlay(alignment: .top) {
-            if discussionHasScrolled &&
-                !ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast) {
-                Rectangle()
-                    .fill(.regularMaterial)
-                    .frame(height: 18)
-                    .mask {
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+    }
+
+    private var discussionHeader: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if usesScrollingTitle { ReaderPanelHeading(panelTitle) }
+            paragraphHeader
+            if let sourceContext, sourceContext.visible {
+                sourcePicker(label: sourceContext.label)
             }
         }
-        .clipped()
     }
 
     private var paragraphHeader: some View {
@@ -207,8 +197,10 @@ struct ThoughtPanelView: View {
         }
     }
 
-    private var discussionContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func discussionContent(loadingMinHeight: CGFloat) -> some View {
+        let hasLocalContent = sourceFilter != "source" && (!thoughts.isEmpty || isLoading || loadError != nil)
+
+        return VStack(alignment: .leading, spacing: 0) {
             if sourceFilter != "source" || sourceContext?.visible != true {
                 thoughtsContent
             }
@@ -241,7 +233,9 @@ struct ThoughtPanelView: View {
                         label: sourceContext.label,
                         isVisible: sourceFilter != "local",
                         emptyMessage: sourceFilter == "all" && thoughts.isEmpty && !isLoading && loadError == nil
-                            ? "这一段还没有想法，写下你的第一条吧。" : nil
+                            ? "这一段还没有想法，写下你的第一条吧。" : nil,
+                        initialLoadingMinHeight: hasLocalContent || sourceContext.loading || sourceContext.error != nil
+                            ? 0 : loadingMinHeight
                     )
                     .id(anchor)
                 }

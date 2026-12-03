@@ -215,9 +215,17 @@ private struct SourcePageFooter: View {
     let hasMore: Bool
     let onRetry: () -> Void
     let onMore: () -> Void
+    var centeredLoadingMinHeight: CGFloat? = nil
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if loading { ProgressView("正在加载来源想法…").font(.caption) }
+            if loading {
+                ProgressView("正在加载来源想法…")
+                    .font(.caption)
+                    .multilineTextAlignment(centeredLoadingMinHeight == nil ? .leading : .center)
+                    .frame(maxWidth: centeredLoadingMinHeight == nil ? nil : .infinity,
+                           minHeight: centeredLoadingMinHeight)
+            }
             if let error {
                 Text(error).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
                 Button(action: onRetry) { Text("重试").frame(minHeight: AppLayout.minimumTouchTarget) }
@@ -235,6 +243,7 @@ struct SourceThoughtListView: View {
     let label: String
     var isVisible = true
     var emptyMessage: String? = nil
+    var initialLoadingMinHeight: CGFloat = 0
     @StateObject private var store = SourcePageStore()
     @State private var cursor = ""
     @State private var attempt = 0
@@ -248,8 +257,11 @@ struct SourceThoughtListView: View {
                     .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
                     .padding(.vertical, 12)
             }
-            SourcePageFooter(loading: store.loading, error: store.error, hasMore: store.page?.hasMore == true,
-                onRetry: { attempt += 1 }, onMore: { cursor = store.page?.cursor ?? "" })
+            SourcePageFooter(
+                loading: store.loading, error: store.error, hasMore: store.page?.hasMore == true,
+                onRetry: { attempt += 1 }, onMore: { cursor = store.page?.cursor ?? "" },
+                centeredLoadingMinHeight: store.page == nil ? initialLoadingMinHeight : nil
+            )
             if let page = store.page, let sync = page.sync {
                 SourceThoughtSyncDetails(sync: sync, showsStatus: page.items.isEmpty && !sync.complete,
                                          refreshTitle: "更新来源评论", loading: store.loading) {

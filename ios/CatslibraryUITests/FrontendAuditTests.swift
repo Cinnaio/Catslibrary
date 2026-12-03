@@ -825,6 +825,7 @@ final class FrontendAuditTests: XCTestCase {
         XCTAssertTrue(firstComment.waitForExistence(timeout: 10))
         XCTAssertTrue(discussion.isHittable)
         XCTAssertTrue(source.isHittable)
+        XCTAssertGreaterThanOrEqual(source.frame.minY, title.frame.maxY)
         tap(source)
         XCTAssertTrue(source.isSelected)
 
@@ -837,7 +838,6 @@ final class FrontendAuditTests: XCTestCase {
         XCTAssertTrue(title.exists)
         XCTAssertTrue(done.isHittable)
         XCTAssertTrue(composer.isHittable)
-        XCTAssertGreaterThanOrEqual(discussion.frame.minY, title.frame.maxY)
         XCTAssertLessThanOrEqual(discussion.frame.maxY, composer.frame.minY)
         capture("thought-discussion-scroll-bounds", app: app)
 
