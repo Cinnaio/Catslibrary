@@ -2,9 +2,13 @@ import SwiftUI
 
 /// 阅读工具共用连续纸面；标题随正文滚动，导航仅保留原生操作。
 struct ReaderPanelPage<Content: View>: View {
+    private let softTopEdge: Bool
     private let content: Content
 
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    init(softTopEdge: Bool = false, @ViewBuilder content: () -> Content) {
+        self.softTopEdge = softTopEdge
+        self.content = content()
+    }
 
     var body: some View {
         ScrollView {
@@ -16,7 +20,7 @@ struct ReaderPanelPage<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .background(ReadingSpace.profilePaper)
-        .readingSpaceNavigation()
+        .readingSpaceNavigation(softTopEdge: softTopEdge)
     }
 }
 

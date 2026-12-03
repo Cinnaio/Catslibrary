@@ -116,7 +116,7 @@ struct ReaderBookmarksView: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
-        .readingSpaceNavigation()
+        .readingSpaceNavigation(softTopEdge: true)
         .task(id: "\(ContentAccessStore.shared.revision):\(attempt)") { await load() }
         .refreshable { await load() }
         .sheet(item: $editing, onDismiss: { attempt += 1 }) { item in
@@ -360,7 +360,7 @@ struct MyThoughtsView: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
-        .readingSpaceNavigation()
+        .readingSpaceNavigation(softTopEdge: true)
         .task(id: ContentAccessStore.shared.revision) { await load(reset: true) }
         .refreshable { await load(reset: true) }
     }

@@ -39,7 +39,7 @@ struct StorageManagerView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(ReadingSpace.profilePaper)
-        .readingSpaceNavigation()
+        .readingSpaceNavigation(softTopEdge: true)
         .buttonStyle(.plain)
         .task {
             fontStore.registerCachedFonts()

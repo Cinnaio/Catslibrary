@@ -72,7 +72,7 @@ struct ProfileAccountView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(ReadingSpace.profilePaper)
-        .readingSpaceNavigation()
+        .readingSpaceNavigation(softTopEdge: true)
         .disabled(isLoggingOut || appState.isUpdatingAccount)
         .navigationBarBackButtonHidden(isLoggingOut)
         .sheet(isPresented: $showEditProfile) {

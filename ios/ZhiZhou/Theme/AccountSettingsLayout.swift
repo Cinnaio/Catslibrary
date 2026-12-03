@@ -41,7 +41,7 @@ struct AccountSettingsList<Content: View>: View {
         .frame(maxWidth: 700)
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
-        .readingSpaceNavigation()
+        .readingSpaceNavigation(softTopEdge: true)
         .scrollDismissesKeyboard(.interactively)
         .buttonStyle(.plain)
     }

@@ -172,10 +172,7 @@ private struct AgentPanelSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(ReadingSpace.profilePaper)
-            .readingSpaceTopEdge(opaque: false)
-            .scrollEdgeEffectHidden(true, for: .top)
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
+            .readingSpaceNavigation()
     }
 }
 

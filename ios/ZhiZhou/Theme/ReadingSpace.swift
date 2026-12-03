@@ -55,16 +55,8 @@ struct ReadingSpaceRoomListStyle: ViewModifier {
 
 extension View {
     /// 阅读与个人内页共用：标题随正文滚动，导航只保留原生操作。
-    func readingSpaceNavigation() -> some View {
-        self
-            .readingSpaceTopEdge(opaque: false)
-            .scrollEdgeEffectHidden(true, for: .top)
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-    }
-
-    func readingSpaceTopEdge(opaque: Bool = true) -> some View {
-        modifier(ReadingSpaceTopEdge(opaque: opaque))
+    func readingSpaceNavigation(softTopEdge: Bool = false) -> some View {
+        modifier(ReadingSpaceNavigation(softTopEdge: softTopEdge))
     }
 
     func readingSpaceEntrance(_ index: Int = 0) -> some View {
@@ -72,17 +64,22 @@ extension View {
     }
 }
 
-/// 默认保留纸底；创作空间可使用透明导航与原生滚动边缘。
-private struct ReadingSpaceTopEdge: ViewModifier {
-    let opaque: Bool
+private struct ReadingSpaceNavigation: ViewModifier {
+    let softTopEdge: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
+        let usesPaperBackground = softTopEdge &&
+            (ReadingSpaceWindowLayout.usesIPadLayout || reduceTransparency || contrast == .increased)
+
         content
-            .toolbarBackground(opaque ? ReadingSpace.profilePaper : Color.clear, for: .navigationBar)
-            .toolbarBackground(opaque ? .visible : .hidden, for: .navigationBar)
-            .scrollEdgeEffectStyle(reduceTransparency || contrast == .increased ? .hard : .soft, for: .top)
+            .toolbarBackground(softTopEdge ? ReadingSpace.profilePaper : Color.clear, for: .navigationBar)
+            .toolbarBackground(usesPaperBackground ? .visible : .hidden, for: .navigationBar)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .scrollEdgeEffectHidden(!softTopEdge || usesPaperBackground, for: .top)
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
