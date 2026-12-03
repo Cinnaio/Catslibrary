@@ -155,7 +155,7 @@ export async function verifyBuild(run) {
     // Both Vitest invocations share a workspace/cache; keep them in one lane.
     async () => {
       await run('API 关键回归', 'npm', ['run', 'test', '--workspace=@zhi-zhou/api', '--', 'src/services/readiness.test.ts', 'src/routes/auth.test.ts', 'src/routes/account-security.test.ts', 'src/routes/browser-security.test.ts', 'src/services/scraper/fetch.test.ts', 'src/services/outbound-fetch.test.ts', 'src/routes/web.test.ts', 'src/routes/ai-agent.test.ts', '--maxWorkers=2', '--minWorkers=1'])
-      await run('适配器回归', 'npm', ['run', 'test', '--workspace=@zhi-zhou/api', '--', '--config', 'private-sources/vitest.config.ts', 'private-sources/tests', '--maxWorkers=2', '--minWorkers=1'])
+      await run('适配器回归', 'npm', ['run', 'test:private', '--workspace=@zhi-zhou/api', '--', 'private-sources/tests', '--maxWorkers=2', '--minWorkers=1'])
     },
     () => run('Agent 评估类型检查', 'npm', ['run', 'eval:agent:check']),
     () => run('适配器类型检查', 'node', ['node_modules/typescript/bin/tsc', '-p', 'api/private-sources/tsconfig.json', '--noEmit']),
