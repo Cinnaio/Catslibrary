@@ -494,6 +494,21 @@ private final class VisualAuditProtocol: URLProtocol {
             } else { body = ["progress": NSNull()] }
         case ("DELETE", "/api/progress"):
             Self.removedRecent = true
+        case ("GET", "/api/source-thoughts") where VisualAudit.scenario == "thought-source-header":
+            let count = 24
+            if queryValue("action") == "comments" {
+                let items: [[String: Any]] = (1...count).map { index in
+                    ["id": "audit-source-thought-\(index)", "displayName": "来源读者", "avatarUrl": "",
+                     "text": "来源想法 \(index)", "createdAt": VisualAudit.timestamp,
+                     "likeCount": 0, "replyCount": 0, "images": [String]()]
+                }
+                body = ["items": items, "total": count, "cursor": "", "hasMore": false]
+            } else {
+                let paragraph = VisualAudit.chapterContent.components(separatedBy: "\n\n")[0]
+                body = ["available": true, "source": ["id": "fanqie", "label": "番茄小说"],
+                        "paragraphs": [["paragraphIndex": 0, "paragraphHash": IllustrationAnchor.contentHash(paragraph), "count": count]],
+                        "unmatchedCount": 0]
+            }
         case ("GET", "/api/thoughts"):
             let chapterID = queryValue("chapterId") ?? ""
             var thoughts: [[String: Any]] = VisualAudit.scenario.hasPrefix("media") ? [[

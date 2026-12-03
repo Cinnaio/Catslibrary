@@ -23,6 +23,8 @@ struct ThoughtPanelView: View {
     private let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Binding private var draft: String
@@ -89,6 +91,7 @@ struct ThoughtPanelView: View {
                 .frame(maxWidth: AppLayout.readableWidth)
                 .frame(maxWidth: .infinity)
             }
+            .accessibilityIdentifier("thought.discussion")
             .scrollDismissesKeyboard(.interactively)
             .safeAreaBar(edge: .top, spacing: 0) {
                 if pinsDiscussionHeader {
@@ -98,12 +101,15 @@ struct ThoughtPanelView: View {
                         .padding(.bottom, 10)
                         .frame(maxWidth: AppLayout.readableWidth)
                         .frame(maxWidth: .infinity)
+                        .background {
+                            if usesSolidHeader { headerPaper }
+                        }
                 }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 if !dynamicTypeSize.isAccessibilitySize { composer }
             }
-            .readingSpaceNavigation()
+            .readingSpaceNavigation(paper: headerPaper)
             .toolbar {
                 if !usesScrollingTitle {
                     ToolbarItem(placement: .principal) {
@@ -144,6 +150,14 @@ struct ThoughtPanelView: View {
 
     private var pinsDiscussionHeader: Bool {
         !usesScrollingTitle && verticalSizeClass != .compact
+    }
+
+    private var usesSolidHeader: Bool {
+        ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
+    }
+
+    private var headerPaper: Color {
+        ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpace.profilePaper : Color(uiColor: .systemBackground)
     }
 
     private var discussionHeader: some View {

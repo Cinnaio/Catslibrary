@@ -805,6 +805,39 @@ final class FrontendAuditTests: XCTestCase {
     }
 
     @MainActor
+    func testThoughtSourceFilterStaysBelowNavigationWhenCommentsScroll() {
+        XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch("thought-source-header")
+        tap(app.buttons["catalog.audit-book-1"])
+        tap(app.buttons["detail.read"])
+        let marker = app.buttons["24 条段评"]
+        XCTAssertTrue(marker.waitForExistence(timeout: 10))
+        reveal(marker, app: app)
+        tap(marker)
+
+        let discussion = app.scrollViews["thought.discussion"]
+        let done = app.buttons["完成"]
+        let source = app.segmentedControls.buttons["番茄小说"]
+        let firstComment = app.staticTexts["来源想法 1"]
+        XCTAssertTrue(firstComment.waitForExistence(timeout: 10))
+        XCTAssertTrue(discussion.isHittable)
+        XCTAssertTrue(source.isHittable)
+        XCTAssertGreaterThanOrEqual(source.frame.minY, done.frame.maxY)
+        let filterOffset = source.frame.minY - done.frame.maxY
+
+        discussion.swipeUp()
+        discussion.swipeUp()
+
+        XCTAssertFalse(firstComment.isHittable)
+        XCTAssertTrue(source.isHittable)
+        XCTAssertGreaterThanOrEqual(source.frame.minY, done.frame.maxY)
+        XCTAssertEqual(source.frame.minY - done.frame.maxY, filterOffset, accuracy: 4)
+        tap(source)
+        XCTAssertTrue(source.isSelected)
+    }
+
+    @MainActor
     func testMovedThoughtMarkerFollowsItsQuoteAndShowsWave() {
         let app = launch("thought-anchor")
         tap(app.buttons["catalog.audit-book-1"])

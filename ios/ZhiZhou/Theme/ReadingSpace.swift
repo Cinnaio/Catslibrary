@@ -19,6 +19,10 @@ enum ReadingSpace {
     static let profileToday = Color(hex: "D9C4A1")
     static let userMessage = Color(light: "EEDFD2", dark: "49372D")
     static let panelRadius: CGFloat = 24
+
+    @MainActor static func usesSolidTopEdge(reduceTransparency: Bool, contrast: ColorSchemeContrast) -> Bool {
+        ReadingSpaceWindowLayout.usesIPadLayout || reduceTransparency || contrast == .increased
+    }
 }
 
 /// 摘录沿纸面左缘标记，供想法列表和段评来源共用。
@@ -75,7 +79,7 @@ private struct ReadingSpaceNavigation: ViewModifier {
 
     func body(content: Content) -> some View {
         let usesPaperBackground = softTopEdge &&
-            (ReadingSpaceWindowLayout.usesIPadLayout || reduceTransparency || contrast == .increased)
+            ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
 
         content
             .toolbarBackground(softTopEdge ? paper : Color.clear, for: .navigationBar)
@@ -97,8 +101,7 @@ struct ReadingSpaceStatusBarBackdrop: View {
     var body: some View {
         if topInset > 0 {
             let depth = topInset + 22
-            let usesPaper = ReadingSpaceWindowLayout.usesIPadLayout ||
-                reduceTransparency || contrast == .increased
+            let usesPaper = ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
 
             Rectangle()
                 .fill(usesPaper ? AnyShapeStyle(paper) : AnyShapeStyle(.regularMaterial))
