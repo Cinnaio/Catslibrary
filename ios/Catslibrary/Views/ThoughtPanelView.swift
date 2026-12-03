@@ -26,11 +26,11 @@ struct ThoughtPanelView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Binding private var draft: String
     @State private var submitError: String?
     @State private var pendingDelete: Thought?
     @State private var deletingIDs: Set<String> = []
+    @State private var discussionHasScrolled = false
     @FocusState private var composerFocused: Bool
 
     init(
@@ -78,38 +78,15 @@ struct ThoughtPanelView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if usesScrollingTitle { ReaderPanelHeading(panelTitle) }
-                    if !pinsDiscussionHeader { discussionHeader }
-                    discussionContent
-                    if dynamicTypeSize.isAccessibilitySize { composer }
-                }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 20)
-                .frame(maxWidth: AppLayout.readableWidth)
-                .frame(maxWidth: .infinity)
-            }
-            .accessibilityIdentifier("thought.discussion")
-            .scrollDismissesKeyboard(.interactively)
-            .safeAreaBar(edge: .top, spacing: 0) {
-                if pinsDiscussionHeader {
-                    discussionHeader
-                        .padding(.horizontal, 22)
-                        .padding(.top, 8)
-                        .padding(.bottom, 10)
-                        .frame(maxWidth: AppLayout.readableWidth)
-                        .frame(maxWidth: .infinity)
-                        .background {
-                            if usesSolidHeader { headerPaper }
-                        }
-                }
-            }
-            .safeAreaBar(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                discussionViewport
                 if !dynamicTypeSize.isAccessibilitySize { composer }
             }
-            .readingSpaceNavigation(paper: headerPaper)
+            .background(panelPaper)
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(panelPaper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 if !usesScrollingTitle {
                     ToolbarItem(placement: .principal) {
@@ -148,25 +125,53 @@ struct ThoughtPanelView: View {
         dynamicTypeSize.isAccessibilitySize || panelTitle != "本段想法"
     }
 
-    private var pinsDiscussionHeader: Bool {
-        !usesScrollingTitle && verticalSizeClass != .compact
-    }
-
-    private var usesSolidHeader: Bool {
-        ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
-    }
-
-    private var headerPaper: Color {
+    private var panelPaper: Color {
         ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpace.profilePaper : Color(uiColor: .systemBackground)
     }
 
-    private var discussionHeader: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            paragraphHeader
-            if let sourceContext, sourceContext.visible {
-                sourcePicker(label: sourceContext.label)
+    private var discussionViewport: some View {
+        // 按导航栏和发布区之间的实际尺寸裁切，系统滚动视图的延伸区域不参与绘制。
+        GeometryReader { viewport in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if usesScrollingTitle { ReaderPanelHeading(panelTitle) }
+                    paragraphHeader
+                    if let sourceContext, sourceContext.visible {
+                        sourcePicker(label: sourceContext.label)
+                    }
+                    discussionContent
+                    if dynamicTypeSize.isAccessibilitySize { composer }
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
+                .frame(maxWidth: AppLayout.readableWidth)
+                .frame(maxWidth: .infinity)
+            }
+            .accessibilityIdentifier("thought.discussion")
+            .scrollDismissesKeyboard(.interactively)
+            .scrollEdgeEffectHidden()
+            .onScrollGeometryChange(for: Bool.self) { scroll in
+                scroll.contentOffset.y + scroll.contentInsets.top > 1
+            } action: { _, isScrolled in
+                discussionHasScrolled = isScrolled
+            }
+            .frame(width: viewport.size.width, height: viewport.size.height)
+        }
+        .overlay(alignment: .top) {
+            if discussionHasScrolled &&
+                !ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast) {
+                Rectangle()
+                    .fill(.regularMaterial)
+                    .frame(height: 18)
+                    .mask {
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
+        .clipped()
     }
 
     private var paragraphHeader: some View {

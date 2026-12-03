@@ -805,7 +805,7 @@ final class FrontendAuditTests: XCTestCase {
     }
 
     @MainActor
-    func testThoughtSourceFilterStaysBelowNavigationWhenCommentsScroll() {
+    func testThoughtDiscussionScrollsBetweenNavigationAndComposer() {
         XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = launch("thought-source-header")
@@ -818,22 +818,33 @@ final class FrontendAuditTests: XCTestCase {
 
         let discussion = app.scrollViews["thought.discussion"]
         let done = app.buttons["完成"]
+        let title = app.staticTexts["本段想法"]
+        let composer = app.descendants(matching: .any).matching(identifier: "thought.compose").firstMatch
         let source = app.segmentedControls.buttons["番茄小说"]
         let firstComment = app.staticTexts["来源想法 1"]
         XCTAssertTrue(firstComment.waitForExistence(timeout: 10))
         XCTAssertTrue(discussion.isHittable)
         XCTAssertTrue(source.isHittable)
-        XCTAssertGreaterThanOrEqual(source.frame.minY, done.frame.maxY)
-        let filterOffset = source.frame.minY - done.frame.maxY
-
-        discussion.swipeUp()
-        discussion.swipeUp()
-
-        XCTAssertFalse(firstComment.isHittable)
-        XCTAssertTrue(source.isHittable)
-        XCTAssertGreaterThanOrEqual(source.frame.minY, done.frame.maxY)
-        XCTAssertEqual(source.frame.minY - done.frame.maxY, filterOffset, accuracy: 4)
         tap(source)
+        XCTAssertTrue(source.isSelected)
+
+        for _ in 0..<3 where source.isHittable || firstComment.isHittable {
+            discussion.swipeUp()
+        }
+
+        XCTAssertFalse(source.isHittable)
+        XCTAssertFalse(firstComment.isHittable)
+        XCTAssertTrue(title.exists)
+        XCTAssertTrue(done.isHittable)
+        XCTAssertTrue(composer.isHittable)
+        XCTAssertGreaterThanOrEqual(discussion.frame.minY, title.frame.maxY)
+        XCTAssertLessThanOrEqual(discussion.frame.maxY, composer.frame.minY)
+        capture("thought-discussion-scroll-bounds", app: app)
+
+        for _ in 0..<4 where !source.isHittable {
+            discussion.swipeDown()
+        }
+        XCTAssertTrue(source.isHittable)
         XCTAssertTrue(source.isSelected)
     }
 
