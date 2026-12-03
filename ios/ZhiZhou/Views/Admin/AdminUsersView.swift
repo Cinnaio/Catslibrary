@@ -89,6 +89,7 @@ struct AdminUsersView: View {
                             Text("关闭注册").tag("closed")
                         }
                         .pickerStyle(.menu)
+                        .tint(AppTheme.primary)
                         .disabled(isSavingMode || appState.user?.isSuperAdmin != true)
                         .onChange(of: registerMode) { _, newMode in
                             // 加载完成前的赋值与回滚赋值不算用户操作，避免误保存
@@ -247,17 +248,13 @@ struct AdminUsersView: View {
         HStack(spacing: 12) {
             avatar(for: user)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(user.displayName.isEmpty ? user.username : user.displayName)
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .foregroundStyle(AppTheme.textPrimary)
-                        .appTextLineLimit(1)
-                    if user.isAdmin {
-                        AdminStatusBadge(user.roleLabel, tint: AppTheme.primary, systemImage: "person.badge.key")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        userNameAndStatus(user)
                     }
-                    if user.isDisabled {
-                        AdminStatusBadge("已禁用", tint: AppTheme.danger, systemImage: "nosign")
+                    .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) {
+                        userNameAndStatus(user)
                     }
                 }
                 Text("@\(user.username) · \(user.thoughtCount) 想法 · \(AdminFormat.relativeTime(user.lastLoginAt > 0 ? user.lastLoginAt : user.createdAt))")
@@ -265,17 +262,33 @@ struct AdminUsersView: View {
                     .foregroundStyle(AppTheme.textSecondary)
                     .appTextLineLimit(2)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Menu {
                 contextActions(for: user)
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.title3)
-                    .frame(width: 44, height: 44)
+                    .frame(width: AppLayout.minimumTouchTarget, height: AppLayout.minimumTouchTarget)
+                    .contentShape(Rectangle())
             }
             .disabled(accountOperation != nil)
             .accessibilityLabel("用户操作")
         }
         .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func userNameAndStatus(_ user: AdminUser) -> some View {
+        Text(user.displayName.isEmpty ? user.username : user.displayName)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(AppTheme.textPrimary)
+            .appTextLineLimit(2)
+        if user.isAdmin {
+            AdminStatusBadge(user.roleLabel, tint: AppTheme.primary, systemImage: "person.badge.key")
+        }
+        if user.isDisabled {
+            AdminStatusBadge("已禁用", tint: AppTheme.danger, systemImage: "nosign")
+        }
     }
 
     @ViewBuilder

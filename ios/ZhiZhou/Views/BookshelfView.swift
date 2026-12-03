@@ -297,7 +297,7 @@ struct BookshelfView: View {
                         .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                         .background(alignment: .bottom) {
                             Capsule()
-                                .fill(selected ? Color.accentColor : .clear)
+                                .fill(selected ? AppTheme.primary : .clear)
                                 .frame(height: 2)
                         }
                         .contentShape(Rectangle())

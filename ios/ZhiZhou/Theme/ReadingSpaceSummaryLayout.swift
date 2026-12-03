@@ -39,7 +39,7 @@ struct ReadingSpaceSummaryRows<Item: Identifiable, Row: View>: View {
                         .accessibilityHidden(true)
                 }
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(AppTheme.primary)
                 .frame(minHeight: AppLayout.minimumTouchTarget)
                 .contentShape(Rectangle())
             }

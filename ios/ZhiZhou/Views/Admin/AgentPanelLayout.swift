@@ -134,7 +134,7 @@ struct AgentPanelField<Content: View>: View {
                 .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 16))
                 .overlay {
                     RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(isFocused ? Color.accentColor : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
+                        .strokeBorder(isFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
                                       lineWidth: isFocused || contrast == .increased ? 1.5 : 0.75)
                         .allowsHitTesting(false)
                 }

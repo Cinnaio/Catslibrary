@@ -983,6 +983,7 @@ private struct BatchProgressSheet: View {
                 ProgressView(value: Double(processed), total: Double(max(state.total, 1))) {
                     Text("已处理 \(processed)/\(state.total) 本")
                 }
+                .tint(AppTheme.primary)
                 AppAdaptiveRow(spacing: 12) {
                     Text("成功 \(state.success)")
                     Text("跳过 \(skipped)")

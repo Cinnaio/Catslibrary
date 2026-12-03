@@ -123,6 +123,7 @@ struct StorageManagerView: View {
             VStack(alignment: .leading, spacing: 12) {
                 StorageValueRow(title: "已用空间", value: storageSize(automaticCacheBytes))
                 ProgressView(value: min(1, max(0, Double(automaticCacheBytes) / Double(cacheSettings.policy.totalBytes))))
+                    .tint(AppTheme.primary)
                     .accessibilityLabel("自动缓存额度使用情况")
                     .accessibilityValue("已用 \(storageSize(automaticCacheBytes))，上限 \(cacheSettings.policy.megabytes) MB")
                 VStack(spacing: 4) {
@@ -475,7 +476,7 @@ private struct CacheLimitEditor: View {
             .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 16))
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(isEditingValue ? Color.accentColor : ReadingSpace.profileLine, lineWidth: 1)
+                    .strokeBorder(isEditingValue ? AppTheme.primary : ReadingSpace.profileLine, lineWidth: 1)
             }
             Text("可输入 32–8192 MB。")
                 .font(.footnote)

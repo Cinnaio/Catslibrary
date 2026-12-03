@@ -186,8 +186,8 @@ struct SourceThoughtSyncDetails: View {
                 Button(action: onRefresh) {
                     Label(refreshTitle, systemImage: "arrow.clockwise")
                         .frame(minHeight: AppLayout.minimumTouchTarget)
-                        .foregroundStyle(Color.accentColor)
                 }
+                .tint(AppTheme.primary)
                 .disabled(loading)
             }
             .font(.caption)

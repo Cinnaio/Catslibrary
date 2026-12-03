@@ -28,6 +28,7 @@ struct ThoughtPanelView: View {
     @State private var submitError: String?
     @State private var pendingDelete: Thought?
     @State private var deletingIDs: Set<String> = []
+    @State private var composerControlHeight = AppLayout.minimumTouchTarget
     @FocusState private var composerFocused: Bool
 
     init(
@@ -361,6 +362,7 @@ struct ThoughtPanelView: View {
 
     @ViewBuilder
     private var composer: some View {
+        let fieldShape = RoundedRectangle(cornerRadius: composerControlHeight / 2)
         VStack(alignment: .leading, spacing: 8) {
             if canCompose {
                 composerLayout {
@@ -371,11 +373,11 @@ struct ThoughtPanelView: View {
                         .foregroundStyle(ReadingSpace.ink)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
-                        .appGlassEffect(.regular, fallback: AppTheme.canvas, in: RoundedRectangle(cornerRadius: 22))
+                        .frame(maxWidth: .infinity, minHeight: composerControlHeight, alignment: .leading)
+                        .appGlassEffect(.regular, fallback: AppTheme.canvas, in: fieldShape)
                         .overlay {
-                            RoundedRectangle(cornerRadius: 22)
-                                .strokeBorder(composerFocused ? Color.accentColor.opacity(0.5) : .clear, lineWidth: 1)
+                            fieldShape
+                                .strokeBorder(composerFocused ? AppTheme.primary.opacity(0.5) : .clear, lineWidth: 1)
                                 .allowsHitTesting(false)
                         }
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: composerFocused)
@@ -401,6 +403,11 @@ struct ThoughtPanelView: View {
                     }
                     .buttonStyle(.glassProminent)
                     .buttonBorderShape(.circle)
+                    .fixedSize()
+                    // 以系统玻璃按钮包含内边距后的高度对齐单行输入框。
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        composerControlHeight = max(AppLayout.minimumTouchTarget, height)
+                    }
                     .disabled(!canSubmit)
                     .accessibilityLabel(isSubmitting ? "正在发布到本站" : "发布到本站")
                     .accessibilityHint(sourceContext?.visible == true

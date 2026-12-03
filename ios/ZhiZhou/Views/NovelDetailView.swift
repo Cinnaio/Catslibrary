@@ -329,6 +329,7 @@ struct NovelDetailView: View {
                 if offlineStore.batchNovelID == currentNovel.id {
                     ReaderPanelSection("下载进度") {
                         ProgressView(value: offlineStore.batchProgress)
+                            .tint(AppTheme.primary)
                             .accessibilityLabel("下载进度")
                             .accessibilityValue("已处理 \(offlineStore.batchCompleted) / \(offlineStore.batchTotal) 章")
                         ReaderPanelFact(title: "已处理", value: "\(offlineStore.batchCompleted) / \(offlineStore.batchTotal) 章")
@@ -999,7 +1000,7 @@ struct NovelDetailView: View {
                     .contentShape(Rectangle())
                 }
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.tint)
+                .foregroundStyle(AppTheme.primary)
                 .buttonStyle(ScaleButtonStyle(pressedScale: 0.96))
                 .accessibilityIdentifier("detail.synopsis.toggle")
             }
@@ -1106,6 +1107,7 @@ struct NovelDetailView: View {
                 }
             }
             .font(.subheadline.weight(.medium))
+            .tint(AppTheme.primaryDeep)
             .frame(maxWidth: .infinity, alignment: dynamicTypeSize >= .xxxLarge ? .leading : .trailing)
         }
     }

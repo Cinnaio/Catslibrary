@@ -303,7 +303,7 @@ struct LoginView: View {
                 .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius))
                 .overlay {
                     RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius)
-                        .strokeBorder(isFocused ? Color.accentColor : AppTheme.border, lineWidth: isFocused ? 1.5 : 1)
+                        .strokeBorder(isFocused ? AppTheme.primary : AppTheme.border, lineWidth: isFocused ? 1.5 : 1)
                 }
                 .animation(reduceMotion ? nil : AppMotion.micro, value: isFocused)
         }

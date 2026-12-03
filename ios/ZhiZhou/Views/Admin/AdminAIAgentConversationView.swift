@@ -1030,6 +1030,7 @@ struct AgentTaskStatusView: View {
             }
             if showsDetailedProgress && task.isRunning && task.total > 0 {
                 ProgressView(value: Double(max(0, min(task.current, task.total))), total: Double(task.total))
+                    .tint(AppTheme.primary)
             }
             if showsDetailedProgress, let progress = task.progress, task.isRunning {
                 Text(progress.phase == "thinking" ? "正在构思…" : "已输出 \(progress.generatedCharacters) 字")

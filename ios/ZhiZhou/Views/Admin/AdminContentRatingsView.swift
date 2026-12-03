@@ -1346,6 +1346,7 @@ private struct AdminContentRatingAISuggestionsView: View {
                         )
                     }
                     ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                        .tint(AppTheme.primary)
                     HStack {
                         Text("已处理 \(progress.done) / \(progress.total)")
                         Spacer()

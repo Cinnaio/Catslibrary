@@ -106,7 +106,7 @@ struct AgentPlanBranchesView: View {
                         }
                         Spacer(minLength: 0)
                         if selectedID == branch.id {
-                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                            Image(systemName: "checkmark").foregroundStyle(AppTheme.primary)
                                 .accessibilityHidden(true)
                         }
                     }

@@ -214,12 +214,12 @@ struct HomeView: View {
                 Text(scope.title)
             }
             .font(.subheadline.weight(selected ? .semibold : .regular))
-            .foregroundStyle(selected ? Color.accentColor : ReadingSpace.profileMuted)
+            .foregroundStyle(selected ? AppTheme.primary : ReadingSpace.profileMuted)
             .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
                 if selected {
-                    Capsule().fill(Color.accentColor).frame(width: 24, height: 2)
+                    Capsule().fill(AppTheme.primary).frame(width: 24, height: 2)
                 }
             }
         }

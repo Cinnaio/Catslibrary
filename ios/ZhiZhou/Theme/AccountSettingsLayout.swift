@@ -120,7 +120,7 @@ struct AccountSettingsField<Content: View>: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 14)
                         .strokeBorder(
-                            isFocused ? Color.accentColor : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
+                            isFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
                             lineWidth: isFocused || contrast == .increased ? 1.5 : 0.75
                         )
                         .allowsHitTesting(false)
