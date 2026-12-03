@@ -779,7 +779,7 @@ struct NovelDetailView: View {
             }
         }
         .padding(.horizontal, sideInset)
-        .padding(.vertical, isSelectingOffline ? 12 : 8)
+        .padding(.vertical, isSelectingOffline ? 12 : 6)
         .frame(maxWidth: .infinity)
         .background {
             if isSelectingOffline {
@@ -797,10 +797,13 @@ struct NovelDetailView: View {
     }
 
     private var readingBar: some View {
-        HStack(spacing: 12) {
-            readButton
-            bookshelfButton
-        }
+        // 收藏按钮沿用阅读操作的实际高度，进度文字换行时仍保持等高。
+        readButton
+            .buttonStyle(ScaleButtonStyle())
+            .padding(.trailing, AppLayout.minimumTouchTarget + 8)
+            .overlay(alignment: .trailing) {
+                bookshelfButton
+            }
     }
 
     private func continueReadingLabel(_ chapter: ChapterMeta) -> some View {
@@ -840,8 +843,6 @@ struct NovelDetailView: View {
                     }
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
             .accessibilityHint("从第 \(chapter.order) 章开始，\(chapter.title)")
             .accessibilityIdentifier("detail.read")
             .disabled(isLoadingProgress)
@@ -853,17 +854,15 @@ struct NovelDetailView: View {
                     enabled: false
                 )
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
             .disabled(true)
         }
     }
 
     private func readingActionLabel(_ title: String, subtitle: String, enabled: Bool) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.body.weight(.medium))
+                    .font(.subheadline.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
                     .font(.caption)
@@ -879,8 +878,12 @@ struct NovelDetailView: View {
             }
         }
         .multilineTextAlignment(.leading)
-        .frame(minHeight: 32)
-        .contentShape(RoundedRectangle(cornerRadius: 18))
+        .foregroundStyle(enabled ? Color.white : Color(uiColor: .secondaryLabel))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .frame(minHeight: AppLayout.minimumTouchTarget)
+        .background(enabled ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .contentShape(Capsule())
         .accessibilityElement(children: .combine)
     }
 
@@ -897,12 +900,14 @@ struct NovelDetailView: View {
                     ProgressView()
                 } else {
                     Image(systemName: inBookshelf ? "bookmark.fill" : "bookmark")
-                        .font(.system(size: 20, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(.tint)
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace.downUp))
                 }
             }
-            .frame(width: 52, height: 52)
+            .frame(width: AppLayout.minimumTouchTarget)
+            .frame(minHeight: AppLayout.minimumTouchTarget, maxHeight: .infinity)
+            .contentShape(Capsule())
         }
         .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass))
         .disabled(bookshelfBusy)

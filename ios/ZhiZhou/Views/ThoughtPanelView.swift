@@ -28,7 +28,6 @@ struct ThoughtPanelView: View {
     @State private var submitError: String?
     @State private var pendingDelete: Thought?
     @State private var deletingIDs: Set<String> = []
-    @State private var composerControlHeight = AppLayout.minimumTouchTarget
     @FocusState private var composerFocused: Bool
 
     init(
@@ -362,7 +361,8 @@ struct ThoughtPanelView: View {
 
     @ViewBuilder
     private var composer: some View {
-        let fieldShape = RoundedRectangle(cornerRadius: composerControlHeight / 2)
+        let controlSize = AppLayout.minimumTouchTarget
+        let fieldShape = RoundedRectangle(cornerRadius: controlSize / 2)
         VStack(alignment: .leading, spacing: 8) {
             if canCompose {
                 composerLayout {
@@ -373,7 +373,7 @@ struct ThoughtPanelView: View {
                         .foregroundStyle(ReadingSpace.ink)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, minHeight: composerControlHeight, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: controlSize, alignment: .leading)
                         .appGlassEffect(.regular, fallback: AppTheme.canvas, in: fieldShape)
                         .overlay {
                             fieldShape
@@ -396,18 +396,17 @@ struct ThoughtPanelView: View {
                                 ProgressView().controlSize(.small)
                             } else {
                                 Image(systemName: "arrow.up")
-                                    .font(.body.weight(.semibold))
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(canSubmit ? Color.white : Color.secondary)
                             }
                         }
-                        .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                        .frame(width: controlSize, height: controlSize)
+                        .contentShape(Circle())
                     }
-                    .buttonStyle(.glassProminent)
-                    .buttonBorderShape(.circle)
-                    .fixedSize()
-                    // 以系统玻璃按钮包含内边距后的高度对齐单行输入框。
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        composerControlHeight = max(AppLayout.minimumTouchTarget, height)
-                    }
+                    .buttonStyle(AppGlassButtonStyle(
+                        glass: canSubmit ? .regular.tint(Color.accentColor).interactive() : AppTheme.glass,
+                        fallback: canSubmit ? .accentColor : Color(uiColor: .secondarySystemBackground)
+                    ))
                     .disabled(!canSubmit)
                     .accessibilityLabel(isSubmitting ? "正在发布到本站" : "发布到本站")
                     .accessibilityHint(sourceContext?.visible == true
@@ -438,8 +437,7 @@ struct ThoughtPanelView: View {
             }
         }
         .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 0 : 22)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(.vertical, 6)
         .frame(maxWidth: AppLayout.readableWidth)
         .frame(maxWidth: .infinity)
     }
