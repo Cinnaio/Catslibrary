@@ -76,25 +76,27 @@ struct ThoughtPanelView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                discussionViewport
-                if !dynamicTypeSize.isAccessibilitySize { composer }
-            }
-            .background(panelPaper)
-            .readingSpaceNavigation(paper: panelPaper, topBarMaterial: .regularMaterial)
-            .toolbar {
-                if !usesScrollingTitle {
-                    ToolbarItem(placement: .principal) {
-                        Text(panelTitle)
-                            .font(serifFont(.title3, .medium))
-                            .foregroundStyle(ReadingSpace.ink)
-                            .accessibilityAddTraits(.isHeader)
+            discussionViewport
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        composer.background(panelPaper, ignoresSafeAreaEdges: .bottom)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { closePanel() }
+                .background(panelPaper)
+                .readingSpaceNavigation(paper: panelPaper, usesSystemTopBarBackground: true)
+                .toolbar {
+                    if !usesScrollingTitle {
+                        ToolbarItem(placement: .principal) {
+                            Text(panelTitle)
+                                .font(serifFont(.title3, .medium))
+                                .foregroundStyle(ReadingSpace.ink)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { closePanel() }
+                    }
                 }
-            }
         }
         .presentationDragIndicator(.visible)
         .confirmationDialog(
@@ -127,8 +129,9 @@ struct ThoughtPanelView: View {
     private var discussionViewport: some View {
         GeometryReader { viewport in
             let bottomPadding: CGFloat = 20
+            let visibleHeight = viewport.size.height - viewport.safeAreaInsets.top - viewport.safeAreaInsets.bottom
             let loadingMinHeight = dynamicTypeSize.isAccessibilitySize
-                ? 0 : max(0, viewport.size.height - discussionHeaderHeight - bottomPadding)
+                ? 0 : max(0, visibleHeight - discussionHeaderHeight - bottomPadding)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

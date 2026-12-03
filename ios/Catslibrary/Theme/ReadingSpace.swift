@@ -58,15 +58,16 @@ struct ReadingSpaceRoomListStyle: ViewModifier {
 }
 
 extension View {
-    /// 滚动页共用导航，可指定标题、纸色与常驻磨砂材质。
+    /// 滚动页共用导航，可保留系统顶栏的默认背景效果。
     func readingSpaceNavigation(
         title: String = "",
         paper: Color = ReadingSpace.profilePaper,
         softTopEdge: Bool = true,
-        topBarMaterial: Material? = nil
+        usesSystemTopBarBackground: Bool = false
     ) -> some View {
         modifier(ReadingSpaceNavigation(
-            title: title, paper: paper, softTopEdge: softTopEdge, topBarMaterial: topBarMaterial
+            title: title, paper: paper, softTopEdge: softTopEdge,
+            usesSystemTopBarBackground: usesSystemTopBarBackground
         ))
     }
 
@@ -79,24 +80,26 @@ private struct ReadingSpaceNavigation: ViewModifier {
     let title: String
     let paper: Color
     let softTopEdge: Bool
-    let topBarMaterial: Material?
+    let usesSystemTopBarBackground: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let usesPaperBackground = softTopEdge &&
             ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
-        let material = softTopEdge && !usesPaperBackground ? topBarMaterial : nil
-        let background = material.map { AnyShapeStyle($0) } ?? AnyShapeStyle(softTopEdge ? paper : Color.clear)
-        let showsBackground = usesPaperBackground || material != nil
-
-        content
-            .toolbarBackground(background, for: .navigationBar)
-            .toolbarBackground(showsBackground ? .visible : .hidden, for: .navigationBar)
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .scrollEdgeEffectHidden(!softTopEdge || usesPaperBackground, for: .top)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+        Group {
+            if usesSystemTopBarBackground && softTopEdge && !usesPaperBackground {
+                content
+            } else {
+                content
+                    .toolbarBackground(softTopEdge ? paper : Color.clear, for: .navigationBar)
+                    .toolbarBackground(usesPaperBackground ? .visible : .hidden, for: .navigationBar)
+            }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectHidden(!softTopEdge || usesPaperBackground, for: .top)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
