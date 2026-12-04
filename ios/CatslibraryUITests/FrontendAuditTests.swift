@@ -846,6 +846,9 @@ final class FrontendAuditTests: XCTestCase {
         }
         XCTAssertTrue(source.isHittable)
         XCTAssertTrue(source.isSelected)
+
+        tap(done)
+        XCTAssertTrue(discussion.waitForNonExistence(timeout: 10))
     }
 
     @MainActor
@@ -1112,6 +1115,29 @@ final class FrontendAuditTests: XCTestCase {
         capture("large-text-settings", app: app)
         app.swipeUp()
         capture("large-text-settings-lower", app: app)
+    }
+
+    @MainActor
+    func testPhoneProfileScrollsUnderStatusBarAndReturnsToCover() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone)
+        let app = launch()
+        selectTab("我的", app: app)
+        let profile = app.scrollViews["profile.scroll"]
+        let appearance = app.buttons["profile.appearance"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 10))
+        XCTAssertTrue(appearance.isHittable)
+        let restingY = appearance.frame.minY
+        capture("profile-status-bar-at-rest", app: app)
+
+        let start = profile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -78)))
+        XCTAssertLessThan(appearance.frame.minY, restingY - 24)
+        capture("profile-status-bar-after-scroll", app: app)
+
+        profile.swipeDown()
+        XCTAssertEqual(appearance.frame.minY, restingY, accuracy: 3)
+        tap(appearance)
+        XCTAssertTrue(app.buttons["增大字号"].waitForExistence(timeout: 10))
     }
 
     @MainActor

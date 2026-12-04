@@ -90,6 +90,31 @@ private struct ReadingSpaceNavigation: ViewModifier {
     }
 }
 
+/// 在滚动内容上方固定系统材质，并将下沿渐隐到正文。
+struct ReadingSpaceTopBackdrop: View {
+    let height: CGFloat
+    let fadeHeight: CGFloat
+    let style: AnyShapeStyle
+
+    var body: some View {
+        if height > 0 {
+            let totalHeight = height + fadeHeight
+            Rectangle()
+                .fill(style)
+                .frame(height: totalHeight)
+                .mask {
+                    LinearGradient(stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: height / totalHeight),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// 没有系统导航栏的页面在滚动时保护状态栏，保留横竖屏原有安全区。
 struct ReadingSpaceStatusBarBackdrop: View {
     let topInset: CGFloat
@@ -98,23 +123,9 @@ struct ReadingSpaceStatusBarBackdrop: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        if topInset > 0 {
-            let depth = topInset + 22
-            let usesPaper = ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
-
-            Rectangle()
-                .fill(usesPaper ? AnyShapeStyle(paper) : AnyShapeStyle(.regularMaterial))
-                .frame(height: depth)
-                .mask {
-                    LinearGradient(stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: topInset / depth),
-                        .init(color: .clear, location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        let usesPaper = ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
+        ReadingSpaceTopBackdrop(height: topInset, fadeHeight: 22,
+                                style: usesPaper ? AnyShapeStyle(paper) : AnyShapeStyle(.regularMaterial))
     }
 }
 

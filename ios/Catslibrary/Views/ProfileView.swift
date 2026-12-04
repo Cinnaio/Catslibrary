@@ -54,9 +54,7 @@ struct ProfileView: View {
 
             ScrollView {
                 VStack(spacing: 0) {
-                    // 封面向上铺到状态栏背后，滚动容器保留安全区供系统绘制边缘效果。
                     profileCover(topInset: topInset, height: coverHeight, contentWidth: contentWidth)
-                        .padding(.top, -topInset)
                     profilePaper(contentWidth: contentWidth, compactSpacing: compactSpacing)
                         .padding(.top, -28)
                 }
@@ -65,22 +63,27 @@ struct ProfileView: View {
                 .frame(maxWidth: .infinity)
                 .buttonStyle(.plain)
             }
+            .accessibilityIdentifier("profile.scroll")
             .scrollIndicators(.hidden)
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .scrollEdgeEffectHidden(usesSolidTopEdge, for: .top)
+            .scrollEdgeEffectHidden(true, for: .top)
+            .coordinateSpace(.named("profileScroll"))
             .onScrollGeometryChange(for: Bool.self) { scroll in
                 scroll.contentOffset.y + scroll.contentInsets.top > 1
             } action: { _, scrolled in
                 isScrolled = scrolled
             }
             .overlay(alignment: .top) {
-                if usesSolidTopEdge && isScrolled {
-                    ReadingSpaceStatusBarBackdrop(topInset: topInset, paper: ReadingSpace.profilePaper)
-                        .offset(y: -topInset)
+                if !usesSolidTopEdge || isScrolled {
+                    let backdropHeight = usesSolidTopEdge ? topInset : topInset * 0.55
+                    ReadingSpaceTopBackdrop(
+                        height: backdropHeight,
+                        fadeHeight: topInset - backdropHeight + 22,
+                        style: usesSolidTopEdge ? AnyShapeStyle(ReadingSpace.profilePaper) : AnyShapeStyle(.thinMaterial)
+                    )
                 }
             }
+            .ignoresSafeArea(.container, edges: .top)
         }
-        .coordinateSpace(.named("profileViewport"))
         .background(ReadingSpace.profilePaper)
         .navigationTitle("我的")
         .navigationBarTitleDisplayMode(.inline)
@@ -118,7 +121,7 @@ struct ProfileView: View {
 
     private func profileCover(topInset: CGFloat, height: CGFloat, contentWidth: CGFloat) -> some View {
         GeometryReader { geometry in
-            let pullDistance = max(0, geometry.frame(in: .named("profileViewport")).minY + topInset)
+            let pullDistance = max(0, geometry.frame(in: .named("profileScroll")).minY)
             let coverScale = reduceMotion ? 1 : 1 + pullDistance / geometry.size.height * 0.08
 
             Image("ReadingWindow")
@@ -128,12 +131,6 @@ struct ProfileView: View {
                 .scaleEffect(coverScale)
                 .clipped()
                 .overlay(Color.black.opacity(0.22))
-                .overlay(alignment: .top) {
-                    // 渐变随照片一起贴住顶沿，回弹露出的区域也保持状态栏对比度。
-                    LinearGradient(colors: [ReadingSpace.profilePaper.opacity(0.4), .clear],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: topInset + 40)
-                }
                 // 反向位移让照片顶沿贴住滚动容器，底沿随纸面下移。
                 .offset(y: -pullDistance)
                 .allowsHitTesting(false)

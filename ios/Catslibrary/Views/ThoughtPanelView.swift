@@ -78,7 +78,7 @@ struct ThoughtPanelView: View {
 
     var body: some View {
         discussionViewport
-        .safeAreaBar(edge: .top, spacing: 0) { discussionBar }
+        .safeAreaInset(edge: .top, spacing: 0) { discussionBar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !dynamicTypeSize.isAccessibilitySize {
                 composer.background(panelPaper, ignoresSafeAreaEdges: .bottom)
@@ -139,7 +139,14 @@ struct ThoughtPanelView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .background(usesSolidTopEdge ? panelPaper : Color.clear, ignoresSafeAreaEdges: .top)
+        .background(usesSolidTopEdge ? AnyShapeStyle(panelPaper) : AnyShapeStyle(.regularMaterial),
+                    ignoresSafeAreaEdges: .top)
+        .background(alignment: .bottom) {
+            if !usesSolidTopEdge {
+                ReadingSpaceTopBackdrop(height: 1, fadeHeight: 22, style: AnyShapeStyle(.regularMaterial))
+                    .alignmentGuide(.bottom) { $0[.top] }
+            }
+        }
     }
 
     private var discussionViewport: some View {
@@ -169,9 +176,7 @@ struct ThoughtPanelView: View {
             }
             .accessibilityIdentifier("thought.discussion")
             .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .scrollEdgeEffectHidden(usesSolidTopEdge, for: .top)
-            .scrollEdgeEffectHidden(true, for: .bottom)
+            .scrollEdgeEffectHidden(true, for: [.top, .bottom])
         }
     }
 
