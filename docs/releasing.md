@@ -2,9 +2,9 @@
 
 ## iOS 1.9.0 build 47 阅读弹层的系统兼容构建（2026-12-04）
 
-- 源码为本节所在提交。App 与 Widget 的版本来源为 `ios/project.yml`，均使用 `1.9.0 (47)`，最低系统版本为 iOS 26。无 API、Web 或数据库迁移依赖。
+- 构建源码为 `d831751c`。App 与 Widget 的版本来源为 `ios/project.yml`，均使用 `1.9.0 (47)`，最低系统版本为 iOS 26。无 API、Web 或数据库迁移依赖。
 - [fast #111](https://github.com/Cinnaio/Catslibrary/actions/runs/47346037630) 来自 `e441610e`，已核对下载包摘要和包内新版顶栏代码。该包使用 iOS 26.2 SDK，iOS 27 真机已出现新的圆形关闭按钮，柔和滚动边缘仍缺失。[Apple 框架说明](https://developer.apple.com/forums/thread/834059)
-- IPA 工作流切换到 GitHub 的 Xcode 27 镜像，打包前验证 App 实际链接的 SDK。新包构建和 iOS 27 真机视觉验收分别记录。
+- [fast #112](https://github.com/Cinnaio/Catslibrary/actions/runs/47350411309) 的 Core 测试和 Xcode 27.1 构建通过，生成[未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47350411309/artifacts/15850546204)。下载包摘要与 GitHub 一致，包内 App 和 Widget 版本为 `1.9.0 (47)`，主程序和 Swift 代码均链接 iOS 27.1 SDK。iOS 27 真机视觉验收待完成。
 
 ## iOS 目录与本段想法顶栏（2026-12-04，源码候选）
 
