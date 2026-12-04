@@ -23,6 +23,8 @@ struct ThoughtPanelView: View {
     private let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding private var draft: String
     @State private var submitError: String?
@@ -75,29 +77,14 @@ struct ThoughtPanelView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            discussionViewport
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !dynamicTypeSize.isAccessibilitySize {
-                        composer.background(panelPaper, ignoresSafeAreaEdges: .bottom)
-                    }
-                }
-                .background(panelPaper)
-                .readingSpaceNavigation(paper: panelPaper, usesSystemTopBarBackground: true)
-                .toolbar {
-                    if !usesScrollingTitle {
-                        ToolbarItem(placement: .principal) {
-                            Text(panelTitle)
-                                .font(serifFont(.title3, .medium))
-                                .foregroundStyle(ReadingSpace.ink)
-                                .accessibilityAddTraits(.isHeader)
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("完成") { closePanel() }
-                    }
-                }
+        discussionViewport
+        .safeAreaBar(edge: .top, spacing: 0) { discussionBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                composer.background(panelPaper, ignoresSafeAreaEdges: .bottom)
+            }
         }
+        .background(panelPaper)
         .presentationDragIndicator(.visible)
         .confirmationDialog(
             "删除这条段评？",
@@ -122,8 +109,37 @@ struct ThoughtPanelView: View {
         dynamicTypeSize.isAccessibilitySize || panelTitle != "本段想法"
     }
 
+    private var usesSolidTopEdge: Bool {
+        ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
+    }
+
     private var panelPaper: Color {
         ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpace.profilePaper : Color(uiColor: .systemBackground)
+    }
+
+    private var discussionBar: some View {
+        ZStack(alignment: .trailing) {
+            if !usesScrollingTitle {
+                Text(panelTitle)
+                    .font(serifFont(.title3, .medium))
+                    .foregroundStyle(ReadingSpace.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 80)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Button(action: closePanel) {
+                Text("完成")
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 16)
+            }
+            .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass))
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(usesSolidTopEdge ? panelPaper : Color.clear, ignoresSafeAreaEdges: .top)
     }
 
     private var discussionViewport: some View {
@@ -153,6 +169,8 @@ struct ThoughtPanelView: View {
             }
             .accessibilityIdentifier("thought.discussion")
             .scrollDismissesKeyboard(.interactively)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .scrollEdgeEffectHidden(usesSolidTopEdge, for: .top)
             .scrollEdgeEffectHidden(true, for: .bottom)
         }
     }
