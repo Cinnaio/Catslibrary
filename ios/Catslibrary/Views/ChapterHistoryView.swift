@@ -8,6 +8,7 @@ struct ChapterHistoryView: View {
     let signedIn: Bool
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var local: [LocalChapterCopy] = []
     @State private var online: [ChapterBodyVersion] = []
     @State private var before: Int?
@@ -24,7 +25,7 @@ struct ChapterHistoryView: View {
 
     var body: some View {
         NavigationStack {
-            ReaderPanelPage {
+            ReaderPanelPage(prefersSoftTopEdgeOnIPad: true) {
                 if let opened {
                     Button("返回版本列表", systemImage: "chevron.left") { self.opened = nil }
                         .frame(minHeight: 44)
@@ -38,7 +39,11 @@ struct ChapterHistoryView: View {
                     }
                     .textSelection(.enabled)
                 } else {
-                    ReaderPanelHeading("章节版本历史", detail: chapter.title)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        ReaderPanelHeading("章节版本历史", detail: chapter.title)
+                    } else {
+                        ReaderPanelNote(chapter.title)
+                    }
                     if !local.isEmpty {
                         ReaderPanelSection("本机版本") {
                             ForEach(Array(local.enumerated()), id: \.offset) { index, copy in
@@ -76,10 +81,10 @@ struct ChapterHistoryView: View {
                     }
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
-            }
+            .readerPanelToolbar(title: dynamicTypeSize.isAccessibilitySize ? nil : "章节版本历史",
+                                closeIdentifier: "reader.history.close", onClose: { dismiss() })
         }
+        .presentationBackground(ReadingSpace.profilePaper)
         .task {
             if let userID {
                 local = (try? await APIClient.shared.localChapterHistory(id: chapter.id, userID: userID)) ?? []

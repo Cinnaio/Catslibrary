@@ -550,6 +550,7 @@ struct ReaderView: View {
         case .search:
             BookSearchView(novel: novel, state: $bodySearchSnapshot, initialQuery: searchQuery,
                            offline: offlineOnly ? offlineStore : nil,
+                           isSidebar: isSidebar,
                            onClose: { showBodySearch = false }) { hit, query in
                 autoScrollPaused = true
                 saveProgressNow()
@@ -566,6 +567,7 @@ struct ReaderView: View {
             }
         case .settings:
             ReaderSettingsView(previewTitle: chapter?.title, previewParagraphs: Array(paragraphs.prefix(2)),
+                               isSidebar: isSidebar,
                                onClose: { showSettings = false })
         case .thoughts:
             readerThoughtPanel(isSidebar: isSidebar)

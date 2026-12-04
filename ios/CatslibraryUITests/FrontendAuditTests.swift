@@ -329,7 +329,7 @@ final class FrontendAuditTests: XCTestCase {
             let mode = app.buttons[pageMode ? "左右翻页" : "上下滚动"]
             reveal(mode, app: app)
             tap(mode)
-            tap(app.buttons["完成"])
+            tap(app.buttons["reader.settings.close"])
             selectTab("书架", app: app)
             tap(recent)
             let loadedContent = pageMode
@@ -343,7 +343,7 @@ final class FrontendAuditTests: XCTestCase {
                 tap(app.buttons["reader.contents.close"])
                 XCTAssertTrue(loadedContent.waitForExistence(timeout: 10))
                 tap(app.buttons["reader.toolbar.settings"])
-                tap(app.buttons["完成"])
+                tap(app.buttons["reader.settings.close"])
             }
             // 真实操作要求应用主线程持续响应，不能只检查加载前存在的导航栏。
             app.swipeUp()
@@ -380,7 +380,7 @@ final class FrontendAuditTests: XCTestCase {
         let mode = app.buttons[pageMode ? "左右翻页" : "上下滚动"]
         reveal(mode, app: app)
         tap(mode)
-        tap(app.buttons["完成"])
+        tap(app.buttons["reader.settings.close"])
         selectTab("发现", app: app)
 
         // 同时覆盖直接续读，以及详情内的开始阅读链接，防止只修书架入口。
@@ -696,7 +696,7 @@ final class FrontendAuditTests: XCTestCase {
         // 只看到作品正文并不够，必须能使用返回后的导航栏。
         tap(app.buttons["正文搜索"], file: file, line: line)
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10), file: file, line: line)
-        tap(app.buttons["关闭"], file: file, line: line)
+        tap(app.buttons["bookSearch.close"], file: file, line: line)
         XCTAssertTrue(app.navigationBars.buttons.firstMatch.isHittable, file: file, line: line)
     }
 
@@ -779,13 +779,13 @@ final class FrontendAuditTests: XCTestCase {
         let visibility = app.switches["reader.settings.illustrations"]
         reveal(visibility, app: app)
         tap(visibility)
-        tap(app.buttons["完成"])
+        tap(app.buttons["reader.settings.close"])
         XCTAssertFalse(picture.exists)
         capture("reader-illustrations-hidden", app: app)
         tap(app.buttons["阅读设置"])
         reveal(visibility, app: app)
         tap(visibility)
-        tap(app.buttons["完成"])
+        tap(app.buttons["reader.settings.close"])
         app.swipeDown()
         XCTAssertTrue(picture.waitForExistence(timeout: 10))
     }
@@ -1032,7 +1032,7 @@ final class FrontendAuditTests: XCTestCase {
         let mode = app.buttons["左右翻页"]
         reveal(mode, app: app)
         tap(mode)
-        tap(app.buttons["完成"])
+        tap(app.buttons["reader.settings.close"])
         selectTab("发现", app: app)
         tap(app.buttons["catalog.audit-book-1"])
         tap(app.buttons["detail.read"])
@@ -1092,7 +1092,7 @@ final class FrontendAuditTests: XCTestCase {
         let mode = app.buttons[pageMode ? "左右翻页" : "上下滚动"]
         reveal(mode, app: app)
         tap(mode)
-        tap(app.buttons["完成"])
+        tap(app.buttons["reader.settings.close"])
         selectTab("发现", app: app)
         tap(app.buttons["catalog.audit-book-1"])
         tap(app.buttons["detail.read"])
@@ -1117,7 +1117,7 @@ final class FrontendAuditTests: XCTestCase {
         let mode = app.buttons[pageMode ? "左右翻页" : "上下滚动"]
         reveal(mode, app: app)
         tap(mode)
-        tap(app.buttons["完成"])
+        tap(app.buttons["reader.settings.close"])
         selectTab("发现", app: app)
         tap(app.buttons["catalog.audit-book-1"])
         tap(app.buttons["detail.read"])
@@ -1156,7 +1156,7 @@ final class FrontendAuditTests: XCTestCase {
         tap(app.buttons["阅读设置"])
         XCTAssertTrue(app.buttons["增大字号"].waitForExistence(timeout: 10))
         capture("\(appearance)-reader-settings", app: app)
-        tap(app.buttons["完成"])
+        tap(app.buttons["reader.settings.close"])
         selectTab("书架", app: app)
         capture("\(appearance)-bookshelf", app: app)
         selectTab("发现", app: app)

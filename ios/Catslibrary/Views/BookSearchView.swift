@@ -84,8 +84,12 @@ struct BookSearchView: View {
     private let offline: OfflineReadingStore?
     @Binding private var snapshot: BookSearchSnapshot?
     @Environment(AppState.self) private var appState
+    private let isSidebar: Bool
     private let onClose: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var queryFocused = false
     @State private var query: String
     @State private var searched: String
@@ -105,9 +109,10 @@ struct BookSearchView: View {
     private static let topAnchorID = "book-search-top"
 
     init(novel: Novel, state: Binding<BookSearchSnapshot?>, initialQuery: String = "", offline: OfflineReadingStore? = nil,
-         onClose: @escaping () -> Void, onSelect: @escaping (BookSearchHit, String) -> Void) {
+         isSidebar: Bool = false, onClose: @escaping () -> Void, onSelect: @escaping (BookSearchHit, String) -> Void) {
         self.novel = novel
         self.offline = offline
+        self.isSidebar = isSidebar
         self.onClose = onClose
         self.onSelect = onSelect
         _snapshot = state
@@ -132,6 +137,14 @@ struct BookSearchView: View {
     private var queryTooLong: Bool { trimmedQuery.utf16.count > 80 }
     private var canSearch: Bool { !busy && !trimmedQuery.isEmpty && !queryTooLong && (offline == nil || (scope.offlineUser != nil && !downloads.isEmpty)) }
     private var searchAnimation: Animation? { reduceMotion ? nil : AppMotion.micro }
+    private var panelTitle: String { offline == nil ? "书内正文搜索" : "离线正文搜索" }
+    private var usesSolidTopEdge: Bool {
+        ReadingSpace.usesSolidTopEdge(
+            reduceTransparency: reduceTransparency,
+            contrast: contrast,
+            prefersSoftTopEdgeOnIPad: !isSidebar
+        )
+    }
 
     private func closePanel() {
         queryFocused = false
@@ -140,28 +153,28 @@ struct BookSearchView: View {
 
     var body: some View {
         // 搜索只管理自己的面板与输入框，不在阅读导航中嵌套 NavigationStack 或激活导航栏搜索。
-        VStack(spacing: 0) {
-            searchHeader
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: trimmedQuery.isEmpty ? 12 : 24) {
-                    searchContext.id(Self.topAnchorID)
-                    if scope == currentScope {
-                        searchContent
-                    }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: trimmedQuery.isEmpty ? 12 : 24) {
+                searchContext.id(Self.topAnchorID)
+                if scope == currentScope {
+                    searchContent
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 28)
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
-                .scrollTargetLayout()
             }
-            .scrollPosition(id: $visibleResultID, anchor: .top)
-            .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectHidden(true, for: .top)
-            .scrollEdgeEffectHidden(true, for: .bottom)
+            .padding(.horizontal, 22)
+            .padding(.top, 12)
+            .padding(.bottom, 28)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .scrollTargetLayout()
         }
+        .scrollPosition(id: $visibleResultID, anchor: .top)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectHidden(usesSolidTopEdge, for: .top)
+        .scrollEdgeEffectHidden(true, for: .bottom)
+        .safeAreaBar(edge: .top, spacing: 0) { searchHeader }
         .background(ReadingSpace.profilePaper)
+        .presentationBackground(ReadingSpace.profilePaper)
         .onChange(of: appState.user?.id) { _, _ in resetScope() }
         .onChange(of: currentScope) { _, _ in resetScope() }
         .onDisappear { pauseSearch() }
@@ -171,23 +184,8 @@ struct BookSearchView: View {
 
     private var searchHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Text(offline == nil ? "书内正文搜索" : "离线正文搜索")
-                    .font(serifFont(.title3, .medium))
-                    .foregroundStyle(ReadingSpace.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                Button(action: closePanel) {
-                    Image(systemName: "xmark")
-                        .frame(width: AppLayout.minimumTouchTarget, height: AppLayout.minimumTouchTarget)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .appGlassEffect(.regular, fallback: ReadingSpace.profilePaper, in: Circle())
-                .accessibilityLabel("关闭")
-                .accessibilityIdentifier("bookSearch.close")
-            }
+            ReaderPanelBar(title: dynamicTypeSize.isAccessibilitySize ? nil : panelTitle,
+                           closeIdentifier: "bookSearch.close", onClose: closePanel)
             ReadingSpaceSearchField(
                 text: Binding(get: { scope == currentScope ? query : "" }, set: updateQuery),
                 isFocused: $queryFocused,
@@ -197,14 +195,18 @@ struct BookSearchView: View {
             )
         }
         .padding(.horizontal, 22)
-        .padding(.top, 16)
+        .padding(.top, 6)
         .padding(.bottom, 12)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
+        .background(usesSolidTopEdge ? ReadingSpace.profilePaper : Color.clear, ignoresSafeAreaEdges: .top)
     }
 
     private var searchContext: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if dynamicTypeSize.isAccessibilitySize {
+                ReaderPanelHeading(panelTitle)
+            }
             Text("在《\(novel.title)》中搜索")
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(ReadingSpace.profileMuted)

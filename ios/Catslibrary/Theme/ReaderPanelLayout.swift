@@ -1,10 +1,14 @@
 import SwiftUI
 
-/// 阅读工具共用连续纸面；标题随正文滚动，导航仅保留原生操作。
+/// 阅读工具共用连续纸面和原生滚动边缘。
 struct ReaderPanelPage<Content: View>: View {
+    private let prefersSoftTopEdgeOnIPad: Bool
     private let content: Content
 
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    init(prefersSoftTopEdgeOnIPad: Bool = false, @ViewBuilder content: () -> Content) {
+        self.prefersSoftTopEdgeOnIPad = prefersSoftTopEdgeOnIPad
+        self.content = content()
+    }
 
     var body: some View {
         ScrollView {
@@ -16,7 +20,7 @@ struct ReaderPanelPage<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .background(ReadingSpace.profilePaper)
-        .readingSpaceNavigation()
+        .readingSpaceNavigation(prefersSoftTopEdgeOnIPad: prefersSoftTopEdgeOnIPad)
     }
 }
 
@@ -45,6 +49,45 @@ struct ReaderPanelCloseButton: View {
                 .foregroundStyle(.primary)
                 .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                 .contentShape(Rectangle())
+        }
+    }
+}
+
+/// 自定义安全区工具栏的标题与关闭按钮共用一行。
+struct ReaderPanelBar: View {
+    let title: String?
+    let closeIdentifier: String
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if let title {
+                ReaderPanelBarTitle(title)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, AppLayout.minimumTouchTarget + 8)
+            }
+            ReaderPanelCloseButton(action: onClose)
+                .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass))
+                .accessibilityIdentifier(closeIdentifier)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+extension View {
+    func readerPanelToolbar(
+        title: String?, closeIdentifier: String, onClose: @escaping () -> Void
+    ) -> some View {
+        toolbar {
+            if let title {
+                ToolbarItem(placement: .principal) {
+                    ReaderPanelBarTitle(title)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                ReaderPanelCloseButton(action: onClose)
+                    .accessibilityIdentifier(closeIdentifier)
+            }
         }
     }
 }

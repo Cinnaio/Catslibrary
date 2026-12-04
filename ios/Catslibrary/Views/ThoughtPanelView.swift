@@ -123,17 +123,8 @@ struct ThoughtPanelView: View {
     }
 
     private var discussionBar: some View {
-        ZStack(alignment: .trailing) {
-            if !usesScrollingTitle {
-                ReaderPanelBarTitle(panelTitle)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, AppLayout.minimumTouchTarget + 8)
-            }
-            ReaderPanelCloseButton(action: closePanel)
-                .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass))
-                .accessibilityIdentifier("thought.close")
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        ReaderPanelBar(title: usesScrollingTitle ? nil : panelTitle,
+                       closeIdentifier: "thought.close", onClose: closePanel)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
         .background(usesSolidTopEdge ? ReadingSpace.profilePaper : Color.clear, ignoresSafeAreaEdges: .top)

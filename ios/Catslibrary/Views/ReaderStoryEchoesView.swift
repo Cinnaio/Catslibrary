@@ -54,6 +54,7 @@ struct ReaderStoryEchoesView: View {
     let chapterTitle: String
     let onSource: (StoryEchoSource) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var result: StoryEchoResponse?
     @State private var busy = false
     @State private var error: String?
@@ -63,11 +64,20 @@ struct ReaderStoryEchoesView: View {
     @State private var requestTask: Task<Void, Never>?
 
     private var character: Bool { input.purpose == .character }
+    private var panelTitle: String { character ? "这个人，我见过吗？" : "故事里的回声" }
+    private var usesScrollingTitle: Bool {
+        dynamicTypeSize.isAccessibilitySize || (character && dynamicTypeSize >= .xxLarge)
+    }
 
     var body: some View {
         NavigationStack {
-            ReaderPanelPage {
-                ReaderPanelHeading(character ? "这个人，我见过吗？" : "故事里的回声", detail: character ? "把读到这里为止的人物线索，放在一起。" : "从这一句话，回望前文留下的细节。")
+            ReaderPanelPage(prefersSoftTopEdgeOnIPad: true) {
+                let detail = character ? "把读到这里为止的人物线索，放在一起。" : "从这一句话，回望前文留下的细节。"
+                if usesScrollingTitle {
+                    ReaderPanelHeading(panelTitle, detail: detail)
+                } else {
+                    ReaderPanelNote(detail)
+                }
                 VStack(alignment: .leading, spacing: 12) {
                     ReaderPanelNote("读到这里 · \(chapterTitle)")
                     quote(input.selectedText)
@@ -100,7 +110,8 @@ struct ReaderStoryEchoesView: View {
                 }
                 if let result { results(result) }
             }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("关闭") { dismiss() } } }
+            .readerPanelToolbar(title: usesScrollingTitle ? nil : panelTitle,
+                                closeIdentifier: "reader.echo.close", onClose: { dismiss() })
             .task(id: ContentAccessStore.shared.revision) { await loadStatus() }
             .onDisappear { generation = UUID(); requestTask?.cancel() }
         }

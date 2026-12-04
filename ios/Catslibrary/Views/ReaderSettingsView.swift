@@ -4,6 +4,7 @@ import SwiftUI
 struct ReaderSettingsView: View {
     var previewTitle: String? = nil
     var previewParagraphs: [String] = []
+    var isSidebar = false
     var onClose: (() -> Void)? = nil
     @Environment(ReaderSettingsStore.self) private var settings
     @Environment(\.dismiss) private var dismiss
@@ -24,8 +25,12 @@ struct ReaderSettingsView: View {
 
     var body: some View {
         NavigationStack {
-            ReaderPanelPage {
-                ReaderPanelHeading("阅读设置", detail: "调整即时生效，在下方预览阅读时的样子。")
+            ReaderPanelPage(prefersSoftTopEdgeOnIPad: !isSidebar) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    ReaderPanelHeading("阅读设置", detail: "调整即时生效，在下方预览阅读时的样子。")
+                } else {
+                    ReaderPanelNote("调整即时生效，在下方预览阅读时的样子。")
+                }
 
                 ReaderPanelSection("正文预览") {
                     readingPreview
@@ -114,11 +119,8 @@ struct ReaderSettingsView: View {
             .foregroundStyle(ReadingSpace.ink)
             .sensoryFeedback(.selection, trigger: settings.fontSizeIndex)
             .sensoryFeedback(.selection, trigger: interactionFeedback)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { closePanel() }
-                }
-            }
+            .readerPanelToolbar(title: dynamicTypeSize.isAccessibilitySize ? nil : "阅读设置",
+                                closeIdentifier: "reader.settings.close", onClose: closePanel)
         }
         .presentationBackground(ReadingSpace.profilePaper)
         .presentationDragIndicator(.visible)
