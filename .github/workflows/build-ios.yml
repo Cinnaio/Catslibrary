@@ -53,7 +53,7 @@ jobs:
 
   build:
     name: Build unsigned IPA (${{ inputs.build_mode || 'release' }})
-    runs-on: macos-15
+    runs-on: xcode-27
     env:
       IOS_BUILD_MODE: ${{ inputs.build_mode || 'release' }}
     steps:
@@ -66,19 +66,17 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Select Xcode 26 (iOS 26 SDK for Liquid Glass)
+      - name: Verify Xcode and iOS SDK
         run: |
-          XCODE_26=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort | tail -n 1)
-          if [ -n "$XCODE_26" ]; then
-            sudo xcode-select -s "$XCODE_26"
-          fi
           xcodebuild -version
+          SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
+          case "$SDK_VERSION" in
+            27|27.*) echo "iOS SDK $SDK_VERSION" ;;
+            *) echo "::error::IPA 构建需要 iOS 27 SDK，当前为 $SDK_VERSION"; exit 1 ;;
+          esac
 
       - name: Generate Xcode project
         run: xcodegen generate
-
-      - name: Show Xcode version
-        run: xcodebuild -version
 
       - name: Identify build cache
         id: build-cache
@@ -161,6 +159,7 @@ jobs:
           test "$(plutil -extract CFBundleVersion raw -o - "$APP_PATH/Info.plist")" = "$(plutil -extract CFBundleVersion raw -o - "$APP_PATH/PlugIns/CatslibraryWidgets.appex/Info.plist")"
           test "$(plutil -extract CFBundleShortVersionString raw -o - "$APP_PATH/Info.plist")" = "$EXPECTED_VERSION"
           test "$(plutil -extract CFBundleVersion raw -o - "$APP_PATH/Info.plist")" = "$EXPECTED_BUILD"
+          test "$(plutil -extract DTSDKName raw -o - "$APP_PATH/Info.plist")" = "iphoneos$(xcrun --sdk iphoneos --show-sdk-version)"
           test -f "$APP_PATH/PrivacyInfo.xcprivacy"
           plutil -lint "$APP_PATH/PrivacyInfo.xcprivacy"
           if plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads raw -o - "$APP_PATH/Info.plist" >/dev/null 2>&1; then
