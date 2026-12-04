@@ -790,18 +790,74 @@ final class FrontendAuditTests: XCTestCase {
     }
 
     @MainActor
-    func testWebThoughtImageIsVisibleAndOpensPreview() {
-        let app = launch("media")
+    func testWebThoughtImageIsVisibleAndOpensPreview() throws {
+        try verifyThoughtImagePreviewReturn(appearance: "light")
+    }
+
+    @MainActor
+    func testThoughtImagePreviewPreservesDarkAppearance() throws {
+        try verifyThoughtImagePreviewReturn(appearance: "dark")
+    }
+
+    @MainActor
+    private func verifyThoughtImagePreviewReturn(appearance: String) throws {
+        let app = launch("media", appearance: appearance)
         tap(app.buttons["catalog.audit-book-1"])
         tap(app.buttons["detail.read"])
         tap(app.buttons["更多阅读操作"])
         tap(app.buttons["当前段评"])
         XCTAssertTrue(app.staticTexts["来自 Web 的图片想法"].waitForExistence(timeout: 10))
         let picture = app.buttons["放大查看插图：AI 生成插画"]
+        let title = app.staticTexts["本段想法"]
+        let composer = app.descendants(matching: .any).matching(identifier: "thought.compose").firstMatch
         reveal(picture, app: app)
-        tap(picture)
-        XCTAssertTrue(app.navigationBars["图片预览"].waitForExistence(timeout: 10))
-        capture("thought-image-preview", app: app)
+        let initialBrightness = try averageBrightness(of: title)
+        XCTAssertEqual(initialBrightness > 0.5, appearance == "light")
+
+        // 同时覆盖关闭按钮和下拉退出；比较实际渲染，不能只验证面板还在。
+        for dragToDismiss in [false, true] {
+            tap(picture)
+            let preview = app.navigationBars["图片预览"]
+            XCTAssertTrue(preview.waitForExistence(timeout: 10))
+            if dragToDismiss {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                    .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)))
+            } else {
+                tap(preview.buttons["完成"])
+            }
+            XCTAssertTrue(preview.waitForNonExistence(timeout: 10))
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            XCTAssertTrue(picture.isHittable)
+            XCTAssertTrue(composer.isHittable)
+            XCTAssertEqual(try averageBrightness(of: title), initialBrightness, accuracy: 0.2,
+                           "关闭灯箱后，想法面板应保留原来的明暗外观")
+        }
+        capture("thought-image-return-\(appearance)", app: app)
+        tap(app.buttons["完成"])
+        XCTAssertTrue(title.waitForNonExistence(timeout: 10))
+    }
+
+    @MainActor
+    private func averageBrightness(of element: XCUIElement) throws -> Double {
+        let image = try XCTUnwrap(element.screenshot().image.cgImage)
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let rendered = pixels.withUnsafeMutableBytes { storage -> Bool in
+            guard let context = CGContext(data: storage.baseAddress, width: side, height: side,
+                                          bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(side), height: CGFloat(side)))
+            return true
+        }
+        XCTAssertTrue(rendered)
+        var brightness = 0.0
+        for offset in stride(from: 0, to: pixels.count, by: 4) {
+            brightness += Double(pixels[offset]) * 0.2126
+                + Double(pixels[offset + 1]) * 0.7152 + Double(pixels[offset + 2]) * 0.0722
+        }
+        return brightness / Double(side * side * 255)
     }
 
     @MainActor
@@ -825,7 +881,10 @@ final class FrontendAuditTests: XCTestCase {
         XCTAssertTrue(firstComment.waitForExistence(timeout: 10))
         XCTAssertTrue(discussion.isHittable)
         XCTAssertTrue(source.isHittable)
-        XCTAssertGreaterThanOrEqual(source.frame.minY, title.frame.maxY)
+        let chapter = app.staticTexts["thought.chapter"]
+        XCTAssertTrue(chapter.isHittable)
+        XCTAssertGreaterThanOrEqual(chapter.frame.minY, done.frame.maxY)
+        XCTAssertGreaterThanOrEqual(source.frame.minY, chapter.frame.maxY)
         tap(source)
         XCTAssertTrue(source.isSelected)
 
@@ -838,7 +897,7 @@ final class FrontendAuditTests: XCTestCase {
         XCTAssertTrue(title.exists)
         XCTAssertTrue(done.isHittable)
         XCTAssertTrue(composer.isHittable)
-        XCTAssertLessThanOrEqual(discussion.frame.maxY, composer.frame.minY)
+        XCTAssertLessThan(title.frame.maxY, composer.frame.minY)
         capture("thought-discussion-scroll-bounds", app: app)
 
         for _ in 0..<4 where !source.isHittable {

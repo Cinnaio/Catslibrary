@@ -31,6 +31,7 @@ struct ThoughtPanelView: View {
     @State private var pendingDelete: Thought?
     @State private var deletingIDs: Set<String> = []
     @State private var discussionHeaderHeight: CGFloat = 0
+    @State private var discussionVisibleHeight: CGFloat = 0
     @FocusState private var composerFocused: Bool
 
     init(
@@ -78,7 +79,7 @@ struct ThoughtPanelView: View {
 
     var body: some View {
         discussionViewport
-        .safeAreaInset(edge: .top, spacing: 0) { discussionBar }
+        .safeAreaBar(edge: .top, spacing: 0) { discussionBar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !dynamicTypeSize.isAccessibilitySize {
                 composer.background(panelPaper, ignoresSafeAreaEdges: .bottom)
@@ -139,44 +140,42 @@ struct ThoughtPanelView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .background(usesSolidTopEdge ? AnyShapeStyle(panelPaper) : AnyShapeStyle(.regularMaterial),
-                    ignoresSafeAreaEdges: .top)
-        .background(alignment: .bottom) {
-            if !usesSolidTopEdge {
-                ReadingSpaceTopBackdrop(height: 1, fadeHeight: 22, style: AnyShapeStyle(.regularMaterial))
-                    .alignmentGuide(.bottom) { $0[.top] }
-            }
-        }
+        .background(usesSolidTopEdge ? panelPaper : Color.clear, ignoresSafeAreaEdges: .top)
     }
 
     private var discussionViewport: some View {
-        GeometryReader { viewport in
-            let bottomPadding: CGFloat = 20
-            let visibleHeight = viewport.size.height - viewport.safeAreaInsets.top - viewport.safeAreaInsets.bottom
-            let loadingMinHeight = dynamicTypeSize.isAccessibilitySize
-                ? 0 : max(0, visibleHeight - discussionHeaderHeight - bottomPadding)
+        let bottomPadding: CGFloat = 20
+        let loadingMinHeight = dynamicTypeSize.isAccessibilitySize
+            ? 0 : max(0, discussionVisibleHeight - discussionHeaderHeight - bottomPadding)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    discussionHeader
-                        .padding(.top, 8)
-                        .padding(.bottom, 18)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                            discussionHeaderHeight = $0
-                        }
-                    discussionContent(loadingMinHeight: loadingMinHeight)
-                    if dynamicTypeSize.isAccessibilitySize {
-                        composer.padding(.top, 18)
+        // 让安全区工具栏直接修饰 ScrollView；外层 GeometryReader 会隔开滚动边缘与顶栏。
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                discussionHeader
+                    .padding(.top, 8)
+                    .padding(.bottom, 18)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        discussionHeaderHeight = $0
                     }
+                discussionContent(loadingMinHeight: loadingMinHeight)
+                if dynamicTypeSize.isAccessibilitySize {
+                    composer.padding(.top, 18)
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, bottomPadding)
-                .frame(maxWidth: AppLayout.readableWidth)
-                .frame(maxWidth: .infinity)
             }
-            .accessibilityIdentifier("thought.discussion")
-            .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectHidden(true, for: [.top, .bottom])
+            .padding(.horizontal, 22)
+            .padding(.bottom, bottomPadding)
+            .frame(maxWidth: AppLayout.readableWidth)
+            .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("thought.discussion")
+        .scrollDismissesKeyboard(.interactively)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectHidden(usesSolidTopEdge, for: .top)
+        .scrollEdgeEffectHidden(true, for: .bottom)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            max(0, geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom)
+        } action: { _, height in
+            discussionVisibleHeight = height
         }
     }
 
@@ -193,6 +192,7 @@ struct ThoughtPanelView: View {
     private var paragraphHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(chapterTitle)
+                .accessibilityIdentifier("thought.chapter")
                 .font(.caption)
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .appTextLineLimit(2)

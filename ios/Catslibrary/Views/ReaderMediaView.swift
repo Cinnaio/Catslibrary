@@ -464,7 +464,8 @@ private struct ImagePreview: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
         }
         .background(Color.black.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        // 灯箱只覆盖自身视图的外观，避免深色偏好上行影响承载它的段评弹层。
+        .environment(\.colorScheme, .dark)
     }
 
     private func handleDoubleTap() {
