@@ -24,10 +24,12 @@ struct ProfileView: View {
     @Environment(OfflineReadingStore.self) private var offlineStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var navigationPath: [ProfileRoute] = []
     @State private var showReaderSettings = false
     @State private var section: ProfileSection = .reading
-    @State private var showsStatusBarBackdrop = false
+    @State private var isScrolled = false
     @Namespace private var sectionHighlight
 
     var body: some View {
@@ -41,16 +43,20 @@ struct ProfileView: View {
     private var profileContent: some View {
         GeometryReader { geometry in
             let isIPad = ReadingSpaceWindowLayout.usesIPadLayout
+            let topInset = geometry.safeAreaInsets.top
+            let usesSolidTopEdge = ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
             let contentWidth = min(geometry.size.width, isIPad ? 960 : 700)
             let isWideWindow = isIPad && geometry.size.width >= 700
             let coverHeight = isWideWindow
                 ? min(320, max(280, geometry.size.width * 0.26))
-                : max(246, geometry.safeAreaInsets.top + 187)
+                : max(246, topInset + 187)
             let compactSpacing = isWideWindow && !dynamicTypeSize.isAccessibilitySize
 
             ScrollView {
                 VStack(spacing: 0) {
-                    profileCover(topInset: geometry.safeAreaInsets.top, height: coverHeight, contentWidth: contentWidth)
+                    // 封面向上铺到状态栏背后，滚动容器保留安全区供系统绘制边缘效果。
+                    profileCover(topInset: topInset, height: coverHeight, contentWidth: contentWidth)
+                        .padding(.top, -topInset)
                     profilePaper(contentWidth: contentWidth, compactSpacing: compactSpacing)
                         .padding(.top, -28)
                 }
@@ -60,19 +66,21 @@ struct ProfileView: View {
                 .buttonStyle(.plain)
             }
             .scrollIndicators(.hidden)
-            .coordinateSpace(.named("profileScroll"))
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .scrollEdgeEffectHidden(usesSolidTopEdge, for: .top)
             .onScrollGeometryChange(for: Bool.self) { scroll in
                 scroll.contentOffset.y + scroll.contentInsets.top > 1
-            } action: { _, isScrolled in
-                showsStatusBarBackdrop = isScrolled
+            } action: { _, scrolled in
+                isScrolled = scrolled
             }
             .overlay(alignment: .top) {
-                if showsStatusBarBackdrop {
-                    ReadingSpaceStatusBarBackdrop(topInset: geometry.safeAreaInsets.top, paper: ReadingSpace.profilePaper)
+                if usesSolidTopEdge && isScrolled {
+                    ReadingSpaceStatusBarBackdrop(topInset: topInset, paper: ReadingSpace.profilePaper)
+                        .offset(y: -topInset)
                 }
             }
-            .ignoresSafeArea(.container, edges: .top)
         }
+        .coordinateSpace(.named("profileViewport"))
         .background(ReadingSpace.profilePaper)
         .navigationTitle("我的")
         .navigationBarTitleDisplayMode(.inline)
@@ -110,7 +118,7 @@ struct ProfileView: View {
 
     private func profileCover(topInset: CGFloat, height: CGFloat, contentWidth: CGFloat) -> some View {
         GeometryReader { geometry in
-            let pullDistance = max(0, geometry.frame(in: .named("profileScroll")).minY)
+            let pullDistance = max(0, geometry.frame(in: .named("profileViewport")).minY + topInset)
             let coverScale = reduceMotion ? 1 : 1 + pullDistance / geometry.size.height * 0.08
 
             Image("ReadingWindow")
