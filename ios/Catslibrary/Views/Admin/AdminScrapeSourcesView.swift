@@ -31,6 +31,7 @@ struct AdminScrapeSourcesView: View {
     // Legado 导入
     @State private var showLegadoImport = false
     @State private var sourceAccounts: [ScrapeSourceCapability] = []
+    @State private var relaySources: [ScrapeSourceCapability] = []
     @State private var selectedAccount: ScrapeSourceCapability?
     @State private var legadoUrl = ""
     @State private var legadoText = ""
@@ -39,24 +40,27 @@ struct AdminScrapeSourcesView: View {
 
     private var showingPreviousResults: Bool { !sources.isEmpty && displayedSearch != searchText }
 
-    private func loadSourceAccounts() async {
-        let capabilities = try? await AdminAPI.scrapeSourceCapabilities()
-        guard !Task.isCancelled else { return }
-        sourceAccounts = capabilities?.sources.filter(\.account) ?? []
+    private func loadSourceCapabilities() async {
+        guard let capabilities = try? await AdminAPI.scrapeSourceCapabilities(), !Task.isCancelled else { return }
+        sourceAccounts = capabilities.sources.filter(\.account)
+        relaySources = capabilities.sources.filter { $0.relayStatus == true }
     }
 
     var body: some View {
         AdminWorkspaceList {
             AdminWorkspaceHeading("源管理")
+            ForEach(relaySources) { source in
+                AdminSourceRelayStatus(source: source)
+            }
             listContent
         }
         .searchable(text: $searchText, prompt: "搜索主机 / 名称")
         .onChange(of: searchText) { _, _ in selectedHosts.removeAll() }
         .refreshable {
             await load()
-            await loadSourceAccounts()
+            await loadSourceCapabilities()
         }
-        .task { await loadSourceAccounts() }
+        .task { await loadSourceCapabilities() }
         .task(id: searchText) {
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }

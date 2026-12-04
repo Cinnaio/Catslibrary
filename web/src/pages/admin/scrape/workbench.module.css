@@ -4,6 +4,15 @@
 .connectionHead, .heading, .actions, .taskHead { justify-content: space-between; }
 .connectionSummary { gap: 8px; min-width: 0; }
 .connectionTitle { font-size: 13px; font-weight: 500; }
+.relaySummary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 48px; cursor: pointer; }
+.relaySummary::-webkit-details-marker { display: none; }
+.relaySummary > svg { flex-shrink: 0; margin-inline-start: auto; color: var(--text-muted); }
+[open] > .relaySummary > svg { transform: rotate(180deg); }
+.relayBody { display: grid; gap: 12px; margin-block: 8px 0; }
+.relayChecks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 24px; margin: 0; }
+.relayCheck { display: grid; align-content: start; gap: 4px; min-width: 0; font-size: 13px; }
+.relayCheck dt { font-weight: 500; }
+.relayCheck dd { margin: 0; }
 .connectionUser { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; }
 .connectionBody { display: grid; gap: 24px; margin-top: 16px; padding: var(--management-panel-padding); border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--bg-card); }
 .connectionIntro, .connectionFooter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }

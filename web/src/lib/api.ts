@@ -2,6 +2,7 @@ import type { BookshelfGroup, ShelfEdit } from '@shared/bookshelf-organization'
 import type { ReadingEvent, ReadingStats } from '@shared/reading-stats'
 import type { GenerationAssociation, GenerationAssociationPreview, GenerationAssociationRequest } from '@shared/ai-generation-association'
 import type { ChallengeConfiguration, SecurityAction } from '@shared/security'
+import type { SourceRelayCheckResponse, SourceRelayStatus } from '@shared/source-relay-status'
 import { requestSecurityChallenge } from './security-challenge'
 import { withChapterRetry } from './chapter-retry'
 import type { MailSettings, MailSettingsInput } from '@shared/mail-settings'
@@ -785,6 +786,7 @@ export interface ScrapeSourceCapability {
   name: string
   search: boolean
   account: boolean
+  relayStatus?: boolean
   rankings: ScrapeSourceRanking[]
 }
 
@@ -1903,6 +1905,12 @@ export const downloadLogsApi = {
 export const scrapeApi = {
   sourceCapabilities(): Promise<{ sources: ScrapeSourceCapability[] }> {
     return request('GET', '/scrape?action=source-capabilities', null, true)
+  },
+  sourceRelayStatus(sourceId: string): Promise<SourceRelayStatus> {
+    return request('GET', `/scrape/sources/${encodeURIComponent(sourceId)}/relay-status`, null, true)
+  },
+  checkSourceRelay(sourceId: string): Promise<SourceRelayCheckResponse> {
+    return request('POST', `/scrape/sources/${encodeURIComponent(sourceId)}/relay-status`, {}, true, {}, 35_000)
   },
   proxyConfig(): Promise<{
     config: { proxyBase: string; proxyBypass: string }

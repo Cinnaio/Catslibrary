@@ -1,3 +1,4 @@
+import type { SourceRelayCheckResponse, SourceRelayStatus } from '@shared/source-relay-status'
 import type { SourceThoughtProvider } from '../source-thoughts'
 import type { Db, DbClient } from '../../db/pool'
 import type { SourceChapterCandidate } from '../novel-update-summary'
@@ -62,6 +63,11 @@ export interface ScrapeAdapter {
   paragraphComments?: SourceThoughtProvider
   chapters?: ChapterReader
   account?: AccountActions
+  relayStatus?: {
+    read(): SourceRelayStatus
+    check(): Promise<SourceRelayCheckResponse>
+    start(): () => void
+  }
   fetch?(db: Db, fetchHtml: HtmlFetcher): HtmlFetcher
   followup?: {
     blockedSql(alias: string): string

@@ -99,7 +99,27 @@ struct ScrapeSourceCapability: Decodable, Identifiable {
     let name: String
     let search: Bool
     let account: Bool
+    let relayStatus: Bool?
     let rankings: [ScrapeSourceRanking]
+}
+
+struct SourceRelayStatus: Decodable {
+    struct Check: Decodable {
+        let state: String
+        let checkedAt: Int64?
+        let lastSuccessAt: Int64?
+        let elapsedMs: Int?
+        let reason: String?
+    }
+
+    let state: String
+    let relay: Check
+    let chapter: Check
+}
+
+struct SourceRelayCheckResponse: Decodable {
+    let status: SourceRelayStatus
+    let checked: [String]
 }
 
 struct ScrapeSourceRanking: Decodable, Identifiable {

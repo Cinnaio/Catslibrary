@@ -153,6 +153,20 @@ function validateProxyConfig(body: Record<string, unknown>): { proxyBase: string
 
 scrapeRoutes.use('*', requireAdmin())
 
+const relayStatusHeaders = { 'Cache-Control': 'private, no-store' }
+
+scrapeRoutes.get('/sources/:sourceId/relay-status', (c) => {
+  const monitor = adapterById(c.req.param('sourceId'))?.relayStatus
+  if (!monitor) return c.json({ error: '该书源未提供中转状态' }, 404, relayStatusHeaders)
+  return c.json(monitor.read(), 200, relayStatusHeaders)
+})
+
+scrapeRoutes.post('/sources/:sourceId/relay-status', async (c) => {
+  const monitor = adapterById(c.req.param('sourceId'))?.relayStatus
+  if (!monitor) return c.json({ error: '该书源未提供中转状态' }, 404, relayStatusHeaders)
+  return c.json(await monitor.check(), 200, relayStatusHeaders)
+})
+
 // ---------- GET：任务/日志/配置 ----------
 
 scrapeRoutes.get('/', async (c) => {
@@ -217,6 +231,7 @@ scrapeRoutes.get('/', async (c) => {
         name: adapter.name,
         search: Boolean(adapter.search),
         account: c.get('user').role === 'super_admin' && Boolean(adapter.account),
+        ...(adapter.relayStatus ? { relayStatus: true } : {}),
         rankings: adapter.rankings || [],
       })),
     }, 200, { 'Cache-Control': 'no-store' })

@@ -182,9 +182,11 @@ async function start() {
   const rankingTimer = setInterval(checkRankings, 15 * 60_000)
   rankingTimer.unref()
   checkRankings()
+  const stopSourceRelayMonitors: Array<() => void> = []
   // 书源自带的后台维护（会话保活、自动重登）：只在 API 进程里跑，不依赖后台页面是否打开。
   if (config.configured) {
     for (const adapter of scrapeAdapters()) {
+      if (adapter.relayStatus) stopSourceRelayMonitors.push(adapter.relayStatus.start())
       if (!adapter.background) continue
       try {
         adapter.background.start(getDb())
@@ -240,6 +242,7 @@ async function start() {
     stopBackupCommands()
     clearInterval(importPruneTimer)
     clearInterval(rankingTimer)
+    for (const stop of stopSourceRelayMonitors) stop()
     clearInterval(sourceThoughtsTimer)
     clearInterval(supplementaryTimer)
     clearInterval(backupTimer)

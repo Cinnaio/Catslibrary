@@ -14,6 +14,7 @@ import styles from './workbench.module.css'
 import type { CheckItem, DetectedMeta, DiscoverNovel, BatchEntry, BatchState } from './types'
 import { scrapePost, parseCategories } from './utils'
 import SourceAccountPanel from './SourceAccountPanel'
+import SourceRelayPanel from './SourceRelayPanel'
 import DiscoveryPanel from './center/DiscoveryPanel'
 import ScrapeIntake, { type IntakeMode } from './center/ScrapeIntake'
 import ScrapeSetupPanel, { type SetupPreview } from './center/ScrapeSetupPanel'
@@ -540,6 +541,9 @@ export default function CenterView() {
       </div>}
       {sessionUserRole === 'super_admin' && sources.filter(source => source.account).map(source => (
         <SourceAccountPanel key={`${userId}:${source.id}`} sourceId={source.id} sourceName={source.name} />
+      ))}
+      {sources.filter(source => source.relayStatus).map(source => (
+        <SourceRelayPanel key={`${userId}:${source.id}`} sourceId={source.id} sourceName={source.name} />
       ))}
       <section className={styles.panel} aria-labelledby="scrape-workbench-title">
         <div className={styles.heading}>

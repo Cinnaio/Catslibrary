@@ -702,6 +702,16 @@ enum AdminAPI {
         try await APIClient.shared.get("/api/scrape?action=source-capabilities", auth: true)
     }
 
+    static func scrapeSourceRelayStatus(sourceId: String) async throws -> SourceRelayStatus {
+        let source = encodePathSegment(sourceId)
+        return try await APIClient.shared.get("/api/scrape/sources/\(source)/relay-status", auth: true)
+    }
+
+    static func checkScrapeSourceRelay(sourceId: String) async throws -> SourceRelayCheckResponse {
+        let source = encodePathSegment(sourceId)
+        return try await APIClient.shared.post("/api/scrape/sources/\(source)/relay-status", auth: true, timeout: 35)
+    }
+
     static func scrapeSourceSearch(sourceId: String, query: String, searchType: String, page: Int) async throws -> DiscoverResponse {
         try await postScrape(["action": "source-search", "sourceId": sourceId, "query": query, "searchType": searchType, "page": page])
     }

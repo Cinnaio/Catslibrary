@@ -7,6 +7,8 @@ import { setDbForTests } from '../db/pool'
 import { createTestDb, type TestDb } from '../test/db'
 import { sourceSyncTestHelpers } from '../services/source-sync'
 import { createPreview } from '../services/book-import'
+import { scrapeAdapters, setScrapeAdaptersForTest } from '../services/scraper/sources'
+import type { SourceRelayStatus } from '@shared/source-relay-status'
 
 // 本文件模拟所有 HTTP 响应，也固定 DNS，避免依赖真实源站及本机代理的 fake-ip 模式。
 vi.mock('node:dns/promises', () => ({ lookup: vi.fn().mockResolvedValue([{ address: '93.184.216.34', family: 4 }]) }))
@@ -55,6 +57,33 @@ describe('scrape 路由（免网络动作）', () => {
   it('bootstrap 管理员（爬虫动作均为 admin-only）', async () => {
     const boot = await req('/api/auth/bootstrap-admin', json('POST', { username: 'admin', password: 'adminpass123' }))
     adminToken = (await jsonOf<{ token: string }>(boot)).token
+  })
+
+  it('中转状态仅向管理员开放，GET 只读结果，POST 才执行探测', async () => {
+    const previous = scrapeAdapters()
+    const status: SourceRelayStatus = { state: 'pending', relay: { state: 'pending' }, chapter: { state: 'pending' } }
+    const probe = vi.fn(async () => ({ status, checked: [] }))
+    const path = '/api/scrape/sources/relay-fixture/relay-status'
+    setScrapeAdaptersForTest([{
+      id: 'relay-fixture', name: '测试书源', hosts: ['relay.example.invalid'], presets: {},
+      relayStatus: { read: () => status, check: probe, start: () => () => {} },
+    }])
+    try {
+      expect((await req(path)).status).toBe(401)
+      expect((await req(path, json('POST', {}))).status).toBe(401)
+      const capabilities = await req('/api/scrape?action=source-capabilities', json('GET', undefined, adminToken))
+      expect(await capabilities.json()).toMatchObject({ sources: [{ id: 'relay-fixture', relayStatus: true }] })
+      const read = await req(path, json('GET', undefined, adminToken))
+      expect(read.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await read.json()).toEqual(status)
+      expect(probe).not.toHaveBeenCalled()
+      const checked = await req(path, json('POST', {}, adminToken))
+      expect(await checked.json()).toEqual({ status, checked: [] })
+      expect(probe).toHaveBeenCalledTimes(1)
+    } finally {
+      setScrapeAdaptersForTest(previous)
+    }
+    expect((await req(path, json('GET', undefined, adminToken))).status).toBe(404)
   })
 
   it('找书入库先核对书名和作者，只有缺书才调用书源且不写入书库', async () => {
