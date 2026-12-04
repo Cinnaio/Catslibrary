@@ -340,7 +340,7 @@ final class FrontendAuditTests: XCTestCase {
                 tap(app.buttons["reader.toolbar.contents"])
                 XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
                 XCUIDevice.shared.orientation = orientation
-                tap(app.buttons["完成"])
+                tap(app.buttons["reader.contents.close"])
                 XCTAssertTrue(loadedContent.waitForExistence(timeout: 10))
                 tap(app.buttons["reader.toolbar.settings"])
                 tap(app.buttons["完成"])
@@ -350,7 +350,7 @@ final class FrontendAuditTests: XCTestCase {
             app.swipeDown()
             if app.buttons["显示阅读控制"].exists { tap(app.buttons["显示阅读控制"]) }
             tap(app.buttons["reader.toolbar.contents"])
-            tap(app.buttons["完成"])
+            tap(app.buttons["reader.contents.close"])
             tap(app.navigationBars.buttons.firstMatch)
             XCTAssertTrue(recent.waitForExistence(timeout: 10))
         }
@@ -420,7 +420,7 @@ final class FrontendAuditTests: XCTestCase {
                 XCTAssertTrue(progress.waitForExistence(timeout: 10))
                 XCTAssertGreaterThan(viewport.frame.width, app.frame.width * 0.9)
                 tap(contents)
-                tap(app.buttons["完成"])
+                tap(app.buttons["reader.contents.close"])
             }
             tap(app.navigationBars.buttons.firstMatch)
             if throughDetail {
@@ -573,6 +573,11 @@ final class FrontendAuditTests: XCTestCase {
         let directorySearch = app.buttons["detail.chapterSearch"]
         reveal(directorySearch, app: app)
         tap(directorySearch)
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
+        let close = app.buttons["reader.contents.close"]
+        tap(close)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        tap(directorySearch)
         tap(app.buttons["目录选项"])
         tap(app.buttons["跳转章节"])
         let number = app.alerts.textFields.firstMatch
@@ -683,7 +688,7 @@ final class FrontendAuditTests: XCTestCase {
             XCTAssertLessThanOrEqual(viewport.frame.maxX, inlineTools.frame.minX + 1,
                                      "工具面板不得覆盖正文", file: file, line: line)
         }
-        tap(app.buttons["完成"], file: file, line: line)
+        tap(app.buttons["reader.contents.close"], file: file, line: line)
         tap(app.navigationBars.buttons.firstMatch, file: file, line: line)
         XCTAssertTrue(app.buttons["detail.read"].waitForExistence(timeout: 10), file: file, line: line)
         XCTAssertFalse(contents.exists, file: file, line: line)
@@ -701,6 +706,11 @@ final class FrontendAuditTests: XCTestCase {
         tap(app.buttons["catalog.audit-book-1"])
         tap(app.buttons["detail.read"])
         tap(app.buttons["目录"])
+        let title = app.staticTexts["目录"]
+        let close = app.buttons["reader.contents.close"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(close.isHittable)
+        XCTAssertEqual(close.label, "关闭")
         let search = app.searchFields.firstMatch
         tap(search)
         search.typeText("没有这一章")
@@ -833,7 +843,7 @@ final class FrontendAuditTests: XCTestCase {
                            "关闭灯箱后，想法面板应保留原来的明暗外观")
         }
         capture("thought-image-return-\(appearance)", app: app)
-        tap(app.buttons["完成"])
+        tap(app.buttons["thought.close"])
         XCTAssertTrue(title.waitForNonExistence(timeout: 10))
     }
 
@@ -873,7 +883,7 @@ final class FrontendAuditTests: XCTestCase {
         tap(marker)
 
         let discussion = app.scrollViews["thought.discussion"]
-        let done = app.buttons["完成"]
+        let close = app.buttons["thought.close"]
         let title = app.staticTexts["本段想法"]
         let composer = app.descendants(matching: .any).matching(identifier: "thought.compose").firstMatch
         let source = app.segmentedControls.buttons["番茄小说"]
@@ -883,7 +893,8 @@ final class FrontendAuditTests: XCTestCase {
         XCTAssertTrue(source.isHittable)
         let chapter = app.staticTexts["thought.chapter"]
         XCTAssertTrue(chapter.isHittable)
-        XCTAssertGreaterThanOrEqual(chapter.frame.minY, done.frame.maxY)
+        XCTAssertEqual(close.label, "关闭")
+        XCTAssertGreaterThanOrEqual(chapter.frame.minY, close.frame.maxY)
         XCTAssertGreaterThanOrEqual(source.frame.minY, chapter.frame.maxY)
         tap(source)
         XCTAssertTrue(source.isSelected)
@@ -894,8 +905,8 @@ final class FrontendAuditTests: XCTestCase {
 
         XCTAssertFalse(source.isHittable)
         XCTAssertFalse(firstComment.isHittable)
-        XCTAssertTrue(title.exists)
-        XCTAssertTrue(done.isHittable)
+        XCTAssertTrue(title.isHittable)
+        XCTAssertTrue(close.isHittable)
         XCTAssertTrue(composer.isHittable)
         XCTAssertLessThan(title.frame.maxY, composer.frame.minY)
         capture("thought-discussion-scroll-bounds", app: app)
@@ -906,7 +917,7 @@ final class FrontendAuditTests: XCTestCase {
         XCTAssertTrue(source.isHittable)
         XCTAssertTrue(source.isSelected)
 
-        tap(done)
+        tap(close)
         XCTAssertTrue(discussion.waitForNonExistence(timeout: 10))
     }
 

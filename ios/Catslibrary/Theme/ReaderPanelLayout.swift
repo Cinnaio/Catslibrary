@@ -20,6 +20,35 @@ struct ReaderPanelPage<Content: View>: View {
     }
 }
 
+struct ReaderPanelBarTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(serifFont(.title3, .medium))
+            .foregroundStyle(ReadingSpace.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct ReaderPanelCloseButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("关闭", systemImage: "xmark")
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.primary)
+                .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
 struct ReaderPanelHeading: View {
     let title: String
     var detail: String = ""

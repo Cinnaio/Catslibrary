@@ -20,6 +20,7 @@ struct ThoughtPanelView: View {
     let onDelete: (String) async throws -> Void
     let panelTitle: String
 
+    private let isSidebar: Bool
     private let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -51,6 +52,7 @@ struct ThoughtPanelView: View {
         panelTitle: String = "本段想法",
         contextNotice: String? = nil,
         sourceContext: SourceThoughtPanelContext? = nil,
+        isSidebar: Bool = false,
         onClose: (() -> Void)? = nil
     ) {
         self.sourceContext = sourceContext
@@ -69,6 +71,7 @@ struct ThoughtPanelView: View {
         self.onSubmit = onSubmit
         self.onDelete = onDelete
         self.panelTitle = panelTitle
+        self.isSidebar = isSidebar
         self.onClose = onClose
     }
 
@@ -82,10 +85,11 @@ struct ThoughtPanelView: View {
         .safeAreaBar(edge: .top, spacing: 0) { discussionBar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !dynamicTypeSize.isAccessibilitySize {
-                composer.background(panelPaper, ignoresSafeAreaEdges: .bottom)
+                composer.background(ReadingSpace.profilePaper, ignoresSafeAreaEdges: .bottom)
             }
         }
-        .background(panelPaper)
+        .background(ReadingSpace.profilePaper)
+        .presentationBackground(ReadingSpace.profilePaper)
         .presentationDragIndicator(.visible)
         .confirmationDialog(
             "删除这条段评？",
@@ -111,36 +115,28 @@ struct ThoughtPanelView: View {
     }
 
     private var usesSolidTopEdge: Bool {
-        ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
-    }
-
-    private var panelPaper: Color {
-        ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpace.profilePaper : Color(uiColor: .systemBackground)
+        ReadingSpace.usesSolidTopEdge(
+            reduceTransparency: reduceTransparency,
+            contrast: contrast,
+            prefersSoftTopEdgeOnIPad: !isSidebar
+        )
     }
 
     private var discussionBar: some View {
         ZStack(alignment: .trailing) {
             if !usesScrollingTitle {
-                Text(panelTitle)
-                    .font(serifFont(.title3, .medium))
-                    .foregroundStyle(ReadingSpace.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                ReaderPanelBarTitle(panelTitle)
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 80)
-                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, AppLayout.minimumTouchTarget + 8)
             }
-            Button(action: closePanel) {
-                Text("完成")
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 16)
-            }
-            .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass))
+            ReaderPanelCloseButton(action: closePanel)
+                .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass))
+                .accessibilityIdentifier("thought.close")
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .background(usesSolidTopEdge ? panelPaper : Color.clear, ignoresSafeAreaEdges: .top)
+        .background(usesSolidTopEdge ? ReadingSpace.profilePaper : Color.clear, ignoresSafeAreaEdges: .top)
     }
 
     private var discussionViewport: some View {
@@ -152,7 +148,7 @@ struct ThoughtPanelView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 discussionHeader
-                    .padding(.top, 8)
+                    .padding(.top, 12)
                     .padding(.bottom, 18)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                         discussionHeaderHeight = $0

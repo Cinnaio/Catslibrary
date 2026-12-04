@@ -10,6 +10,7 @@ struct ChapterListView: View {
     let directorySort: Binding<Bool>?
     let onSelect: (Int) -> Void
 
+    private let isSidebar: Bool
     private let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,6 +32,7 @@ struct ChapterListView: View {
         initialChapters: [ChapterMeta] = [],
         offlineOnly: Bool = false,
         directorySort: Binding<Bool>? = nil,
+        isSidebar: Bool = false,
         onClose: (() -> Void)? = nil,
         onSelect: @escaping (Int) -> Void
     ) {
@@ -39,6 +41,7 @@ struct ChapterListView: View {
         self.initialChapters = initialChapters
         self.offlineOnly = offlineOnly
         self.directorySort = directorySort
+        self.isSidebar = isSidebar
         self.onClose = onClose
         self.onSelect = onSelect
         _searchPresented = State(initialValue: directorySort != nil)
@@ -131,11 +134,14 @@ struct ChapterListView: View {
                     .background(ReadingSpace.profilePaper)
                 }
             }
-            .readingSpaceNavigation()
+            .readingSpaceNavigation(prefersSoftTopEdgeOnIPad: !isSidebar)
             .searchable(text: Binding(get: { search }, set: { value in
                 withAnimation(reduceMotion ? nil : AppMotion.micro) { search = value }
             }), isPresented: $searchPresented, prompt: "搜索章名或章号")
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    ReaderPanelBarTitle("目录")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Toggle("倒序排列", isOn: sortOrder)
@@ -148,8 +154,10 @@ struct ChapterListView: View {
                     }
                     .disabled(availableChapters.isEmpty)
                 }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(directorySort == nil ? "完成" : "关闭") { closePanel() }
+                    ReaderPanelCloseButton(action: closePanel)
+                        .accessibilityIdentifier("reader.contents.close")
                 }
             }
             .task(id: ContentAccessStore.shared.mode) {
@@ -192,8 +200,7 @@ struct ChapterListView: View {
                         .foregroundStyle(ReadingSpace.profileMuted)
                 }
             }
-            .padding(.vertical, 12)
-            .listRowInsets(EdgeInsets(top: 12, leading: 22, bottom: 12, trailing: 22))
+            .listRowInsets(EdgeInsets(top: 16, leading: 22, bottom: 24, trailing: 22))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             if isLoading {
@@ -300,8 +307,7 @@ struct ChapterListView: View {
     }
 
     private func scrollToCurrent(_ proxy: ScrollViewProxy) {
-        guard !hasScrolledToCurrent, let currentOrder,
-              let current = chapters.first(where: { $0.order == currentOrder }) else { return }
+        guard !hasScrolledToCurrent, let current = currentChapter else { return }
         hasScrolledToCurrent = true
         // 等一次 runloop，让 List 完成数据更新后的布局
         DispatchQueue.main.async {

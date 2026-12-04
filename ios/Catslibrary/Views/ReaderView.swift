@@ -445,12 +445,12 @@ struct ReaderView: View {
                     activeThoughtSelection = ""
                 }) {
                     if let index = activeThoughtParagraph, paragraphs.indices.contains(index), chapter != nil {
-                        readerThoughtPanel
+                        readerThoughtPanel()
                             .preferredColorScheme(scheme)
                             .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                             .presentationDragIndicator(.visible)
                     } else {
-                        readerThoughtPanel
+                        readerThoughtPanel()
                     }
                 }
         }
@@ -467,7 +467,7 @@ struct ReaderView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let tool = activeTool, let panelWidth, !toolUsesSheet {
                     Divider()
-                    readerToolContent(for: tool)
+                    readerToolContent(for: tool, isSidebar: true)
                         .frame(width: panelWidth)
                         .background(ReadingSpace.profilePaper)
                         .accessibilityIdentifier("reader.tools.inline")
@@ -486,7 +486,7 @@ struct ReaderView: View {
             )) {
                 Group {
                     if activeTool == .thoughts {
-                        readerThoughtPanel
+                        readerThoughtPanel()
                     } else {
                         readerToolContent(for: activeTool)
                             .presentationBackground(ReadingSpace.profilePaper)
@@ -534,7 +534,7 @@ struct ReaderView: View {
         activeTool = presented ? tool : nil
     }
 
-    @ViewBuilder private func readerToolContent(for tool: ReaderTool?) -> some View {
+    @ViewBuilder private func readerToolContent(for tool: ReaderTool?, isSidebar: Bool = false) -> some View {
         switch tool {
         case .contents:
             ChapterListView(
@@ -542,6 +542,7 @@ struct ReaderView: View {
                 currentOrder: chapterOrder,
                 initialChapters: chapterMetas,
                 offlineOnly: offlineOnly,
+                isSidebar: isSidebar,
                 onClose: { showTOC = false }
             ) { order in
                 go(to: order)
@@ -567,13 +568,13 @@ struct ReaderView: View {
             ReaderSettingsView(previewTitle: chapter?.title, previewParagraphs: Array(paragraphs.prefix(2)),
                                onClose: { showSettings = false })
         case .thoughts:
-            readerThoughtPanel
+            readerThoughtPanel(isSidebar: isSidebar)
         case nil:
             EmptyView()
         }
     }
 
-    @ViewBuilder private var readerThoughtPanel: some View {
+    @ViewBuilder private func readerThoughtPanel(isSidebar: Bool = false) -> some View {
         if let index = activeThoughtParagraph,
            paragraphs.indices.contains(index),
            let chapter {
@@ -599,6 +600,7 @@ struct ReaderView: View {
                 },
                 onDelete: { id in try await deleteThought(id: id) },
                 sourceContext: sourcePanelContext(for: index),
+                isSidebar: isSidebar,
                 onClose: { showThoughtPanel = false }
             )
             .id(context)
@@ -613,6 +615,7 @@ struct ReaderView: View {
                 onDelete: { try await deleteThought(id: $0) },
                 panelTitle: "原段落已变更的想法",
                 contextNotice: "原段落已变更或暂时无法定位，以下想法保留供查看。",
+                isSidebar: isSidebar,
                 onClose: { showThoughtPanel = false }
             )
         } else {

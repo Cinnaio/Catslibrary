@@ -20,8 +20,13 @@ enum ReadingSpace {
     static let userMessage = Color(light: "EEDFD2", dark: "49372D")
     static let panelRadius: CGFloat = 24
 
-    @MainActor static func usesSolidTopEdge(reduceTransparency: Bool, contrast: ColorSchemeContrast) -> Bool {
-        ReadingSpaceWindowLayout.usesIPadLayout || reduceTransparency || contrast == .increased
+    @MainActor static func usesSolidTopEdge(
+        reduceTransparency: Bool,
+        contrast: ColorSchemeContrast,
+        prefersSoftTopEdgeOnIPad: Bool = false
+    ) -> Bool {
+        reduceTransparency || contrast == .increased ||
+            (ReadingSpaceWindowLayout.usesIPadLayout && !prefersSoftTopEdgeOnIPad)
     }
 }
 
@@ -60,9 +65,14 @@ struct ReadingSpaceRoomListStyle: ViewModifier {
 extension View {
     /// 滚动页共用导航，阅读器可传入自己的标题与纸色。
     func readingSpaceNavigation(
-        title: String = "", paper: Color = ReadingSpace.profilePaper, softTopEdge: Bool = true
+        title: String = "",
+        paper: Color = ReadingSpace.profilePaper,
+        softTopEdge: Bool = true,
+        prefersSoftTopEdgeOnIPad: Bool = false
     ) -> some View {
-        modifier(ReadingSpaceNavigation(title: title, paper: paper, softTopEdge: softTopEdge))
+        modifier(ReadingSpaceNavigation(
+            title: title, paper: paper, softTopEdge: softTopEdge, prefersSoftTopEdgeOnIPad: prefersSoftTopEdgeOnIPad
+        ))
     }
 
     func readingSpaceEntrance(_ index: Int = 0) -> some View {
@@ -74,12 +84,17 @@ private struct ReadingSpaceNavigation: ViewModifier {
     let title: String
     let paper: Color
     let softTopEdge: Bool
+    let prefersSoftTopEdgeOnIPad: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let usesPaperBackground = softTopEdge &&
-            ReadingSpace.usesSolidTopEdge(reduceTransparency: reduceTransparency, contrast: contrast)
+            ReadingSpace.usesSolidTopEdge(
+                reduceTransparency: reduceTransparency,
+                contrast: contrast,
+                prefersSoftTopEdgeOnIPad: prefersSoftTopEdgeOnIPad
+            )
         content
             .toolbarBackground(softTopEdge ? paper : Color.clear, for: .navigationBar)
             .toolbarBackground(usesPaperBackground ? .visible : .hidden, for: .navigationBar)
