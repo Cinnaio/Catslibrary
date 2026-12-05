@@ -50,6 +50,7 @@ struct PrivateBookshelfView: View {
                         ForEach(groups) { Text($0.name).tag($0.id) }
                     }
                     Button("管理私人分组", systemImage: "folder.badge.gearshape") { showGroups = true }
+                        .tint(AppTheme.primary)
                 }
                 if let error { Section { Text(error).foregroundStyle(.red); Button("重新读取") { Task { await run { try await fetch() } } } } }
                 if busy && !loaded { AppLoadingState("正在打开书架…") }
@@ -115,6 +116,7 @@ struct PrivateBookshelfView: View {
             }
             HStack {
                 Button("分组与收藏理由") { note = book.note ?? ""; memberships = Set(book.groupIds ?? []); error = nil; editing = book }
+                    .tint(AppTheme.primary)
                 Spacer()
                 Menu {
                     Button(book.pinned == true ? "取消置顶" : "置顶", systemImage: "pin") { edit(ShelfEditPayload(novelIds: [book.id], pinned: book.pinned != true)) }
