@@ -5,20 +5,6 @@ struct AdminRecordPage<Item: Decodable>: Decodable {
     let total: Int
 }
 
-struct NovelFollowup: Decodable {
-    let blockedReason: String?
-    let enabled: Bool
-    let intervalHours: Int
-    let nextCheckAt: Int64
-    let checkedAt: Int64
-    let result: String
-    let message: String
-    let addedCount: Int
-    let hasConfig: Bool
-    let ongoing: Bool
-    let jobId: String?
-}
-
 struct AdminOperation: Decodable, Identifiable {
     let id: String
     let operationId: String

@@ -4,6 +4,8 @@ import CatslibraryCore
 struct AdminBookImportView: View {
     var discoverySourceURL: String? = nil
     var discoveryToken: String? = nil
+    var existingRunID: String? = nil
+    var expectedNovelID: String? = nil
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var addressFocused: Bool
@@ -32,6 +34,7 @@ struct AdminBookImportView: View {
 
     private var targetConfirmed: Bool {
         guard let preview else { return false }
+        if let expectedNovelID { return preview.targetNovelId == expectedNovelID }
         if discovery { return preview.targetNovelId == nil && matchingBooks(preview).isEmpty }
         return preview.candidates.isEmpty || preview.targetNovelId != nil
     }
@@ -39,7 +42,14 @@ struct AdminBookImportView: View {
     var body: some View {
         AdminWorkspaceList {
             AdminWorkspaceHeading("书籍导入")
-            addressSection
+            if existingRunID == nil {
+                addressSection
+            } else {
+                if busy && preview == nil { ProgressView("正在读取导入预览…") }
+                if let error, lastAction == .preview {
+                    LoadErrorNotice(message: error, isLoading: busy) { Task { await loadExistingPreview() } }
+                }
+            }
             if let result { resultSection(result) }
             if let preview { previewSections(preview) }
             AdminWorkspaceSection("导入记录") {
@@ -66,7 +76,9 @@ struct AdminBookImportView: View {
             selectedChapters = []; selectedMetadata = []; sourceURL = ""
             openedConversation = nil; showConversation = false
             pendingOperation = nil; pendingImport = nil
-            if let discoverySourceURL, APIClient.shared.token == discoveryToken {
+            if existingRunID != nil {
+                await loadExistingPreview()
+            } else if let discoverySourceURL, APIClient.shared.token == discoveryToken {
                 sourceURL = discoverySourceURL
                 await makePreview()
             }
@@ -177,6 +189,9 @@ struct AdminBookImportView: View {
                     .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
                 }
                 conversationStatus
+            } else if expectedNovelID != nil {
+                Text("合并到本书")
+                AccountSettingsNote("此预览来自本书的备用源，确认后只写入选中的内容。")
             } else {
                 Text(value.targetNovelId == nil ? (value.candidates.isEmpty ? "新建作品" : "请选择已有作品") : "合并到已有作品")
                 if !targetConfirmed { Text("发现多个同名作品，请明确选择导入目标。").foregroundStyle(AppTheme.warning) }
@@ -271,6 +286,18 @@ struct AdminBookImportView: View {
         selectedMetadata = Set(value.metadataDiff.filter { $0.selected && $0.changed }.map(\.field))
         operationKey = UUID().uuidString
     }
+    private func loadExistingPreview() async {
+        guard let runID = existingRunID else { return }
+        await perform(.preview) { token in
+            let value: BookImportPreview = try await AdminAPI.parityRequest("GET",
+                "/api/book-import/\(ReaderMediaAPI.pathSegment(runID))", token: token)
+            if let expectedNovelID, value.targetNovelId != expectedNovelID {
+                throw NSError(domain: "BookImport", code: 409,
+                              userInfo: [NSLocalizedDescriptionKey: "预览的目标作品已变化，请返回更新路径后重新核对。"])
+            }
+            return .preview(value)
+        }
+    }
     private func makePreview() async {
         await perform(.preview) {
             let value = try await AdminAPI.importPreview(url: sourceURL.trimmingCharacters(in: .whitespacesAndNewlines), token: $0)
@@ -300,7 +327,7 @@ struct AdminBookImportView: View {
         )
     }
     private func commit(_ snapshot: ImportSnapshot, operation: AdminDangerousOperation) async {
-        guard preview?.runId == snapshot.runID else { return }
+        guard preview?.runId == snapshot.runID, targetConfirmed else { return }
         await perform(.commit) { token in
             .committed(try await AdminAPI.commitImport(runID: snapshot.runID, chapters: snapshot.chapters,
                 metadata: snapshot.metadata, revision: snapshot.revision, token: token, key: operation.operationID, requireNewBook: discovery))

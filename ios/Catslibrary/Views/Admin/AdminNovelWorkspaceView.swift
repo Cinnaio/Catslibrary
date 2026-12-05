@@ -43,6 +43,8 @@ struct AdminNovelWorkspaceView: View {
             AdminWorkspaceSection("作品与章节") {
                 workspaceLink("管理章节", systemImage: "doc.text") { AdminChaptersView(initialNovel: book) }
                 workspaceLink("追更设置", systemImage: "clock.arrow.circlepath") { AdminFollowupView(novel: book) }
+                workspaceLink("更新与来源", systemImage: "arrow.triangle.branch") { AdminNovelUpdatesView(novel: book) }
+                    .accessibilityIdentifier("admin.workspace.updates")
                 Button {
                     Task { await updateChapters() }
                 } label: {
