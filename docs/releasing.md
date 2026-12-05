@@ -1,10 +1,11 @@
 # 发布与版本管理
 
-## iOS 1.10.2 build 51 原生开关与节拍面板配色（源码候选）
+## iOS 1.10.2 build 51 原生开关与节拍面板配色（fast 验收构建）
 
-- 源码为本节所在提交。`ios/project.yml` 将主 App 与 Widget 同步更新至 `1.10.2 (51)`。胶囊开关共用陶土色开启状态。节拍面板的实心主操作、进度和规则菜单采用陶土色，规则锁定时当前值使用次级文字色。
+- `ios/project.yml` 将主 App 与 Widget 同步更新至 `1.10.2 (51)`。胶囊开关共用陶土色开启状态。节拍面板的实心主操作、进度和规则菜单采用陶土色，规则锁定时当前值使用次级文字色。
+- [fast #115](https://github.com/Cinnaio/Catslibrary/actions/runs/47478675262) 从 `9014b294` 构建。核心测试与 Xcode 27.1 编译通过，生成[未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47478675262/artifacts/15914858904)。
+- 下载归档的 SHA-256 与 GitHub 一致。解包核对主 App 和 Widget 均为 `1.10.2 (51)`，最低系统为 iOS 26，编译使用 iOS 27.1 SDK。主 App 的 Swift 二进制包含共享开关样式、内容模式开关与节拍开始按钮的标识。IPA SHA-256 为 `3d2cd72d0580974b1c6540888d5f727cf680a7edbe5d5700dfd61aec449c06a5`。iPhone 视觉验收待完成。
 - 上一版本的 [fast #114](https://github.com/Cinnaio/Catslibrary/actions/runs/47464051322) 从 `d9d0fc59` 构建成功并生成[未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47464051322/artifacts/15907924568)。
-- 已核对 Swift 语法、共享样式接入和 App／Widget 版本一致性。build 51 的 Xcode 构建、IPA 和真机验收待完成。
 
 ## iOS 1.10.1 build 50 段评输入栏滚动模糊（源码候选）
 

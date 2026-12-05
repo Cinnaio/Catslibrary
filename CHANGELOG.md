@@ -1,8 +1,9 @@
 # 变更记录
 
-## iOS 1.10.2 build 51（源码候选）
+## iOS 1.10.2 build 51（fast 验收构建）
 
 - 原生胶囊开关统一使用陶土色开启状态。「节拍指令」的实心主按钮、进度和难度／结局／口吻菜单的当前值及箭头使用陶土色。[发布与版本管理](docs/releasing.md)
+- [fast #115](https://github.com/Cinnaio/Catslibrary/actions/runs/47478675262) 从 `9014b294` 构建成功。核心测试和 Xcode 编译通过，已核对 App／Widget 版本与 IPA 内容，iPhone 视觉验收待完成。
 
 ## iOS 1.10.1 build 50（源码候选）
 
