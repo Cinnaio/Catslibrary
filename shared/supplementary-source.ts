@@ -25,7 +25,7 @@ export interface SupplementarySource {
   error: string
   fileCount: number
 }
-export type SupplementaryUpdateMode = 'manual' | 'preview' | 'append'
+export type SupplementaryUpdateMode = 'manual' | 'preview' | 'append' | 'backup'
 export interface SupplementaryUpdateResult {
   status: 'no-file' | 'unchanged' | 'review' | 'added' | 'manual-download' | 'failed' | 'rolled-back'
   checkedAt: number

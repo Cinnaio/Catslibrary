@@ -108,6 +108,123 @@
   font-weight: 500;
   line-height: 1.5;
 }
+
+.pathRun,
+.pathHistory {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.pathRun time,
+.pathStepBody p {
+  color: var(--text-muted);
+}
+.pathSteps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pathSteps > li {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 12px;
+  min-width: 0;
+  position: relative;
+}
+.pathSteps > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset: 17px 0 auto 34px;
+  border-block-start: 1px solid var(--border);
+  pointer-events: none;
+}
+.pathNode {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+.pathNode svg {
+  width: 16px;
+  height: 16px;
+}
+[data-active='true'] > .pathNode {
+  border-color: currentColor;
+  color: var(--accent);
+}
+.pathStepBody {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+  padding-inline-end: 16px;
+}
+.pathStepBody :is(h4, p, strong) {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.pathStepBody h4,
+.pathStepBody strong {
+  font-weight: 600;
+}
+.pathChapters {
+  width: 100%;
+}
+.pathChapters summary,
+.pathHistory summary {
+  width: fit-content;
+  padding-block: 8px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.pathChapters ul {
+  padding: 0;
+  list-style: none;
+}
+.pathChapters li {
+  display: flex;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.pathChapters li > :first-child {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pathHistory .pathRun {
+  margin-block: 12px 20px;
+}
+
+@media (max-width: 575px) {
+  .pathSteps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pathSteps > li {
+    grid-template: auto / 34px minmax(0, 1fr);
+    gap: 12px;
+    padding-block-end: 16px;
+  }
+  .pathSteps > li:not(:last-child)::after {
+    inset: 34px auto 0 17px;
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--border);
+  }
+  .pathStepBody {
+    padding: 5px 0 0;
+  }
+  .pathChapters summary,
+  .pathHistory summary,
+  .pathStepBody button {
+    min-height: 48px;
+  }
+}
 .count,
 .factLabel {
   color: var(--text-muted);

@@ -12,6 +12,8 @@ import { chapterTitlePosition, type JobData, type ScrapeChapter, type ScrapeLink
 import { simplifyChapterForSource } from '../zh-convert'
 import { randomUUID } from 'node:crypto'
 import { followupChapterKey } from '../followup-trace'
+import { BACKUP_WEB_REVIEW } from '../followup-path'
+import { importChapterVersionNumber, normalizeImportContent } from '../book-import'
 
 export interface ScrapeDeps {
   store: ScrapeStore
@@ -370,6 +372,57 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     const ambiguousUrls = new Set(explicitIdentities.filter(entry => duplicateKeys.has(entry.remoteId)).map(entry => entry.href))
     const relocated = job.novelId ? await store.reconcileChapterIdentities?.(job.novelId, scope, identities) : undefined
     const existing = job.novelId ? await store.getExistingChapterKeys(job.novelId) : undefined
+    if (job.updateMode && job.novelId && existing && store.listFollowupBackupChapters && store.readFollowupBackupContent && store.recordFollowupBackupMatch) {
+      const novelId = job.novelId
+      const backupChapters = await store.listFollowupBackupChapters(novelId, scope)
+      if (backupChapters.length) {
+        const byNumber = new Map<number, Set<string>>()
+        const verified = new Map<string, string>()
+        for (const chapter of backupChapters) {
+          const number = Number(chapter.number)
+          const ids = byNumber.get(number) ?? new Set<string>()
+          ids.add(chapter.id)
+          byNumber.set(number, ids)
+          if (chapter.verifiedUrl) verified.set(chapter.verifiedUrl, chapter.id)
+        }
+        const overlap = new Map<number, ScrapeLink>()
+        for (const link of links) {
+          if (verified.has(link.href)) existing.urls.add(link.href)
+          const number = importChapterVersionNumber(link.text)
+          if (number === null || !byNumber.has(number) || existing.urls.has(link.href) && !verified.has(link.href)) continue
+          if (overlap.has(number) || byNumber.get(number)!.size !== 1 || ambiguousUrls.has(link.href)) {
+            throw new Error(`${BACKUP_WEB_REVIEW}：第 ${number} 章有多个对应条目`)
+          }
+          overlap.set(number, link)
+        }
+        const unverified = [...overlap].filter(([, link]) => !verified.has(link.href))
+        if (unverified.length > 30) throw new Error(`${BACKUP_WEB_REVIEW}：待比对章节过多，请先核对章节目录`)
+        const normalizeBody = (content: string) => normalizeImportContent(content).replace(/\s+/g, '')
+        for (const [number, link] of unverified) {
+          const chapterId = byNumber.get(number)!.values().next().value!
+          const localContent = await store.readFollowupBackupContent(novelId, chapterId)
+          const request = reader?.chapterRequest(link, encoding, 12000) ?? { url: link.href, options: { forceEncoding: encoding, timeoutMs: 12000 } }
+          const result = await deps.fetchHtml(request.url, request.options)
+          reader?.assertResponse(result.finalUrl || request.url, result.html, 'chapter')
+          const raw = reader?.parseChapter(result.html, link.text)?.content || extractContent(result.html, job.selectors?.chapterContent || '')
+          const webContent = simplifyChapterForSource({ content: cleanText(cleanHtml(raw || '').trim()) }, link.href).content || ''
+          if (!localContent || !normalizeBody(webContent) || normalizeBody(webContent) !== normalizeBody(localContent) ||
+            !await store.recordFollowupBackupMatch(novelId, scope, `backup:url:${followupChapterKey(link.href)}`, link.href, chapterId, localContent)) {
+            throw new Error(`${BACKUP_WEB_REVIEW}：第 ${number} 章正文不同或本地章节已变化`)
+          }
+          existing.urls.add(link.href)
+        }
+        // A site with unnumbered new headings needs a verified overlap before it can continue from a backup tail.
+        const lastBackupNumber = Math.max(...byNumber.keys())
+        const lastBackupLink = overlap.get(lastBackupNumber)
+        const tailIds = byNumber.get(lastBackupNumber)!
+        const hasVerifiedTail = Boolean(lastBackupLink && existing.urls.has(lastBackupLink.href)) || links.some(link => tailIds.has(verified.get(link.href) ?? ''))
+        if (!hasVerifiedTail && links.some(link => !existing.urls.has(link.href) && !relocated?.has(link.href) &&
+          !savedUrls?.has(link.href) && importChapterVersionNumber(link.text) === null)) {
+          throw new Error(`${BACKUP_WEB_REVIEW}：网页新章缺少明确编号，请先核对章节目录`)
+        }
+      }
+    }
     const known = (link: ScrapeLink, index: number) => existing?.urls.has(link.href) || relocated?.has(link.href)
       || (existing?.titlePositions?.has(chapterTitlePosition(link.text, link.order || index + 1)) ?? existing?.titles.has(link.text.trim()))
     let newLinks = links.filter((link, index) => !savedUrls?.has(link.href) && !ambiguousUrls.has(link.href) && !known(link, index))

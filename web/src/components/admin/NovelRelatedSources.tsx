@@ -25,6 +25,7 @@ const fileUpdateModes = [
   { value: 'manual', label: '手动确认' },
   { value: 'preview', label: '自动生成预览' },
   { value: 'append', label: '自动追加尾章' },
+  { value: 'backup', label: '备用源补章' },
 ] satisfies { value: SupplementaryUpdateMode; label: string }[]
 
 function fileUpdateStatus(result?: SupplementaryUpdateResult | null) {
@@ -213,7 +214,8 @@ export default function NovelRelatedSources({ novel, onUpdated, activeTab }: { n
                         <label className={styles.factLabel} htmlFor={`file-mode-${binding.id}`}>文件更新方式</label>
                         <p id={`file-mode-hint-${binding.id}`}>
                           {mode === 'append' ? '只追加能接上本地末章的新章。保存时会暂停本书的网页自动追更。'
-                            : mode === 'preview' ? '定时比较新文件，有章节差异时生成预览，供你确认。' : '从候选版本打开文件，核对章节后确认。'}
+                            : mode === 'backup' ? '网页追更结束后检查本文件，只自动补齐能接上本地末章的新章。需开启共享目录的定时检查。'
+                              : mode === 'preview' ? '定时比较新文件，有章节差异时生成预览，供你确认。' : '从候选版本打开文件，核对章节后确认。'}
                         </p>
                       </div>
                       <div className={styles.entryActions}>

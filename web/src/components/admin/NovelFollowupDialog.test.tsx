@@ -18,6 +18,27 @@ vi.mock('@/components/shared/SearchSelect', () => ({
 }))
 const state = { enabled: false, intervalHours: 6, nextCheckAt: 0, checkedAt: 0, result: 'idle', message: '', addedCount: 0, hasConfig: true, ongoing: true }
 
+it('按网页、备用源和书库显示同一次更新及其实际入库明细', async () => {
+  const path = {
+    jobId: 'update-1', startedAt: Date.now(), taskAvailable: true,
+    primary: { label: 'site.example', status: 'completed', message: '', addedCount: 1, chapters: [{ order: 101, title: '第一百零一章 雨夜' }] },
+    backup: { label: '蓝奏日更', status: 'added', addedCount: 1, chapters: [{ order: 102, title: '第一百零二章 家书' }] },
+  }
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...state, backupLabel: '蓝奏日更', paths: [path] }) })
+  vi.stubGlobal('fetch', fetch)
+  render(<NovelFollowupDialog novel={{ id: 'n', title: '测试书' }} onClose={() => {}} />)
+  await screen.findByRole('button', { name: '检查更新' })
+  await userEvent.click(screen.getByRole('tab', { name: '更新路径' }))
+  expect(screen.getByRole('list', { name: '本次更新步骤' })).toBeVisible()
+  expect(screen.getByText('本次入库 2 章')).toBeVisible()
+  const details = screen.getAllByText('查看1章')
+  await userEvent.click(details[0]!)
+  expect(screen.getByText('第一百零一章 雨夜')).toBeVisible()
+  await userEvent.click(details[1]!)
+  expect(screen.getByText('第一百零二章 家书')).toBeVisible()
+  expect(screen.queryByRole('button', { name: '保存网页追更设置' })).not.toBeInTheDocument()
+})
+
 it('会话失效保留追更开关并明确等待重新登录', async () => {
   vi.stubGlobal(
     'fetch',

@@ -1,5 +1,6 @@
 import { notifyFollowupReaders } from './notification-followups'
 import { appendFollowupTrace } from './followup-trace'
+import { getFollowupPaths, recordPrimaryFollowupPath } from './followup-path'
 import { getPendingChapterCounts } from './novel-update-summary'
 import type { Db } from '../db/pool'
 import { all, first, withTx } from '../db/query'
@@ -50,6 +51,12 @@ export async function getFollowup(db: Db, novelId: string) {
     AND status NOT IN ('completed','partial','failed','cancelled') LIMIT 1`,
     [novelId],
   )
+  const [backup, paths] = await Promise.all([
+    first<{ name: string }>(db, `SELECT s.name FROM supplementary_bindings b JOIN supplementary_sources s ON s.id=b.source_id
+      WHERE b.novel_id=$1 AND b.update_mode='backup'`, [novelId]),
+    getFollowupPaths(db, novelId),
+  ])
+  const backupRunning = paths.some(path => path.backup.status === 'waiting' || path.backup.status === 'checking')
   const blocked = config ? followupBlockSql('f') : null
   const reason = blocked ? (await first<{ reason: string }>(db,
     `SELECT ${blocked} AS reason FROM novel_followups f WHERE f.novel_id=$1`, [novelId]))?.reason || '' : ''
@@ -59,7 +66,7 @@ export async function getFollowup(db: Db, novelId: string) {
     remoteChapterCount: novel.remote_chapter_count,
     enabled: row?.enabled || false,
     intervalHours: row?.interval_hours || 6,
-    nextCheckAt: !reason && row?.enabled && (novel.status === 'ongoing' || row.user_configured) ? Number(row.next_check_at) : 0,
+    nextCheckAt: (!reason || backup) && row?.enabled && (novel.status === 'ongoing' || row.user_configured) ? Number(row.next_check_at) : 0,
     checkedAt: Number(row?.checked_at || 0),
     result: active ? 'running' : reason && row?.enabled ? 'failed' : row?.result || 'idle',
     message: active ? active.step || '正在检查目录并抓取新章节…' : reason && row?.enabled ? followupBlockMessage(reason, row?.message) : row?.message || '',
@@ -74,6 +81,9 @@ export async function getFollowup(db: Db, novelId: string) {
     hasConfig: hasFollowupSource(config?.source_url ?? null, config?.selectors ?? null),
     ...(await getPendingChapterCounts(db, [novelId])).get(novelId),
     ongoing: novel.status === 'ongoing',
+    backupLabel: backup?.name || '',
+    backupRunning,
+    paths,
   }
 }
 
@@ -120,6 +130,7 @@ export async function bindFollowupSource(db: Db, novelId: string, rawUrl: string
     )
     // 原来源的目录快照不能作为新配置的待入库数量或权限检查结果。
     await q('UPDATE novels SET source_chapter_snapshot=NULL,remote_chapter_count=0 WHERE id=$1', [novelId])
+    await q(`UPDATE followup_backup_runs SET outcome='{"status":"skipped","message":"网页来源已调整"}' WHERE novel_id=$1 AND outcome IS NULL`, [novelId])
   })
 }
 
@@ -155,23 +166,29 @@ export async function enqueueFollowup(db: Db, novelId: string, dueOnly = false) 
       await q<{ id: string }>(`SELECT id FROM scrape_jobs WHERE novel_id=$1 AND status NOT IN ('completed','partial','failed','cancelled') LIMIT 1`, [novelId])
     ).rows[0]
     if (active) return { jobId: active.id, started: false }
+    const inProgress = (await q<{ job_id: string }>('SELECT job_id FROM followup_backup_runs WHERE novel_id=$1 AND outcome IS NULL LIMIT 1', [novelId])).rows[0]
+    if (inProgress) return { jobId: inProgress.job_id, started: false }
+    const backup = (await q<{ id: string; name: string }>(`SELECT b.id,s.name FROM supplementary_bindings b
+      JOIN supplementary_sources s ON s.id=b.source_id WHERE b.novel_id=$1 AND b.update_mode='backup'`, [novelId])).rows[0]
     const cfg = (await q<{ selectors: string; source_url: string }>('SELECT selectors,source_url FROM scrape_configs WHERE novel_id=$1', [novelId])).rows[0]
     if (!cfg) throw new Error('未找到该小说的爬虫配置，请先配置爬虫')
     const selectors = JSON.parse(cfg.selectors)
-    if (isSourceUnavailable(cfg.source_url, selectors?.chapterList)) {
-      if (dueOnly) return { jobId: '', started: false }
-      throw new Error(SOURCE_UNAVAILABLE)
-    }
+    const unavailable = isSourceUnavailable(cfg.source_url, selectors?.chapterList)
     const followup = adapterForUrl(cfg.source_url)?.followup
-    if (followup && await followup.isBlocked({ query: q })) {
+    const sessionBlocked = !unavailable && followup && await followup.isBlocked({ query: q })
+    const blocked = unavailable ? SOURCE_UNAVAILABLE : sessionBlocked ? followup.message() : ''
+    if (blocked && !backup) {
       if (dueOnly) return { jobId: '', started: false }
-      throw new SourceSessionError(followup.message())
+      if (sessionBlocked) throw new SourceSessionError(blocked)
+      throw new Error(blocked)
     }
     if (!selectors.chapterList || !selectors.chapterContent) throw new Error('爬虫配置缺少目录或正文选择器')
     const jobId = newId('upd')
-    await q(`INSERT INTO scrape_jobs (id,novel_id,status,update_mode,started_at,updated_at,followup_worker)
-      VALUES ($1,$2,'starting',1,$3,$3,true)`, [jobId, novelId, now])
+    await q(`INSERT INTO scrape_jobs (id,novel_id,status,update_mode,started_at,updated_at,followup_worker,error)
+      VALUES ($1,$2,$4,1,$3,$3,true,$5)`, [jobId, novelId, now, blocked ? 'failed' : 'starting', blocked || null])
     await appendFollowupTrace({ query: q }, jobId, 'queued', { trigger: dueOnly ? 'scheduled' : 'manual' })
+    if (backup) await q(`INSERT INTO followup_backup_runs(job_id,novel_id,binding_id,primary_label,backup_label,created_at,manual)
+      VALUES ($1,$2,$3,$4,$5,$6,$7)`, [jobId, novelId, backup.id, new URL(cfg.source_url).hostname, backup.name, now, !dueOnly])
     await q(
       `INSERT INTO novel_followups (novel_id,last_job_id,result,message,next_check_at)
       VALUES ($1,$2,'running','正在检查目录并抓取新章节…',$3)
@@ -240,13 +257,16 @@ export async function finishFollowup(db: Db, jobId: string) {
     // 旧请求返回时管理员可能已经重新登录；让新会话下一轮即可检查。
     const config = (await q<{ source_url: string }>('SELECT source_url FROM scrape_configs WHERE novel_id=$1', [row.novel_id])).rows[0]
     const sessionMessage = config ? adapterForUrl(config.source_url)?.followup?.message() : undefined
-    const nextCheck = reason ? 0 : failed && sessionMessage && message.includes(sessionMessage) ? now : now + followupDelay(row.interval_hours, empty, failures)
+    const backup = (await q("SELECT id FROM supplementary_bindings WHERE novel_id=$1 AND update_mode='backup'", [row.novel_id])).rows.length > 0
+    const nextCheck = reason ? (backup ? now + row.interval_hours * 3600000 : 0)
+      : failed && sessionMessage && message.includes(sessionMessage) ? now : now + followupDelay(row.interval_hours, empty, failures)
     await q(
       `UPDATE novel_followups SET result=$2,message=$3,added_count=$4,checked_at=$5,empty_checks=$6,failures=$7,
       next_check_at=CASE WHEN enabled THEN $8::bigint ELSE 0 END WHERE novel_id=$1`,
       [row.novel_id, result, message, added, now, empty, failures, nextCheck],
     )
     await appendFollowupTrace({ query: q }, jobId, 'finished', { result, jobStatus: job.status, added })
+    await recordPrimaryFollowupPath({ query: q }, jobId)
     await notifyFollowupReaders(q, row.novel_id, jobId, now)
   })
 }
@@ -266,6 +286,10 @@ export async function runFollowupTick(db: Db, onEnqueued?: (jobId: string) => vo
     WHERE result='running' AND NOT EXISTS (SELECT 1 FROM scrape_jobs WHERE id=last_job_id)`,
     [Date.now()],
   )
+  await db.query(`UPDATE followup_backup_runs p
+    SET primary_result='{"status":"failed","message":"网页任务已清理","addedCount":0,"chapters":[]}',
+      outcome='{"status":"skipped","message":"网页任务未完成，请重新检查"}'
+    WHERE p.primary_result IS NULL AND p.outcome IS NULL AND NOT EXISTS(SELECT 1 FROM scrape_jobs j WHERE j.id=p.job_id)`)
   const unfinished = await all<{ last_job_id: string }>(db, "SELECT last_job_id FROM novel_followups WHERE result='running'")
   for (const row of unfinished) await finishFollowup(db, row.last_job_id)
   const active = await first<{ count: number }>(
@@ -279,7 +303,8 @@ export async function runFollowupTick(db: Db, onEnqueued?: (jobId: string) => vo
     db,
     `SELECT f.novel_id FROM novel_followups f JOIN novels n ON n.id=f.novel_id
     WHERE f.enabled AND (n.status='ongoing' OR f.user_configured) AND f.next_check_at<=$1
-    AND ${followupBlockSql('f')} = ''
+    AND (${followupBlockSql('f')} = '' OR EXISTS (SELECT 1 FROM supplementary_bindings b WHERE b.novel_id=f.novel_id AND b.update_mode='backup'))
+    AND NOT EXISTS (SELECT 1 FROM followup_backup_runs p WHERE p.novel_id=f.novel_id AND p.outcome IS NULL)
     AND NOT EXISTS (SELECT 1 FROM scrape_jobs j WHERE j.novel_id=f.novel_id AND j.status NOT IN ('completed','partial','failed','cancelled'))
     ORDER BY f.next_check_at LIMIT $2`,
     [Date.now(), capacity],

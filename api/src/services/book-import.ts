@@ -321,6 +321,7 @@ export interface StoredImportRun {
   supplementary_binding_id?: string
   supplementary_file_key?: string
   supplementary_auto_pending?: boolean
+  supplementary_backup_job_id?: string
   id: string
   source_type: 'file' | 'url'
   source_label: string
@@ -561,6 +562,12 @@ function chapterVersionKey(title: string): string {
   const raw = title.normalize('NFKC').trim()
   const inner = raw.replace(NUMBERED_HEADING_PREFIX, '').replace(/^\d+\s+(?=(?:第|\d+[.、]))/u, '')
   return inner !== raw && CHAPTER_HEADING.test(inner) ? importChapterKey(inner) : importChapterKey(raw)
+}
+
+export function importChapterVersionNumber(title: string): number | null {
+  const key = chapterVersionKey(title)
+  const number = key.startsWith('#') ? Number(key.slice(1)) : NaN
+  return Number.isSafeInteger(number) && number > 0 ? number : null
 }
 
 const CHINESE_DIGITS: Record<string, number> = {
@@ -1677,15 +1684,11 @@ export function planSupplementaryAppend(preview: Pick<BookImportPreview, 'chapte
   const maxOrder = Math.max(...localChapters.map(({ order }) => order))
   if (!anchor.localChapterId || anchor.localOrder !== maxOrder || localChapters.filter(({ order }) => order === maxOrder).length !== 1) return []
   if (matched.some((chapter, index) => chapter.localOrder === undefined || (index > 0 && chapter.localOrder <= matched[index - 1]!.localOrder!))) return []
-  const number = (title: string) => {
-    const key = chapterVersionKey(title)
-    return key.startsWith('#') ? Number(key.slice(1)) : NaN
-  }
-  const anchorNumber = number(anchor.incomingTitle)
-  if (!Number.isSafeInteger(anchorNumber) || anchorNumber < 1 || !normalizeImportContent(anchor.localContent)) return []
+  const anchorNumber = importChapterVersionNumber(anchor.incomingTitle)
+  if (anchorNumber === null || !normalizeImportContent(anchor.localContent)) return []
   const tail = chapters.slice(tailStart)
   if (tail.some((chapter, index) => chapter.status !== 'new' || !normalizeImportContent(chapter.incomingContent) ||
-    chapter.incomingOrder !== maxOrder + index + 1 || number(chapter.incomingTitle) !== anchorNumber + index + 1)) return []
+    chapter.incomingOrder !== maxOrder + index + 1 || importChapterVersionNumber(chapter.incomingTitle) !== anchorNumber + index + 1)) return []
   return tail.map(chapter => chapter.id)
 }
 
@@ -1903,7 +1906,7 @@ export async function applyImport(
     metadataMode: 'missing' | 'replace'
     actorUserId: string
     requireNewBook?: boolean
-    supplementaryAppend?: { scanAt: number; leaseUntil: number }
+    supplementaryAppend?: { scanAt: number; leaseUntil: number; backupJobId?: string }
   },
 ): Promise<BookImportCommitResult> {
   let preview = safeJsonParse<BookImportPreview>(opts.run.preview_json, {} as BookImportPreview)
@@ -2005,20 +2008,22 @@ export async function applyImport(
     const localRows = await q<ChapterRow>('SELECT id, title, sort_order, content, source_url FROM chapters WHERE novel_id = $1 ORDER BY sort_order ASC FOR UPDATE', [novelId])
     const resolutions = preview.chapterResolutions || []
     if (opts.supplementaryAppend) {
-      const { scanAt, leaseUntil } = opts.supplementaryAppend
+      const { scanAt, leaseUntil, backupJobId = '' } = opts.supplementaryAppend
       const eligible = (await q(
         `SELECT b.id FROM supplementary_bindings b JOIN supplementary_sources s ON s.id=b.source_id
-         WHERE b.id=$1 AND b.novel_id=$2 AND b.update_mode='append' AND b.update_lease_until=$3 AND $3>$5
+         WHERE b.id=$1 AND b.novel_id=$2 AND b.update_lease_until=$3 AND $3>$5
            AND s.enabled AND s.status='ok' AND s.checked_at=$4 AND s.checking_until<=$5
-           AND NOT EXISTS(SELECT 1 FROM novel_followups f WHERE f.novel_id=b.novel_id AND f.enabled)
+           AND ((b.update_mode='append' AND $6='' AND NOT EXISTS(SELECT 1 FROM novel_followups f WHERE f.novel_id=b.novel_id AND f.enabled))
+             OR (b.update_mode='backup' AND EXISTS (SELECT 1 FROM followup_backup_runs p WHERE p.job_id=$6 AND p.binding_id=b.id
+               AND p.novel_id=b.novel_id AND p.lease_until=$3 AND p.outcome IS NULL)))
            AND NOT EXISTS(SELECT 1 FROM scrape_jobs j WHERE j.novel_id=b.novel_id AND j.status NOT IN ('completed','partial','failed','cancelled'))
          FOR SHARE OF b,s`,
-        [lockedRun.rows[0]!.supplementary_binding_id, novelId, leaseUntil, scanAt, Date.now()],
+        [lockedRun.rows[0]!.supplementary_binding_id, novelId, leaseUntil, scanAt, Date.now(), backupJobId],
       )).rows.length
       const chapters = buildChapterDiff(payload, localRows.rows, { preserveLocalOrder: true })
       const localChapters = localRows.rows.map(row => ({ id: row.id, title: row.title, order: row.sort_order }))
       const freshIds = planSupplementaryAppend({ chapters, localChapters, diagnostics: preview.diagnostics })
-      if (!eligible || !lockedRun.rows[0]!.supplementary_auto_pending || resolutions.length ||
+      if (!eligible || !lockedRun.rows[0]!.supplementary_auto_pending || (lockedRun.rows[0]!.supplementary_backup_job_id || '') !== backupJobId || resolutions.length ||
         !freshIds.length || freshIds.length !== selectedChapters.size || freshIds.some(id => !selectedChapters.has(id))) {
         throw new SupplementaryAppendNeedsReview('来源设置或本地章节已变化，请核对预览后再导入')
       }
@@ -2085,8 +2090,9 @@ export async function applyImport(
         const chapter = simplifyChapterForSource({ title: incoming.title, content: incoming.content, sourceUrl: safeSourceUrl(incoming.sourceUrl) }, safeSourceUrl(incoming.sourceUrl))
         const next = { id, title: chapter.title, order: incoming.order, content: chapter.content || '', sourceUrl: safeSourceUrl(incoming.sourceUrl) }
         await q(
-          `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [id, novelId, next.title, next.content, next.order, normalizeImportContent(next.content).length, next.sourceUrl, now],
+          `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at, followup_backup_number) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [id, novelId, next.title, next.content, next.order, normalizeImportContent(next.content).length, next.sourceUrl, now,
+            lockedRun.rows[0]!.supplementary_backup_job_id ? importChapterVersionNumber(incoming.title) : null],
         )
         applied.push({ id: diff.id, kind: 'create-chapter', title: incoming.title, novelId, chapterId: id, before: null, after: next })
         created++
@@ -2144,7 +2150,12 @@ export async function applyImport(
       throw new SupplementaryAppendNeedsReview('部分尾章无法安全追加，请核对预览后再导入')
     await q('UPDATE novels SET chapter_count=(SELECT COUNT(*) FROM chapters WHERE novel_id=$1), updated_at=$2 WHERE id=$1', [novelId, Date.now()])
     const status = conflicts.length ? 'partial' : 'applied'
-    await q('UPDATE book_import_runs SET target_novel_id=$1, status=$2, changes_json=$3, applied_at=$4, history_summary=$6, source_expires_at=$7,supplementary_auto_pending=FALSE WHERE id=$5', [novelId, status, JSON.stringify(applied), Date.now(), opts.run.id, JSON.stringify({ title: preview.book.title, conflicts: conflicts.length, created, updated }), Date.now() + 30 * 86400000])
+    const createdChapters = lockedRun.rows[0]!.supplementary_backup_job_id
+      ? applied.filter(change => change.kind === 'create-chapter').slice(0, 30).map(change => ({ order: change.after.order, title: change.title }))
+      : undefined
+    const summary = { title: preview.book.title, conflicts: conflicts.length, created, updated, createdChapters }
+    await q('UPDATE book_import_runs SET target_novel_id=$1, status=$2, changes_json=$3, applied_at=$4, history_summary=$6, source_expires_at=$7,supplementary_auto_pending=FALSE WHERE id=$5',
+      [novelId, status, JSON.stringify(applied), Date.now(), opts.run.id, JSON.stringify(summary), Date.now() + 30 * 86400000])
   })
 
   if (applied.some(change => change.kind === 'cover-image') && payload.coverImage) {

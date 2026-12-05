@@ -8,7 +8,7 @@ export const IMPORT_REVIEW_LEASE_MS = 10 * 60000
 
 export async function storeImportPreview(
   db: DbClient, preview: BookImportPreview, payload: BookImportPayload, sourceText: string, actorUserId: string,
-  automatic?: { hash: string; version: string; append: boolean },
+  automatic?: { hash: string; version: string; append: boolean; backupJobId?: string },
 ) {
   const now = Date.now()
   preview.revision = 0
@@ -21,11 +21,11 @@ export async function storeImportPreview(
     `INSERT INTO book_import_runs
      (id,actor_user_id,source_type,source_label,source_url,target_novel_id,created_at,payload_json,preview_json,source_text,
       source_hash,source_expires_at,history_summary,supplementary_binding_id,supplementary_file_key,
-      supplementary_auto_hash,supplementary_auto_file_version,supplementary_auto_pending)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+      supplementary_auto_hash,supplementary_auto_file_version,supplementary_auto_pending,supplementary_backup_job_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
     [preview.runId, actorUserId, preview.sourceType, preview.sourceLabel, preview.sourceUrl, preview.targetNovelId || '', now,
       JSON.stringify(payload), JSON.stringify(preview), sourceText, preview.sourceHash, preview.sourceExpiresAt, importHistorySummary(preview),
-      preview.supplementary?.bindingId || '', preview.supplementary?.fileKey || '', automatic?.hash || '', automatic?.version || '', automatic?.append || false],
+      preview.supplementary?.bindingId || '', preview.supplementary?.fileKey || '', automatic?.hash || '', automatic?.version || '', automatic?.append || false, automatic?.backupJobId || ''],
   )
 }
 

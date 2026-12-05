@@ -9,7 +9,8 @@ import {
 } from './book-import'
 import { storeImportPreview } from './book-import-state'
 import { downloadLanzouFile, identityKey, LanzouError } from './lanzou'
-import { bindingCandidates, sourceFiles } from './supplementary-source'
+import { bindingCandidates, checkSupplementarySource, sourceFiles } from './supplementary-source'
+import { BACKUP_WEB_REVIEW } from './followup-path'
 
 type UpdateOutcome = Omit<SupplementaryUpdateResult, 'checkedAt'> & { fileVersion?: string }
 interface ClaimedBinding {
@@ -22,6 +23,7 @@ interface ClaimedBinding {
   update_result: (UpdateOutcome & { checkedAt: number }) | null
   scan_at: number
   files_json: string
+  backupJobId?: string
 }
 interface PriorImport {
   id: string
@@ -29,9 +31,10 @@ interface PriorImport {
   supplementary_auto_pending: boolean
   rolled_back_at: number
   added_count: number
+  supplementary_backup_job_id: string
 }
 
-const eligibleScan = `b.update_mode<>'manual' AND s.enabled AND s.status='ok'
+const eligibleScan = `b.update_mode IN ('preview','append') AND s.enabled AND s.status='ok'
   AND s.checked_at>b.update_scan_at AND s.checking_until<=$1 AND b.update_lease_until<=$1`
 const leaseDuration = 5 * 60_000
 
@@ -41,7 +44,7 @@ function fileVersion(file: SupplementaryFile) {
 
 async function priorImport(db: DbClient, binding: ClaimedBinding, version: string, hash = '') {
   return first<PriorImport>(db,
-    `SELECT id,status,supplementary_auto_pending,rolled_back_at,(history_summary::jsonb->>'created')::integer AS added_count
+    `SELECT id,status,supplementary_auto_pending,supplementary_backup_job_id,rolled_back_at,(history_summary::jsonb->>'created')::integer AS added_count
      FROM book_import_runs WHERE target_novel_id=$1 AND supplementary_auto_hash<>''
        AND ((supplementary_binding_id=$2 AND supplementary_auto_file_version=$3) OR supplementary_auto_hash=$4)
        AND (status IN ('applied','partial','rolled_back') OR (supplementary_binding_id=$2 AND status='preview' AND source_expires_at>$5))
@@ -53,6 +56,7 @@ async function priorImport(db: DbClient, binding: ClaimedBinding, version: strin
 async function settleImport(db: Db, binding: ClaimedBinding, prior: PriorImport, file: SupplementaryFile): Promise<UpdateOutcome> {
   if (Number(prior.rolled_back_at) > 0) return { status: 'rolled-back', fileName: file.name }
   if (prior.status !== 'preview') {
+    if (binding.backupJobId && prior.supplementary_backup_job_id !== binding.backupJobId) return { status: 'unchanged', fileName: file.name }
     const addedCount = Number(prior.added_count) || 0
     return { status: addedCount ? 'added' : 'unchanged', addedCount, fileName: file.name, runId: prior.id }
   }
@@ -60,7 +64,8 @@ async function settleImport(db: Db, binding: ClaimedBinding, prior: PriorImport,
     status: 'review', fileName: file.name, runId: prior.id,
     ...(binding.update_result?.runId === prior.id ? { message: binding.update_result.message } : {}),
   } as const
-  if (!prior.supplementary_auto_pending || binding.update_mode !== 'append') return review
+  const mayAppend = binding.update_mode === 'append' || binding.update_mode === 'backup'
+  if (!prior.supplementary_auto_pending || !mayAppend || (binding.backupJobId || '') !== prior.supplementary_backup_job_id) return review
   const run = await first<StoredImportRun>(db, 'SELECT * FROM book_import_runs WHERE id=$1', [prior.id])
   if (!run || run.status !== 'preview') return review
   const preview = JSON.parse(run.preview_json) as BookImportPreview
@@ -69,7 +74,7 @@ async function settleImport(db: Db, binding: ClaimedBinding, prior: PriorImport,
     if (!ids.length || Number(run.revision) !== 0) throw new SupplementaryAppendNeedsReview('预览需要核对后导入')
     const result = await applyImport(db, {
       run, targetNovelId: binding.novel_id, selectedChapterIds: ids, metadataFields: [], metadataMode: 'missing', actorUserId: 'system',
-      supplementaryAppend: { scanAt: Number(binding.scan_at), leaseUntil: Number(binding.update_lease_until) },
+      supplementaryAppend: { scanAt: Number(binding.scan_at), leaseUntil: Number(binding.update_lease_until), backupJobId: binding.backupJobId },
     })
     return { status: 'added', addedCount: result.created, fileName: file.name, runId: run.id }
   } catch (error) {
@@ -116,7 +121,8 @@ async function processBinding(db: Db, binding: ClaimedBinding): Promise<UpdateOu
   }
 
   preview.supplementary = { bindingId: binding.id, fileKey: file.key }
-  const append = binding.update_mode === 'append' && planSupplementaryAppend(preview).length > 0
+  const mayAppend = binding.update_mode === 'append' || binding.update_mode === 'backup'
+  const append = mayAppend && planSupplementaryAppend(preview).length > 0
   preview.warnings.push('这份预览由附加源生成。确认导入只更新所选章节。')
   const stored = await withTx(db, async q => {
     const live = (await q(
@@ -126,15 +132,23 @@ async function processBinding(db: Db, binding: ClaimedBinding): Promise<UpdateOu
       [binding.id, binding.update_lease_until, binding.scan_at, Date.now()],
     )).rows.length
     if (!live) return false
-    await storeImportPreview({ query: q }, preview, payload, diagnostics.stats.parser === 'text' ? new TextDecoder().decode(data) : '', 'system', { hash, version, append })
+    await storeImportPreview({ query: q }, preview, payload, diagnostics.stats.parser === 'text' ? new TextDecoder().decode(data) : '', 'system',
+      { hash, version, append, backupJobId: binding.backupJobId })
     return true
   })
   if (!stored) return { status: 'failed', fileName: file.name, message: '来源状态已变化，等待下一次目录检查。' }
   if (!append) return {
     status: 'review', fileName: file.name, runId: preview.runId,
-    ...(binding.update_mode === 'append' ? { message: '新章需要人工核对，或文件无法与本地末章连续对应。' } : {}),
+    ...(mayAppend ? { message: '新章需要人工核对，或文件无法与本地末章连续对应。' } : {}),
   }
-  return settleImport(db, binding, { id: preview.runId, status: 'preview', supplementary_auto_pending: true, rolled_back_at: 0, added_count: 0 }, file)
+  return settleImport(db, binding, { id: preview.runId, status: 'preview', supplementary_auto_pending: true,
+    supplementary_backup_job_id: binding.backupJobId || '', rolled_back_at: 0, added_count: 0 }, file)
+}
+
+function fileError(error: unknown): UpdateOutcome {
+  return error instanceof LanzouError
+    ? { status: error.code === 'manual' ? 'manual-download' : 'failed', message: error.message }
+    : { status: 'failed', message: '文件下载或章节比对失败，可检查目录后重试。' }
 }
 
 /** 目录共享，下载及解析按绑定限流。租约到期后可接续未完成的预览。 */
@@ -155,14 +169,85 @@ export async function runSupplementaryUpdateTick(db: Db) {
     try {
       result = await processBinding(db, binding)
     } catch (error) {
-      result = error instanceof LanzouError
-        ? { status: error.code === 'manual' ? 'manual-download' : 'failed', message: error.message }
-        : { status: 'failed', message: '文件下载或章节比对失败，可检查目录后重试。' }
+      result = fileError(error)
     }
     await db.query(
       `UPDATE supplementary_bindings SET update_result=$2,update_scan_at=$3,update_lease_until=0
        WHERE id=$1 AND update_lease_until=$4`,
       [binding.id, JSON.stringify({ ...result, checkedAt: Date.now() }), binding.scan_at, binding.update_lease_until],
     )
+  }
+}
+
+interface BackupRun {
+  job_id: string
+  novel_id: string
+  binding_id: string
+  manual: boolean
+  status: string
+  error: string | null
+}
+
+/** The webpage must reach a terminal state first. Books sharing a folder reuse a fresh scan. */
+export async function runFollowupBackupTick(db: Db) {
+  const now = Date.now()
+  const due = await all<BackupRun>(db, `SELECT p.job_id,p.novel_id,p.binding_id,p.manual,p.primary_result->>'status' AS status,p.primary_result->>'message' AS error
+    FROM followup_backup_runs p
+    WHERE p.outcome IS NULL AND p.lease_until<=$1 AND p.primary_result IS NOT NULL
+    ORDER BY p.created_at,p.job_id LIMIT 3`, [now])
+  for (const run of due) {
+    const startedAt = Date.now()
+    const leaseUntil = startedAt + leaseDuration
+    const claim = await db.query(`UPDATE followup_backup_runs SET lease_until=$2
+      WHERE job_id=$1 AND outcome IS NULL AND lease_until<=$3`, [run.job_id, leaseUntil, startedAt])
+    if (!claim.rowCount) continue
+    let outcome: UpdateOutcome | { status: 'skipped'; message: string } | undefined
+    let binding: ClaimedBinding | undefined
+    try {
+      if (run.status === 'cancelled') {
+        outcome = { status: 'skipped', message: '网页更新已取消' }
+      } else if (run.error?.startsWith(BACKUP_WEB_REVIEW)) {
+        outcome = { status: 'review', message: run.error }
+      } else {
+        const source = await first<{ id: string; enabled: boolean; checked_at: number; checking_until: number; next_check_at: number }>(db,
+          `SELECT s.id,s.enabled,s.checked_at,s.checking_until,s.next_check_at FROM supplementary_bindings b
+          JOIN supplementary_sources s ON s.id=b.source_id WHERE b.id=$1 AND b.update_mode='backup'`, [run.binding_id])
+        if (!source?.enabled) {
+          outcome = { status: 'skipped', message: source ? '共享目录的定时检查已暂停' : '备用文件来源已调整' }
+        } else if (Number(source.checking_until) <= startedAt) {
+          const scannedAt = Number(source.checked_at)
+          const needsScan = !scannedAt || Number(source.next_check_at) <= startedAt || (run.manual && scannedAt < startedAt - 5 * 60_000)
+          if (needsScan) {
+            await checkSupplementarySource(db, source.id)
+          }
+          binding = await first<ClaimedBinding>(db, `UPDATE supplementary_bindings b SET update_lease_until=$2
+            FROM supplementary_sources s,followup_backup_runs p
+            WHERE b.id=$1 AND b.update_mode='backup' AND b.update_lease_until<=$3 AND s.id=b.source_id
+              AND s.enabled AND s.checking_until<=$3 AND s.status='ok'
+              AND p.job_id=$4 AND p.binding_id=b.id AND p.outcome IS NULL AND p.lease_until=$2 AND $2>$3
+            RETURNING b.*,s.checked_at AS scan_at,s.files_json`, [run.binding_id, leaseUntil, Date.now(), run.job_id])
+          if (binding) {
+            outcome = await processBinding(db, { ...binding, backupJobId: run.job_id })
+          } else {
+            const current = await first<{ status: string; error: string; checking_until: number }>(db,
+              'SELECT status,error,checking_until FROM supplementary_sources WHERE id=$1', [source.id])
+            if (current && Number(current.checking_until) <= Date.now() && (current.status === 'partial' || current.status === 'error'))
+              outcome = { status: 'failed', message: current.error || '备用目录未完整读取' }
+          }
+        }
+      }
+    } catch (error) {
+      // Another book may have claimed this shared directory between the read and the scan attempt.
+      if (!(error instanceof LanzouError && error.code === 'invalid' && !binding)) outcome = fileError(error)
+    }
+    await withTx(db, async q => {
+      if (binding) await q(`UPDATE supplementary_bindings SET update_lease_until=0,
+        update_result=CASE WHEN $2::jsonb IS NULL THEN update_result ELSE $2 END WHERE id=$1 AND update_lease_until=$3`,
+        [binding.id, outcome ? JSON.stringify({ ...outcome, checkedAt: Date.now() }) : null, leaseUntil])
+      await q(`UPDATE followup_backup_runs SET outcome=$2,lease_until=0 WHERE job_id=$1 AND lease_until=$3 AND outcome IS NULL`,
+        [run.job_id, outcome ? JSON.stringify(outcome) : null, leaseUntil])
+      if (outcome) await q(`DELETE FROM followup_backup_runs WHERE novel_id=$1 AND outcome IS NOT NULL AND job_id IN (
+        SELECT job_id FROM followup_backup_runs WHERE novel_id=$1 ORDER BY created_at DESC,job_id DESC OFFSET 8)`, [run.novel_id])
+    })
   }
 }

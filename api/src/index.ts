@@ -4,7 +4,7 @@ import { assertSuperAdministrator } from './services/account-security'
 import { pruneImportSnapshots } from './services/book-import-state'
 import { startFollowupWorker } from './services/followup-worker'
 import { runSupplementaryTick } from './services/supplementary-source'
-import { runSupplementaryUpdateTick } from './services/supplementary-update'
+import { runFollowupBackupTick, runSupplementaryUpdateTick } from './services/supplementary-update'
 import { scrapeAdapters } from './services/scraper/sources'
 import { serve } from '@hono/node-server'
 import { app } from './app'
@@ -202,6 +202,7 @@ async function start() {
     const db = getDb()
     void withBusinessActivity(db, async () => {
       await runSupplementaryTick(db)
+      await runFollowupBackupTick(db)
       await runSupplementaryUpdateTick(db)
     })
       .catch(() => console.error('[supplementary-source] scheduling failed'))

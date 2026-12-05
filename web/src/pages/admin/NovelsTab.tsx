@@ -41,14 +41,14 @@ const ChapterMergeDialog = lazy(() => import('./ChaptersTab'))
 
 const NOVEL_COLUMNS: readonly AdminColumn[] = [
   { key: 'check', width: '4.5%' },
-  { key: 'title', label: '作品', width: '22%', primary: true },
+  { key: 'title', label: '作品', primary: true },
   { key: 'author', label: '作者', width: '12%' },
   { key: 'categories', label: '分类', width: '15%' },
   { key: 'status', label: '状态', width: '8.5%' },
   { key: 'rating', label: '分级', width: '8.5%' },
   { key: 'chapters', label: '章节', width: '11%' },
   { key: 'updated', label: '更新', width: '7.5%' },
-  { key: 'actions', actions: true, width: '11%' },
+  { key: 'actions', actions: true, width: 'var(--novels-actions-width)' },
 ]
 
 const RATING_FILTER_OPTIONS = [
@@ -159,6 +159,7 @@ export default function NovelsTab({
   onHighlightConsumed?: () => void
 }) {
   const isMobileList = useMediaQuery('(max-width: 700px)')
+  const compactActions = useMediaQuery('(max-width: 1100px)')
   const [batchFollowupNovels, setBatchFollowupNovels] = useState<Array<{ id: string; title: string }> | null>(null)
   const novelTitleCache = useRef(new Map<string, string>())
   const [mergeNovel, setMergeNovel] = useState<Novel | null>(null)
@@ -695,7 +696,7 @@ export default function NovelsTab({
                     <AdminRowActions
                       label={n.title}
                       items={[
-                        ...(isMobileList ? [{ label: '编辑资料', icon: Pencil, onSelect: () => openModal(n) }] : []),
+                        ...(compactActions ? [{ label: '编辑资料', icon: Pencil, onSelect: () => openModal(n) }] : []),
                         {
                           label: '章节列表',
                           icon: BookOpen,
@@ -758,7 +759,7 @@ export default function NovelsTab({
                       >
                         <RefreshCw className="size-4" />
                       </Button>
-                      {!isMobileList && <Button
+                      {!compactActions && <Button
                         variant="ghost"
                         size="icon"
                         className="admin-icon-button"

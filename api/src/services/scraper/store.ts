@@ -130,6 +130,9 @@ export interface ScrapeStore {
   findSourceByHost(host: string): Promise<Record<string, unknown> | null>
   // 章节/小说
   getExistingChapterKeys(novelId: string): Promise<ExistingChapterKeys>
+  listFollowupBackupChapters?(novelId: string, scope: string): Promise<Array<{ id: string; number: number; verifiedUrl: string | null }>>
+  readFollowupBackupContent?(novelId: string, chapterId: string): Promise<string | undefined>
+  recordFollowupBackupMatch?(novelId: string, scope: string, key: string, url: string, chapterId: string, expectedContent: string): Promise<boolean>
   reconcileChapterIdentities?(novelId: string, scope: string, entries: Array<{ href: string; remoteId: string }>): Promise<Set<string>>
   hasFileImport?(novelId: string): Promise<boolean>
   getMaxChapterOrder(novelId: string): Promise<number>
@@ -463,10 +466,12 @@ export class PgScrapeStore implements ScrapeStore {
   }
 
   async clearCompletedJobs(jobIds?: string[]): Promise<number> {
+    const completed = `status IN ('completed','partial','cancelled') AND NOT EXISTS (
+      SELECT 1 FROM followup_backup_runs p WHERE p.job_id=scrape_jobs.id AND p.primary_result IS NULL AND p.outcome IS NULL)`
     const res = jobIds === undefined
-      ? await this.db.query("DELETE FROM scrape_jobs WHERE status IN ('completed', 'partial', 'cancelled')")
+      ? await this.db.query(`DELETE FROM scrape_jobs WHERE ${completed}`)
       : jobIds.length
-        ? await this.db.query("DELETE FROM scrape_jobs WHERE id = ANY($1) AND status IN ('completed', 'partial', 'cancelled')", [jobIds])
+        ? await this.db.query(`DELETE FROM scrape_jobs WHERE id = ANY($1) AND ${completed}`, [jobIds])
         : { rowCount: 0 }
     return res.rowCount ?? 0
   }
@@ -631,6 +636,30 @@ export class PgScrapeStore implements ScrapeStore {
           AND NOT EXISTS(SELECT 1 FROM chapters other WHERE other.novel_id=$1 AND other.source_url=x.href AND other.id<>c.id)
         RETURNING i.last_url`, [novelId, scope, data])
       return new Set(matched.rows.map(row => row.last_url))
+    })
+  }
+
+  async listFollowupBackupChapters(novelId: string, scope: string) {
+    return all<{ id: string; number: number; verifiedUrl: string | null }>(this.db, `
+      SELECT c.id,c.followup_backup_number AS number,i.last_url AS "verifiedUrl"
+      FROM chapters c LEFT JOIN scrape_chapter_identities i ON i.chapter_id=c.id AND i.novel_id=c.novel_id
+        AND i.source_scope=$2 AND i.source_key LIKE 'backup:url:%'
+      WHERE c.novel_id=$1 AND c.followup_backup_number IS NOT NULL`, [novelId, scope])
+  }
+
+  async readFollowupBackupContent(novelId: string, chapterId: string) {
+    return (await first<{ content: string }>(this.db,
+      'SELECT content FROM chapters WHERE novel_id=$1 AND id=$2 AND followup_backup_number IS NOT NULL', [novelId, chapterId]))?.content
+  }
+
+  async recordFollowupBackupMatch(novelId: string, scope: string, key: string, url: string, chapterId: string, expectedContent: string) {
+    return withTx(this.db, async q => {
+      await q('SELECT id FROM novels WHERE id=$1 FOR UPDATE', [novelId])
+      const result = await q(`INSERT INTO scrape_chapter_identities(novel_id,source_scope,source_key,chapter_id,last_url)
+        SELECT novel_id,$2,$3,id,$4 FROM chapters WHERE novel_id=$1 AND id=$5 AND content=$6 AND followup_backup_number IS NOT NULL
+        ON CONFLICT(novel_id,source_scope,source_key) DO UPDATE SET last_url=EXCLUDED.last_url
+        WHERE scrape_chapter_identities.chapter_id=EXCLUDED.chapter_id`, [novelId, scope, key, url, chapterId, expectedContent])
+      return Boolean(result.rowCount)
     })
   }
 

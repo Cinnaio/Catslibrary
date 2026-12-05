@@ -3,7 +3,11 @@ import { createTestDb, type TestDb } from '../test/db'
 import { setDbForTests } from '../db/pool'
 import { app } from '../app'
 import { checkSupplementarySource, runSupplementaryTick } from '../services/supplementary-source'
-import { runSupplementaryUpdateTick } from '../services/supplementary-update'
+import { runFollowupBackupTick, runSupplementaryUpdateTick } from '../services/supplementary-update'
+import { enqueueFollowup, finishFollowup } from '../services/novel-followup'
+import { makeDeps } from '../services/scraper/runtime'
+import { runScrapeJob } from '../services/scraper/engine'
+import type { FollowupPath } from '@shared/novel-followup'
 import { LanzouError } from '../services/lanzou'
 import type { BookImportPreview } from '@shared/types'
 import type { SupplementaryFile, SupplementaryOverview } from '@shared/supplementary-source'
@@ -243,6 +247,82 @@ it('下载需验证时保留人工接续，切回手动后在途任务不能写�
   await scanFile(next)
   expect((await localChapters()).rows).toHaveLength(1)
   expect(await autoResult()).toMatchObject({ status: 'manual-download' })
+})
+
+it('主源先入库，蓝奏补连续尾章，网页补齐时确认正文并避免重复写入', async () => {
+  const root = 'https://original.example/book'
+  const selectors = { chapterList: '#chapters a', chapterTitle: '.chapter-title', chapterContent: '#body' }
+  const primaryBody = '夜归时的新增正文内容。夜归时的新增正文内容。夜归时的新增正文内容。夜归时的新增正文内容。夜归时的新增正文内容。'
+  const backupBody = '明灯下的第三章新增正文内容。'
+  const backupFile = { ...file, key: 'fallback-round', folder: '1024', revision: 3, url: 'https://dudu88.lanzov.com/iBackup' }
+  expect((await call('/api/scrape', { action: 'followup-source-save', novelId: 'supp-book', sourceUrl: root, selectors })).status).toBe(200)
+  expect((await call('/api/scrape', { action: 'followup-save', novelId: 'supp-book', enabled: true, intervalHours: 6 })).status).toBe(200)
+  expect((await updateMode('backup')).status).toBe(200)
+  expect((await t.db.query("SELECT enabled FROM novel_followups WHERE novel_id='supp-book'")).rows[0]).toEqual({ enabled: true })
+
+  mocks.scan.mockResolvedValue([backupFile])
+  mocks.download.mockClear().mockResolvedValue(new TextEncoder().encode(
+    text.replace('夜归时的新增正文内容。', primaryBody) + `\n第三章 明灯\n${backupBody}`,
+  ))
+  await t.db.query("UPDATE chapters SET sort_order=1 WHERE id='supp-existing'")
+  await t.db.query('UPDATE supplementary_sources SET checked_at=0 WHERE id=$1', [sourceId])
+  const readPath = async () => (await (await call('/api/scrape?action=followup&novelId=supp-book')).json()) as { paths: FollowupPath[] }
+  const runWeb = async (jobId: string, chapters: Array<{ title: string; body: string }>) => {
+    const deps = makeDeps(t.db)
+    await runScrapeJob(jobId, { ...deps, log: () => {}, fetchHtml: async url => ({
+      html: url === root
+        ? `<div id="chapters">${chapters.map(({ title }, i) => `<a href="/${i + 1}">${title}</a>`).join('')}</div>`
+        : `<h1 class="chapter-title">${chapters[Number(new URL(url).pathname.slice(1)) - 1]!.title}</h1><div id="body">${chapters[Number(new URL(url).pathname.slice(1)) - 1]!.body}</div>`,
+      encoding: 'utf-8',
+    }) })
+    await finishFollowup(t.db, jobId)
+  }
+  const primaryChapters = [{ title: '第一章 山雨', body: '山雨里的已有正文内容。' }, { title: '第二章 夜归', body: primaryBody }]
+  const first = await enqueueFollowup(t.db, 'supp-book')
+  expect(first.started).toBe(true)
+  await runFollowupBackupTick(t.db)
+  expect(mocks.download).not.toHaveBeenCalled()
+  expect((await readPath()).paths[0]?.backup.status).toBe('waiting')
+  await runWeb(first.jobId, primaryChapters)
+  expect(await enqueueFollowup(t.db, 'supp-book')).toEqual({ jobId: first.jobId, started: false })
+  await runFollowupBackupTick(t.db)
+  expect((await readPath()).paths[0]).toMatchObject({
+    primary: { status: 'completed', addedCount: 1, chapters: [{ order: 2, title: '第二章 夜归' }] },
+    backup: { status: 'added', addedCount: 1, chapters: [{ order: 3, title: '第三章 明灯' }] },
+  })
+  expect((await localChapters()).rows).toMatchObject([
+    { sort_order: 1, source_url: 'https://original.example/1' },
+    { sort_order: 2, source_url: 'https://original.example/2' },
+    { sort_order: 3, source_url: `${backupFile.url}#chapter=3` },
+  ])
+
+  const conflict = await enqueueFollowup(t.db, 'supp-book')
+  await runWeb(conflict.jobId, [...primaryChapters, { title: '第三章 明灯', body: '同一个网页章节的不同正文。' }])
+  await runFollowupBackupTick(t.db)
+  expect((await readPath()).paths[0]).toMatchObject({ primary: { status: 'failed' }, backup: { status: 'review', addedCount: 0 } })
+
+  const catchup = await enqueueFollowup(t.db, 'supp-book')
+  await runWeb(catchup.jobId, [...primaryChapters, { title: '第三章 明灯', body: backupBody }])
+  await runFollowupBackupTick(t.db)
+  expect((await readPath()).paths[0]).toMatchObject({ primary: { status: 'completed', addedCount: 0 }, backup: { status: 'unchanged', addedCount: 0 } })
+  expect((await localChapters()).rows).toHaveLength(3)
+  expect(mocks.download).toHaveBeenCalledTimes(1)
+
+  const newerFile = { ...backupFile, key: 'fallback-outage', revision: 4, url: 'https://dudu88.lanzov.com/iOutage' }
+  mocks.scan.mockResolvedValue([newerFile])
+  mocks.download.mockResolvedValue(new TextEncoder().encode(text.replace('夜归时的新增正文内容。', primaryBody) +
+    `\n第三章 明灯\n${backupBody}\n第四章 返程\n返程是主站离线时蓝奏提供的正文。`))
+  await t.db.query('UPDATE supplementary_sources SET checked_at=0 WHERE id=$1', [sourceId])
+  const outage = await enqueueFollowup(t.db, 'supp-book')
+  await runScrapeJob(outage.jobId, { ...makeDeps(t.db), log: () => {}, fetchHtml: async () => { throw new Error('网页暂时无法访问') } })
+  await finishFollowup(t.db, outage.jobId)
+  await runFollowupBackupTick(t.db)
+  expect((await readPath()).paths[0]).toMatchObject({ primary: { status: 'failed' }, backup: { status: 'added', addedCount: 1 } })
+  await t.db.query('DELETE FROM scrape_jobs WHERE id=$1', [first.jobId])
+  expect((await readPath()).paths.find(path => path.jobId === first.jobId)).toMatchObject({
+    taskAvailable: false, primary: { addedCount: 1, chapters: [{ order: 2, title: '第二章 夜归' }] },
+  })
+  expect((await updateMode('manual')).status).toBe(200)
 })
 
 it('更换月份保留书籍绑定，清空旧目录；解除绑定保留书籍', async () => {

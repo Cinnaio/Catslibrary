@@ -4,6 +4,7 @@ import { compareSupplementaryVersions } from '@shared/supplementary-source'
 import type { Db } from '../db/pool'
 import { all, first, withTx } from '../db/query'
 import { identityKey, normalizeLanzouFolderUrl, scanLanzouFolder, LanzouError } from './lanzou'
+import { hasFollowupSource } from './novel-followup-defaults'
 
 const STALE_VERSIONS_PER_BOOK = 2
 /**
@@ -228,23 +229,35 @@ export async function saveSupplementaryBinding(db: Db, sourceId: string, novelId
 }
 
 export async function saveSupplementaryUpdateMode(db: Db, id: string, mode: unknown): Promise<void> {
-  if (mode !== 'manual' && mode !== 'preview' && mode !== 'append') throw new LanzouError('文件更新模式无效', 'invalid')
+  if (mode !== 'manual' && mode !== 'preview' && mode !== 'append' && mode !== 'backup') throw new LanzouError('文件更新模式无效', 'invalid')
   await withTx(db, async q => {
     const target = (await q<{ novel_id: string }>('SELECT novel_id FROM supplementary_bindings WHERE id=$1', [id])).rows[0]
     if (!target || !(await q('SELECT id FROM novels WHERE id=$1 FOR UPDATE', [target.novel_id])).rows.length)
       throw new LanzouError('附加源绑定不存在，请刷新后重试', 'invalid')
-    const binding = (await q<Pick<BindingRow, 'novel_id' | 'update_mode'>>(
-      'SELECT novel_id,update_mode FROM supplementary_bindings WHERE id=$1 FOR UPDATE', [id],
+    const binding = (await q<Pick<BindingRow, 'novel_id' | 'update_mode' | 'source_id'>>(
+      'SELECT novel_id,update_mode,source_id FROM supplementary_bindings WHERE id=$1 FOR UPDATE', [id],
     )).rows[0]
     if (!binding) throw new LanzouError('附加源绑定不存在，请刷新后重试', 'invalid')
     if (mode === binding.update_mode) return
+    if (mode === 'append' || mode === 'backup') {
+      const other = (await q("SELECT id FROM supplementary_bindings WHERE novel_id=$1 AND update_mode IN ('append','backup') AND id<>$2", [binding.novel_id, id])).rows[0]
+      if (other) throw new LanzouError('这本书已有自动追加或备用补章来源，请先调整原绑定的方式', 'invalid')
+    }
+    if (mode === 'backup') {
+      const primary = (await q<{ source_url: string; selectors: string }>('SELECT source_url,selectors FROM scrape_configs WHERE novel_id=$1', [binding.novel_id])).rows[0]
+      if (!hasFollowupSource(primary?.source_url ?? null, primary?.selectors ?? null))
+        throw new LanzouError('请先在「网页追更」绑定主来源', 'invalid')
+      if (!(await q('SELECT id FROM supplementary_sources WHERE id=$1 AND enabled', [binding.source_id])).rows.length)
+        throw new LanzouError('请先开启共享目录的定时检查', 'invalid')
+    }
     if (mode === 'append') {
-      const other = (await q("SELECT id FROM supplementary_bindings WHERE novel_id=$1 AND update_mode='append' AND id<>$2", [binding.novel_id, id])).rows[0]
-      if (other) throw new LanzouError('这本书已有自动追加的附加源，请先调整原绑定的模式', 'invalid')
       await q(`INSERT INTO novel_followups(novel_id,enabled,next_check_at,user_configured) VALUES ($1,FALSE,0,TRUE)
         ON CONFLICT(novel_id) DO UPDATE SET enabled=FALSE,next_check_at=0,user_configured=TRUE`, [binding.novel_id])
     }
     await q('UPDATE supplementary_bindings SET update_mode=$2,update_scan_at=0,update_lease_until=0 WHERE id=$1', [id, mode])
+    if (binding.update_mode === 'backup') await q(
+      `UPDATE followup_backup_runs SET outcome='{"status":"skipped","message":"备用源设置已调整"}' WHERE binding_id=$1 AND outcome IS NULL`, [id],
+    )
   })
 }
 export async function boundSupplementaryFile(db: Db, bindingId: string, fileKey: string): Promise<{ binding: SupplementaryBinding; file: SupplementaryFile }> {

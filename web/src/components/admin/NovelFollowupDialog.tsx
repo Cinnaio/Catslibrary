@@ -1,11 +1,13 @@
 import { MotionDetails, MotionPresence } from '@/components/ui/motion'
 import type { PendingChapterCounts } from '@shared/novel-updates'
+import type { FollowupPath } from '@shared/novel-followup'
+import type { BookImportPreview } from '@shared/types'
 import { pendingUpdateDisplay } from '@shared/novel-updates'
 import { Link } from 'react-router-dom'
 import ScrapeTaskDetailsDialog from './ScrapeTaskDetailsDialog'
 import { Globe2, LockKeyhole } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { authFetch } from '@/lib/api'
+import { authFetch, bookImportApi } from '@/lib/api'
 import { startPolling } from '@/lib/polling'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -16,6 +18,8 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } fr
 import { DialogBody, DialogFrame } from '@/components/shared/DialogFrame'
 import SearchSelect from '@/components/shared/SearchSelect'
 import NovelRelatedSources from './NovelRelatedSources'
+import NovelFollowupPath from './NovelFollowupPath'
+import BookImportDialog from './BookImportDialog'
 import type { SupplementaryUpdateMode } from '@shared/supplementary-source'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -42,6 +46,9 @@ interface Followup extends PendingChapterCounts {
   author?: string
   hasConfig: boolean
   ongoing: boolean
+  backupLabel?: string
+  backupRunning?: boolean
+  paths?: FollowupPath[]
 }
 async function request(novelId: string, body?: Record<string, unknown>): Promise<Followup> {
   const response = await authFetch(body ? '/scrape' : `/scrape?action=followup&novelId=${encodeURIComponent(novelId)}`, {
@@ -104,6 +111,7 @@ export default function NovelFollowupDialog({
   const [encoding, setEncoding] = useState('')
   const [sourceError, setSourceError] = useState('')
   const [taskId, setTaskId] = useState<string | null>(null)
+  const [pathPreview, setPathPreview] = useState<BookImportPreview | null>(null)
   const showSettings = variant === 'settings' || editing
   const readRevision = useRef(0)
   const refresh = useCallback(async () => {
@@ -138,14 +146,16 @@ export default function NovelFollowupDialog({
     }
   }, [novel.id])
   useEffect(() => {
-    if (state?.result !== 'running') return
+    if (state?.result !== 'running' && !state?.backupRunning) return
     let active = true
     const stop = startPolling(
       async () => {
         try {
           const data = await refresh()
           if (!data) return
-          return active && data.result === 'running'
+          const running = data.result === 'running' || Boolean(data.backupRunning)
+          if (active && !running) onCompleted?.()
+          return active && running
         } catch (err) {
           if (active) setError((err as Error).message)
         }
@@ -157,14 +167,15 @@ export default function NovelFollowupDialog({
       active = false
       stop()
     }
-  }, [state?.result, refresh])
+  }, [state?.result, state?.backupRunning, refresh, onCompleted])
   async function act(save: boolean) {
     setBusy(true)
     setError('')
     setNotice('')
     try {
       const response = await request(novel.id, save ? { action: 'followup-save', enabled, intervalHours: Number(hours) } : { action: 'update' })
-      await refresh()
+      const data = await refresh()
+      if (!save && variant === 'settings' && data?.backupLabel) setActiveTab('path')
       setNotice(save ? '追更设置已保存' : response.message || '更新任务已启动，可在抓取任务中查看详情')
       if (save && variant === 'settings') {
         requestAnimationFrame(() => {
@@ -215,8 +226,20 @@ export default function NovelFollowupDialog({
     void refresh().catch((error) => setError(error.message))
     onCompleted?.()
   }
+  async function openPathPreview(id: string) {
+    setBusy(true)
+    setError('')
+    try {
+      setPathPreview(await bookImportApi.getPreview(id))
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
   const pending = state ? pendingUpdateDisplay({ ...state, chapterCount: state.chapterCount || 0, remoteChapterCount: state.remoteChapterCount || 0 }) : null
   const webActionsVisible = variant === 'event' || activeTab === 'web'
+  const updateRunning = state?.result === 'running' || state?.backupRunning
   const hasUnsavedSettings = Boolean(state && (enabled !== state.enabled || hours !== String(state.intervalHours)))
   return (
     <Dialog
@@ -268,6 +291,9 @@ export default function NovelFollowupDialog({
               </TabsTrigger>
               <TabsTrigger value="files" disabled={busy}>
                 附加文件
+              </TabsTrigger>
+              <TabsTrigger value="path" disabled={busy}>
+                更新路径
               </TabsTrigger>
               <TabsTrigger value="reference" disabled={busy}>
                 章节目录
@@ -551,6 +577,10 @@ export default function NovelFollowupDialog({
                 activeTab={activeTab}
               />
             )}
+            {variant === 'settings' && state && <TabsContent value="path" className={styles.panel}>
+              <NovelFollowupPath paths={state.paths ?? []} backupLabel={state.backupLabel} onFiles={() => setActiveTab('files')}
+                onTask={setTaskId} onPreview={id => void openPathPreview(id)} />
+            </TabsContent>}
           </DialogBody>
           <DialogFooter className={styles.footer} aria-busy={busy}>
             {variant === 'settings' && activeTab === 'web' && hasUnsavedSettings && !sourceEditing && <p className={styles.footerHint}>设置尚未保存</p>}
@@ -560,7 +590,7 @@ export default function NovelFollowupDialog({
                   关闭
                 </Button>
               )}
-              {webActionsVisible && !sourceEditing && (
+              {(webActionsVisible || activeTab === 'path') && !sourceEditing && (
                 <>
                   {variant === 'event' && editing ? (
                     <Button
@@ -580,13 +610,13 @@ export default function NovelFollowupDialog({
                         ref={checkButtonRef}
                         variant={variant === 'settings' && !hasUnsavedSettings ? 'default' : 'outline'}
                         onClick={() => void act(false)}
-                        disabled={busy || !state?.hasConfig || state.result === 'running'}
+                        disabled={busy || !state?.hasConfig || updateRunning}
                       >
-                        {state?.result === 'running' ? '更新中…' : variant === 'settings' ? '检查网页更新' : '检查更新'}
+                        {updateRunning ? '更新中…' : variant === 'settings' && !state?.backupLabel ? '检查网页更新' : '检查更新'}
                       </Button>
                     )
                   )}
-                  {showSettings ? (
+                  {webActionsVisible && (showSettings ? (
                     <MotionPresence asChild open={variant === 'event' || hasUnsavedSettings}>
                       <Button onClick={() => void act(true)} disabled={busy || !state || (variant === 'settings' && !state.hasConfig && enabled)}>
                         {variant === 'settings' ? '保存网页追更设置' : '保存设置'}
@@ -596,7 +626,7 @@ export default function NovelFollowupDialog({
                     <Button variant="secondary" onClick={() => setEditing(true)} disabled={busy || !state}>
                       调整追更设置
                     </Button>
-                  )}
+                  ))}
                 </>
               )}
             </div>
@@ -604,6 +634,8 @@ export default function NovelFollowupDialog({
         </Tabs>
       </DialogFrame>
       {taskId && <ScrapeTaskDetailsDialog key={taskId} jobId={taskId} title={novel.title} onClose={() => setTaskId(null)} />}
+      {pathPreview && <BookImportDialog key={pathPreview.runId} open initialPreview={pathPreview} onCompleted={() => sourcesUpdated()}
+        onOpenChange={open => { if (!open) { setPathPreview(null); void refresh().catch(err => setError(err.message)) } }} />}
     </Dialog>
   )
 }
