@@ -28,6 +28,7 @@ struct ChapterHistoryView: View {
             ReaderPanelPage(prefersSoftTopEdgeOnIPad: true) {
                 if let opened {
                     Button("返回版本列表", systemImage: "chevron.left") { self.opened = nil }
+                        .tint(AppTheme.primary)
                         .frame(minHeight: 44)
                     ReaderPanelHeading(opened.title, detail: opened.label)
                     if opened.paragraphs.isEmpty { ReaderPanelNote("这一版没有正文。") }

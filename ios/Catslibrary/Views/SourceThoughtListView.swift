@@ -110,8 +110,9 @@ private struct SourceThoughtRow: View {
                     Text(expanded ? "收起回复" : "查看回复（\(item.replyCount)）")
                         .font(.subheadline).frame(minHeight: AppLayout.minimumTouchTarget)
                 }
-                    .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : 48)
-                    .accessibilityValue(expanded ? "已展开" : "已折叠")
+                .tint(AppTheme.primary)
+                .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : 48)
+                .accessibilityValue(expanded ? "已展开" : "已折叠")
                 if expanded {
                     SourceReplyList(anchor: anchor, commentID: item.id, label: label)
                         .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : 48)
