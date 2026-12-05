@@ -19,8 +19,10 @@ private struct ShelfEditPayload: Encodable {
 struct PrivateBookshelfView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @FocusState private var noteFocused: Bool
     @State private var books: [FavoriteItem] = []
     @State private var groups: [PrivateShelfGroup] = []
     @State private var selected = Set<String>()
@@ -298,39 +300,105 @@ struct PrivateBookshelfView: View {
     }
 
     private func editor(_ book: FavoriteItem) -> some View {
-        NavigationStack {
-            Form {
-                if let error { Text(error).foregroundStyle(.red) }
-                Section("放进分组") {
-                    if groups.isEmpty { Text("先在管理分组中创建一个分组。") }
-                    ForEach(groups) { g in
-                        Toggle(g.name, isOn: Binding(get: { memberships.contains(g.id) }, set: { value in
-                            if value { memberships.insert(g.id) } else { memberships.remove(g.id) }
-                        }))
+        let noteLength = note.utf16.count
+
+        return NavigationStack {
+            ReaderPanelPage(prefersSoftTopEdgeOnIPad: true) {
+                ReaderPanelHeading(book.title)
+                if let error { ReaderPanelNote(error, color: AppTheme.danger) }
+
+                ReaderPanelSection("放进分组") {
+                    if groups.isEmpty {
+                        ReaderPanelNote("先在管理分组中创建一个分组。")
+                    } else {
+                        VStack(spacing: 2) {
+                            ForEach(groups) { group in
+                                membershipRow(group)
+                            }
+                        }
                     }
                 }
-                Section {
-                    TextEditor(text: $note).frame(minHeight: 120)
-                        .accessibilityLabel("我的收藏理由")
-                    Text("\(note.utf16.count) / 500").font(.caption)
-                        .foregroundStyle(note.utf16.count > 500 ? AppTheme.danger : ReadingSpace.profileMuted)
-                    if note.utf16.count > 500 {
-                        Text("收藏理由超过 500 字，请缩短后保存。表情等字符可能占用多个字数。")
-                            .font(.footnote).foregroundStyle(AppTheme.danger)
+
+                ReaderPanelSection("我的收藏理由") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        noteEditor(noteLength: noteLength)
+                        if noteLength > 500 {
+                            ReaderPanelNote("收藏理由超过 500 字，请缩短后保存。表情等字符可能占用多个字数。",
+                                            color: AppTheme.danger)
+                        }
                     }
-                } header: { Text("我的收藏理由") } footer: { Text("只有你自己可见，换一台设备也能接着整理。") }
+                    ReaderPanelNote("只有你自己可见，换一台设备也能接着整理。")
+                }
             }
-            .scrollContentBackground(.hidden).background(ReadingSpace.profilePaper)
-            .navigationTitle(book.title).navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { editing = nil }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { edit(ShelfEditPayload(novelIds: [book.id], note: note, groupIds: Array(memberships), expectedVersion: book.organizationVersion ?? 0), closeEditor: true) }
-                        .disabled(busy || note.utf16.count > 500)
+                    Button("保存") {
+                        edit(ShelfEditPayload(novelIds: [book.id], note: note, groupIds: Array(memberships),
+                                              expectedVersion: book.organizationVersion ?? 0), closeEditor: true)
+                    }
+                    .disabled(busy || noteLength > 500)
                 }
-            }.disabled(busy).interactiveDismissDisabled(busy)
+            }
+            .disabled(busy)
+            .interactiveDismissDisabled(busy)
+        }
+        .presentationBackground(ReadingSpace.profilePaper)
+    }
+
+    private func membershipRow(_ group: PrivateShelfGroup) -> some View {
+        let isMember = memberships.contains(group.id)
+
+        return Button {
+            if isMember { memberships.remove(group.id) }
+            else { memberships.insert(group.id) }
+        } label: {
+            HStack(spacing: 12) {
+                Text(group.name)
+                    .foregroundStyle(ReadingSpace.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: isMember ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isMember ? AppTheme.primary : ReadingSpace.profileMuted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(minHeight: AppLayout.minimumTouchTarget)
+            .background(isMember ? ReadingSpace.profileFill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isMember ? .isSelected : [])
+    }
+
+    private func noteEditor(noteLength: Int) -> some View {
+        let shape = RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius)
+        let isOverLimit = noteLength > 500
+        let border = noteFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine
+
+        return VStack(alignment: .trailing, spacing: 4) {
+            TextEditor(text: $note)
+                .scrollContentBackground(.hidden)
+                .font(.body)
+                .foregroundStyle(ReadingSpace.ink)
+                .frame(minHeight: 144)
+                .focused($noteFocused)
+                .accessibilityLabel("我的收藏理由")
+            Text("\(noteLength) / 500")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(isOverLimit ? AppTheme.danger : ReadingSpace.profileMuted)
+                .accessibilityLabel("收藏理由已用 \(noteLength) 字，上限 500 字")
+        }
+        .padding(12)
+        .background(ReadingSpace.profileFill, in: shape)
+        .overlay {
+            shape.strokeBorder(border, lineWidth: noteFocused || contrast == .increased ? 1.5 : 0.75)
+                .allowsHitTesting(false)
         }
     }
+
     private var groupManager: some View {
         NavigationStack {
             Form {
