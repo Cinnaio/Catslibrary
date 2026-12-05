@@ -23,6 +23,7 @@ struct PrivateBookshelfView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @FocusState private var noteFocused: Bool
+    @FocusState private var groupNameFocused: Bool
     @State private var books: [FavoriteItem] = []
     @State private var groups: [PrivateShelfGroup] = []
     @State private var selected = Set<String>()
@@ -401,46 +402,149 @@ struct PrivateBookshelfView: View {
 
     private var groupManager: some View {
         NavigationStack {
-            Form {
-                if let error { Text(error).foregroundStyle(.red) }
-                Section(renameID.isEmpty ? "新建分组" : "修改名称") {
-                    TextField("例如：睡前读、想二刷", text: $groupName)
-                    Button(renameID.isEmpty ? "创建分组" : "保存名称") {
-                        let id = renameID, name = groupName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Task { await run {
-                            try await send(id.isEmpty ? "POST" : "PATCH", "/groups" + (id.isEmpty ? "" : "/\(id)"), ["name": name])
-                            try await fetch(); groupName = ""; renameID = ""
-                        } }
-                    }.disabled(groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || groupName.utf16.count > 30)
-                    if !renameID.isEmpty { Button("取消改名") { renameID = ""; groupName = "" } }
+            ScrollViewReader { proxy in
+                let editorID = "shelf-group-name-editor"
+                ReaderPanelPage(prefersSoftTopEdgeOnIPad: true) {
+                    ReaderPanelHeading("私人分组")
+                    if let error { ReaderPanelNote(error, color: AppTheme.danger) }
+                    groupNameEditor.id(editorID)
+                    groupList { group in
+                        renameID = group.id
+                        groupName = group.name
+                        withAnimation(reduceMotion ? nil : AppMotion.micro) {
+                            proxy.scrollTo(editorID, anchor: .top)
+                        }
+                        groupNameFocused = true
+                    }
                 }
-                Section {
-                    ForEach(groups) { g in
-                        HStack {
-                            Text(g.name); Spacer(); Text("\(g.count) 本").foregroundStyle(.secondary)
-                            Menu {
-                                Button("改名") { renameID = g.id; groupName = g.name }
-                                Button("删除分组", role: .destructive) { deleting = g }
-                            } label: { Image(systemName: "ellipsis").frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget) }
+                .scrollDismissesKeyboard(.interactively)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { showGroups = false }.disabled(busy)
+                    }
+                }
+                .disabled(busy)
+                .interactiveDismissDisabled(busy)
+                .confirmationDialog(
+                    "删除这个分组？",
+                    isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                    presenting: deleting
+                ) { group in
+                    Button("删除「\(group.name)」", role: .destructive) {
+                        Task {
+                            await run {
+                                try await send("DELETE", "/groups/\(group.id)", [String: String]())
+                                if groupID == group.id { groupID = "" }
+                                if batchGroup == group.id { batchGroup = "" }
+                                if renameID == group.id {
+                                    renameID = ""
+                                    groupName = ""
+                                    groupNameFocused = false
+                                }
+                                try await fetch()
+                            }
                         }
                     }
-                } footer: { Text("删除分组仅解除归类，书籍与收藏理由都会保留。最多 40 个分组。") }
+                } message: { _ in
+                    Text("删除后只会解除归类。书籍和收藏理由都会保留。")
+                }
             }
-            .scrollContentBackground(.hidden).background(ReadingSpace.profilePaper)
-            .navigationTitle("私人分组").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showGroups = false }.disabled(busy) } }
-            .disabled(busy).interactiveDismissDisabled(busy)
-            .confirmationDialog("删除这个分组？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { g in
-                Button("删除「\(g.name)」", role: .destructive) {
-                    Task { await run {
-                        try await send("DELETE", "/groups/\(g.id)", [String: String]())
-                        if groupID == g.id { groupID = "" }; if batchGroup == g.id { batchGroup = "" }
-                        try await fetch()
-                    } }
+        }
+        .presentationBackground(ReadingSpace.profilePaper)
+    }
+
+    private var groupNameEditor: some View {
+        let name = groupName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isOverLimit = groupName.utf16.count > 30
+        let shape = RoundedRectangle(cornerRadius: AppTheme.fieldCornerRadius)
+        let border = groupNameFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine
+
+        return ReaderPanelSection(renameID.isEmpty ? "新建分组" : "修改名称") {
+            TextField("例如：睡前读、想二刷", text: $groupName)
+                .textFieldStyle(.plain)
+                .foregroundStyle(ReadingSpace.ink)
+                .padding(.horizontal, 14)
+                .frame(minHeight: AppLayout.minimumTouchTarget)
+                .background(ReadingSpace.profileFill, in: shape)
+                .overlay {
+                    shape.strokeBorder(border, lineWidth: groupNameFocused || contrast == .increased ? 1.5 : 0.75)
+                        .allowsHitTesting(false)
+                }
+                .focused($groupNameFocused)
+                .accessibilityLabel("分组名称")
+
+            if isOverLimit {
+                ReaderPanelNote("分组名称最多 30 字。", color: AppTheme.danger)
+            }
+            AppAdaptiveRow(spacing: 12) {
+                Button(renameID.isEmpty ? "创建分组" : "保存名称") {
+                    let id = renameID
+                    Task {
+                        await run {
+                            try await send(id.isEmpty ? "POST" : "PATCH", "/groups" + (id.isEmpty ? "" : "/\(id)"), ["name": name])
+                            try await fetch()
+                            groupName = ""
+                            renameID = ""
+                        }
+                    }
+                }
+                .buttonStyle(ReaderPanelButtonStyle(prominent: true))
+                .disabled(name.isEmpty || isOverLimit)
+                if !renameID.isEmpty {
+                    Button {
+                        renameID = ""
+                        groupName = ""
+                        groupNameFocused = false
+                    } label: {
+                        Text("取消改名")
+                            .frame(minHeight: AppLayout.minimumTouchTarget)
+                    }
+                    .tint(AppTheme.primary)
                 }
             }
         }
     }
+
+    private func groupList(onRename: @escaping (PrivateShelfGroup) -> Void) -> some View {
+        ReaderPanelSection("已有分组") {
+            if groups.isEmpty {
+                ReaderPanelNote("还没有分组。")
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(groups) { group in
+                        HStack(spacing: 12) {
+                            Text(group.name)
+                                .font(serifFont(.body, .medium))
+                                .foregroundStyle(ReadingSpace.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text("\(group.count) 本")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(ReadingSpace.profileMuted)
+                            Menu {
+                                Button("改名") { onRename(group) }
+                                Button("删除分组", role: .destructive) { deleting = group }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .foregroundStyle(ReadingSpace.profileMuted)
+                                    .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                            }
+                            .accessibilityLabel("管理「\(group.name)」")
+                        }
+                        .padding(.vertical, 4)
+                        .frame(minHeight: AppLayout.minimumTouchTarget)
+                        if group.id != groups.last?.id {
+                            ReadingSpace.profileLine
+                                .frame(height: 0.5)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
+            }
+            ReaderPanelNote("最多 40 个分组。")
+        }
+    }
+
     private func path(_ suffix: String) -> String { "/api/bookshelf/organization\(suffix)?contentMode=\(ContentAccessStore.shared.mode)" }
     private func send(_ method: String, _ suffix: String, _ body: some Encodable) async throws {
         let captured = scope, request = generation
