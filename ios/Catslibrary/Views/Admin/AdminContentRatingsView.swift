@@ -371,6 +371,7 @@ private struct AdminContentRatingCatalogView: View {
                 page = max(0, page - 1)
                 Task { await load() }
             }
+            .buttonStyle(ReaderPanelInlineButtonStyle())
             .disabled(page == 0 || isLoading || showingPreviousResults)
 
             Spacer()
@@ -383,9 +384,9 @@ private struct AdminContentRatingCatalogView: View {
                 page = min(pageCount - 1, page + 1)
                 Task { await load() }
             }
+            .buttonStyle(ReaderPanelInlineButtonStyle())
             .disabled(page >= pageCount - 1 || isLoading || showingPreviousResults)
         }
-        .buttonStyle(.borderless)
         .labelStyle(.titleAndIcon)
     }
 
@@ -954,6 +955,7 @@ private struct AdminContentRatingRuleCandidatesView: View {
                 page = max(0, page - 1)
                 Task { await load() }
             }
+            .buttonStyle(ReaderPanelInlineButtonStyle())
             .disabled(page == 0 || isLoading || showingPreviousResults)
             Spacer()
             Text("\(page + 1) / \(pageCount)")
@@ -964,9 +966,9 @@ private struct AdminContentRatingRuleCandidatesView: View {
                 page = min(pageCount - 1, page + 1)
                 Task { await load() }
             }
+            .buttonStyle(ReaderPanelInlineButtonStyle())
             .disabled(page >= pageCount - 1 || isLoading || showingPreviousResults)
         }
-        .buttonStyle(.borderless)
     }
 
     private func candidateRow(_ item: AdminContentRatingRuleCandidate) -> some View {
@@ -1646,6 +1648,7 @@ private struct AdminContentRatingAISuggestionsView: View {
                 page = max(0, page - 1)
                 Task { await loadSuggestions() }
             }
+            .buttonStyle(ReaderPanelInlineButtonStyle())
             .disabled(page == 0 || isLoading || showingPreviousResults)
             Spacer()
             Text("\(page + 1) / \(pageCount)")
@@ -1656,9 +1659,9 @@ private struct AdminContentRatingAISuggestionsView: View {
                 page = min(pageCount - 1, page + 1)
                 Task { await loadSuggestions() }
             }
+            .buttonStyle(ReaderPanelInlineButtonStyle())
             .disabled(page >= pageCount - 1 || isLoading || showingPreviousResults)
         }
-        .buttonStyle(.borderless)
     }
 
     private func suggestionRow(_ item: AdminContentRatingAISuggestion) -> some View {

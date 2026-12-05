@@ -94,7 +94,7 @@ struct ReaderStoryEchoesView: View {
                                 Text(busy ? "正在回望前文…" : error == nil ? (character ? "查看人物线索" : "查找前文的回声") : "重试查找")
                             }
                         }
-                        .buttonStyle(ReaderPanelButtonStyle(prominent: true))
+                        .buttonStyle(ReaderPanelButtonStyle(prominent: true, usesThemeColor: true))
                         .disabled(busy || mustReselect)
                         if let remaining {
                             ReaderPanelNote("今日剩余 \(remaining) 次 AI 额度；复用结果不计次数。")

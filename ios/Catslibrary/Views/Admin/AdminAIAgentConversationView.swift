@@ -337,7 +337,7 @@ private struct AgentMessagesView: View {
                 } label: {
                     Label("回到最新", systemImage: "arrow.down")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(AppTheme.primary)
                         .padding(.horizontal, 14)
                 }
                 .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.paper))

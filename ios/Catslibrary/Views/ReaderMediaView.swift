@@ -48,7 +48,7 @@ struct ReaderMediaView: View {
                         VStack(spacing: 8) {
                             Text(errorMessage).font(.caption).multilineTextAlignment(.center)
                             Button("重新加载图片", systemImage: "arrow.clockwise") { retry += 1 }
-                                .frame(minHeight: AppLayout.minimumTouchTarget)
+                                .buttonStyle(ReaderPanelInlineButtonStyle())
                         }
                         .padding(12)
                     } else {

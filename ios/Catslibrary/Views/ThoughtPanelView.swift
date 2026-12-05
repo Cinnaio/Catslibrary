@@ -223,9 +223,8 @@ struct ThoughtPanelView: View {
                         if sourceContext.loading { ProgressView("正在核对来源段落…") }
                         if let error = sourceContext.error {
                             Text(error).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                            Button(action: sourceContext.retry) {
-                                Text("重试来源想法").frame(minHeight: AppLayout.minimumTouchTarget)
-                            }
+                            Button("重试来源想法", action: sourceContext.retry)
+                                .buttonStyle(ReaderPanelInlineButtonStyle())
                         }
                         if sourceContext.counts?.available == true && sourceContext.anchor == nil {
                             if let sync = sourceContext.counts?.sync, !sync.complete {
@@ -282,9 +281,11 @@ struct ThoughtPanelView: View {
                     .multilineTextAlignment(.center)
                 Button(action: onRetry) {
                     Label("重试", systemImage: "arrow.clockwise")
+                        .foregroundStyle(AppTheme.primary)
                         .frame(minHeight: AppLayout.minimumTouchTarget)
                 }
                 .buttonStyle(.bordered)
+                .tint(AppTheme.primary)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)

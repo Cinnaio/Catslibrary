@@ -396,8 +396,13 @@ struct HomeView: View {
             } description: {
                 Text(errorMessage)
             } actions: {
-                Button("重试") { Task { await reload() } }
-                    .buttonStyle(.borderedProminent)
+                Button {
+                    Task { await reload() }
+                } label: {
+                    Text("重试").foregroundStyle(AppTheme.onPrimary)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AppTheme.primary)
             }
             .frame(maxWidth: .infinity, minHeight: 220)
         } else if novels.isEmpty {

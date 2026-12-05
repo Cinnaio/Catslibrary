@@ -93,7 +93,7 @@ struct SourceSearchResults: View {
                 ReaderPanelNote("搜索词最多 100 个字符。")
             } else {
                 Button("搜索书源", systemImage: "magnifyingglass", action: submit)
-                    .buttonStyle(ReaderPanelButtonStyle(prominent: true))
+                    .buttonStyle(ReaderPanelButtonStyle(prominent: true, usesThemeColor: true))
                     .accessibilityIdentifier("discovery.source.submit")
             }
         }

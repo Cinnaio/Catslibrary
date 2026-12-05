@@ -803,7 +803,7 @@ struct ReaderView: View {
                     Text(illustrationsError).font(.footnote).foregroundStyle(ink)
                     if !offlineOnly {
                         Button("重新加载插图") { illustrationsAttempt += 1 }
-                            .frame(minHeight: AppLayout.minimumTouchTarget)
+                            .buttonStyle(ReaderPanelInlineButtonStyle())
                     }
                 }
             } else if let data = chapterIllustrations,

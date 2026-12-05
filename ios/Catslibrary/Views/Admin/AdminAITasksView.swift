@@ -54,15 +54,16 @@ struct AdminAITasksView: View {
             if focusedTaskID == nil && (totalTasks > pageSize || pageOffset > 0) {
                 AppAdaptiveRow {
                     Button("上一页") { pageOffset = max(0, pageOffset - pageSize) }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
                         .disabled(isLoading || isTransitioning || pageOffset == 0)
                     Spacer()
                     Text("第 \(pageOffset / pageSize + 1) 页")
                         .foregroundStyle(ReadingSpace.profileMuted)
                     Spacer()
                     Button("下一页") { pageOffset += pageSize }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
                         .disabled(isLoading || isTransitioning || pageOffset + pageSize >= totalTasks)
                 }
-                .buttonStyle(.borderless)
                 .frame(minHeight: AppLayout.minimumTouchTarget)
             }
         }

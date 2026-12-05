@@ -252,6 +252,7 @@ struct BookshelfView: View {
                 Text(errorMessage)
             } actions: {
                 Button("重试") { Task { await load() } }
+                    .buttonStyle(ReaderPanelInlineButtonStyle())
             }
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)

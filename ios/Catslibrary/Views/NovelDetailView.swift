@@ -261,8 +261,13 @@ struct NovelDetailView: View {
             } description: {
                 Text(errorMessage)
             } actions: {
-                Button("重试") { Task { await load() } }
-                    .buttonStyle(.borderedProminent)
+                Button {
+                    Task { await load() }
+                } label: {
+                    Text("重试").foregroundStyle(AppTheme.onPrimary)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AppTheme.primary)
             }
         } else {
             ContentUnavailableView("暂无章节", systemImage: "text.book.closed")
@@ -347,7 +352,7 @@ struct NovelDetailView: View {
                             showOfflineOptions = false
                             startAllDownload()
                         }
-                        .buttonStyle(ReaderPanelButtonStyle(prominent: true))
+                        .buttonStyle(ReaderPanelButtonStyle(prominent: true, usesThemeColor: true))
                         .disabled(offlineStore.isBatchDownloading)
 
                         Button("选择章节", systemImage: "checklist") {

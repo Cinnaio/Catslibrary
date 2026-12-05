@@ -224,7 +224,7 @@ struct ReadingKeepsakesView: View {
             }
             ReaderPanelNote("日期采用北京时间。有阅读记录时才显示起点；再次留页时，从上一张之后的记录算起。保存的文字不会随原想法修改。")
             Button(pending != nil ? "重试保存同一页" : "保存这页余温") { requestTask = Task { await save() } }
-                .buttonStyle(ReaderPanelButtonStyle(prominent: true))
+                .buttonStyle(ReaderPanelButtonStyle(prominent: true, usesThemeColor: true))
                 .disabled(busy || closing.utf16.count > 280 || (closing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && selectedIds.isEmpty))
             if pending != nil && !busy {
                 ReaderPanelNote("重试会使用同一次保存。也可以关闭后重新打开，确认这张藏书票是否已存好。")
