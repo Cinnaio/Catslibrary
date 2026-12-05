@@ -19,6 +19,8 @@ private struct ShelfEditPayload: Encodable {
 struct PrivateBookshelfView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var books: [FavoriteItem] = []
     @State private var groups: [PrivateShelfGroup] = []
     @State private var selected = Set<String>()
@@ -38,51 +40,47 @@ struct PrivateBookshelfView: View {
     private var scope: String { "\(APIClient.shared.token ?? "")|\(ContentAccessStore.shared.mode)|\(ServerConfig.serverURL)" }
     private var visible: [FavoriteItem] { books.filter { groupID.isEmpty || ($0.groupIds ?? []).contains(groupID) } }
     private var selectedIDs: [String] { books.map(\.novelId).filter { selected.contains($0) } }
+    private var showsBatchActionsInContent: Bool {
+        dynamicTypeSize >= .xxxLarge || verticalSizeClass == .compact
+    }
 
     var body: some View {
+        let selection = selectedIDs
         NavigationStack {
-            List {
-                Section {
-                    Text("把喜欢的书，放在自己的位置。")
-                        .font(serifFont(.title2, .semibold)).foregroundStyle(ReadingSpace.ink)
-                    Picker("私人分组", selection: $groupID) {
-                        Text("全部收藏").tag("")
-                        ForEach(groups) { Text($0.name).tag($0.id) }
-                    }
-                    Button("管理私人分组", systemImage: "folder.badge.gearshape") { showGroups = true }
-                        .tint(AppTheme.primary)
-                }
-                if let error { Section { Text(error).foregroundStyle(.red); Button("重新读取") { Task { await run { try await fetch() } } } } }
-                if busy && !loaded { AppLoadingState("正在打开书架…") }
-                if !selectedIDs.isEmpty {
-                    Section("已选 \(selectedIDs.count) 本") {
-                        Picker("批量归入", selection: $batchGroup) {
-                            Text("选择分组").tag("")
-                            ForEach(groups) { Text($0.name).tag($0.id) }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    organizerHeader
+                        .padding(.bottom, 16)
+                    if let error {
+                        LoadErrorNotice(message: error, isLoading: busy) {
+                            Task { await run { try await fetch() } }
                         }
-                        HStack {
-                            Button("加入分组") { edit(ShelfEditPayload(novelIds: selectedIDs, addGroupIds: [batchGroup]), clearSelection: true) }
-                            Button("移出分组") { edit(ShelfEditPayload(novelIds: selectedIDs, removeGroupIds: [batchGroup]), clearSelection: true) }
-                        }.disabled(batchGroup.isEmpty)
-                        HStack {
-                            Button("置顶") { edit(ShelfEditPayload(novelIds: selectedIDs, pinned: true), clearSelection: true) }
-                            Button("取消选择") { selected.removeAll() }
-                        }
+                        .padding(.bottom, 8)
                     }
+                    if showsBatchActionsInContent && !selection.isEmpty {
+                        batchActions(selection).padding(.bottom, 16)
+                    }
+                    shelfRows
                 }
-                Section {
-                    ForEach(Array(visible.enumerated()), id: \.element.id) { index, book in
-                        bookRow(book, index: index)
-                            .modifier(ShelfRowEntrance(identity: groupID, index: index))
-                    }
-                    if loaded && visible.isEmpty { Text("这个分组还没有书。可以在全部收藏中选书加入。 ").foregroundStyle(.secondary) }
-                } footer: { Text("分组与收藏理由仅自己可见；每次最多批量整理 100 本。") }
+                .padding(.horizontal, 22)
+                .padding(.top, 16)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(.hidden)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !showsBatchActionsInContent && !selection.isEmpty {
+                    batchActions(selection)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: 760)
+                        .frame(maxWidth: .infinity)
+                        .background(ReadingSpace.profilePaper, ignoresSafeAreaEdges: .bottom)
+                }
+            }
             .background(ReadingSpace.profilePaper)
             .animation(reduceMotion ? nil : AppMotion.micro, value: groupID)
-            .navigationTitle("整理书架")
-            .navigationBarTitleDisplayMode(.inline)
+            .readingSpaceNavigation()
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.disabled(busy) } }
             .disabled(busy)
             .task(id: scope) {
@@ -94,40 +92,209 @@ struct PrivateBookshelfView: View {
             .sheet(isPresented: $showGroups) { groupManager }
             .sheet(item: $editing) { book in editor(book) }
         }
+        .presentationBackground(ReadingSpace.profilePaper)
     }
 
-    private func bookRow(_ book: FavoriteItem, index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
+    private var organizerHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ReaderPanelHeading("整理书架")
+            AppAdaptiveRow(spacing: 12) {
+                groupPicker("私人分组", selection: $groupID, emptyTitle: "全部收藏")
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
-                    if selected.contains(book.id) { selected.remove(book.id) }
-                    else if selected.count < 100 { selected.insert(book.id) }
-                } label: { Image(systemName: selected.contains(book.id) ? "checkmark.circle.fill" : "circle").frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget) }
-                .accessibilityLabel("选择《\(book.title)》")
-                .accessibilityAddTraits(selected.contains(book.id) ? .isSelected : [])
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(book.title).font(serifFont(.headline, .semibold))
-                    if let note = book.note, !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary).appTextLineLimit(3) }
-                    let names = groups.filter { (book.groupIds ?? []).contains($0.id) }.map(\.name)
-                    if !names.isEmpty { Text(names.joined(separator: " · ")).font(.caption).foregroundStyle(AppTheme.primary) }
+                    showGroups = true
+                } label: {
+                    Label("管理私人分组", systemImage: "folder.badge.gearshape")
+                        .foregroundStyle(AppTheme.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                        .contentShape(Rectangle())
                 }
-                Spacer(minLength: 0)
-                if book.pinned == true { Image(systemName: "pin.fill").foregroundStyle(AppTheme.primary).accessibilityLabel("已置顶") }
+                .buttonStyle(.plain)
             }
-            HStack {
-                Button("分组与收藏理由") { note = book.note ?? ""; memberships = Set(book.groupIds ?? []); error = nil; editing = book }
-                    .tint(AppTheme.primary)
-                Spacer()
+            .font(.subheadline)
+        }
+    }
+
+    @ViewBuilder private var shelfRows: some View {
+        let entries = visible
+        if busy && !loaded {
+            AppLoadingState("正在打开书架…")
+        } else if loaded && entries.isEmpty {
+            let message = groupID.isEmpty ? "暂无收藏" : "这个分组还没有书"
+            ContentUnavailableView {
+                Label(message, systemImage: "books.vertical")
+            } description: {
+                if !groupID.isEmpty { Text("可以在全部收藏中选书加入。") }
+            }
+        } else if loaded {
+            Text("\(entries.count) 本")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(ReadingSpace.profileMuted)
+                .padding(.bottom, 8)
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, book in
+                bookRow(book, index: index, entries: entries)
+                    .modifier(ShelfRowEntrance(identity: groupID, index: index))
+                if index < entries.count - 1 {
+                    ReadingSpace.profileLine.frame(height: 0.5)
+                        .padding(.leading, 64)
+                        .accessibilityHidden(true)
+                }
+            }
+            Text("分组与收藏理由仅自己可见。每次最多整理 100 本。")
+                .font(.footnote)
+                .foregroundStyle(ReadingSpace.profileMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 16)
+        }
+    }
+
+    private func groupPicker(_ title: String, selection: Binding<String>, emptyTitle: String) -> some View {
+        let current = groups.first { $0.id == selection.wrappedValue }?.name ?? emptyTitle
+        return Menu {
+            Picker(title, selection: selection) {
+                Text(emptyTitle).tag("")
+                ForEach(groups) { Text($0.name).tag($0.id) }
+            }
+        } label: {
+            Label {
+                Text(current).appTextLineLimit(2)
+            } icon: {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(AppTheme.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+            .background(ReadingSpace.profilePaper, in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(ReadingSpace.profileLine, lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(current)
+    }
+
+    private func batchActions(_ selection: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            AppAdaptiveRow(spacing: 6) {
+                Text("已选 \(selection.count) 本")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ReadingSpace.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    selected.removeAll()
+                } label: {
+                    Text("取消选择")
+                        .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                }
+                .buttonStyle(.borderless)
+                .tint(AppTheme.primary)
+            }
+            groupPicker("批量归入", selection: $batchGroup, emptyTitle: "选择分组")
+            AppAdaptiveRow(spacing: 12) {
+                Button {
+                    edit(ShelfEditPayload(novelIds: selection, addGroupIds: [batchGroup]), clearSelection: true)
+                } label: {
+                    Text("加入分组").frame(minHeight: AppLayout.minimumTouchTarget)
+                }
+                .disabled(batchGroup.isEmpty)
+                Button {
+                    edit(ShelfEditPayload(novelIds: selection, removeGroupIds: [batchGroup]), clearSelection: true)
+                } label: {
+                    Text("移出分组").frame(minHeight: AppLayout.minimumTouchTarget)
+                }
+                .disabled(batchGroup.isEmpty)
+                Button {
+                    edit(ShelfEditPayload(novelIds: selection, pinned: true), clearSelection: true)
+                } label: {
+                    Text("置顶").frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                }
+            }
+            .buttonStyle(.borderless)
+            .tint(AppTheme.primary)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func bookRow(_ book: FavoriteItem, index: Int, entries: [FavoriteItem]) -> some View {
+        let isSelected = selected.contains(book.id)
+        let names = groups.filter { (book.groupIds ?? []).contains($0.id) }.map(\.name)
+
+        return HStack(alignment: .top, spacing: 12) {
+            NovelCoverView(novelID: book.novelId, updatedAt: book.novelUpdatedAt, size: CGSize(width: 44, height: 64))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.title)
+                    .font(serifFont(.headline, .semibold))
+                    .foregroundStyle(ReadingSpace.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if book.pinned == true {
+                    Label("已置顶", systemImage: "pin.fill")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.primary)
+                }
+                if !names.isEmpty {
+                    Text(names.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.primary)
+                        .appTextLineLimit(2)
+                }
+                if let note = book.note, !note.isEmpty {
+                    Text(note)
+                        .font(.subheadline)
+                        .foregroundStyle(ReadingSpace.profileMuted)
+                        .appTextLineLimit(3)
+                }
+                Button {
+                    note = book.note ?? ""
+                    memberships = Set(book.groupIds ?? [])
+                    error = nil
+                    editing = book
+                } label: {
+                    Text("分组与收藏理由")
+                        .font(.footnote.weight(.medium))
+                        .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                }
+                .tint(AppTheme.primary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 0) {
+                Button {
+                    if isSelected { selected.remove(book.id) }
+                    else if selected.count < 100 { selected.insert(book.id) }
+                } label: {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(isSelected ? AppTheme.primary : ReadingSpace.profileMuted)
+                        .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                }
+                .accessibilityLabel("选择《\(book.title)》")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
                 Menu {
                     Button(book.pinned == true ? "取消置顶" : "置顶", systemImage: "pin") { edit(ShelfEditPayload(novelIds: [book.id], pinned: book.pinned != true)) }
                     Button("上移", systemImage: "arrow.up") { move(book, direction: "up") }
-                        .disabled(index == 0 || visible[index - 1].pinned != book.pinned)
+                        .disabled(index == 0 || entries[index - 1].pinned != book.pinned)
                     Button("下移", systemImage: "arrow.down") { move(book, direction: "down") }
-                        .disabled(index == visible.count - 1 || visible[index + 1].pinned != book.pinned)
-                } label: { Image(systemName: "ellipsis").frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget) }
+                        .disabled(index == entries.count - 1 || entries[index + 1].pinned != book.pinned)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(ReadingSpace.profileMuted)
+                        .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                }
                 .accessibilityLabel("整理《\(book.title)》")
-            }.font(.subheadline)
-        }.buttonStyle(.borderless).padding(.vertical, 6)
+            }
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 10)
+        .background(isSelected ? ReadingSpace.profileFill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func editor(_ book: FavoriteItem) -> some View {
