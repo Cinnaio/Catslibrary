@@ -1,5 +1,10 @@
 # 发布与版本管理
 
+## iOS 1.10.1 build 50 共享按钮配色（源码候选）
+
+- 源码为本节所在提交。`ios/project.yml` 将主 App 与 Widget 同步更新至 `1.10.1 (50)`。私人分组的创建和改名使用陶土色原生按钮，章节历史及「取消改名」共用陶土色行内按钮。
+- 已检查 Swift 语法、浅深色主题的文字对比度与主 App／Widget 的版本一致性。Xcode 构建、IPA 与 iPhone 验收待完成。
+
 ## iOS 1.10.0 build 49 fast 验收构建（2026-12-05）
 
 - [fast #113](https://github.com/Cinnaio/Catslibrary/actions/runs/47458439554) 使用源码 `4a0d64da`。核心测试与 Xcode 构建通过，生成[未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47458439554/artifacts/15906462059)。

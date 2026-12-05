@@ -488,18 +488,15 @@ struct PrivateBookshelfView: View {
                         }
                     }
                 }
-                .buttonStyle(ReaderPanelButtonStyle(prominent: true))
+                .buttonStyle(ReaderPanelButtonStyle(prominent: true, usesThemeColor: true))
                 .disabled(name.isEmpty || isOverLimit)
                 if !renameID.isEmpty {
-                    Button {
+                    Button("取消改名") {
                         renameID = ""
                         groupName = ""
                         groupNameFocused = false
-                    } label: {
-                        Text("取消改名")
-                            .frame(minHeight: AppLayout.minimumTouchTarget)
                     }
-                    .tint(AppTheme.primary)
+                    .buttonStyle(ReaderPanelInlineButtonStyle())
                 }
             }
         }

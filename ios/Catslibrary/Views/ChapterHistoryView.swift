@@ -28,8 +28,7 @@ struct ChapterHistoryView: View {
             ReaderPanelPage(prefersSoftTopEdgeOnIPad: true) {
                 if let opened {
                     Button("返回版本列表", systemImage: "chevron.left") { self.opened = nil }
-                        .tint(AppTheme.primary)
-                        .frame(minHeight: 44)
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
                     ReaderPanelHeading(opened.title, detail: opened.label)
                     if opened.paragraphs.isEmpty { ReaderPanelNote("这一版没有正文。") }
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -75,8 +74,7 @@ struct ChapterHistoryView: View {
                                 Button(onlineLoaded ? "查看更早版本" : "联网查看历史", systemImage: "clock") {
                                     Task { await loadOnline() }
                                 }
-                                .tint(AppTheme.primary)
-                                .frame(minHeight: 44)
+                                .buttonStyle(ReaderPanelInlineButtonStyle())
                                 .disabled(loading)
                             }
                         }

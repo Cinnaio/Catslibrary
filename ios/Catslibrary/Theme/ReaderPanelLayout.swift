@@ -177,13 +177,20 @@ struct ReaderPanelFact: View {
     }
 }
 
-/// 保留原操作与角色，由系统绘制按钮配色及交互状态。
+/// 面板操作共用原生按钮，内容主操作可选陶土色。
 struct ReaderPanelButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     var prominent = false
+    var usesThemeColor = false
 
     func makeBody(configuration: Configuration) -> some View {
         Group {
-            if prominent {
+            if prominent && usesThemeColor && configuration.role == nil {
+                nativeButton(configuration, labelColor: isEnabled ? AppTheme.onPrimary : nil)
+                    .buttonStyle(.borderedProminent)
+                    .tint(AppTheme.primary)
+            } else if prominent {
                 nativeButton(configuration).buttonStyle(.borderedProminent)
             } else {
                 nativeButton(configuration).buttonStyle(.bordered)
@@ -192,13 +199,32 @@ struct ReaderPanelButtonStyle: PrimitiveButtonStyle {
         .controlSize(.large)
     }
 
-    private func nativeButton(_ configuration: Configuration) -> some View {
+    private func nativeButton(_ configuration: Configuration, labelColor: Color? = nil) -> some View {
         Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label
-                .font(.subheadline.weight(.medium))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 24)
+            Group {
+                if let labelColor {
+                    configuration.label.foregroundStyle(labelColor)
+                } else {
+                    configuration.label
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 24)
         }
+    }
+}
+
+/// 纸面行内操作的文字和符号共用内容强调色。
+struct ReaderPanelInlineButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let color = configuration.isPressed ? AppTheme.primaryDeep : AppTheme.primary
+        return configuration.label
+            .foregroundStyle(isEnabled ? color : ReadingSpace.profileMuted)
+            .frame(minHeight: AppLayout.minimumTouchTarget)
+            .contentShape(Rectangle())
     }
 }
