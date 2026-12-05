@@ -83,9 +83,12 @@ struct ThoughtPanelView: View {
     var body: some View {
         discussionViewport
         .safeAreaBar(edge: .top, spacing: 0) { discussionBar }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             if !dynamicTypeSize.isAccessibilitySize {
-                composer.background(ReadingSpace.profilePaper, ignoresSafeAreaEdges: .bottom)
+                composer.background(
+                    usesSolidComposerBar ? ReadingSpace.profilePaper : Color.clear,
+                    ignoresSafeAreaEdges: .bottom
+                )
             }
         }
         .background(ReadingSpace.profilePaper)
@@ -122,6 +125,10 @@ struct ThoughtPanelView: View {
         )
     }
 
+    private var usesSolidComposerBar: Bool {
+        !canCompose || reduceTransparency || contrast == .increased
+    }
+
     private var discussionBar: some View {
         ReaderPanelBar(title: usesScrollingTitle ? nil : panelTitle,
                        closeIdentifier: "thought.close", onClose: closePanel)
@@ -135,7 +142,7 @@ struct ThoughtPanelView: View {
         let loadingMinHeight = dynamicTypeSize.isAccessibilitySize
             ? 0 : max(0, discussionVisibleHeight - discussionHeaderHeight - bottomPadding)
 
-        // 让安全区工具栏直接修饰 ScrollView；外层 GeometryReader 会隔开滚动边缘与顶栏。
+        // 安全区工具栏直接修饰 ScrollView，让滚动内容与上下工具栏共用边缘效果。
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 discussionHeader
@@ -156,9 +163,9 @@ struct ThoughtPanelView: View {
         }
         .accessibilityIdentifier("thought.discussion")
         .scrollDismissesKeyboard(.interactively)
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .scrollEdgeEffectHidden(usesSolidTopEdge, for: .top)
-        .scrollEdgeEffectHidden(true, for: .bottom)
+        .scrollEdgeEffectHidden(usesSolidComposerBar || dynamicTypeSize.isAccessibilitySize, for: .bottom)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             max(0, geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom)
         } action: { _, height in
