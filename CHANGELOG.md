@@ -2,7 +2,7 @@
 
 ## iOS 1.10.0 build 49 fast 验收构建（2026-12-05）
 
-- [fast #113](https://github.com/Cinnaio/Catslibrary/actions/runs/47458439554) 从 `4a0d64da` 构建，包含整理书架、收藏理由编辑和私人分组管理，以及阅读工具顶栏与行内配色调整。核心测试和 Xcode 构建通过，IPA 已核对。真机验收待完成。[发布与版本管理](docs/releasing.md)
+- [fast #113](https://github.com/Cinnaio/Catslibrary/actions/runs/47458439554) 从 `4a0d64da` 构建，包含整理书架、收藏理由编辑和私人分组管理，以及阅读工具顶栏与行内配色调整。核心测试和 Xcode 构建通过，IPA 已核对。用户确认 iPhone 上的书架批量分组、收藏理由编辑保存及私人分组管理均正常。[发布与版本管理](docs/releasing.md)
 
 ## iOS 1.10.0 build 49 私人分组管理弹层（源码候选）
 
