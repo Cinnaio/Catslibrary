@@ -230,8 +230,15 @@ struct ReadingKeepsakesView: View {
                 ReaderPanelNote("重试会使用同一次保存。也可以关闭后重新打开，确认这张藏书票是否已存好。")
             }
             if !items.isEmpty {
-                Button("返回已存藏书票") { draft = false; selected = items.first }
-                    .buttonStyle(ReaderPanelButtonStyle()).disabled(busy || pending != nil)
+                Button {
+                    draft = false
+                    selected = items.first
+                } label: {
+                    Text("返回已存藏书票")
+                        .foregroundStyle(busy || pending != nil ? Color.secondary : AppTheme.primary)
+                }
+                .buttonStyle(ReaderPanelButtonStyle())
+                .disabled(busy || pending != nil)
             }
         }
     }
@@ -253,8 +260,14 @@ struct ReadingKeepsakesView: View {
                 .modifier(KeepsakeRowEntrance(index: index))
             }
             if cursor != nil {
-                Button("查看更早的藏书票") { requestTask = Task { await more() } }
-                    .buttonStyle(ReaderPanelButtonStyle()).disabled(busy)
+                Button {
+                    requestTask = Task { await more() }
+                } label: {
+                    Text("查看更早的藏书票")
+                        .foregroundStyle(busy ? Color.secondary : AppTheme.primary)
+                }
+                .buttonStyle(ReaderPanelButtonStyle())
+                .disabled(busy)
             }
             if selected != nil {
                 Button("删除当前藏书票", role: .destructive) { confirmDelete = true }
