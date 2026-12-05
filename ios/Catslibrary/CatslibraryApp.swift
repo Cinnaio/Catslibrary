@@ -22,6 +22,7 @@ struct CatslibraryApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .toggleStyle(AppThemedToggleStyle())
                 .environment(appState)
                 .environment(readerSettings)
                 .environment(fontStore)

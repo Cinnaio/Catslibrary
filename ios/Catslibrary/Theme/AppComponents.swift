@@ -152,6 +152,14 @@ struct AppAdaptiveRow<Content: View>: View {
     }
 }
 
+/// 为原生开关的开启状态应用主题色，交互由当前系统样式处理。
+struct AppThemedToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration)
+            .tint(AppTheme.primary)
+    }
+}
+
 extension View {
     /// 浏览页与设置页共用同一入口；设置页在宽屏下独立收窄，不再拉到全宽。
     func appListStyle(

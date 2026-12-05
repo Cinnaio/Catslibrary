@@ -98,7 +98,9 @@ private struct ReaderEdgeStage: View {
                     .font(serifFont(.title2, .medium))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                ProgressView(value: session.progress).accessibilityHidden(true)
+                ProgressView(value: session.progress)
+                    .tint(AppTheme.primary)
+                    .accessibilityHidden(true)
             } else {
                 Text("设置好规则后开始这一局。").font(serifFont(.title3, .medium))
             }
@@ -168,7 +170,7 @@ private struct ReaderEdgeActions: View {
     @ViewBuilder
     private func declarations(_ session: ReaderEdgeSession) -> some View {
         Button("忍住了", systemImage: "checkmark") { store.declareEdge() }
-            .buttonStyle(ReaderPanelButtonStyle(prominent: true))
+            .buttonStyle(ReaderPanelButtonStyle(prominent: true, usesThemeColor: true))
             .frame(minHeight: 44)
             .disabled(!session.canDeclare)
         if session.settings.timing, let option = store.catalog?.declarations.first(where: { $0.id == "grind" }) {
@@ -187,7 +189,7 @@ private struct ReaderEdgeActions: View {
             if let session = store.session, session.isActive {
                 if session.status == .permit {
                     Button("按下了", systemImage: "checkmark") { store.reportCompletion() }
-                        .buttonStyle(ReaderPanelButtonStyle(prominent: true))
+                        .buttonStyle(ReaderPanelButtonStyle(prominent: true, usesThemeColor: true))
                 }
                 Button(session.status == .paused ? "继续" : "暂停",
                        systemImage: session.status == .paused ? "play.fill" : "pause.fill") {
@@ -196,7 +198,8 @@ private struct ReaderEdgeActions: View {
                 Button("结束", role: .destructive) { store.quit() }
             } else {
                 Button(store.session == nil ? "开始这一局" : "再来一次", systemImage: "play.fill") { store.start() }
-                    .buttonStyle(ReaderPanelButtonStyle(prominent: true)).disabled(!store.ready)
+                    .buttonStyle(ReaderPanelButtonStyle(prominent: true, usesThemeColor: true))
+                    .disabled(!store.ready)
                 if store.session != nil { Button("清掉结果") { store.reset() } }
             }
         }
@@ -242,6 +245,8 @@ private struct ReaderEdgeBankSection: View {
 private struct ReaderEdgeSettingsSections: View {
     let store: ReaderEdgeStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var rulesLocked: Bool { store.active || !store.ready }
 
     var body: some View {
         if let settings = store.data?.settings, let catalog = store.catalog {
@@ -317,7 +322,7 @@ private struct ReaderEdgeSettingsSections: View {
                     ruleToggle("timing", key: \.timing, settings: settings, catalog: catalog)
                 }
             }
-            .disabled(store.active || !store.ready)
+            .disabled(rulesLocked)
 
             ReaderPanelSection("声音与显示") {
                 Toggle("节拍声", isOn: binding(\.sound, fallback: settings.sound, rule: false))
@@ -351,6 +356,7 @@ private struct ReaderEdgeSettingsSections: View {
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down").font(.caption).accessibilityHidden(true)
                 }
+                .foregroundStyle(rulesLocked ? ReadingSpace.profileMuted : AppTheme.primary)
                 .multilineTextAlignment(.leading)
             }
             .buttonStyle(ReaderPanelButtonStyle())

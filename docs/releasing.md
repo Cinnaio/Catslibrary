@@ -1,5 +1,11 @@
 # 发布与版本管理
 
+## iOS 1.10.2 build 51 原生开关与节拍面板配色（源码候选）
+
+- 源码为本节所在提交。`ios/project.yml` 将主 App 与 Widget 同步更新至 `1.10.2 (51)`。胶囊开关共用陶土色开启状态。节拍面板的实心主操作、进度和规则菜单采用陶土色，规则锁定时当前值使用次级文字色。
+- 上一版本的 [fast #114](https://github.com/Cinnaio/Catslibrary/actions/runs/47464051322) 从 `d9d0fc59` 构建成功并生成[未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47464051322/artifacts/15907924568)。
+- 已核对 Swift 语法、共享样式接入和 App／Widget 版本一致性。build 51 的 Xcode 构建、IPA 和真机验收待完成。
+
 ## iOS 1.10.1 build 50 段评输入栏滚动模糊（源码候选）
 
 - 源码为本节所在提交，继续纳入 `1.10.1 (50)` 候选。常规字号下，「本段想法」固定输入栏使用原生柔和滚动边缘。降低透明度、增强对比度或只读提示使用实色纸底，辅助功能字号的输入区随正文滚动。

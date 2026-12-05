@@ -145,6 +145,7 @@ struct ChapterListView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Toggle("倒序排列", isOn: sortOrder)
+                            .toggleStyle(.automatic)
                         Button("跳转章节", systemImage: "number") {
                             jumpOrder = ""
                             showJump = true
