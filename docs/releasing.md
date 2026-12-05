@@ -1,5 +1,11 @@
 # 发布与版本管理
 
+## iOS 1.10.0 build 49 fast 验收构建（2026-12-05）
+
+- [fast #113](https://github.com/Cinnaio/Catslibrary/actions/runs/47458439554) 使用源码 `4a0d64da`。核心测试与 Xcode 构建通过，生成[未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47458439554/artifacts/15906462059)。
+- 下载包的 SHA-256 与 GitHub 工件记录一致。主 App 和 Widget 均为 `1.10.0 (49)`，最低系统为 iOS 26。包内 Swift 代码使用 iOS 27.1 SDK，核对了分组名称编辑器及阅读设置关闭入口的编译产物。
+- 这次验收包包含整理书架、收藏理由编辑、私人分组管理和阅读工具改动。iOS 后台显示番茄中转状态时依赖配套 API 和私有适配器。生产部署与真机验收待独立完成。
+
 ## iOS 1.10.0 build 49 私人分组管理弹层（源码候选）
 
 - 源码为本节所在提交，纳入 `ios/project.yml` 的 `1.10.0 (49)` 版本候选。私人分组管理使用连续纸面，新建与改名共用名称输入区，保留分组书数、错误反馈和删除确认。无 API、Web 或数据库迁移依赖。

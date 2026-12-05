@@ -1,5 +1,9 @@
 # 变更记录
 
+## iOS 1.10.0 build 49 fast 验收构建（2026-12-05）
+
+- [fast #113](https://github.com/Cinnaio/Catslibrary/actions/runs/47458439554) 从 `4a0d64da` 构建，包含整理书架、收藏理由编辑和私人分组管理，以及阅读工具顶栏与行内配色调整。核心测试和 Xcode 构建通过，IPA 已核对。真机验收待完成。[发布与版本管理](docs/releasing.md)
+
 ## iOS 1.10.0 build 49 私人分组管理弹层（源码候选）
 
 - 「管理私人分组」使用暖纸版式。新建和改名共用名称输入框，分组行显示书籍数量与更多菜单。删除确认说明书籍和收藏理由会保留。无 API、Web 或数据库迁移依赖。[发布与版本管理](docs/releasing.md)
