@@ -256,7 +256,7 @@ struct ScrapeDetectedMeta: Codable {
     let error: String?
 }
 
-// MARK: - 爬虫：选择器测试（POST /api/scrape action=test / test-source）
+// MARK: - 爬虫：选择器测试（POST /api/scrape action=test）
 
 struct ScrapeTestLink: Codable {
     let text: String?
@@ -279,50 +279,6 @@ struct ScrapeTestResponse: Codable {
     let diagnostics: ScrapeTestDiagnostics?
     let sampleChapters: [ScrapeSampleChapter]?
     let error: String?
-}
-
-// MARK: - 爬虫：源管理（POST /api/scrape action=list-sources 等）
-
-struct ScrapeSourceRow: Codable, Identifiable, Hashable {
-    let host: String
-    let name: String
-    let sourceUrl: String?
-    let encoding: String?
-    let support: String?
-    let confidence: Int?
-    let warnings: [String]?
-    let enabled: Bool?
-    let connectivity: String?
-    let connectivityError: String?
-    let connectivityCheckedAt: Int64?
-    let chapterList: String?
-    let chapterContent: String?
-    let lastTestedAt: Int64?
-    let updatedAt: Int64?
-
-    var id: String { host }
-}
-
-struct ScrapeSourcesResponse: Codable {
-    let sources: [ScrapeSourceRow]
-    let page: Int?
-    let pageSize: Int?
-    let matchedTotal: Int?
-    let totalPages: Int?
-}
-
-struct ScrapeConnectivityItem: Codable, Hashable {
-    let host: String
-    let connectivity: String?
-    let error: String?
-}
-
-struct ScrapeConnectivityResponse: Codable {
-    let success: Bool?
-    let checked: Int?
-    let reachable: Int?
-    let unreachable: Int?
-    let results: [ScrapeConnectivityItem]?
 }
 
 // MARK: - 爬虫：代理（GET/POST /api/scrape action=proxy-*）

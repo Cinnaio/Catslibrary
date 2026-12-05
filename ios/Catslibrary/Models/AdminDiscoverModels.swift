@@ -57,37 +57,12 @@ struct ScrapeConfigImportItem: Codable {
     }
 }
 
-/// import-configs / import-legado 的统一响应。
+/// 抓取配置导入回执。
 struct ScrapeImportResponse: Codable {
     let success: Bool?
     let imported: Int?
     let updated: Int?
     let skipped: Int?
-    let unsupported: Int?
-    let bySupport: LegadoSupportStats?
-    let parseErrors: [LegadoParseError]?
-    let parseErrorCount: Int?
-}
-
-struct LegadoSupportStats: Codable {
-    let full: Int?
-    let partial: Int?
-    let unsupported: Int?
-}
-
-struct LegadoParseError: Codable {
-    let error: String?
-    let preview: String?
-}
-
-// MARK: - 源批量操作（batch-toggle-sources / batch-delete-sources）
-
-struct BatchSourcesResponse: Codable {
-    let success: Bool?
-    let hosts: [String]?
-    let enabled: Bool?
-    let updated: Int?
-    let deleted: Int?
 }
 
 struct ScrapeSourceCapabilities: Decodable {

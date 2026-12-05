@@ -522,40 +522,6 @@ enum AdminAPI {
         ])
     }
 
-    // MARK: - 爬虫：源管理
-
-    /// POST /api/scrape action=list-sources：源列表（分页）。
-    static func scrapeSources(page: Int = 1, pageSize: Int = 50) async throws -> ScrapeSourcesResponse {
-        try await postScrape(["action": "list-sources", "page": page, "pageSize": pageSize])
-    }
-
-    static func toggleScrapeSource(host: String, enabled: Bool) async throws {
-        let _: AdminJobActionResponse = try await postScrape(["action": "toggle-source", "host": host, "enabled": enabled])
-    }
-
-    static func deleteScrapeSource(host: String) async throws {
-        let _: AdminJobActionResponse = try await postScrape(["action": "delete-source", "host": host])
-    }
-
-    /// 连通性检查：hosts 传空数组表示检查全部。
-    static func checkSourceConnectivity(hosts: [String] = []) async throws -> ScrapeConnectivityResponse {
-        var body: [String: Any] = ["action": "check-source-connectivity"]
-        if !hosts.isEmpty { body["hosts"] = hosts }
-        return try await postScrape(body)
-    }
-
-    static func deleteUnreachableSources(operationID: String, hosts: [String]) async throws -> AdminJobActionResponse {
-        try await postScrape([
-            "action": "delete-unreachable-sources",
-            "operationId": operationID,
-            "hosts": hosts,
-        ], idempotencyKey: operationID)
-    }
-
-    static func testScrapeSource(host: String) async throws -> ScrapeTestResponse {
-        try await postScrape(["action": "test-source", "host": host])
-    }
-
     // MARK: - 爬虫：代理
 
     /// GET /api/scrape?action=proxy-config：当前代理配置。
@@ -716,7 +682,7 @@ enum AdminAPI {
         try await postScrape(["action": "source-search", "sourceId": sourceId, "query": query, "searchType": searchType, "page": page])
     }
 
-    // MARK: - 爬虫：配置导入导出（action=list-configs / import-configs / import-legado）
+    // MARK: - 爬虫：配置导入导出
 
     static func scrapeListConfigs() async throws -> ScrapeConfigsResponse {
         try await postScrape(["action": "list-configs"])
@@ -729,31 +695,6 @@ enum AdminAPI {
         try await postScrape([
             "action": "import-configs",
             "configs": try configs.map { try $0.asDictionary() },
-            "operationId": operationID,
-        ], idempotencyKey: operationID)
-    }
-
-    /// 导入 Legado 书源：payload 为 { url?: String } 或 { text?: String }（书源池 URL / 书源 JSON）。
-    static func scrapeImportLegado(
-        payload: [String: Any],
-        operationID: String
-    ) async throws -> ScrapeImportResponse {
-        var body = payload
-        body["action"] = "import-legado"
-        body["operationId"] = operationID
-        return try await postScrape(body, idempotencyKey: operationID)
-    }
-
-    // MARK: - 爬虫：源批量操作（batch-toggle-sources / batch-delete-sources）
-
-    static func batchToggleSources(hosts: [String], enabled: Bool) async throws -> BatchSourcesResponse {
-        try await postScrape(["action": "batch-toggle-sources", "hosts": hosts, "enabled": enabled])
-    }
-
-    static func batchDeleteSources(hosts: [String], operationID: String) async throws -> BatchSourcesResponse {
-        try await postScrape([
-            "action": "batch-delete-sources",
-            "hosts": hosts,
             "operationId": operationID,
         ], idempotencyKey: operationID)
     }

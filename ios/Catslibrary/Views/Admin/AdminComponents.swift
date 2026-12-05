@@ -5,8 +5,6 @@ import SwiftUI
 /// 各自发明确认状态、请求标识和目标读取时机。
 enum AdminDangerousAction: String {
     case batchDeleteAIGenerations = "ai-generations.batch-delete"
-    case batchDeleteScrapeSources = "scrape-sources.batch-delete"
-    case deleteUnreachableScrapeSources = "scrape-sources.delete-unreachable"
     case clearCompletedScrapeJobs = "scrape-jobs.clear-completed"
     case clearInvites = "admin-users.clear-invites"
     case terminateAITask = "ai-tasks.terminate"
@@ -16,7 +14,6 @@ enum AdminDangerousAction: String {
     case uploadCover = "ai-cover.upload"
     case replaceSourceMetadata = "source-sync.replace-metadata"
     case importScrapeConfigs = "scrape-configs.import"
-    case importLegadoSources = "scrape-sources.import-legado"
     case commitBookImport = "book-import.commit"
 }
 

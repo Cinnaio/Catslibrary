@@ -63,7 +63,7 @@ struct AdminRootView: View {
             AdminModule(id: "calls", title: "AI 调用与用量", systemImage: "chart.bar.xaxis", destination: .calls, summary: "查看 AI 调用、Token 和费用"),
             AdminModule(id: "outbound", title: "出站请求", systemImage: "network", destination: .outbound, summary: "查看请求、代理、状态和耗时"),
             AdminModule(id: "scrape-center", title: "爬虫抓取", systemImage: "scope", destination: .scrapeCenter, summary: "按作品链接抓取、更新章节"),
-            AdminModule(id: "scrape-sources", title: "源管理", systemImage: "antenna.radiowaves.left.and.right", destination: .scrapeSources, summary: "管理书源、账号与可用状态"),
+            AdminModule(id: "scrape-sources", title: "源管理", systemImage: "antenna.radiowaves.left.and.right", destination: .scrapeSources, summary: "查看中转状态和管理书源账号"),
             AdminModule(id: "scrape-configs", title: "配置导入导出", systemImage: "arrow.left.arrow.right.square", destination: .scrapeConfigs, summary: "迁移或备份抓取配置"),
         ]),
         AdminModuleGroup(id: "governance", title: "治理", modules: [
