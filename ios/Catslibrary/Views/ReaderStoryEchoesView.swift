@@ -150,9 +150,12 @@ struct ReaderStoryEchoesView: View {
                         .font(.body).foregroundStyle(ReadingSpace.ink).lineSpacing(5)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
-                Button("回到这处原文", systemImage: "arrow.uturn.backward") {
+                Button {
                     onSource(item.source)
                     dismiss()
+                } label: {
+                    Label("回到这处原文", systemImage: "arrow.uturn.backward")
+                        .foregroundStyle(AppTheme.primary)
                 }
                 .buttonStyle(ReaderPanelButtonStyle())
                 .accessibilityLabel("回到原文：\(item.source.chapterTitle)")

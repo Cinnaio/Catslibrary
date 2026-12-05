@@ -75,6 +75,7 @@ struct ChapterHistoryView: View {
                                 Button(onlineLoaded ? "查看更早版本" : "联网查看历史", systemImage: "clock") {
                                     Task { await loadOnline() }
                                 }
+                                .tint(AppTheme.primary)
                                 .frame(minHeight: 44)
                                 .disabled(loading)
                             }
