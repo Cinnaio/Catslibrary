@@ -336,13 +336,8 @@ private struct StorageActionLabel: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        HStack(spacing: 12) {
-            Group {
-                if isWorking { ProgressView() }
-                else { Image(systemName: symbol) }
-            }
-            .frame(width: AppLayout.iconSlot)
-            .accessibilityHidden(true)
+        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
+            AppRowIcon(symbol, isWorking: isWorking)
             Text(title)
                 .fixedSize(horizontal: false, vertical: true)
         }

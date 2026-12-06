@@ -42,10 +42,8 @@ struct ProfileAccountView: View {
                 Button(role: .destructive) {
                     showLogoutConfirm = true
                 } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: "rectangle.portrait.and.arrow.right")
-                            .frame(width: 24)
-                            .accessibilityHidden(true)
+                    HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
+                        AppRowIcon("rectangle.portrait.and.arrow.right")
                         Text("退出登录")
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 12)
@@ -142,15 +140,11 @@ struct ProfileAccountView: View {
     }
 
     private func accountRow(_ title: String, symbol: String, detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Image(systemName: symbol)
-                .font(.subheadline)
+        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
+            AppRowIcon(symbol)
                 .foregroundStyle(ReadingSpace.profileMuted)
-                .frame(width: 24)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .font(.subheadline)
                     .foregroundStyle(ReadingSpace.ink)
                 Text(detail)
                     .font(.footnote)
@@ -163,6 +157,7 @@ struct ProfileAccountView: View {
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .accessibilityHidden(true)
         }
+        .font(.subheadline)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
         .contentShape(Rectangle())

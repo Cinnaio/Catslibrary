@@ -48,10 +48,8 @@ struct AdminNovelWorkspaceView: View {
                 Button {
                     Task { await updateChapters() }
                 } label: {
-                    HStack(spacing: 12) {
-                        AdminWorkspaceEntry("检查并更新章节", systemImage: "arrow.triangle.2.circlepath")
-                        if updating { ProgressView().controlSize(.small) }
-                    }
+                    AdminWorkspaceEntry(updating ? "正在检查更新…" : "检查并更新章节",
+                                        systemImage: "arrow.triangle.2.circlepath", isWorking: updating)
                 }
                 .buttonStyle(.plain)
                 .disabled(updating)

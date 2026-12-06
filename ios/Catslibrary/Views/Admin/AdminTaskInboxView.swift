@@ -123,7 +123,8 @@ struct AdminInboxTaskLink: View {
     }
 
     private func taskRow(status: String, systemImage: String) -> some View {
-        Label {
+        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
+            AppRowIcon(systemImage).foregroundStyle(ReadingSpace.profileMuted)
             VStack(alignment: .leading, spacing: 4) {
                 Text(bookTitle ?? item.title)
                     .font(bookTitle == nil ? .body.weight(.medium) : serifFont(.body, .medium))
@@ -139,10 +140,9 @@ struct AdminInboxTaskLink: View {
                         .appTextLineLimit(2)
                 }
             }
-            .padding(.vertical, 4)
-        } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(ReadingSpace.profileMuted)
         }
+        .font(.body)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }

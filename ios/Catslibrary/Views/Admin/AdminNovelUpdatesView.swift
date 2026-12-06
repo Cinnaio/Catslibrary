@@ -49,8 +49,8 @@ struct AdminNovelUpdatesView: View {
                         AdminWorkspaceEntry("附加文件与备用源", systemImage: "doc.on.doc")
                     }
                     Button { Task { await checkUpdates() } } label: {
-                        Label(running ? "正在检查更新…" : "检查并更新章节", systemImage: "arrow.triangle.2.circlepath")
-                            .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                        AdminWorkspaceEntry(running ? "正在检查更新…" : "检查并更新章节",
+                                            systemImage: "arrow.triangle.2.circlepath", isWorking: running)
                     }
                     .disabled(loading || running || !state.hasConfig)
                     .accessibilityIdentifier("admin.updates.check")
@@ -92,14 +92,25 @@ struct AdminNovelUpdatesView: View {
 
     private func sourceSummary(_ state: NovelFollowup) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("网页主来源", systemImage: "globe").font(.subheadline.weight(.medium))
-            Text(URL(string: state.sourceUrl ?? "")?.host ?? (state.hasConfig ? "已配置网页来源" : "尚未配置"))
-                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-            Label("蓝奏备用源", systemImage: "doc.on.doc").font(.subheadline.weight(.medium))
-            Text(state.paths == nil ? "当前站点暂不支持" : (state.backupLabel.flatMap { $0.isEmpty ? nil : $0 } ?? "尚未设置"))
-                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            sourceRow("网页主来源", symbol: "globe",
+                      detail: URL(string: state.sourceUrl ?? "")?.host ?? (state.hasConfig ? "已配置网页来源" : "尚未配置"))
+            sourceRow("蓝奏备用源", symbol: "doc.on.doc",
+                      detail: state.paths == nil ? "当前站点暂不支持" : (state.backupLabel.flatMap { $0.isEmpty ? nil : $0 } ?? "尚未设置"))
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func sourceRow(_ title: String, symbol: String, detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
+            AppRowIcon(symbol).foregroundStyle(ReadingSpace.profileMuted)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).fontWeight(.medium)
+                Text(detail).font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 
     private func pathRun(_ path: NovelFollowupPath) -> some View {
@@ -152,11 +163,10 @@ struct AdminNovelUpdatesView: View {
     private func pathStep<Content: View>(_ title: String, symbol: String, last: Bool,
                                          @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol)
+            AppRowIcon(symbol)
                 .foregroundStyle(AppTheme.primary)
                 .frame(width: 32, height: 32)
                 .background(AppTheme.primary.opacity(0.08), in: Circle())
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(serifFont(.headline, .medium)).accessibilityAddTraits(.isHeader)
                 content()

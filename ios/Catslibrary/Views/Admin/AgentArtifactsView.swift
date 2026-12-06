@@ -150,12 +150,9 @@ private struct AgentOutputRow: View {
     var highlighted = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol)
-                .font(.body)
+        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
+            AppRowIcon(symbol)
                 .foregroundStyle(highlighted ? AppTheme.primary : ReadingSpace.profileMuted)
-                .frame(width: 36, height: 40)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 7) {
                 Text(verbatim: title).font(serifFont(.headline, .medium)).foregroundStyle(ReadingSpace.ink)
                 Text(verbatim: subtitle).font(.footnote).foregroundStyle(highlighted ? AppTheme.primary : ReadingSpace.profileMuted)
@@ -163,8 +160,9 @@ private struct AgentOutputRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.right").font(.caption.weight(.medium))
-                .foregroundStyle(ReadingSpace.profileMuted).frame(height: 40).accessibilityHidden(true)
+                .foregroundStyle(ReadingSpace.profileMuted).accessibilityHidden(true)
         }
+        .font(.headline)
         .padding(.vertical, 10)
         .frame(minHeight: AppLayout.minimumTouchTarget)
         .contentShape(Rectangle())

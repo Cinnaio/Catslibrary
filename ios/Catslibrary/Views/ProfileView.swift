@@ -391,9 +391,8 @@ struct ProfileView: View {
     }
 
     private func profileRow(_ title: String, symbol: String, detail: String? = nil) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(ReadingSpace.profileMuted)
-                .frame(width: 22).accessibilityHidden(true)
+        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
+            AppRowIcon(symbol).foregroundStyle(ReadingSpace.profileMuted)
             AppAdaptiveRow(spacing: 8) {
                 Text(title).foregroundStyle(ReadingSpace.ink)
                 if let detail {

@@ -115,21 +115,19 @@ struct AdminWorkspaceEntry: View {
     let title: String
     let systemImage: String
     var detail: String = ""
+    let isWorking: Bool
 
-    init(_ title: String, systemImage: String, detail: String = "") {
+    init(_ title: String, systemImage: String, detail: String = "", isWorking: Bool = false) {
         self.title = title
         self.systemImage = systemImage
         self.detail = detail
+        self.isWorking = isWorking
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: systemImage)
-                .font(.body)
+        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
+            AppRowIcon(systemImage, isWorking: isWorking)
                 .foregroundStyle(ReadingSpace.profileMuted)
-                .frame(width: 24)
-                .frame(minHeight: 24)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.body.weight(.medium))
@@ -144,6 +142,7 @@ struct AdminWorkspaceEntry: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .font(.body)
         .padding(.vertical, 4)
         .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
         .contentShape(Rectangle())

@@ -19,6 +19,7 @@ enum AppLayout {
     static let pageInset: CGFloat = 16
     static let readableWidth: CGFloat = 600
     static let iconSlot: CGFloat = 24
+    static let rowIconSpacing: CGFloat = 12
     static let fieldMinHeight: CGFloat = 52
     static let fieldHorizontalInset: CGFloat = 16
     static let fieldVerticalInset: CGFloat = 4
@@ -104,32 +105,36 @@ struct AppLoadingState: View {
     }
 }
 
-struct AppIconLabel: View {
-    let title: String
+/// 普通内容行的图标跟随第一行文字，宽度与加载占位共用同一列。
+struct AppRowIcon: View {
     let systemImage: String
+    let isWorking: Bool
     @ScaledMetric(relativeTo: .body) private var symbolSize: CGFloat = 18
 
-    init(_ title: String, systemImage: String) {
-        self.title = title
+    init(_ systemImage: String, isWorking: Bool = false) {
         self.systemImage = systemImage
+        self.isWorking = isWorking
     }
 
     var body: some View {
-        Label {
-            Text(title)
-                .font(.body)
-                .foregroundStyle(AppTheme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: systemImage)
-                .resizable()
-                .scaledToFit()
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(AppTheme.textSecondary)
-                .frame(width: min(symbolSize, 22), height: min(symbolSize, 22))
-                .frame(width: AppLayout.iconSlot, height: AppLayout.iconSlot)
-                .accessibilityHidden(true)
-        }
+        // 空白文字提供当前字号的基线，图标按比例绘制并居中于这一行。
+        Text(verbatim: " ")
+            .hidden()
+            .frame(width: AppLayout.iconSlot)
+            .frame(minHeight: AppLayout.iconSlot)
+            .overlay {
+                if isWorking {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: systemImage)
+                        .resizable()
+                        .scaledToFit()
+                        .font(.body)
+                        .symbolRenderingMode(.monochrome)
+                        .frame(width: min(symbolSize, 22), height: min(symbolSize, 22))
+                }
+            }
+            .accessibilityHidden(true)
     }
 }
 

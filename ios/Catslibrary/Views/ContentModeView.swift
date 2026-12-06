@@ -84,16 +84,8 @@ struct ContentModeView: View {
                             isRefreshing = false
                         }
                     } label: {
-                        HStack(spacing: 12) {
-                            Group {
-                                if showsSyncProgress {
-                                    ProgressView().accessibilityLabel("正在同步账号状态")
-                                } else {
-                                    Image(systemName: "arrow.triangle.2.circlepath")
-                                        .accessibilityHidden(true)
-                                }
-                            }
-                            .frame(width: 24)
+                        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
+                            AppRowIcon("arrow.triangle.2.circlepath", isWorking: showsSyncProgress)
                             Text("同步账号状态")
                                 .fixedSize(horizontal: false, vertical: true)
                         }
