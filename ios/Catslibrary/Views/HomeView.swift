@@ -3,9 +3,12 @@ import CatslibraryCore
 
 /// 发现页以封面浏览和分类检索组织书库，iPad 使用稳定导航栈进入完整详情和阅读页面。
 struct HomeView: View {
+    private static let recentCoverSize = CGSize(width: 72, height: 104)
+
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @State private var novels: [Novel] = []
     @State private var categories: [String] = []
     @State private var selectedCategory: String?
@@ -22,7 +25,9 @@ struct HomeView: View {
     @State private var page = 1
     @State private var totalPages = 1
     @State private var totalNovelCount = 0
-    @State private var bookshelf: BookshelfResponse?
+    @State private var recentReading: RecentReadingPresentation?
+    @State private var recentReadingScope: [String]?
+    @State private var recentReadingRequest: UUID?
     @State private var isLoading = false
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
@@ -54,10 +59,6 @@ struct HomeView: View {
     private var isSearchingSources: Bool { showsSearchScopes && searchScope == .sources }
     private var showsTabBar: Bool {
         navigationPath.isEmpty && rankingsPresentation == nil && sourceSearchBook == nil
-    }
-
-    private var recentReading: RecentItem? {
-        bookshelf?.recent.first { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
     }
 
     private var catalogQuery: [String] {
@@ -285,6 +286,7 @@ struct HomeView: View {
         }
         .task { await loadSearchSources() }
         .task(id: ContentAccessStore.shared.revision) { await loadRankingPreview() }
+        .task(id: RecentReadingPresentation.scope) { await loadReadingContext() }
         .onChange(of: ContentAccessStore.shared.revision) { _, _ in
             rankingsPresentation = nil
             sourceSearchBook = nil
@@ -319,11 +321,8 @@ struct HomeView: View {
         .task(id: ContentAccessStore.shared.mode) {
             if ContentAccessStore.shared.mode == "safe" {
                 novels.removeAll { $0.isRestricted }
-                bookshelf = nil
             }
-            async let readingContext: Void = loadReadingContext()
             await reload()
-            await readingContext
         }
         .onChange(of: searchTerm) { _, _ in
             if !isSearchingSources { scheduleReload() }
@@ -346,7 +345,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private var catalogSections: some View {
-        if !isFilteringCatalog, let recentReading {
+        if !isFilteringCatalog, recentReadingScope == RecentReadingPresentation.scope, let recentReading {
             continueReadingHero(recentReading)
                 .padding(.bottom, 24)
                 .transition(readingContextTransition)
@@ -512,7 +511,8 @@ struct HomeView: View {
         }
     }
 
-    private func continueReadingHero(_ item: RecentItem) -> some View {
+    private func continueReadingHero(_ reading: RecentReadingPresentation) -> some View {
+        let item = reading.item
         let progress = item.scrollPercent.isFinite ? min(max(item.scrollPercent, 0), 1) : 0
         let layout = dynamicTypeSize >= .xxxLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
@@ -522,8 +522,10 @@ struct HomeView: View {
         } label: {
             layout {
                 NovelCoverView(
-                    novel: item.asNovel,
-                    size: CGSize(width: 72, height: 104)
+                    novelID: item.novelId,
+                    updatedAt: reading.cover?.version ?? item.updatedAt,
+                    size: Self.recentCoverSize,
+                    preparedImage: reading.cover?.image
                 )
                 .shadow(color: AppTheme.cardShadow, radius: 8, y: 4)
 
@@ -695,22 +697,39 @@ struct HomeView: View {
         await fetchPage(1, append: false, ticket: ticket)
     }
 
-    private func loadReadingContext() async {
+    @MainActor private func loadReadingContext() async {
         guard APIClient.shared.isAuthenticated else { return }
+        let scope = RecentReadingPresentation.scope
+        let request = UUID()
+        recentReadingRequest = request
         do {
             let response: BookshelfResponse = try await APIClient.shared.getReader(
                 "/api/bookshelf",
                 auth: true
             )
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == scope else { return }
+            let visibleItems = response.recent.filter { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
+            var prepared: RecentReadingPresentation?
+            if let item = visibleItems.first {
+                if let recentReading, !visibleItems.contains(where: { $0.novelId == recentReading.item.novelId }) {
+                    self.recentReading = nil
+                }
+                let favoriteVersion = response.favorites.first { $0.novelId == item.novelId }?.novelUpdatedAt
+                prepared = try await RecentReadingPresentation.prepare(
+                    item, favoriteVersion: favoriteVersion, coverSize: Self.recentCoverSize, scale: displayScale
+                )
+            }
+            guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == scope else { return }
             // Animate structural changes only; progress refreshes keep the existing entrance in place.
-            let changesLayout = bookshelf == nil || bookshelf?.recent.isEmpty != response.recent.isEmpty
+            let wasVisible = recentReading != nil && recentReadingScope == scope
+            recentReadingScope = scope
+            let changesLayout = wasVisible != (prepared != nil)
             if changesLayout {
                 withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 1)) {
-                    bookshelf = response
+                    recentReading = prepared
                 }
             } else {
-                bookshelf = response
+                recentReading = prepared
             }
         } catch {
             // 阅读入口不是发现页的阻塞条件，书架请求失败时继续展示目录。

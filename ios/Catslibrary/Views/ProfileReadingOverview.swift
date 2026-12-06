@@ -3,12 +3,15 @@ import CatslibraryCore
 
 /// 只展示当前账户、内容模式和站点的已确认结果，失败不补成零。
 struct ProfileReadingOverview: View {
+    private static let coverSize = CGSize(width: 58, height: 84)
+
     let openBookshelf: () -> Void
     @Environment(AppState.self) private var appState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
     @State private var stats: ReadingStats?
-    @State private var recent: RecentItem?
+    @State private var recent: RecentReadingPresentation?
     @State private var statsScope: [String]?
     @State private var recentScope: [String]?
     @State private var statsError: String?
@@ -23,6 +26,9 @@ struct ProfileReadingOverview: View {
          ServerConfig.shared.baseURL?.absoluteString ?? "", ContentAccessStore.shared.revision.uuidString]
     }
     private var refreshScope: [String] { scope + [scenePhase == .active ? "active" : "inactive"] }
+    private var recentRefreshScope: [String] {
+        refreshScope + [dynamicTypeSize.isAccessibilitySize ? "text-only" : String(Double(displayScale))]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -54,9 +60,13 @@ struct ProfileReadingOverview: View {
             .padding(.bottom, 6)
             if recentScope == scope {
                 if let recent {
-                    let launch = ReaderLaunch(novel: recent.asNovel, chapterOrder: recent.chapterOrder)
-                    NavigationLink(value: ProfileRoute.reader(launch)) { continueReading(recent) }
-                    .accessibilityIdentifier("profile.continue-reading")
+                    NavigationLink(value: ProfileRoute.reader(recent.item.asLaunch)) { continueReading(recent) }
+                        .accessibilityIdentifier("profile.continue-reading")
+                        .overlay(alignment: .leading) {
+                            if let cover = recent.cover, cover.image == nil, !dynamicTypeSize.isAccessibilitySize {
+                                retryCover
+                            }
+                        }
                 } else if let recentError {
                     LoadErrorNotice(message: recentError, isLoading: loadingRecent) { Task { await loadRecent() } }
                 } else {
@@ -70,7 +80,7 @@ struct ProfileReadingOverview: View {
             }
         }
         .task(id: refreshScope) { if scenePhase == .active { await loadStats() } }
-        .task(id: refreshScope) { if scenePhase == .active { await loadRecent() } }
+        .task(id: recentRefreshScope) { if scenePhase == .active { await loadRecent() } }
     }
 
     private var summary: some View {
@@ -186,14 +196,20 @@ struct ProfileReadingOverview: View {
         .padding(.bottom, 4)
     }
 
-    private func continueReading(_ item: RecentItem) -> some View {
-        HStack(spacing: 13) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                CachedAsyncImage(url: APIClient.shared.coverURL(novelId: item.novelId, updatedAt: item.updatedAt),
-                                 targetSize: CGSize(width: 58, height: 84)) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: { AppTheme.primaryLight }
-                .frame(width: 58, height: 84).clipShape(RoundedRectangle(cornerRadius: 5)).accessibilityHidden(true)
+    private func continueReading(_ recent: RecentReadingPresentation) -> some View {
+        let item = recent.item
+        return HStack(spacing: 13) {
+            if let cover = recent.cover, !dynamicTypeSize.isAccessibilitySize {
+                Group {
+                    if let image = cover.image {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        AppTheme.primaryLight
+                    }
+                }
+                .frame(width: Self.coverSize.width, height: Self.coverSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.novelTitle).font(serifFont(.headline, .medium)).foregroundStyle(ReadingSpace.ink)
@@ -228,6 +244,20 @@ struct ProfileReadingOverview: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var retryCover: some View {
+        Button {
+            Task { await loadRecent() }
+        } label: {
+            Image(systemName: "arrow.clockwise")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(AppTheme.primary)
+                .frame(width: Self.coverSize.width, height: Self.coverSize.height)
+                .contentShape(Rectangle())
+        }
+        .disabled(loadingRecent)
+        .accessibilityLabel("重新加载封面")
+    }
+
     @MainActor private func loadStats() async {
         let captured = scope
         let ticket = UUID()
@@ -259,13 +289,32 @@ struct ProfileReadingOverview: View {
         let ticket = UUID()
         recentRequest = ticket
         guard !captured[0].isEmpty, APIClient.shared.isAuthenticated else { return }
+        let showsCover = !dynamicTypeSize.isAccessibilitySize
         loadingRecent = true
-        recentError = nil
         defer { if recentRequest == ticket { loadingRecent = false } }
         do {
             let result: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=1&offset=0", auth: true)
             guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
-            recent = result.recent.first { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
+            let visibleItems = result.recent.filter { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
+            guard let item = visibleItems.first else {
+                recent = nil
+                recentError = nil
+                recentScope = captured
+                return
+            }
+            if recentScope == captured, let recent,
+               !visibleItems.contains(where: { $0.novelId == recent.item.novelId }) {
+                self.recent = nil
+                recentScope = nil
+            }
+
+            let favoriteVersion = result.favorites.first { $0.novelId == item.novelId }?.novelUpdatedAt
+            let prepared = try await RecentReadingPresentation.prepare(
+                item, favoriteVersion: favoriteVersion, coverSize: showsCover ? Self.coverSize : nil, scale: displayScale
+            )
+            guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
+            recent = prepared
+            recentError = nil
             recentScope = captured
         } catch {
             guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }

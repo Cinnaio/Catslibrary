@@ -68,6 +68,44 @@ enum ImageCache {
         await ImageRequestCache.shared.data(for: url)
     }
 
+    static func thumbnailKey(for url: URL?, targetSize: CGSize, scale: CGFloat, preview: Bool = false) -> String {
+        let imageKey = url.map { cacheKey(for: $0) } ?? ""
+        if preview { return "\(imageKey)-preview" }
+        let pixelWidth = Int((targetSize.width * scale).rounded(.up))
+        let pixelHeight = Int((targetSize.height * scale).rounded(.up))
+        return "\(imageKey)-\(pixelWidth)x\(pixelHeight)"
+    }
+
+    static func loadThumbnail(for url: URL, targetSize: CGSize, scale: CGFloat, preview: Bool = false) async -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        let key = thumbnailKey(for: url, targetSize: targetSize, scale: scale, preview: preview)
+        if let cached = decodedImageCache.object(forKey: key as NSString) { return cached }
+        let maxPixel = preview ? 2400 : max(targetSize.width, targetSize.height) * scale
+        guard let data = await self.data(for: url), !Task.isCancelled,
+              let image = downsample(data: data, maxPixel: maxPixel), !Task.isCancelled,
+              key == thumbnailKey(for: url, targetSize: targetSize, scale: scale, preview: preview) else { return nil }
+        let cost = image.cgImage.map { max(1, $0.bytesPerRow * $0.height) } ?? 1
+        decodedImageCache.setObject(image, forKey: key as NSString, cost: cost)
+        return image
+    }
+
+    private static func downsample(data: Data, maxPixel: CGFloat) -> UIImage? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, options) else {
+            return UIImage(data: data)
+        }
+        let downsample: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(maxPixel, 1),
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, downsample as CFDictionary) else {
+            return UIImage(data: data)
+        }
+        return UIImage(cgImage: cgImage)
+    }
+
     private static func isAPIURL(_ url: URL) -> Bool {
         guard let baseURL = ServerConfig.shared.baseURL,
               let base = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
@@ -174,6 +212,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     let targetSize: CGSize
     let showsRetry: Bool
     let previewTitle: String?
+    let preparedImage: UIImage?
     let content: (Image) -> Content
     let placeholder: () -> Placeholder
 
@@ -182,6 +221,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         targetSize: CGSize = CGSize(width: 120, height: 168),
         showsRetry: Bool = true,
         previewTitle: String? = nil,
+        preparedImage: UIImage? = nil,
         @ViewBuilder content: @escaping (Image) -> Content,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
@@ -189,13 +229,14 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         self.targetSize = targetSize
         self.showsRetry = showsRetry
         self.previewTitle = previewTitle
+        self.preparedImage = preparedImage
         self.content = content
         self.placeholder = placeholder
     }
 
     var body: some View {
         Group {
-            if let displayedImage = (loadedKey == taskKey ? image : nil)
+            if let displayedImage = preparedImage ?? (loadedKey == taskKey ? image : nil)
                 ?? ImageCache.decodedImageCache.object(forKey: taskKey as NSString) {
                 let image = Image(uiImage: displayedImage)
                 if let previewTitle {
@@ -232,7 +273,8 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                 }
             }
         }
-        .task(id: "\(taskKey)-\(retryToken)") {
+        .task(id: "\(taskKey)-\(retryToken)-\(preparedImage == nil)") {
+            guard preparedImage == nil else { return }
             guard let url else {
                 image = nil
                 loadedKey = nil
@@ -247,56 +289,17 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                 loadedKey = nil
             }
             loadFailed = false
-            let maxPixel = previewTitle == nil ? max(targetSize.width, targetSize.height) * displayScale : 2400
-            guard !Task.isCancelled else { return }
-            if let cached = ImageCache.decodedImageCache.object(forKey: key as NSString) {
-                image = cached
-                loadedKey = key
-                return
-            }
-            if let img = await Self.fetch(url, maxPixel: maxPixel) {
-                guard !Task.isCancelled else { return }
-                ImageCache.decodedImageCache.setObject(img, forKey: key as NSString, cost: Self.imageCost(img))
+            if let img = await ImageCache.loadThumbnail(for: url, targetSize: targetSize, scale: displayScale, preview: previewTitle != nil) {
+                guard !Task.isCancelled, key == taskKey else { return }
                 image = img
                 loadedKey = key
-            } else if !Task.isCancelled {
+            } else if !Task.isCancelled, key == taskKey {
                 loadFailed = true
             }
         }
     }
 
     private var taskKey: String {
-        let pixelWidth = Int((targetSize.width * displayScale).rounded(.up))
-        let pixelHeight = Int((targetSize.height * displayScale).rounded(.up))
-        let imageKey = url.map { ImageCache.cacheKey(for: $0) } ?? ""
-        if previewTitle != nil { return "\(imageKey)-preview" }
-        return "\(imageKey)-\(pixelWidth)x\(pixelHeight)"
-    }
-
-    nonisolated private static func imageCost(_ image: UIImage) -> Int {
-        guard let cgImage = image.cgImage else { return 1 }
-        return max(1, cgImage.bytesPerRow * cgImage.height)
-    }
-
-    nonisolated private static func fetch(_ url: URL, maxPixel: CGFloat) async -> UIImage? {
-        guard let data = await ImageCache.data(for: url) else { return nil }
-        return downsample(data: data, maxPixel: maxPixel)
-    }
-
-    nonisolated private static func downsample(data: Data, maxPixel: CGFloat) -> UIImage? {
-        let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(data as CFData, options) else {
-            return UIImage(data: data)
-        }
-        let downsample: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: max(maxPixel, 1),
-        ]
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, downsample as CFDictionary) else {
-            return UIImage(data: data)
-        }
-        return UIImage(cgImage: cgImage)
+        ImageCache.thumbnailKey(for: url, targetSize: targetSize, scale: displayScale, preview: previewTitle != nil)
     }
 }

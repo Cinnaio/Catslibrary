@@ -217,7 +217,7 @@ struct FavoriteItem: Codable, Hashable, Identifiable {
 }
 
 struct RecentItem: Codable, Hashable, Identifiable {
-    var id: String { novelId + ":" + chapterId }
+    var id: String { novelId }
     let novelId: String
     let chapterId: String
     let novelTitle: String

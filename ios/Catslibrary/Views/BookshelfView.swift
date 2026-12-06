@@ -1,14 +1,22 @@
 import SwiftUI
 import CatslibraryCore
+import UIKit
 
 /// iPhone 与 iPad 共用稳定导航栈，内容按窗口宽度扩展暖纸布局。
 struct BookshelfView: View {
+    private static let gridCoverSize = CGSize(width: 180, height: 258)
+    private static let featuredCoverSize = CGSize(width: 78, height: 112)
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
     @State private var editMode: EditMode = .inactive
     @State private var shelfSection: ShelfSection?
     @State private var displayedQuery: [String]?
     @State private var response: BookshelfResponse?
+    @State private var featuredRecent: RecentReadingPresentation?
+    @State private var recentCoverVersions: [String: Int64] = [:]
+    @State private var recentCoverScope: [String]?
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var actionError: String?
@@ -72,6 +80,10 @@ struct BookshelfView: View {
         showsCoverGrid && (ReadingSpaceWindowLayout.usesIPadLayout || showsFavorites)
     }
 
+    private var recentCoverSize: CGSize {
+        ReadingSpaceWindowLayout.usesIPadLayout ? Self.gridCoverSize : Self.featuredCoverSize
+    }
+
     private var shelfQuery: [String] {
         [searchTerm, sort, reading, ContentAccessStore.shared.mode, groupID]
     }
@@ -112,7 +124,7 @@ struct BookshelfView: View {
                 NovelDetailView(novel: novel, showsCloseButton: true)
             }
         }
-        .task(id: shelfQuery) {
+        .task(id: shelfQuery + [ContentAccessStore.shared.revision.uuidString]) {
             await load(debounce: true)
         }
         .onChange(of: navigationPath) { oldPath, newPath in
@@ -352,20 +364,21 @@ struct BookshelfView: View {
 
     @ViewBuilder
     private func recentSection(_ recent: [RecentItem], columns: Int) -> some View {
+        let usePreparedCovers = recentCoverScope == RecentReadingPresentation.scope
         if usesAdaptiveCoverGrid {
             if let first = recent.first {
-                recentLink(first, featured: true)
+                recentLink(first, usePreparedCovers: usePreparedCovers, featured: true)
                     .readingSpaceEntrance()
                     .padding(.vertical, 8)
             }
             ReadingSpaceCoverGrid(items: Array(recent.dropFirst()), columns: columns) { item in
-                recentLink(item, cover: true)
+                recentLink(item, usePreparedCovers: usePreparedCovers, cover: true)
             }
             .padding(.vertical, 12)
         } else {
             Section {
                 ForEach(Array(recent.enumerated()), id: \.element.id) { index, item in
-                    recentLink(item, featured: showsCoverGrid && index == 0)
+                    recentLink(item, usePreparedCovers: usePreparedCovers, featured: showsCoverGrid && index == 0)
                         .readingSpaceEntrance(index)
                         .listRowInsets(EdgeInsets(top: 8, leading: 22, bottom: 8, trailing: 22))
                         .listRowBackground(Color.clear)
@@ -498,14 +511,16 @@ struct BookshelfView: View {
     }
 
     @ViewBuilder
-    private func recentLink(_ item: RecentItem, featured: Bool = false, cover: Bool = false) -> some View {
+    private func recentLink(_ item: RecentItem, usePreparedCovers: Bool, featured: Bool = false, cover: Bool = false) -> some View {
         let route = BookshelfRoute.read(item.asLaunch)
+        let version = (usePreparedCovers ? recentCoverVersions[item.novelId] : nil) ?? item.updatedAt
+        let image = usePreparedCovers && featuredRecent?.item.novelId == item.novelId ? featuredRecent?.cover?.image : nil
         Button {
             searchFocused = false
             navigationPath.append(route)
         } label: {
-            if cover { recentCover(item) }
-            else { recentRow(item, featured: featured) }
+            if cover { recentCover(item, version: version, image: image) }
+            else { recentRow(item, version: version, image: image, featured: featured) }
         }
         .buttonStyle(.plain)
         .contentShape(.contextMenuPreview, BookshelfContextMenuShape(cover: cover, cornerRadius: featured ? ReadingSpace.panelRadius : 12))
@@ -544,9 +559,9 @@ struct BookshelfView: View {
         .accessibilityIdentifier("bookshelf.favorite.\(favorite.asNovel.id)")
     }
 
-    private func recentCover(_ item: RecentItem) -> some View {
+    private func recentCover(_ item: RecentItem, version: Int64, image: UIImage?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            bookCover(novelID: item.novelId, updatedAt: item.updatedAt)
+            bookCover(novelID: item.novelId, updatedAt: version, preparedImage: image)
             Text(item.novelTitle)
                 .font(serifFont(.headline, .semibold))
                 .foregroundStyle(ReadingSpace.ink).appTextLineLimit(2)
@@ -560,15 +575,16 @@ struct BookshelfView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func recentRow(_ item: RecentItem, featured: Bool = false) -> some View {
+    private func recentRow(_ item: RecentItem, version: Int64, image: UIImage?, featured: Bool) -> some View {
         let titleColor = featured ? ReadingSpace.onSummary : ReadingSpace.ink
         let detailColor = featured ? ReadingSpace.summarySecondary : ReadingSpace.profileMuted
         let progress = Self.percentValue(item.scrollPercent)
 
         return HStack(spacing: featured ? 16 : 12) {
             CachedAsyncImage(
-                url: APIClient.shared.coverURL(novelId: item.novelId, updatedAt: item.updatedAt),
-                targetSize: CGSize(width: featured ? 78 : 60, height: featured ? 112 : 86)
+                url: APIClient.shared.coverURL(novelId: item.novelId, updatedAt: version),
+                targetSize: recentCoverSize,
+                preparedImage: image
             ) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
@@ -637,13 +653,14 @@ struct BookshelfView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func bookCover(novelID: String, updatedAt: Int64) -> some View {
+    private func bookCover(novelID: String, updatedAt: Int64, preparedImage: UIImage? = nil) -> some View {
         Color.clear
             .aspectRatio(BookshelfContextMenuShape.coverAspectRatio, contentMode: .fit)
             .overlay {
                 CachedAsyncImage(
                     url: APIClient.shared.coverURL(novelId: novelID, updatedAt: updatedAt),
-                    targetSize: CGSize(width: 180, height: 258)
+                    targetSize: Self.gridCoverSize,
+                    preparedImage: preparedImage
                 ) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
@@ -751,6 +768,7 @@ struct BookshelfView: View {
     }
 
     private func fetchPage(offset: Int, ticket: ListRequestGuard<[String]>.Ticket, animate: Bool = false) async {
+        let scope = RecentReadingPresentation.scope
         defer {
             if requests.accepts(ticket, query: shelfQuery) {
                 requests.finish(ticket)
@@ -764,13 +782,35 @@ struct BookshelfView: View {
             let r: BookshelfResponse = try await APIClient.shared.getReader(
                 "/api/bookshelf?" + ReaderQuery.encode(params), auth: true
             )
-            guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery) else { return }
+            guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
             let existing = offset == 0 ? [] : (response?.favorites ?? [])
             let ids = Set(existing.map(\.novelId))
             let updated = BookshelfResponse(
                 favorites: existing + r.favorites.filter { !ids.contains($0.novelId) },
                 recent: r.recent, thoughts: r.thoughts, totals: r.totals
             )
+            let visibleRecent = updated.recent.filter { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
+            let previousVersions = recentCoverScope == scope ? recentCoverVersions : [:]
+            let favorites = Dictionary(updated.favorites.map { ($0.novelId, $0.novelUpdatedAt) }, uniquingKeysWith: { first, _ in first })
+            var versions: [String: Int64] = [:]
+            for item in visibleRecent {
+                versions[item.novelId] = favorites[item.novelId] ?? previousVersions[item.novelId] ?? item.updatedAt
+            }
+
+            var prepared: RecentReadingPresentation?
+            let canKeepCurrentRecent = visibleResponse?.recent.first.map { previous in
+                visibleRecent.contains { $0.novelId == previous.novelId }
+            } ?? true
+            if offset == 0, !filtersFavorites, shelfSection != .favorites, canKeepCurrentRecent, let first = visibleRecent.first {
+                prepared = try await RecentReadingPresentation.prepare(
+                    first, favoriteVersion: favorites[first.novelId], coverSize: recentCoverSize, scale: displayScale
+                )
+                guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
+                if let cover = prepared?.cover { versions[first.novelId] = cover.version }
+            }
+            featuredRecent = prepared
+            recentCoverVersions = versions
+            recentCoverScope = scope
             if animate {
                 withAnimation(reduceMotion ? AppMotion.micro : AppMotion.state) {
                     response = updated
@@ -787,7 +827,7 @@ struct BookshelfView: View {
             isLoading = false
             isLoadingMore = false
         } catch {
-            guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery) else { return }
+            guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
             if offset > 0 { loadMoreError = "加载失败，点按重试" }
             else { errorMessage = AppCopy.friendlyError(error) }
         }

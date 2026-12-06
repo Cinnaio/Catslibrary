@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 发现页作品在双列封面和紧凑列表之间共用书目信息。
 struct NovelCardView: View {
@@ -74,21 +75,24 @@ struct NovelCoverView: View {
     private let novelID: String
     private let updatedAt: Int64
     private let size: CGSize
+    private let preparedImage: UIImage?
 
     init(novel: Novel, size: CGSize = CGSize(width: 60, height: 86)) {
         self.init(novelID: novel.id, updatedAt: novel.updatedAt, size: size)
     }
 
-    init(novelID: String, updatedAt: Int64, size: CGSize) {
+    init(novelID: String, updatedAt: Int64, size: CGSize, preparedImage: UIImage? = nil) {
         self.novelID = novelID
         self.updatedAt = updatedAt
         self.size = size
+        self.preparedImage = preparedImage
     }
 
     var body: some View {
         CachedAsyncImage(
             url: APIClient.shared.coverURL(novelId: novelID, updatedAt: updatedAt),
-            targetSize: size
+            targetSize: size,
+            preparedImage: preparedImage
         ) { image in
             image.resizable().scaledToFill()
         } placeholder: {
