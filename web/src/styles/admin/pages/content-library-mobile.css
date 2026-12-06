@@ -453,9 +453,7 @@
     font-size: 0.75rem;
   }
 
-  /* ——— 分页：计数一行、控件一行挤进单排 ———
-     桌面 detached 分页在 390px 下会摆成两行四列（实测高 150px）。手机只保留
-     「每页条数 / 上一页 / 读数 / 下一页」，跳转与首末页收进更宽视口。 */
+  /* 手机优先保留每页条数、页码和相邻翻页，控件按可用宽度换行。 */
   .admin-redesign-page--novels > .novels-pagination,
   .admin-redesign-page--chapters > .chapters-pagination {
     display: flex;
@@ -478,7 +476,7 @@
     display: flex;
     width: 100%;
     align-items: center;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 0.5rem;
   }
 
@@ -512,6 +510,13 @@
     }
   }
 
+}
+
+@media (max-width: 420px) {
+  .admin-redesign-page--novels > .novels-pagination .pagination__page-size,
+  .admin-redesign-page--chapters > .chapters-pagination .pagination__page-size {
+    flex-basis: 100%;
+  }
 }
 
 /* 手机档（≤640px，与全站手机断点一致）：主操作独占首行，其余三枚等宽一行。

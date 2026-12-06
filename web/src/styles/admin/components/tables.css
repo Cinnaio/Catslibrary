@@ -459,12 +459,6 @@
     padding-right: 1.75rem;
   }
 
-  /* 移动端工具栏：搜索整宽，批量操作换行铺满 */
-  .admin-toolbar--inline {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .admin-toolbar__batch {
     flex-direction: column;
     align-items: stretch;

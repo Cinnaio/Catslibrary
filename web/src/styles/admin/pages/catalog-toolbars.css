@@ -63,7 +63,7 @@
   .ai-generations-filter-rail,
   .task-workspace-toolbar {
     display: flex;
-    flex-direction: column;
+    flex-flow: column nowrap;
     align-items: stretch;
     gap: 0.75rem;
     width: 100%;

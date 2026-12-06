@@ -79,6 +79,12 @@
 }
 
 @media (max-width: 900px) {
+  .admin-toolbar--inline {
+    /* Let the document grow vertically instead of wrapping into off-screen columns. */
+    flex-flow: column nowrap;
+    align-items: stretch;
+  }
+
   .admin-toolbar--inline .search-field {
     width: 100% !important;
     max-width: none !important;
@@ -86,9 +92,7 @@
     flex: 0 0 auto !important;
     height: var(--admin-control-height, 2.5rem) !important;
   }
-}
 
-@media (max-width: 900px) {
   .admin-toolbar--inline > [data-slot='input'],
   .admin-toolbar--inline > * > [data-slot='input'] {
     flex: 1 1 auto;
