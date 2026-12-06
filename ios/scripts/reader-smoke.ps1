@@ -2,6 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $readerView = Get-Content (Join-Path $projectRoot "Catslibrary/Views/ReaderView.swift") -Raw
+$readingSpace = Get-Content (Join-Path $projectRoot "Catslibrary/Theme/ReadingSpace.swift") -Raw
 $selectableTextView = Get-Content (Join-Path $projectRoot "Catslibrary/Views/SelectableTextView.swift") -Raw
 $infoPlist = Get-Content (Join-Path $projectRoot "Catslibrary/Support/Info.plist") -Raw
 
@@ -65,9 +66,17 @@ Require-ReaderPattern "system chrome keeps a stable layout reservation" (
     $readerView -match "\.persistentSystemOverlays\(\.automatic\)"
 )
 Require-ReaderPattern "collapsed chrome removes the trailing toolbar group" (
-    $readerView -match '\.navigationTitle\(chapter\?\.title \?\? "阅读"\)' -and
+    $readerView -match '\.readingSpaceNavigation\(title: chapter\?\.title \?\? "阅读"' -and
+    $readingSpace -match '(?s)func readingSpaceNavigation\(.*?\.navigationTitle\(title\)' -and
     $readerView -match "(?s)\.toolbar \{.*?if showChrome \{\s*ToolbarItem\(placement: \.topBarTrailing\)\s*\{\s*readerToolbarGroup\s*\}\s*\}\s*\}" -and
     $readerView -notmatch "(?s)private var readerToolbarGroup.*?\.opacity\(showChrome \? 1 : 0\)"
+)
+
+Require-ReaderPattern "opening the book workspace suspends reading and auto-scroll" (
+    $readerView -match '(?s)private var hasReadingOverlay.*?\|\| showAdminWorkspace' -and
+    $readerView -match '(?s)private var statisticsVisible.*?&& !hasReadingOverlay' -and
+    $readerView -match '(?s)private var autoScrollActive.*?&& !hasReadingOverlay' -and
+    $readerView -match '(?s)Button\("管理这本书".*?autoScrollPaused = true\s+showAdminWorkspace = true'
 )
 
 if ($failures.Count -gt 0) {

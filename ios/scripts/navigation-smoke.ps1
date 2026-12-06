@@ -97,8 +97,27 @@ Require-NavigationPattern 'reader entry links own a direct ReaderView destinatio
     $detailView -match 'NavigationLink[\s\S]*?ReaderView'
 )
 Require-NavigationPattern 'source management exposes account actions for available sources' (
-    $adminSourcesView -match 'ForEach\(sourceAccounts\)' -and
+    $adminSourcesView -match 'AdminAPI\.scrapeSourceCapabilities\(' -and
+    $adminSourcesView -match '(?s)ForEach\(sources\).*?if source\.account.*?selectedAccount = source' -and
     $adminSourcesView -match '\.sheet\(item: \$selectedAccount\)[\s\S]*?SourceAccountSheet\(source: source\)'
+)
+Require-NavigationPattern 'downloaded detail entries keep offline mode in routing and search' (
+    $detailView -match '(?s)BookSearchView\(.*?offline: offline \? offlineStore : nil.*?offlineOnly: offline' -and
+    $detailView -match '(?s)private func openReader\(.*?offlineOnly: isShowingOffline' -and
+    $detailView -match '(?s)DetailReaderDestination: View.*?offlineOnly: request\.offlineOnly' -and
+    ([regex]::Matches($detailView, '(?s)NavigationLink\s*\{\s*ReaderView\([^)]*offlineOnly: isShowingOffline').Count -eq 2)
+)
+Require-NavigationPattern 'confirmed progress refreshes home and bookshelf without clearing catalog rows' (
+    $homeView.Contains('ReaderProgressStore.shared.recentRevision') -and
+    $homeView.Contains('.task(id: recentRefreshScope)') -and
+    $homeView.Contains('.disabled(displayedQuery != catalogQuery)') -and
+    $bookshelfView.Contains('.onChange(of: ReaderProgressStore.shared.recentRevision)') -and
+    $bookshelfView -match '(?s)\.task\(id: currentRecent\?\.id\).*?await prepareRecent\(' -and
+    [regex]::Match($bookshelfView, '(?s)private func fetchPage\b.*?(?=private func refreshRecent)').Value -notmatch 'await RecentReadingPresentation\.prepare'
+)
+Require-NavigationPattern 'a late bookshelf read cannot overwrite a detail favorite mutation' (
+    $detailView -match '(?s)private func setBookshelf\b.*?bookshelfReadID = UUID\(\).*?bookshelfBusy = true' -and
+    $detailView -match '(?s)private func loadBookshelf\b.*?guard !bookshelfBusy.*?bookshelfReadID == ticket.*?bookshelfStatus = result\.favorites'
 )
 Require-NavigationPattern 'novel detail keeps synopsis expansion available when text is truncated' (
     $detailView -match 'synopsisFullHeight > synopsisCollapsedHeight \+ 1' -and

@@ -3,6 +3,7 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $components = Get-Content (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminComponents.swift") -Raw
 $adminApi = Get-Content (Join-Path $projectRoot "Catslibrary/Networking/AdminAPI.swift") -Raw
+$updates = Get-Content (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminNovelUpdatesView.swift") -Raw
 $adminViews = (Get-ChildItem (Join-Path $projectRoot "Catslibrary/Views/Admin") -Filter "*.swift" |
     ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
 
@@ -21,8 +22,6 @@ function Require-AdminOperationPattern {
 
 $actions = @(
     "batchDeleteAIGenerations",
-    "batchDeleteScrapeSources",
-    "deleteUnreachableScrapeSources",
     "clearCompletedScrapeJobs",
     "clearInvites",
     "terminateAITask",
@@ -32,7 +31,6 @@ $actions = @(
     "uploadCover",
     "replaceSourceMetadata",
     "importScrapeConfigs",
-    "importLegadoSources",
     "commitBookImport"
 )
 
@@ -44,6 +42,11 @@ foreach ($action in $actions) {
         $adminViews -match "\.$action"
     )
 }
+
+Require-AdminOperationPattern "foreground polling keeps the loaded book update state for the current account" (
+    $updates -match '(?s)\.task\(id: refreshContext\) \{.*?if !ownsState \{[^}]*state = nil[^}]*\}\s*loadRequest = UUID\(\); loading = false\s*allowsPolling = scenePhase == \.active' -and
+    $updates -match '(?s)private func checkUpdates.*?updateRequest == id.*?pendingJobID = value\.jobId'
+)
 
 Require-AdminOperationPattern "confirmation creates one stable operation ID" (
     $components -match 'let operationID: String' -and

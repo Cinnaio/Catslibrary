@@ -9,6 +9,7 @@ function Read-Utf8 {
 
 $writing = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIWritingView.swift")
 $cover = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAICoverView.swift")
+$conversation = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIAgentConversationView.swift")
 $taskCoordinator = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Services/AdminAITaskCoordinator.swift")
 $adminApi = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Networking/AdminAPI.swift")
 $apiClient = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Networking/APIClient.swift")
@@ -56,6 +57,12 @@ Require-LifecyclePattern "task resume retries transient status reads" (
     $taskCoordinator.Contains('private func isTransient(_ error: Error)') -and
     $taskCoordinator.Contains('private func retryDelay(for attempt: Int)') -and
     $taskCoordinator -match 'for attempt in 0\.\.<attempts'
+)
+Require-LifecyclePattern "composer reference and studio panels pause transcript following" (
+    $conversation.Contains('readingOverlay: historyPresented || panel != nil') -and
+    $conversation.Contains('showWritingReferences: { panel = .writingReferences }') -and
+    $conversation.Contains('showWritingStudio: { panel = .writingStudio }') -and
+    $conversation -match '(?s)Button\(action: showWritingReferences\).*?Button\("工坊", systemImage: "square.and.pencil", action: showWritingStudio\)'
 )
 
 # Profile model calls can exceed the generic CRUD timeout; the client must make

@@ -42,7 +42,8 @@ struct AdminAIAgentConversationView: View {
                 AgentMessagesView(model: model, readingOverlay: historyPresented || panel != nil
                                   || model.selectedAction != nil || chapterLink != nil,
                                   showArtifact: { panel = .artifact($0) }, showOutputs: { panel = .outputs },
-                                  showMemory: { panel = .memory }, showChapterPlan: { panel = .chapterPlan })
+                                  showMemory: { panel = .memory }, showChapterPlan: { panel = .chapterPlan },
+                                  showWritingReferences: { panel = .writingReferences }, showWritingStudio: { panel = .writingStudio })
                     .environment(\.openURL, OpenURLAction { url in
                         guard let site = ServerConfig.shared.baseURL,
                               let link = ReaderChapterLink(url: url, site: site) else { return .systemAction }
@@ -158,6 +159,8 @@ private struct AgentMessagesView: View {
     let showOutputs: () -> Void
     let showMemory: () -> Void
     let showChapterPlan: () -> Void
+    let showWritingReferences: () -> Void
+    let showWritingStudio: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -344,7 +347,8 @@ private struct AgentMessagesView: View {
                 .accessibilityIdentifier("agent.scrollToLatest")
                 .transition(reduceMotion ? .identity : .offset(y: 8).combined(with: .opacity))
             }
-            AgentComposerView(model: model, showMemory: showMemory, showChapterPlan: showChapterPlan)
+            AgentComposerView(model: model, showMemory: showMemory, showChapterPlan: showChapterPlan,
+                              showWritingReferences: showWritingReferences, showWritingStudio: showWritingStudio)
         }
         .padding(.top, 4)
         .frame(maxWidth: .infinity)
@@ -763,10 +767,10 @@ private struct AgentComposerView: View {
     @Bindable var model: AdminAIAgentConversationModel
     let showMemory: () -> Void
     let showChapterPlan: () -> Void
+    let showWritingReferences: () -> Void
+    let showWritingStudio: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showDiscard = false
-    @State private var showStudio = false
-    @State private var showReferences = false
 
     private var modelName: String {
         model.presets.first(where: { $0.id == model.localDraft.providerPresetId })?.name
@@ -811,8 +815,6 @@ private struct AgentComposerView: View {
         }
         .padding(.horizontal, 16).padding(.bottom, 12)
         .frame(maxWidth: 760).frame(maxWidth: .infinity)
-        .sheet(isPresented: $showReferences) { AgentWritingReferencesView(model: model) }
-        .sheet(isPresented: $showStudio) { AgentWritingStudioView(model: model) }
         .confirmationDialog("先核对消息是否已发送", isPresented: $showDiscard, titleVisibility: .visible) {
             Button(model.localDraft.pending?.chapterPlanIntent == nil ? "取回文字，结束本次重试" : "结束本次重试") {
                 model.discardPending()
@@ -856,7 +858,7 @@ private struct AgentComposerView: View {
 
     @ViewBuilder private var referencesButton: some View {
         if model.supportsWritingReferences {
-            Button { showReferences = true } label: {
+            Button(action: showWritingReferences) {
                 Label(model.selectedReferences.isEmpty ? "参考" : "参考 \(model.selectedReferences.count)",
                       systemImage: "books.vertical")
                     .labelStyle(AgentComposerToolLabelStyle())
@@ -954,7 +956,7 @@ private struct AgentComposerView: View {
 
     @ViewBuilder private var studioButton: some View {
         if model.supportsWritingStudio {
-            Button("工坊", systemImage: "square.and.pencil") { showStudio = true }
+            Button("工坊", systemImage: "square.and.pencil", action: showWritingStudio)
                 .font(.caption).foregroundStyle(AppTheme.primary)
                 .frame(minHeight: 44).accessibilityLabel("写作工坊")
                 .accessibilityIdentifier("agent.writingStudio")

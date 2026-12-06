@@ -10,11 +10,15 @@ struct AdminNovelUpdatesView: View {
     @State private var updating = false
     @State private var error: String?
     @State private var notice: String?
-    @State private var requestID = UUID()
+    @State private var loadRequest = UUID()
+    @State private var updateRequest = UUID()
+    @State private var stateOwner: UUID?
+    @State private var allowsPolling = false
     @State private var pendingJobID: String?
 
     private var running: Bool { updating || pendingJobID != nil || state?.isRunning == true }
     private var refreshContext: String { "\(ContentAccessStore.shared.accountRevision)-\(scenePhase)" }
+    private var ownsState: Bool { stateOwner == ContentAccessStore.shared.accountRevision }
 
     var body: some View {
         Group {
@@ -22,9 +26,15 @@ struct AdminNovelUpdatesView: View {
             else { ContentUnavailableView("需要管理员权限", systemImage: "lock.shield") }
         }
         .task(id: refreshContext) {
-            requestID = UUID(); loading = false; updating = false
-            state = nil; error = nil; notice = nil; pendingJobID = nil
-            guard scenePhase == .active else { return }
+            guard !Task.isCancelled else { return }
+            if !ownsState {
+                stateOwner = ContentAccessStore.shared.accountRevision
+                updateRequest = UUID(); updating = false
+                state = nil; error = nil; notice = nil; pendingJobID = nil
+            }
+            loadRequest = UUID(); loading = false
+            allowsPolling = scenePhase == .active
+            guard allowsPolling else { return }
             await load()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(running ? 4 : 20)) }
@@ -32,14 +42,18 @@ struct AdminNovelUpdatesView: View {
                 await load()
             }
         }
-        .onDisappear { requestID = UUID() }
+        .onDisappear {
+            allowsPolling = false
+            loadRequest = UUID(); loading = false
+            updateRequest = UUID(); updating = false
+        }
     }
 
     private var content: some View {
         AdminWorkspaceList {
             AdminWorkspaceHeading("更新与来源", detail: novel.title)
-            if let error { LoadErrorNotice(message: error, isLoading: loading) { Task { await load() } } }
-            if let state {
+            if ownsState, let error { LoadErrorNotice(message: error, isLoading: loading) { Task { await load() } } }
+            if ownsState, let state {
                 AdminWorkspaceSection("本书来源") {
                     sourceSummary(state)
                     NavigationLink { AdminFollowupView(novel: novel) } label: {
@@ -83,7 +97,7 @@ struct AdminNovelUpdatesView: View {
                         NavigationLink("查看最近网页任务") { AdminJobsView(jobID: jobID) }
                     }
                 }
-            } else if loading {
+            } else if loading || !ownsState {
                 ProgressView("正在读取更新路径…")
             }
         }
@@ -199,36 +213,38 @@ struct AdminNovelUpdatesView: View {
     }
 
     @MainActor private func load() async {
-        guard !loading, !updating, let token = APIClient.shared.token, appState.user?.isAdmin == true else { return }
-        let id = UUID(); requestID = id; loading = true
-        defer { if requestID == id { loading = false } }
+        guard ownsState, allowsPolling, !loading, !updating,
+              let token = APIClient.shared.token, appState.user?.isAdmin == true else { return }
+        let id = UUID(); loadRequest = id; loading = true
+        defer { if loadRequest == id { loading = false } }
         do {
             let value = try await AdminAPI.followup(novelID: novel.id, token: token)
-            guard !Task.isCancelled, requestID == id, APIClient.shared.token == token else { return }
+            guard !Task.isCancelled, ownsState, loadRequest == id, APIClient.shared.token == token else { return }
             state = value; error = nil
             if let jobID = pendingJobID, value.result != "running" || value.jobId == jobID || value.paths?.contains(where: { $0.jobId == jobID }) == true {
                 pendingJobID = nil
             }
         } catch {
-            guard !Task.isCancelled, requestID == id, APIClient.shared.token == token else { return }
+            guard !Task.isCancelled, ownsState, loadRequest == id, APIClient.shared.token == token else { return }
             self.error = AppCopy.friendlyError(error)
         }
     }
 
     @MainActor private func checkUpdates() async {
-        guard !loading, !running, let token = APIClient.shared.token else { return }
-        let id = UUID(); requestID = id; updating = true; error = nil; notice = nil
-        defer { if requestID == id { updating = false } }
+        guard ownsState, allowsPolling, !loading, !running, state?.hasConfig == true,
+              let token = APIClient.shared.token, appState.user?.isAdmin == true else { return }
+        let id = UUID(); updateRequest = id; updating = true; error = nil; notice = nil
+        defer { if updateRequest == id { updating = false } }
         do {
             let value: AdminJobActionResponse = try await AdminAPI.parityRequest("POST", "/api/scrape",
                 body: ["action": "update", "novelId": novel.id], token: token)
-            guard !Task.isCancelled, requestID == id, APIClient.shared.token == token else { return }
+            guard !Task.isCancelled, ownsState, updateRequest == id, APIClient.shared.token == token else { return }
             pendingJobID = value.jobId
             notice = value.message.flatMap { $0.isEmpty ? nil : $0 } ?? "更新已提交，路径将自动刷新。"
             updating = false
             await load()
         } catch {
-            guard !Task.isCancelled, requestID == id, APIClient.shared.token == token else { return }
+            guard !Task.isCancelled, ownsState, updateRequest == id, APIClient.shared.token == token else { return }
             self.error = AppCopy.friendlyError(error)
         }
     }

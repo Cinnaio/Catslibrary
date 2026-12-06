@@ -4,6 +4,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $source = Get-Content -Raw -LiteralPath $SourcePath
+$loader = [regex]::Match($source, '(?s)static func loadThumbnail\b.*?(?=private static func downsample)').Value
 $failures = [System.Collections.Generic.List[string]]::new()
 
 function Require-ImageCachePattern {
@@ -32,15 +33,17 @@ Require-ImageCachePattern "cache key separates URL and rendered size" (
 )
 
 Require-ImageCachePattern "load task checks decoded cache before starting a request" (
-    $source -match '(?s)\.task\(id:.*?ImageCache\..*?object\(forKey:.*?taskKey'
+    $loader -match '(?s)if let cached = decodedImageCache\.object\(forKey:.*?return cached.*?await self\.data\(for: url\)' -and
+    $source -match '(?s)\.task\(id:.*?await ImageCache\.loadThumbnail\('
 )
 
 Require-ImageCachePattern "cancelled request cannot publish a decoded image" (
-    $source -match '(?s)guard !Task\.isCancelled else \{ return \}.*?if let img = await Self\.fetch.*?guard !Task\.isCancelled else \{ return \}.*?image = img'
+    $loader -match '(?s)await self\.data\(for: url\), !Task\.isCancelled,.*?downsample\(.*?\), !Task\.isCancelled,.*?decodedImageCache\.setObject\(' -and
+    $source -match '(?s)if let img = await ImageCache\.loadThumbnail.*?guard !Task\.isCancelled, key == taskKey else \{ return \}.*?image = img'
 )
 
 Require-ImageCachePattern "reloading keeps an already displayed image" (
-    $source -notmatch '(?s)image = nil\s*\r?\n\s*loadFailed = false\s*\r?\n\s*let maxPixel'
+    $source -match '(?s)\.task\(id:.*?if loadedKey == key, image != nil \{ return \}.*?if loadedKey != nil && loadedKey != key \{.*?image = nil'
 )
 
 if ($failures.Count -gt 0) {

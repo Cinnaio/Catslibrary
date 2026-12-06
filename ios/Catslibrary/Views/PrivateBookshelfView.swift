@@ -241,18 +241,18 @@ struct PrivateBookshelfView: View {
                 if book.pinned == true {
                     Label("已置顶", systemImage: "pin.fill")
                         .font(.caption)
-                        .foregroundStyle(AppTheme.primary)
+                        .foregroundStyle(isSelected ? AppTheme.primaryDeep : AppTheme.primary)
                 }
                 if !names.isEmpty {
                     Text(names.joined(separator: " · "))
                         .font(.caption)
-                        .foregroundStyle(AppTheme.primary)
+                        .foregroundStyle(isSelected ? AppTheme.primaryDeep : AppTheme.primary)
                         .appTextLineLimit(2)
                 }
                 if let note = book.note, !note.isEmpty {
                     Text(note)
                         .font(.subheadline)
-                        .foregroundStyle(ReadingSpace.profileMuted)
+                        .foregroundStyle(isSelected ? AppTheme.textSecondary : ReadingSpace.profileMuted)
                         .appTextLineLimit(3)
                 }
                 Button {

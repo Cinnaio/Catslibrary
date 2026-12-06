@@ -172,17 +172,20 @@ struct ReaderView: View {
         chapterMetas.first { $0.order == chapterOrder + 1 }
     }
 
+    private var hasReadingOverlay: Bool {
+        showTOC || showBodySearch || showSettings || showEdge || showThoughtPanel || showBookmark || showChapterHistory
+            || showRecap || echoInput != nil || showKeepsakes || showIllustrationsNotice || showAdminWorkspace
+    }
+
     private var statisticsVisible: Bool {
         !isLoading && chapter != nil && pendingScrollRestore == nil
             && (!novel.isRestricted || (!offlineOnly && ContentAccessStore.shared.mode == "adult"))
-            && !showTOC && !showBodySearch && !showSettings && !showEdge && !showThoughtPanel && !showBookmark && !showChapterHistory
-            && !showRecap && echoInput == nil && !showKeepsakes && !showIllustrationsNotice && scenePhase == .active
+            && !hasReadingOverlay && scenePhase == .active
     }
 
     private var autoScrollActive: Bool {
         !autoScrollPaused && settings.pageMode == "scroll" && !isLoading && chapter != nil
-            && pendingScrollRestore == nil && !showTOC && !showBodySearch && !showSettings && !showEdge && !showThoughtPanel && !showChapterHistory
-            && !showBookmark && !showRecap && echoInput == nil && !showKeepsakes && !showIllustrationsNotice && !isSelectingBodyText && scenePhase == .active
+            && pendingScrollRestore == nil && !hasReadingOverlay && !isSelectingBodyText && scenePhase == .active
     }
 
     private var edgeContext: ReaderEdgeContext? {
@@ -1596,7 +1599,10 @@ struct ReaderView: View {
             }
             if !offlineOnly, appState.user?.isAdmin == true {
                 Divider()
-                Button("管理这本书", systemImage: "slider.horizontal.3") { showAdminWorkspace = true }
+                Button("管理这本书", systemImage: "slider.horizontal.3") {
+                    autoScrollPaused = true
+                    showAdminWorkspace = true
+                }
             }
         } label: {
             Image(systemName: hasIllustrationNotice ? "exclamationmark.circle" : "ellipsis.circle")

@@ -14,9 +14,9 @@ struct BookshelfView: View {
     @State private var shelfSection: ShelfSection?
     @State private var displayedQuery: [String]?
     @State private var response: BookshelfResponse?
-    @State private var featuredRecent: RecentReadingPresentation?
-    @State private var recentCoverVersions: [String: Int64] = [:]
-    @State private var recentCoverScope: [String]?
+    @State private var receivedRecent: RecentRows?
+    @State private var presentedRecent: RecentRows?
+    @State private var recentRequest = UUID()
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var actionError: String?
@@ -40,6 +40,14 @@ struct BookshelfView: View {
     @State private var hasMore = false
     private let pageSize = 50
 
+    private struct RecentRows {
+        let id = UUID()
+        let scope: [String]
+        var items: [RecentItem]
+        var coverVersions: [String: Int64]
+        var featured: RecentReadingPresentation? = nil
+    }
+
     private enum ShelfSection: String, CaseIterable {
         case recent, favorites
 
@@ -58,7 +66,7 @@ struct BookshelfView: View {
     private var visibleSection: ShelfSection {
         if filtersFavorites { return .favorites }
         if let shelfSection { return shelfSection }
-        if let response = visibleResponse, response.recent.isEmpty, !response.favorites.isEmpty {
+        if let response = visibleResponse, currentRecent?.items.first == nil, !response.favorites.isEmpty {
             return .favorites
         }
         return .recent
@@ -82,6 +90,20 @@ struct BookshelfView: View {
 
     private var recentCoverSize: CGSize {
         ReadingSpaceWindowLayout.usesIPadLayout ? Self.gridCoverSize : Self.featuredCoverSize
+    }
+
+    private var currentRecent: RecentRows? {
+        guard receivedRecent?.scope == RecentReadingPresentation.scope else { return nil }
+        return receivedRecent
+    }
+
+    private var visibleRecent: RecentRows? {
+        guard let currentRecent, var presentedRecent, presentedRecent.scope == currentRecent.scope,
+              let previous = presentedRecent.items.first,
+              currentRecent.items.contains(where: { $0.novelId == previous.novelId }) else { return nil }
+        let visibleIDs = Set(currentRecent.items.map(\.novelId))
+        presentedRecent.items.removeAll { !visibleIDs.contains($0.novelId) }
+        return presentedRecent
     }
 
     private var shelfQuery: [String] {
@@ -127,6 +149,12 @@ struct BookshelfView: View {
         .task(id: shelfQuery + [ContentAccessStore.shared.revision.uuidString]) {
             await load(debounce: true)
         }
+        .task(id: currentRecent?.id) {
+            if let currentRecent { await prepareRecent(currentRecent) }
+        }
+        .onChange(of: ReaderProgressStore.shared.recentRevision) { _, _ in
+            if navigationPath.isEmpty { Task { await refreshRecent() } }
+        }
         .onChange(of: navigationPath) { oldPath, newPath in
             if !oldPath.isEmpty, newPath.isEmpty {
                 Task { await load() }
@@ -137,10 +165,11 @@ struct BookshelfView: View {
     // Keep data filtering outside the large SwiftUI result builder.
     private var visibleResponse: BookshelfResponse? {
         guard let response else { return nil }
-        guard ContentAccessStore.shared.mode != "adult" else { return response }
+        let favorites = ContentAccessStore.shared.mode == "adult"
+            ? response.favorites : response.favorites.filter { !$0.asNovel.isRestricted }
         return BookshelfResponse(
-            favorites: response.favorites.filter { !$0.asNovel.isRestricted },
-            recent: response.recent.filter { !$0.asNovel.isRestricted },
+            favorites: favorites,
+            recent: visibleRecent?.items ?? [],
             thoughts: response.thoughts,
             totals: response.totals
         )
@@ -325,9 +354,14 @@ struct BookshelfView: View {
 
     @ViewBuilder
     private func loadedContent(_ response: BookshelfResponse, columns: Int) -> some View {
-        let hasRecent = showsRecent && !response.recent.isEmpty
+        let recent = showsRecent ? visibleRecent : nil
         let hasFavorites = showsFavorites && !response.favorites.isEmpty
-        if !hasRecent && !hasFavorites && errorMessage == nil && !isLoading {
+        let preparingRecent = showsRecent && recent == nil && currentRecent?.items.first != nil
+        if preparingRecent {
+            AppLoadingState("正在读取最近阅读…", placement: .inline)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        } else if recent == nil && !hasFavorites && errorMessage == nil && !isLoading {
             shelfEmptyState
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -339,8 +373,8 @@ struct BookshelfView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         }
-        if hasRecent {
-            recentSection(response.recent, columns: columns)
+        if let recent {
+            recentSection(recent, columns: columns)
         }
 
         if hasFavorites || (showsFavorites && hasMore) {
@@ -363,22 +397,22 @@ struct BookshelfView: View {
     }
 
     @ViewBuilder
-    private func recentSection(_ recent: [RecentItem], columns: Int) -> some View {
-        let usePreparedCovers = recentCoverScope == RecentReadingPresentation.scope
+    private func recentSection(_ rows: RecentRows, columns: Int) -> some View {
+        let recent = rows.items
         if usesAdaptiveCoverGrid {
             if let first = recent.first {
-                recentLink(first, usePreparedCovers: usePreparedCovers, featured: true)
+                recentLink(first, rows: rows, featured: true)
                     .readingSpaceEntrance()
                     .padding(.vertical, 8)
             }
             ReadingSpaceCoverGrid(items: Array(recent.dropFirst()), columns: columns) { item in
-                recentLink(item, usePreparedCovers: usePreparedCovers, cover: true)
+                recentLink(item, rows: rows, cover: true)
             }
             .padding(.vertical, 12)
         } else {
             Section {
                 ForEach(Array(recent.enumerated()), id: \.element.id) { index, item in
-                    recentLink(item, usePreparedCovers: usePreparedCovers, featured: showsCoverGrid && index == 0)
+                    recentLink(item, rows: rows, featured: showsCoverGrid && index == 0)
                         .readingSpaceEntrance(index)
                         .listRowInsets(EdgeInsets(top: 8, leading: 22, bottom: 8, trailing: 22))
                         .listRowBackground(Color.clear)
@@ -511,10 +545,10 @@ struct BookshelfView: View {
     }
 
     @ViewBuilder
-    private func recentLink(_ item: RecentItem, usePreparedCovers: Bool, featured: Bool = false, cover: Bool = false) -> some View {
+    private func recentLink(_ item: RecentItem, rows: RecentRows, featured: Bool = false, cover: Bool = false) -> some View {
         let route = BookshelfRoute.read(item.asLaunch)
-        let version = (usePreparedCovers ? recentCoverVersions[item.novelId] : nil) ?? item.updatedAt
-        let image = usePreparedCovers && featuredRecent?.item.novelId == item.novelId ? featuredRecent?.cover?.image : nil
+        let version = rows.coverVersions[item.novelId] ?? item.updatedAt
+        let image = rows.featured?.item.novelId == item.novelId ? rows.featured?.cover?.image : nil
         Button {
             searchFocused = false
             navigationPath.append(route)
@@ -769,6 +803,8 @@ struct BookshelfView: View {
 
     private func fetchPage(offset: Int, ticket: ListRequestGuard<[String]>.Ticket, animate: Bool = false) async {
         let scope = RecentReadingPresentation.scope
+        let recentTicket = UUID()
+        if offset == 0 { recentRequest = recentTicket }
         defer {
             if requests.accepts(ticket, query: shelfQuery) {
                 requests.finish(ticket)
@@ -789,28 +825,9 @@ struct BookshelfView: View {
                 favorites: existing + r.favorites.filter { !ids.contains($0.novelId) },
                 recent: r.recent, thoughts: r.thoughts, totals: r.totals
             )
-            let visibleRecent = updated.recent.filter { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
-            let previousVersions = recentCoverScope == scope ? recentCoverVersions : [:]
-            let favorites = Dictionary(updated.favorites.map { ($0.novelId, $0.novelUpdatedAt) }, uniquingKeysWith: { first, _ in first })
-            var versions: [String: Int64] = [:]
-            for item in visibleRecent {
-                versions[item.novelId] = favorites[item.novelId] ?? previousVersions[item.novelId] ?? item.updatedAt
+            if offset == 0, recentRequest == recentTicket {
+                receiveRecent(r.recent, favorites: updated.favorites, scope: scope)
             }
-
-            var prepared: RecentReadingPresentation?
-            let canKeepCurrentRecent = visibleResponse?.recent.first.map { previous in
-                visibleRecent.contains { $0.novelId == previous.novelId }
-            } ?? true
-            if offset == 0, !filtersFavorites, shelfSection != .favorites, canKeepCurrentRecent, let first = visibleRecent.first {
-                prepared = try await RecentReadingPresentation.prepare(
-                    first, favoriteVersion: favorites[first.novelId], coverSize: recentCoverSize, scale: displayScale
-                )
-                guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
-                if let cover = prepared?.cover { versions[first.novelId] = cover.version }
-            }
-            featuredRecent = prepared
-            recentCoverVersions = versions
-            recentCoverScope = scope
             if animate {
                 withAnimation(reduceMotion ? AppMotion.micro : AppMotion.state) {
                     response = updated
@@ -830,6 +847,49 @@ struct BookshelfView: View {
             guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
             if offset > 0 { loadMoreError = "加载失败，点按重试" }
             else { errorMessage = AppCopy.friendlyError(error) }
+        }
+    }
+
+    private func refreshRecent() async {
+        guard APIClient.shared.isAuthenticated else { return }
+        let scope = RecentReadingPresentation.scope
+        let ticket = UUID()
+        recentRequest = ticket
+        do {
+            let result: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=1&offset=0", auth: true)
+            guard !Task.isCancelled, recentRequest == ticket, RecentReadingPresentation.scope == scope else { return }
+            receiveRecent(result.recent, favorites: (response?.favorites ?? []) + result.favorites, scope: scope)
+        } catch {
+            // 同步后的静默刷新失败时沿用同账户下上一次已确认的阅读记录。
+        }
+    }
+
+    private func receiveRecent(_ items: [RecentItem], favorites: [FavoriteItem], scope: [String]) {
+        let visible = items.filter { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
+        let ids = Set(visible.map(\.novelId))
+        let versions = Dictionary(favorites.filter { ids.contains($0.novelId) }.map { ($0.novelId, $0.novelUpdatedAt) },
+                                  uniquingKeysWith: { max($0, $1) })
+        receivedRecent = RecentRows(scope: scope, items: visible, coverVersions: versions)
+    }
+
+    private func prepareRecent(_ input: RecentRows) async {
+        guard !Task.isCancelled, currentRecent?.id == input.id else { return }
+        guard let first = input.items.first else { presentedRecent = nil; return }
+        do {
+            let prepared = try await RecentReadingPresentation.prepare(
+                first, favoriteVersion: input.coverVersions[first.novelId], coverSize: recentCoverSize, scale: displayScale
+            )
+            guard !Task.isCancelled, currentRecent?.id == input.id else { return }
+            let previous = presentedRecent?.scope == input.scope ? presentedRecent?.coverVersions ?? [:] : [:]
+            var output = input
+            for item in input.items where output.coverVersions[item.novelId] == nil {
+                output.coverVersions[item.novelId] = previous[item.novelId] ?? item.updatedAt
+            }
+            if let cover = prepared.cover { output.coverVersions[first.novelId] = cover.version }
+            output.featured = prepared
+            presentedRecent = output
+        } catch {
+            // 准备封面与收藏查询独立，旧封面只在对应记录仍可见时保留。
         }
     }
 

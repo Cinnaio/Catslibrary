@@ -61,6 +61,10 @@ struct HomeView: View {
         navigationPath.isEmpty && rankingsPresentation == nil && sourceSearchBook == nil
     }
 
+    private var recentRefreshScope: [String] {
+        RecentReadingPresentation.scope + [ReaderProgressStore.shared.recentRevision.uuidString, String(showsTabBar)]
+    }
+
     private var catalogQuery: [String] {
         [searchTerm, selectedCategory ?? "", selectedStatus, selectedSort]
     }
@@ -286,7 +290,9 @@ struct HomeView: View {
         }
         .task { await loadSearchSources() }
         .task(id: ContentAccessStore.shared.revision) { await loadRankingPreview() }
-        .task(id: RecentReadingPresentation.scope) { await loadReadingContext() }
+        .task(id: recentRefreshScope) {
+            if showsTabBar { await loadReadingContext() }
+        }
         .onChange(of: ContentAccessStore.shared.revision) { _, _ in
             rankingsPresentation = nil
             sourceSearchBook = nil
@@ -336,10 +342,6 @@ struct HomeView: View {
         }
         .onChange(of: selectedStatus) { _, _ in scheduleReload() }
         .onChange(of: selectedSort) { _, _ in scheduleReload() }
-        .onChange(of: navigationPath) { _, newPath in
-            guard newPath.isEmpty else { return }
-            Task { await loadReadingContext() }
-        }
         .sensoryFeedback(.selection, trigger: interactionFeedback)
     }
 
@@ -434,7 +436,7 @@ struct HomeView: View {
                 }
                 .id(displayedQuery)
                 .opacity(displayedQuery != catalogQuery ? 0.45 : 1)
-                .disabled(isLoading || displayedQuery != catalogQuery)
+                .disabled(displayedQuery != catalogQuery)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: displayedQuery != catalogQuery)
 
                 if isLoadingMore {

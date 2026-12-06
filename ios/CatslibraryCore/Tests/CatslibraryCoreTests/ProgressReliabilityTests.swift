@@ -82,6 +82,7 @@ final class ProgressReliabilityTests: XCTestCase {
             attempts += 1
             throw ProgressSyncError.unconfirmed
         })
+        outbox.onChangeConfirmed = { XCTFail("An unconfirmed write must not refresh recent reading") }
         outbox.activate(userID: "alice")
         outbox.enqueue(body("first", time: 100))
         outbox.enqueue(body("second", time: 200))
@@ -100,10 +101,17 @@ final class ProgressReliabilityTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ReaderLocalStore(defaults: defaults)
         let outbox = ReaderProgressOutbox(localStore: store, uploader: { _, _ in })
+        var confirmations = 0
+        outbox.onChangeConfirmed = { [weak outbox] in
+            confirmations += 1
+            XCTAssertNil(outbox?.pendingBody(for: "book"))
+        }
         outbox.activate(userID: "alice")
         let position = body("book", time: 100)
         outbox.enqueue(position)
+        XCTAssertEqual(confirmations, 0)
         await outbox.flush()
+        XCTAssertEqual(confirmations, 1)
         XCTAssertEqual(outbox.pendingCount, 0)
 
         let reopened = ReaderProgressOutbox(localStore: store, uploader: { _, _ in XCTFail("Offline restore must not upload") })
@@ -135,10 +143,14 @@ final class ProgressReliabilityTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ReaderLocalStore(defaults: defaults)
         let outbox = ReaderProgressOutbox(localStore: store, uploader: { _, _ in }, deleter: { _, _, _ in })
+        var confirmations = 0
+        outbox.onChangeConfirmed = { confirmations += 1 }
         outbox.activate(userID: "alice")
         outbox.enqueue(body("book", time: 100))
         outbox.discard(novelID: "book", deletedAt: 200)
+        XCTAssertEqual(confirmations, 0)
         await outbox.flush()
+        XCTAssertEqual(confirmations, 1)
         XCTAssertEqual(outbox.pendingDeleteCount, 0)
 
         let reopened = ReaderProgressOutbox(localStore: store, uploader: { _, _ in })

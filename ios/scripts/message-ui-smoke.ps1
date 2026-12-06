@@ -38,6 +38,11 @@ Require-MessageContract 'pagination requires successful matching results' (
     $inbox.Contains('requests.beginNext(current)') -and
     $inbox.Contains('requests.finish(ticket, succeeded: true)')
 )
+Require-MessageContract 'an unread badge keeps its last confirmed count through a failed refresh' (
+    $inbox.Contains('label(unreadScope == scope ? unread : 0)') -and
+    $inbox -match '(?s)struct MessageCenterEntry.*?refreshID == ticket.*?unread = page\.unread.*?unreadScope = owner' -and
+    $inbox -notmatch '(?s)private func refresh\(\) async \{[^}]*unread = 0'
+)
 Require-MessageContract 'invalidation advances the request generation' (
     $guard -match '(?s)func invalidate\(\).*?generation &\+= 1.*?active = nil'
 )

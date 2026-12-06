@@ -222,9 +222,11 @@ struct MessageCenterEntry<RowLabel: View>: View {
     @Environment(AppState.self) private var appState
     @Environment(\.scenePhase) private var scenePhase
     @State private var unread = 0
+    @State private var unreadScope: String?
+    @State private var refreshID = UUID()
     private var scope: String { "\(appState.user?.id ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.mode)" }
     var body: some View {
-        NavigationLink(value: ProfileRoute.messages) { label(unread) }
+        NavigationLink(value: ProfileRoute.messages) { label(unreadScope == scope ? unread : 0) }
             .accessibilityIdentifier("messages.entry")
             .task(id: scope) { await refresh() }
             .onChange(of: scenePhase) { _, value in
@@ -232,8 +234,13 @@ struct MessageCenterEntry<RowLabel: View>: View {
             }
     }
     private func refresh() async {
-        let owner = scope; unread = 0
         guard appState.user != nil else { return }
-        if let page: LibraryMessagePage = try? await APIClient.shared.get("/api/notifications?unread=1", auth: true), owner == scope, !Task.isCancelled { unread = page.unread }
+        let owner = scope
+        let ticket = UUID()
+        refreshID = ticket
+        guard let page: LibraryMessagePage = try? await APIClient.shared.get("/api/notifications?unread=1", auth: true),
+              owner == scope, refreshID == ticket, !Task.isCancelled else { return }
+        unread = page.unread
+        unreadScope = owner
     }
 }

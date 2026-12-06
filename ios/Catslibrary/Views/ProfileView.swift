@@ -201,7 +201,7 @@ struct ProfileView: View {
             VStack(alignment: .leading, spacing: 24) {
                 switch section {
                 case .reading:
-                    ProfileReadingOverview(openBookshelf: openBookshelf)
+                    ProfileReadingOverview(isAtRoot: navigationPath.isEmpty, openBookshelf: openBookshelf)
                     readingShortcuts
                 case .collection:
                     collections

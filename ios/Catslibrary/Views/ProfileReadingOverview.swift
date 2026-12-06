@@ -5,6 +5,7 @@ import CatslibraryCore
 struct ProfileReadingOverview: View {
     private static let coverSize = CGSize(width: 58, height: 84)
 
+    let isAtRoot: Bool
     let openBookshelf: () -> Void
     @Environment(AppState.self) private var appState
     @Environment(\.scenePhase) private var scenePhase
@@ -27,7 +28,8 @@ struct ProfileReadingOverview: View {
     }
     private var refreshScope: [String] { scope + [scenePhase == .active ? "active" : "inactive"] }
     private var recentRefreshScope: [String] {
-        refreshScope + [dynamicTypeSize.isAccessibilitySize ? "text-only" : String(Double(displayScale))]
+        refreshScope + [dynamicTypeSize.isAccessibilitySize ? "text-only" : String(Double(displayScale)),
+                        String(isAtRoot), ReaderProgressStore.shared.recentRevision.uuidString]
     }
 
     var body: some View {
@@ -80,7 +82,7 @@ struct ProfileReadingOverview: View {
             }
         }
         .task(id: refreshScope) { if scenePhase == .active { await loadStats() } }
-        .task(id: recentRefreshScope) { if scenePhase == .active { await loadRecent() } }
+        .task(id: recentRefreshScope) { if isAtRoot && scenePhase == .active { await loadRecent() } }
     }
 
     private var summary: some View {
@@ -318,6 +320,7 @@ struct ProfileReadingOverview: View {
             recentScope = captured
         } catch {
             guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
+            if recentScope == captured, recent != nil { return }
             recent = nil
             recentScope = captured
             recentError = AppCopy.friendlyError(error)

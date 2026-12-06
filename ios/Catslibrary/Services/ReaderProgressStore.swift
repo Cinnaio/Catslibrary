@@ -1,12 +1,14 @@
 import Foundation
+import Observation
 import CatslibraryCore
 
 /// App 层的进度上传适配器；持久化与 outbox 状态机由 Core module 负责。
-@MainActor
+@Observable @MainActor
 final class ReaderProgressStore {
     static let shared = ReaderProgressStore()
 
     private let outbox: ReaderProgressOutbox
+    private(set) var recentRevision = UUID()
 
     init(localStore: ReaderLocalStore = ReaderLocalStore()) {
         outbox = ReaderProgressOutbox(
@@ -25,6 +27,7 @@ final class ReaderProgressStore {
                                      userID: userID, novelID: novelID, clientUpdatedAt: clientUpdatedAt)
             }
         )
+        outbox.onChangeConfirmed = { [weak self] in self?.recentRevision = UUID() }
     }
 
     private static func write(_ method: String, _ path: String, body: Data? = nil,

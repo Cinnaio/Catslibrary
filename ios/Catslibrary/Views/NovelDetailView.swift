@@ -13,16 +13,17 @@ struct NovelDetailView: View {
 
     @State private var chapters: [ChapterMeta] = []
     @State private var isLoading = true
-    @State private var inBookshelf = false
+    @State private var bookshelfStatus: Bool?
     @State private var errorMessage: String?
     @State private var progress: ReadingProgress?
     @State private var isLoadingProgress = false
     @State private var chaptersDescending = false
     @State private var showChapterSearch = false
-    @State private var selectedSearchChapter: ChapterMeta?
     @State private var displayNovel: Novel?
     @State private var bookshelfBusy = false
-    @State private var showBookshelfError = false
+    @State private var isLoadingBookshelf = false
+    @State private var bookshelfReadID = UUID()
+    @State private var bookshelfError: String?
     @State private var showRemoveConfirm = false
     @State private var expandDescription = false
     @State private var synopsisFullHeight: CGFloat = 0
@@ -76,7 +77,7 @@ struct NovelDetailView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("正文搜索", systemImage: "text.magnifyingglass") { showBodySearch = true }
+                Button(isShowingOffline ? "离线正文搜索" : "正文搜索", systemImage: "text.magnifyingglass") { showBodySearch = true }
                     .labelStyle(.iconOnly)
             }
             if appState.user?.isAdmin == true {
@@ -104,37 +105,37 @@ struct NovelDetailView: View {
             ReadingKeepsakesView(novelId: currentNovel.id)
         }
         .sheet(isPresented: $showBodySearch, onDismiss: presentPendingReader) {
+            let offline = isShowingOffline
+            let searchChapters = offline ? chapters : []
             BookSearchView(novel: currentNovel, state: $bodySearchSnapshot,
+                           offline: offline ? offlineStore : nil,
                            onClose: { showBodySearch = false }) { hit, query in
                 // 搜索面板只关闭一次，关闭动画完成后再进入固定的阅读目的地。
                 pendingReaderRequest = DetailReaderRequest(
-                    launch: ReaderLaunch(novel: currentNovel, chapterOrder: hit.chapterOrder),
+                    launch: ReaderLaunch(novel: currentNovel, chapterOrder: hit.chapterOrder, preloadedChapters: searchChapters),
+                    offlineOnly: offline,
                     searchQuery: query, initialChapterID: hit.chapterId,
                     searchSnapshot: bodySearchSnapshot
                 )
             }
         }
         .sheet(isPresented: $showChapterSearch, onDismiss: presentPendingReader) {
+            let offline = isShowingOffline
+            let directory = chapters
             ChapterListView(
                 novel: currentNovel,
-                currentOrder: chapters.first { $0.id == progress?.chapterId }?.order,
-                initialChapters: chapters,
-                offlineOnly: isShowingOffline,
-                directorySort: $chaptersDescending
+                currentOrder: directory.first { $0.id == progress?.chapterId }?.order,
+                initialChapters: directory,
+                offlineOnly: offline,
+                directorySort: $chaptersDescending,
+                onClose: { showChapterSearch = false }
             ) { order in
-                guard let chapter = chapters.first(where: { $0.order == order }) else { return }
-                if ReadingSpaceWindowLayout.usesIPadLayout {
-                    pendingReaderRequest = DetailReaderRequest(
-                        launch: ReaderLaunch(novel: currentNovel, chapterOrder: chapter.order, preloadedChapters: chapters)
-                    )
-                    showChapterSearch = false
-                } else {
-                    selectedSearchChapter = chapter
-                }
+                guard directory.contains(where: { $0.order == order }) else { return }
+                pendingReaderRequest = DetailReaderRequest(
+                    launch: ReaderLaunch(novel: currentNovel, chapterOrder: order, preloadedChapters: directory),
+                    offlineOnly: offline
+                )
             }
-        }
-        .navigationDestination(item: $selectedSearchChapter) { chapter in
-            ReaderView(novel: currentNovel, chapterOrder: chapter.order, preloadedChapters: chapters)
         }
         .sheet(isPresented: $showOfflineOptions) {
             offlineDownloadSheet
@@ -146,13 +147,15 @@ struct NovelDetailView: View {
             await offlineStore.refresh()
             await load()
         }
-        .alert("操作未完成", isPresented: $showBookshelfError) {
+        .alert("操作未完成", isPresented: Binding(
+            get: { bookshelfError != nil }, set: { if !$0 { bookshelfError = nil } }
+        )) {
             Button("好", role: .cancel) {}
         } message: {
-            Text(inBookshelf ? "移出书架失败，请检查网络后重试。" : "加入书架失败，请检查网络后重试。")
+            Text(bookshelfError ?? "")
         }
         .confirmationDialog("从书架移除这本书？", isPresented: $showRemoveConfirm, titleVisibility: .visible) {
-            Button("移除", role: .destructive) { toggleBookshelf() }
+            Button("移除", role: .destructive) { setBookshelf(false) }
             Button("取消", role: .cancel) {}
         }
         .alert(
@@ -188,7 +191,8 @@ struct NovelDetailView: View {
 
     private func openReader(_ chapter: ChapterMeta) {
         readerRequest = DetailReaderRequest(
-            launch: ReaderLaunch(novel: currentNovel, chapterOrder: chapter.order, preloadedChapters: chapters)
+            launch: ReaderLaunch(novel: currentNovel, chapterOrder: chapter.order, preloadedChapters: chapters),
+            offlineOnly: isShowingOffline
         )
     }
 
@@ -462,7 +466,8 @@ struct NovelDetailView: View {
                     ReaderView(
                         novel: currentNovel,
                         chapterOrder: chapter.order,
-                        preloadedChapters: chapters
+                        preloadedChapters: chapters,
+                        offlineOnly: isShowingOffline
                     )
                 } label: {
                     chapterRowLabel(chapter, selectionMode: false)
@@ -810,10 +815,11 @@ struct NovelDetailView: View {
     }
 
     private func continueReadingLabel(_ chapter: ChapterMeta) -> some View {
-        readingActionLabel(
+        let waitingForProgress = isLoadingProgress && !isShowingOffline
+        return readingActionLabel(
             continueTitle,
-            subtitle: isLoadingProgress ? "正在读取阅读位置…" : readingSubtitle(for: chapter),
-            enabled: !isLoadingProgress
+            subtitle: waitingForProgress ? "正在读取阅读位置…" : readingSubtitle(for: chapter),
+            enabled: !waitingForProgress
         )
     }
 
@@ -839,7 +845,8 @@ struct NovelDetailView: View {
                         ReaderView(
                             novel: currentNovel,
                             chapterOrder: chapter.order,
-                            preloadedChapters: chapters
+                            preloadedChapters: chapters,
+                            offlineOnly: isShowingOffline
                         )
                     } label: {
                         continueReadingLabel(chapter)
@@ -848,7 +855,7 @@ struct NovelDetailView: View {
             }
             .accessibilityHint("从第 \(chapter.order) 章开始，\(chapter.title)")
             .accessibilityIdentifier("detail.read")
-            .disabled(isLoadingProgress)
+            .disabled(isLoadingProgress && !isShowingOffline)
         } else {
             Button {} label: {
                 readingActionLabel(
@@ -892,17 +899,19 @@ struct NovelDetailView: View {
 
     private var bookshelfButton: some View {
         Button {
-            if inBookshelf {
+            if bookshelfStatus == nil {
+                Task { await loadBookshelf(reportError: true) }
+            } else if bookshelfStatus == true {
                 showRemoveConfirm = true
             } else {
-                toggleBookshelf()
+                setBookshelf(true)
             }
         } label: {
             Group {
-                if bookshelfBusy {
+                if bookshelfBusy || (bookshelfStatus == nil && isLoadingBookshelf) {
                     ProgressView()
                 } else {
-                    Image(systemName: inBookshelf ? "bookmark.fill" : "bookmark")
+                    Image(systemName: bookshelfStatus == true ? "bookmark.fill" : bookshelfStatus == false ? "bookmark" : "arrow.clockwise")
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(.tint)
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace.downUp))
@@ -913,9 +922,14 @@ struct NovelDetailView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass))
-        .disabled(bookshelfBusy)
-        .accessibilityLabel(inBookshelf ? "已在书架，点按移除" : "加入书架")
-        .help(inBookshelf ? "移出书架" : "加入书架")
+        .disabled(bookshelfBusy || (bookshelfStatus == nil && isLoadingBookshelf))
+        .accessibilityLabel(bookshelfActionTitle)
+        .help(bookshelfActionTitle)
+    }
+
+    private var bookshelfActionTitle: String {
+        if bookshelfStatus == nil { return isLoadingBookshelf ? "正在读取收藏状态" : "重新读取收藏状态" }
+        return bookshelfStatus == true ? "已在书架，点按移除" : "加入书架"
     }
 
     private var offlineSelectionBar: some View {
@@ -1120,32 +1134,36 @@ struct NovelDetailView: View {
         }
     }
 
-    private func toggleBookshelf() {
-        guard !bookshelfBusy else { return }
+    private func setBookshelf(_ isFavorited: Bool) {
+        guard !bookshelfBusy, let bookshelfStatus, bookshelfStatus != isFavorited,
+              let token = APIClient.shared.token else { return }
+        let scope = RecentReadingPresentation.scope
+        bookshelfReadID = UUID()
+        isLoadingBookshelf = false
         bookshelfBusy = true
         Task {
             defer { bookshelfBusy = false }
             do {
-                let addingToBookshelf = !inBookshelf
-                if inBookshelf {
-                    let _: OkEnvelope = try await APIClient.shared.delete(
-                        "/api/bookshelf?novelId=\(novel.id)", auth: true
-                    )
-                    inBookshelf = false
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                } else {
+                if isFavorited {
                     let body = try APIClient.shared.jsonBody(["novelId": novel.id])
-                    let _: OkEnvelope = try await APIClient.shared.post(
-                        "/api/bookshelf", body: body, auth: true
+                    let _: OkEnvelope = try await APIClient.shared.request(
+                        "POST", "/api/bookshelf", body: body, auth: true, expectedToken: token
                     )
-                    inBookshelf = true
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                } else {
+                    let query = ReaderQuery.encode(["novelId": novel.id])
+                    let _: OkEnvelope = try await APIClient.shared.request(
+                        "DELETE", "/api/bookshelf?" + query, auth: true, expectedToken: token
+                    )
                 }
+                guard scope == RecentReadingPresentation.scope else { return }
+                self.bookshelfStatus = isFavorited
+                UIImpactFeedbackGenerator(style: isFavorited ? .medium : .light).impactOccurred()
                 interactionFeedback += 1
-                AppFeedback.success(addingToBookshelf ? "已加入书架" : "已移出书架")
+                AppFeedback.success(isFavorited ? "已加入书架" : "已移出书架")
             } catch {
+                guard scope == RecentReadingPresentation.scope else { return }
                 AppFeedback.error()
-                showBookshelfError = true
+                bookshelfError = isFavorited ? "加入书架失败，请检查网络后重试。" : "移出书架失败，请检查网络后重试。"
             }
         }
     }
@@ -1203,27 +1221,39 @@ struct NovelDetailView: View {
     private func loadProgress() async {
         let sessionID = ReaderProgressStore.shared.sessionID
         defer { isLoadingProgress = false }
+        progress = localReadingProgress
         if let p: ProgressResponse = try? await APIClient.shared.get(
             "/api/progress?novelId=\(novel.id)", auth: true
         ) {
             guard !Task.isCancelled, ReaderProgressStore.shared.sessionID == sessionID else { return }
             ReaderProgressStore.shared.rememberRemote(p, novelID: novel.id, chapters: chapters, pageMode: "scroll")
-            progress = p.progress
         }
         guard !Task.isCancelled, ReaderProgressStore.shared.sessionID == sessionID else { return }
-        if let latest = ReaderProgressStore.shared.latestBody(for: novel.id) {
-            progress = ReadingProgress(novelId: novel.id, chapterId: latest.chapterId,
-                                       scrollPercent: latest.scrollPercent, updatedAt: latest.clientUpdatedAt)
-        } else {
-            progress = nil
-        }
+        progress = localReadingProgress
     }
 
-    private func loadBookshelf() async {
-        if let b: BookshelfResponse = try? await APIClient.shared.getReader(
+    private var localReadingProgress: ReadingProgress? {
+        guard let latest = ReaderProgressStore.shared.latestBody(for: novel.id) else { return nil }
+        return ReadingProgress(novelId: novel.id, chapterId: latest.chapterId,
+                               scrollPercent: latest.scrollPercent, updatedAt: latest.clientUpdatedAt)
+    }
+
+    private func loadBookshelf(reportError: Bool = false) async {
+        guard !bookshelfBusy else { return }
+        let scope = RecentReadingPresentation.scope
+        let ticket = UUID()
+        bookshelfReadID = ticket
+        isLoadingBookshelf = true
+        defer { if bookshelfReadID == ticket { isLoadingBookshelf = false } }
+        do {
+            let result: BookshelfResponse = try await APIClient.shared.getReader(
                 "/api/bookshelf?" + ReaderQuery.encode(["novelId": novel.id, "limit": "1"]), auth: true
-        ) {
-            inBookshelf = b.favorites.contains { $0.novelId == novel.id }
+            )
+            guard !Task.isCancelled, bookshelfReadID == ticket, RecentReadingPresentation.scope == scope else { return }
+            bookshelfStatus = result.favorites.contains { $0.novelId == novel.id }
+        } catch {
+            guard reportError, !Task.isCancelled, bookshelfReadID == ticket, RecentReadingPresentation.scope == scope else { return }
+            bookshelfError = "读取收藏状态失败，请检查网络后重试。"
         }
     }
 }
@@ -1232,12 +1262,14 @@ struct NovelDetailView: View {
 private struct DetailReaderRequest: Hashable {
     let id = UUID()
     let launch: ReaderLaunch
+    let offlineOnly: Bool
     let searchQuery: String
     let initialChapterID: String
     let searchSnapshot: BookSearchSnapshot?
 
-    init(launch: ReaderLaunch, searchQuery: String = "", initialChapterID: String = "", searchSnapshot: BookSearchSnapshot? = nil) {
+    init(launch: ReaderLaunch, offlineOnly: Bool, searchQuery: String = "", initialChapterID: String = "", searchSnapshot: BookSearchSnapshot? = nil) {
         self.launch = launch
+        self.offlineOnly = offlineOnly
         self.searchQuery = searchQuery
         self.initialChapterID = initialChapterID
         self.searchSnapshot = searchSnapshot
@@ -1256,6 +1288,7 @@ private struct DetailReaderDestination: View {
             novel: request.launch.novel,
             chapterOrder: request.launch.chapterOrder,
             preloadedChapters: request.launch.preloadedChapters,
+            offlineOnly: request.offlineOnly,
             searchQuery: request.searchQuery,
             initialChapterID: request.initialChapterID,
             searchSnapshot: request.searchSnapshot

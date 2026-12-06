@@ -20,6 +20,7 @@ public final class ReaderProgressOutbox {
     private var pendingDeletes: [String: Int64] = [:]
     private var latest = ReaderProgressSnapshot()
     public private(set) var lastSyncError: String?
+    public var onChangeConfirmed: (@MainActor () -> Void)?
     private var isFlushing = false
     private var flushRequested = false
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
@@ -174,6 +175,7 @@ public final class ReaderProgressOutbox {
                     pendingDeletes.removeValue(forKey: novelID)
                     localStore.saveProgressTombstones(pendingDeletes, userID: userID)
                 }
+                onChangeConfirmed?()
             } catch {
                 guard isCurrent(session) else { return }
                 firstError = firstError ?? "\(novelID)：\(error.localizedDescription)"
@@ -196,6 +198,7 @@ public final class ReaderProgressOutbox {
                     pending.removeValue(forKey: body.novelId)
                     localStore.saveProgress(pending, userID: userID)
                 }
+                onChangeConfirmed?()
             } catch {
                 guard isCurrent(session) else { return }
                 firstError = firstError ?? "\(body.novelId)：\(error.localizedDescription)"

@@ -191,7 +191,7 @@ struct StorageManagerView: View {
                 Text("\(offlineStore.totalChapterCount) 章 · \(storageSize(offlineBytes))")
                     .font(.footnote)
                     .monospacedDigit()
-                    .foregroundStyle(ReadingSpace.profileMuted)
+                    .foregroundStyle(AppTheme.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
