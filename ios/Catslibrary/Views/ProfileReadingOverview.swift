@@ -219,18 +219,21 @@ struct ProfileReadingOverview: View {
                 Text(item.chapterTitle).font(.caption).foregroundStyle(ReadingSpace.profileMuted).appTextLineLimit(2)
                 if item.scrollPercent.isFinite {
                     let fraction = min(1, max(0, item.scrollPercent))
-                    GeometryReader { geometry in
-                        Capsule().fill(ReadingSpace.profileLine)
-                            .overlay(alignment: .leading) {
-                                Capsule().fill(AppTheme.primary).frame(width: geometry.size.width * CGFloat(fraction))
-                            }
+                    VStack(alignment: .leading, spacing: 5) {
+                        GeometryReader { geometry in
+                            Capsule().fill(ReadingSpace.profileLine)
+                                .overlay(alignment: .leading) {
+                                    Capsule().fill(AppTheme.primary).frame(width: geometry.size.width * CGFloat(fraction))
+                                }
+                        }
+                        .frame(height: 3)
+                        .padding(.vertical, 3)
+                        .accessibilityHidden(true)
+                        Text("本章读到 \(Int((fraction * 100).rounded()))% · 接着上次的故事")
+                            .font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(height: 3)
-                    .padding(.vertical, 3)
-                    .accessibilityHidden(true)
-                    Text("本章读到 \(Int((fraction * 100).rounded()))% · 接着上次的故事")
-                        .font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .readingProgressMotion(for: item)
                 } else {
                     Text("接着上次的故事").font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
                 }

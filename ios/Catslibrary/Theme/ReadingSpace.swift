@@ -78,6 +78,25 @@ extension View {
     func readingSpaceEntrance(_ index: Int = 0) -> some View {
         modifier(ReadingSpaceEntrance(index: index))
     }
+
+    /// 只在同书同章内过渡进度；更换阅读位置时直接呈现新值。
+    func readingProgressMotion(for item: RecentItem) -> some View {
+        modifier(ReadingProgressMotion(item: item))
+    }
+}
+
+private struct ReadingProgressMotion: ViewModifier {
+    let item: RecentItem
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let progress = item.scrollPercent.isFinite ? min(1, max(0, item.scrollPercent)) : 0
+        content
+            .contentTransition(reduceMotion ? .identity : .numericText())
+            .animation(reduceMotion ? nil : AppMotion.value, value: progress)
+            .id([item.novelId, item.chapterId])
+            .transition(.identity)
+    }
 }
 
 private struct ReadingSpaceNavigation: ViewModifier {

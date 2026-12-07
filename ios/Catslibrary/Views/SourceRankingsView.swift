@@ -101,6 +101,7 @@ struct SourceRankingsView: View {
     let selectRanking: (String) -> Void
     let updatePreview: (SourceRankingResponse) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var path: [SourceRankingEntry]
     @State private var requestedID: String
     @State private var response: SourceRankingResponse?
@@ -221,27 +222,35 @@ struct SourceRankingsView: View {
         if let errorMessage {
             LoadErrorNotice(message: errorMessage, isLoading: isLoading) { attempt += 1 }
         }
-        if let response, !response.entries.isEmpty, let selected {
-            if isLoading && !matches {
-                AppLoadingState("正在读取榜单…", placement: .inline)
-            }
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if let time = selected.refreshedAt {
-                    let date = Date(timeIntervalSince1970: Double(time) / 1000)
-                    Text("更新于 \(date.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.footnote)
-                        .foregroundStyle(ReadingSpace.profileMuted)
-                        .padding(.bottom, 8)
+        if let response, let selected {
+            VStack(alignment: .leading, spacing: 8) {
+                rankingStatus(selected, showsLoading: isLoading && !matches)
+                if response.entries.isEmpty {
+                    ContentUnavailableView(
+                        selected.refreshedAt == nil ? "榜单等待更新" : "暂无可展示的上榜作品",
+                        systemImage: "list.number"
+                    )
+                    .frame(maxWidth: .infinity)
+                    .opacity(matches ? 1 : 0.4)
+                    .animation(reduceMotion ? nil : AppMotion.micro, value: matches)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(response.entries.enumerated()), id: \.element.id) { index, entry in
+                            NavigationLink(value: entry) { SourceRankingRow(entry: entry) }
+                                .buttonStyle(ScaleButtonStyle(pressedScale: 0.985))
+                                .readingSpaceEntrance(index)
+                                .transition(.identity)
+                        }
+                    }
+                    .id(selected.id)
+                    .transition(.identity)
+                    .opacity(matches ? 1 : 0.4)
+                    .animation(reduceMotion ? nil : AppMotion.micro, value: matches)
+                    .disabled(!matches)
+                    .accessibilityHidden(!matches)
                 }
-                ForEach(Array(response.entries.enumerated()), id: \.element.id) { index, entry in
-                    NavigationLink(value: entry) { SourceRankingRow(entry: entry) }
-                        .buttonStyle(ScaleButtonStyle(pressedScale: 0.985))
-                        .readingSpaceEntrance(index)
-                }
             }
-            .id(selected.id)
-            .opacity(matches ? 1 : 0.4)
-            .disabled(!matches)
+            .transition(.identity)
         } else if isLoading {
             AppLoadingState("正在读取榜单…")
         } else if errorMessage == nil {
@@ -251,6 +260,24 @@ struct SourceRankingsView: View {
             )
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private func rankingStatus(_ selected: SourceRankingResponse.Ranking, showsLoading: Bool) -> some View {
+        ZStack(alignment: .leading) {
+            if let time = selected.refreshedAt {
+                Text("更新于 \(Date(timeIntervalSince1970: Double(time) / 1000).formatted(date: .abbreviated, time: .shortened))")
+                    .font(.footnote)
+                    .foregroundStyle(ReadingSpace.profileMuted)
+                    .opacity(showsLoading ? 0 : 1)
+                    .accessibilityHidden(showsLoading)
+            }
+            if showsLoading {
+                AppLoadingState("正在读取榜单…", placement: .inline)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+        .animation(reduceMotion ? nil : AppMotion.micro, value: showsLoading)
     }
 
     private func load() async {
@@ -268,7 +295,11 @@ struct SourceRankingsView: View {
                 guard !Task.isCancelled, ticket == requestID, id == requestedID else { return }
                 if let fallback = result.selectedId { requestedID = fallback }
             }
-            response = result
+            let changesBoard = response?.selectedId != result.selectedId
+            withAnimation(changesBoard && !reduceMotion ? AppMotion.state : nil) {
+                response = result
+                isLoading = false
+            }
             updatePreview(result.preview())
         } catch {
             guard !Task.isCancelled, ticket == requestID, id == requestedID else { return }

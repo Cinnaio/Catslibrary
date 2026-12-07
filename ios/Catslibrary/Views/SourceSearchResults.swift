@@ -27,6 +27,7 @@ struct SourceSearchResults: View {
     let submission: UUID?
     let onSubmit: () -> Void
     let openBook: (SourceRankingEntry) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var sourceID = ""
     @State private var searchType: SearchType = .title
@@ -85,6 +86,7 @@ struct SourceSearchResults: View {
             if let activeRun {
                 ForEach(selectedSources) { source in
                     resultSection(source, run: activeRun)
+                        .id("\(activeRun.id):\(source.id)")
                 }
             } else if query.isEmpty {
                 ReaderPanelHeading("从书源查找", detail: "输入\(searchType.label)后，按搜索键或点「搜索书源」。")
@@ -180,20 +182,29 @@ struct SourceSearchResults: View {
                 Button { openBook(entry) } label: { SourceRankingRow(entry: entry, showsRank: false) }
                     .buttonStyle(ScaleButtonStyle(pressedScale: 0.985))
                     .readingSpaceEntrance(index)
+                    .transition(.identity)
             }
-            if result.isLoading {
-                AppLoadingState(result.page == 0 ? "正在搜索…" : "正在加载更多…", placement: .inline)
-            } else if let error = result.error {
-                LoadErrorNotice(message: error, isLoading: false) { loadNext(source.id, run: run) }
-            } else {
-                if result.entries.isEmpty { ReaderPanelNote("这页没有可显示的作品。") }
-                if result.hasMore {
-                    Button("加载更多") { loadNext(source.id, run: run) }
-                        .font(.subheadline.weight(.medium))
-                        .frame(minHeight: AppLayout.minimumTouchTarget)
-                        .tint(AppTheme.primary)
+            Group {
+                if result.isLoading {
+                    AppLoadingState(result.page == 0 ? "正在搜索…" : "正在加载更多…", placement: .inline)
+                } else if let error = result.error {
+                    LoadErrorNotice(message: error, isLoading: false) { loadNext(source.id, run: run) }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if result.entries.isEmpty { ReaderPanelNote("这页没有可显示的作品。") }
+                        if result.hasMore {
+                            Button("加载更多") { loadNext(source.id, run: run) }
+                                .font(.subheadline.weight(.medium))
+                                .frame(minHeight: AppLayout.minimumTouchTarget)
+                                .tint(AppTheme.primary)
+                        } else if !result.entries.isEmpty {
+                            Color.clear.frame(height: AppLayout.minimumTouchTarget).accessibilityHidden(true)
+                        }
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+            .transition(.identity)
         }
         .padding(.bottom, 10)
     }
@@ -228,7 +239,9 @@ struct SourceSearchResults: View {
         let page = section.page + 1
         section.isLoading = true
         section.error = nil
-        sections[source] = section
+        withAnimation(reduceMotion ? nil : AppMotion.state) {
+            sections[source] = section
+        }
         Task {
             let result = await Self.fetch(source, run: run, page: page)
             guard !Task.isCancelled, run == activeRun else { return }
@@ -262,6 +275,8 @@ struct SourceSearchResults: View {
         case .failure(let error):
             section.error = AppCopy.friendlyError(error)
         }
-        sections[source] = section
+        withAnimation(reduceMotion ? nil : AppMotion.state) {
+            sections[source] = section
+        }
     }
 }

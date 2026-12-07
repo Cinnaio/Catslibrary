@@ -1044,6 +1044,66 @@ final class FrontendAuditTests: XCTestCase {
     }
 
     @MainActor
+    func testBookmarksStayVisibleAfterClosingEditorAndRefreshFailure() {
+        let app = launch("library-refresh")
+        selectTab("我的", app: app)
+        let shortcut = app.buttons["profile.bookmarks"]
+        reveal(shortcut, app: app)
+        tap(shortcut)
+        let bookmark = app.buttons["bookmarks.item.audit-bookmark"]
+        XCTAssertTrue(bookmark.waitForExistence(timeout: 10))
+        bookmark.press(forDuration: 1)
+        tap(app.buttons["编辑书签"])
+        XCTAssertTrue(app.buttons["bookmark.delete"].waitForExistence(timeout: 10))
+        tap(app.buttons["取消"])
+        let failure = app.staticTexts["书签刷新暂时失败"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 10))
+        XCTAssertTrue(bookmark.exists, "关闭编辑弹层后的刷新失败仍应保留原书签")
+        XCTAssertFalse(app.staticTexts["正在读取书签…"].exists)
+        tap(app.buttons["重试"])
+        XCTAssertTrue(failure.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(bookmark.exists)
+    }
+
+    @MainActor
+    func testThoughtRefreshFailureRetainsLoadedPagesAndRetriesRefresh() {
+        let app = launch("library-refresh")
+        selectTab("我的", app: app)
+        let shortcut = app.buttons["profile.thoughts"]
+        reveal(shortcut, app: app)
+        tap(shortcut)
+        let more = app.buttons["加载更多"]
+        for _ in 0..<40 {
+            if more.isHittable { break }
+            app.swipeUp()
+        }
+        tap(more)
+        let last = app.buttons["thoughts.item.library-thought-50"]
+        reveal(last, app: app)
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        let heading = app.staticTexts["我的想法"]
+        for _ in 0..<40 {
+            if heading.isHittable { break }
+            app.swipeDown()
+        }
+        let list = app.collectionViews.firstMatch
+        let surface = list.exists ? list : app.tables.firstMatch
+        surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+            .press(forDuration: 0.1, thenDragTo: surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+        let failure = app.staticTexts["想法刷新暂时失败"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["thoughts.item.library-thought-0"].exists)
+        tap(app.buttons["重试"])
+        XCTAssertTrue(failure.waitForNonExistence(timeout: 10), "重试应重新读取已加载页，不能误作下一页请求")
+        for _ in 0..<40 {
+            if last.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(last.isHittable, "刷新后保留已加载的第 51 条想法")
+        XCTAssertFalse(more.exists)
+    }
+
+    @MainActor
     func testMyThoughtsCanLoadBeyondFirstFifty() {
         let app = launch("parity")
         selectTab("我的", app: app)

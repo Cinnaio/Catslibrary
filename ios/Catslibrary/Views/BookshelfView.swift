@@ -604,6 +604,7 @@ struct BookshelfView: View {
                 .font(.caption).foregroundStyle(ReadingSpace.profileMuted).appTextLineLimit(2)
             Text("本章 \(Self.percentValue(item.scrollPercent))%")
                 .font(.caption.monospacedDigit()).foregroundStyle(AppTheme.primary)
+                .readingProgressMotion(for: item)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
@@ -641,17 +642,19 @@ struct BookshelfView: View {
                     .font(.footnote)
                     .foregroundStyle(detailColor)
                     .appTextLineLimit(1)
-                if featured {
-                    ProgressView(value: Double(progress), total: 100)
-                        .tint(ReadingSpace.profileToday)
-                        .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 7) {
+                    if featured {
+                        ProgressView(value: Double(progress), total: 100)
+                            .tint(ReadingSpace.profileToday)
+                            .accessibilityHidden(true)
+                    }
+                    Text("本章 \(progress)%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(detailColor)
+                        .accessibilityLabel("本章阅读进度")
+                        .accessibilityValue("百分之 \(progress)")
                 }
-                Text("本章 \(progress)%")
-                    .font(.caption.monospacedDigit())
-                    .contentTransition(.numericText())
-                    .foregroundStyle(detailColor)
-                    .accessibilityLabel("本章阅读进度")
-                    .accessibilityValue("百分之 \(progress)")
+                .readingProgressMotion(for: item)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

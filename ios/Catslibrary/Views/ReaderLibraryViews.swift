@@ -50,6 +50,7 @@ struct SavedChapterDestination: View {
 
 struct ReaderBookmarksView: View {
     @State private var items: [ReaderBookmark] = []
+    @State private var itemsRevision: UUID?
     @State private var loading = false
     @State private var error: String?
     @State private var editing: ReaderBookmark?
@@ -57,23 +58,25 @@ struct ReaderBookmarksView: View {
     @State private var requestID = UUID()
 
     var body: some View {
+        let isCurrent = itemsRevision == ContentAccessStore.shared.revision
+        let items = isCurrent ? self.items : []
         List {
             ReaderPanelHeading("我的书签")
                 .listRowInsets(EdgeInsets(top: 20, leading: 22, bottom: 20, trailing: 22))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
 
-            if let error {
+            if let error, isCurrent {
                 LoadErrorNotice(message: error, isLoading: loading) { attempt += 1 }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
-            if loading && items.isEmpty {
+            if !isCurrent || (loading && items.isEmpty) {
                 AppLoadingState("正在读取书签…")
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
-            if !loading && error == nil && items.isEmpty {
+            if isCurrent && !loading && error == nil && items.isEmpty {
                 ContentUnavailableView("还没有书签", systemImage: "bookmark", description: Text("阅读时从更多菜单保存当前章节。"))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -102,6 +105,7 @@ struct ReaderBookmarksView: View {
                     .padding(.vertical, 10)
                 }
                 .navigationLinkIndicatorVisibility(.hidden)
+                .accessibilityIdentifier("bookmarks.item.\(item.id)")
                 .readingSpaceEntrance(index)
                 .listRowInsets(EdgeInsets(top: 12, leading: 22, bottom: 12, trailing: 22))
                 .listRowBackground(Color.clear)
@@ -128,7 +132,12 @@ struct ReaderBookmarksView: View {
         let id = UUID()
         requestID = id
         let revision = ContentAccessStore.shared.revision
-        items = []
+        if itemsRevision != revision {
+            items = []
+            error = nil
+            editing = nil
+            itemsRevision = revision
+        }
         loading = true
         defer { if requestID == id { loading = false } }
         do {
@@ -279,25 +288,30 @@ struct BookmarkEditorView: View {
 
 struct MyThoughtsView: View {
     @State private var items: [ThoughtItem] = []
+    @State private var itemsRevision: UUID?
     @State private var offset = 0
     @State private var hasMore = true
     @State private var loading = false
+    @State private var loadingMore = false
+    @State private var retryResets = true
     @State private var error: String?
     @State private var requestID = UUID()
 
     var body: some View {
+        let isCurrent = itemsRevision == ContentAccessStore.shared.revision
+        let items = isCurrent ? self.items : []
         List {
             ReaderPanelHeading("我的想法")
                 .listRowInsets(EdgeInsets(top: 20, leading: 22, bottom: 20, trailing: 22))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
 
-            if let error {
-                LoadErrorNotice(message: error, isLoading: loading) { Task { await load(reset: items.isEmpty) } }
+            if let error, isCurrent {
+                LoadErrorNotice(message: error, isLoading: loading) { Task { await load(reset: retryResets) } }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
-            if !loading && error == nil && items.isEmpty {
+            if isCurrent && !loading && error == nil && items.isEmpty {
                 ContentUnavailableView("还没有想法", systemImage: "text.bubble", description: Text("阅读中写下的段评会汇总在这里。"))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -332,6 +346,7 @@ struct MyThoughtsView: View {
                         }
                     }
                     .navigationLinkIndicatorVisibility(.hidden)
+                    .accessibilityIdentifier("thoughts.item.\(item.id)")
                     if item.imageUrl != nil {
                         ReaderMediaView(path: "/api/thoughts/image/" + ReaderMediaAPI.pathSegment(item.id),
                                         caption: "想法配图", aspectRatio: 4 / 3, maximumHeight: 260)
@@ -343,13 +358,14 @@ struct MyThoughtsView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(ReadingSpace.profileLine)
             }
-            if loading {
+            if !isCurrent || (loading && (items.isEmpty || loadingMore)) {
                 AppLoadingState("正在读取想法…", placement: items.isEmpty ? .page : .inline)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
-            else if hasMore && error == nil {
+            else if isCurrent && hasMore && error == nil {
                 Button("加载更多") { Task { await load(reset: false) } }
+                    .disabled(loading)
                     .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
                     .foregroundStyle(AppTheme.primary)
                     .listRowBackground(Color.clear)
@@ -367,26 +383,43 @@ struct MyThoughtsView: View {
 
     private func load(reset: Bool) async {
         if !reset && loading { return }
-        if reset { items = []; offset = 0; hasMore = true }
         let id = UUID()
         requestID = id
         let revision = ContentAccessStore.shared.revision
-        let requestedOffset = offset
+        let scopeChanged = itemsRevision != revision
+        if scopeChanged {
+            items = []; offset = 0; hasMore = true; error = nil
+            itemsRevision = revision
+        }
+        let replacesItems = reset || scopeChanged
+        // 刷新已浏览的全部页，收到完整结果前保留原列表与分页位置。
+        let targetCount = replacesItems ? max(50, offset) : offset + 50
+        var nextOffset = replacesItems ? 0 : offset
+        var refreshed: [ThoughtItem] = []
+        var more = true
         loading = true
-        defer { if requestID == id { loading = false } }
+        loadingMore = !replacesItems
+        defer { if requestID == id { loading = false; loadingMore = false } }
         do {
-            let result: BookshelfResponse = try await APIClient.shared.getReader(
-                "/api/bookshelf?" + HomeView.query(["limit": "50", "offset": String(requestedOffset)]), auth: true
-            )
-            guard !Task.isCancelled, requestID == id, revision == ContentAccessStore.shared.revision else { return }
-            let existing = Set(items.map(\.id))
-            items += result.thoughts.filter { !existing.contains($0.id) }
-            offset = requestedOffset + result.thoughts.count
-            hasMore = result.totals.map { offset < $0.thoughts } ?? (result.thoughts.count == 50)
-            if result.thoughts.isEmpty { hasMore = false }
+            repeat {
+                let result: BookshelfResponse = try await APIClient.shared.getReader(
+                    "/api/bookshelf?" + HomeView.query(["limit": "50", "offset": String(nextOffset)]), auth: true
+                )
+                guard !Task.isCancelled, requestID == id, revision == ContentAccessStore.shared.revision else { return }
+                refreshed += result.thoughts
+                nextOffset += result.thoughts.count
+                more = !result.thoughts.isEmpty &&
+                    (result.totals.map { nextOffset < $0.thoughts } ?? (result.thoughts.count == 50))
+            } while replacesItems && more && nextOffset < targetCount
+            var seen = Set(replacesItems ? [] : items.map(\.id))
+            let incoming = refreshed.filter { seen.insert($0.id).inserted }
+            items = replacesItems ? incoming : items + incoming
+            offset = nextOffset
+            hasMore = more
             error = nil
         } catch {
             guard !Task.isCancelled, requestID == id, revision == ContentAccessStore.shared.revision else { return }
+            retryResets = replacesItems
             self.error = AppCopy.friendlyError(error)
         }
     }

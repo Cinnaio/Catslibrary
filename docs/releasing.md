@@ -1,5 +1,12 @@
 # 发布与版本管理
 
+## iOS 1.11.3 build 56 阅读列表与进度过渡（2026-12-07，源码候选）
+
+- 源码为本节所在提交。主 App 与 Widget 版本来源 `ios/project.yml` 同步至 `1.11.3 (56)`，无新增 API、Web、数据库或持久化格式依赖。
+- 书签和想法同权限刷新保留已有内容，想法刷新完整读取已加载页后再替换，刷新失败与分页失败分别重试。发现、书架和我的共用同书同章的进度动效；榜单固定状态位置，书源结果按分组平滑更新。
+- 新增两条原生界面回归，覆盖书签编辑返回后的刷新失败、想法已加载第二页后的刷新失败及重试。9 个改动 Swift 文件通过语法解析，导航静态检查、App／Widget 版本一致性与 Git 差异检查通过；原生界面回归、Xcode 编译、IPA 构建与真机验收待完成。本次仅本地源码候选，未推送或触发构建。
+- `reader-smoke.ps1` 的旧滚动恢复函数和进度回调两项文本断言失败；与修改前 `826976d6` 对照，两项原已不匹配，本次未改动 `ReaderView.swift`。该结果不计为阅读器检查通过，也不替代上一包的用户真机验收。
+
 ## API 1.25.1 发现页番茄榜单补齐（2026-12-07，已部署）
 
 - 运行改动来自 `cd6e7705`，生产发布源码为 `3e8beecc98637c537c2047e68439e6a9ba5466c9`，沿用私有适配器 `5fe636f8c65000cc04e0907c3abf0a397a0bba27`。主线合入发布分支，并同步 `api/package.json` 和根锁文件的 API 版本为 `1.25.1`。
@@ -2536,7 +2543,7 @@ API/Web 新增 SMTP 管理表单与即时生效配置，分别从已部署的 `0
 
 | 组件 | 唯一版本来源 | 当前源码版本 | 同步要求 |
 | --- | --- | --- | --- |
-| iOS | `ios/project.yml` 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` | `1.6.2 / 41` | App 与 Widget 同步；Info.plist 引用构建变量，关于页从 Bundle 读取 |
+| iOS | `ios/project.yml` 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` | `1.11.3 / 56` | App 与 Widget 同步；Info.plist 引用构建变量，关于页从 Bundle 读取 |
 | API | `api/package.json` | `1.18.3` | 同步 `package-lock.json` 的 `packages.api.version` |
 | Web | `web/package.json` | `1.18.1` | 同步锁文件 `packages.web.version` |
 | 仓库根包 | `package.json` | `1.0.0` | 修改时同步锁文件顶层及 `packages[""].version` |

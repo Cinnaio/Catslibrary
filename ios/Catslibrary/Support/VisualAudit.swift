@@ -94,6 +94,8 @@ private final class VisualAuditProtocol: URLProtocol {
     private static var restoreRequests = 0
     private static var mediaRequests = 0
     private static var bookmark: [String: Any]?
+    private static var bookmarkRefreshRequests = 0
+    private static var thoughtRefreshRequests = 0
     private static var otherSessionRemoved = false
     private static var followupEnabled = false
     private static var followupHours = 6
@@ -231,6 +233,20 @@ private final class VisualAuditProtocol: URLProtocol {
             break
         case ("GET", "/api/bookmarks"):
             body = ["bookmarks": Self.bookmark.map { [$0] } ?? []]
+            if VisualAudit.scenario == "library-refresh" {
+                Self.bookmarkRefreshRequests += 1
+                if Self.bookmarkRefreshRequests == 3 {
+                    responseDelay = 2
+                    status = 503
+                    body = ["error": "书签刷新暂时失败"]
+                } else {
+                    let chapter = VisualAudit.chapters(for: "audit-book-1")[0]
+                    let bookmark: [String: Any] = ["id": "audit-bookmark", "novelId": "audit-book-1", "novelTitle": "山中来信",
+                        "chapterId": chapter.id, "chapterTitle": chapter.title, "chapterOrder": chapter.order,
+                        "note": "刷新时仍然保留的书签", "timestamp": VisualAudit.timestamp]
+                    body = ["bookmarks": [bookmark]]
+                }
+            }
         case ("POST", "/api/bookmarks"):
             let novelID = payload["novelId"] as? String ?? "audit-book-1"
             let chapterID = payload["chapterId"] as? String ?? "audit-book-1-chapter-1"
@@ -422,7 +438,7 @@ private final class VisualAuditProtocol: URLProtocol {
                         "chapterTitle": VisualAudit.chapters(for: item.id)[index].title, "chapterOrder": order,
                         "scrollPercent": percent, "updatedAt": updatedAt]
             }
-            let thoughtCount = VisualAudit.scenario == "parity" ? 51 : 0
+            let thoughtCount = ["parity", "library-refresh"].contains(VisualAudit.scenario) ? 51 : 0
             let thoughts: [[String: Any]] = (offset..<min(offset + 50, max(offset, thoughtCount))).map { index in
                 ["id": "library-thought-\(index)", "novelId": book.id, "chapterId": "\(book.id)-chapter-1",
                  "novelTitle": book.title, "chapterTitle": "第一章", "selectedText": "山路从窗前蜿蜒而过",
@@ -434,6 +450,14 @@ private final class VisualAuditProtocol: URLProtocol {
                 "thoughts": thoughts,
                 "totals": ["favorites": favoriteCount, "thoughts": thoughtCount],
             ] as [String: Any]
+            if VisualAudit.scenario == "library-refresh", queryValue("limit") == "50", offset == 0 {
+                Self.thoughtRefreshRequests += 1
+                if Self.thoughtRefreshRequests == 2 {
+                    responseDelay = 2
+                    status = 503
+                    body = ["error": "想法刷新暂时失败"]
+                }
+            }
         case ("GET", "/api/scrape") where queryValue("action") == "source-capabilities":
             Self.discoverCapabilityRequests += 1
             switch VisualAudit.scenario {

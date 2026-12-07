@@ -632,10 +632,8 @@ struct HomeView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(ReadingSpace.summarySecondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(reduceMotion ? .identity : .numericText())
         }
-        .animation(reduceMotion ? nil : AppMotion.value, value: progress)
-        .id(item.chapterId)
+        .readingProgressMotion(for: item)
     }
 
     private func continueReadingChapterTitle(_ item: RecentItem) -> String? {
