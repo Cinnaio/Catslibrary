@@ -105,7 +105,7 @@ private struct SourceThoughtRow: View {
             SourceThoughtText(item: item, label: label)
             if item.replyCount > 0 {
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { expanded.toggle() }
+                    withAnimation(reduceMotion ? nil : AppMotion.state) { expanded.toggle() }
                 } label: {
                     Text(expanded ? "收起回复" : "查看回复（\(item.replyCount)）")
                         .font(.subheadline).frame(minHeight: AppLayout.minimumTouchTarget)
@@ -126,10 +126,14 @@ private struct SourceThoughtRow: View {
     @Published var loading = false
     @Published var error: String?
     private var generation = UUID()
-    func load(anchor: SourceThoughtAnchor, cursor: String, commentID: String? = nil, refresh: Bool = false) async {
+    func load(anchor: SourceThoughtAnchor, cursor: String, commentID: String? = nil,
+              refresh: Bool = false, animation: Animation? = nil) async {
         let generation = UUID()
         self.generation = generation
-        loading = true; error = nil
+        withAnimation(animation) {
+            loading = true
+            error = nil
+        }
         do {
             var next = try await SourceThoughtsAPI.page(anchor: anchor, cursor: cursor, commentID: commentID, refresh: refresh)
             guard !Task.isCancelled, self.generation == generation else { return }
@@ -138,28 +142,38 @@ private struct SourceThoughtRow: View {
             next.items = cursor.isEmpty ? next.items : old.map { item in
                 next.items.first(where: { $0.id == item.id }) ?? item
             } + next.items.filter { !ids.contains($0.id) }
-            page = next
+            // 回复与加载状态一起提交，让外层评论布局随回复区高度平滑调整。
+            withAnimation(animation) {
+                page = next
+                loading = false
+            }
         } catch {
             guard !Task.isCancelled, self.generation == generation else { return }
-            self.error = "来源想法加载失败，请稍后重试。"
+            withAnimation(animation) {
+                self.error = "来源想法加载失败，请稍后重试。"
+                loading = false
+            }
         }
-        loading = false
     }
 }
 private struct SourceReplyList: View {
     let anchor: SourceThoughtAnchor
     let commentID: String
     let label: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var store = SourcePageStore()
     @State private var cursor = ""
     @State private var attempt = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array((store.page?.items ?? []).enumerated()), id: \.element.id) { index, item in
-                SourceThoughtText(item: item, label: label).readingSpaceEntrance(index)
+                SourceThoughtText(item: item, label: label)
+                    .readingSpaceEntrance(index)
+                    .transition(.identity)
             }
             SourcePageFooter(loading: store.loading, error: store.error, hasMore: store.page?.hasMore == true,
-                onRetry: { attempt += 1 }, onMore: { cursor = store.page?.cursor ?? "" })
+                onRetry: { attempt += 1 }, onMore: { cursor = store.page?.cursor ?? "" },
+                loadingTitle: "正在加载回复…", reservesActionSpace: store.page == nil)
             if let page = store.page, let sync = page.sync {
                 SourceThoughtSyncDetails(sync: sync, showsStatus: page.items.isEmpty && !sync.complete,
                                          refreshTitle: "更新回复", loading: store.loading) {
@@ -167,7 +181,11 @@ private struct SourceReplyList: View {
                     attempt += 1
                 }
             }
-        }.task(id: "\(cursor):\(attempt)") { await store.load(anchor: anchor, cursor: cursor, commentID: commentID, refresh: attempt > 0) }
+        }
+        .task(id: "\(cursor):\(attempt)") {
+            await store.load(anchor: anchor, cursor: cursor, commentID: commentID,
+                             refresh: attempt > 0, animation: reduceMotion ? nil : AppMotion.state)
+        }
     }
 }
 
@@ -217,26 +235,68 @@ private struct SourcePageFooter: View {
     let onRetry: () -> Void
     let onMore: () -> Void
     var centeredLoadingMinHeight: CGFloat? = nil
+    var loadingTitle = "正在加载来源想法…"
+    var reservesActionSpace = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var showsAction: Bool { loading || error != nil || hasMore || reservesActionSpace }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if loading {
-                ProgressView("正在加载来源想法…")
+            if let error, !loading {
+                Text(error)
                     .font(.caption)
-                    .multilineTextAlignment(centeredLoadingMinHeight == nil ? .leading : .center)
-                    .frame(maxWidth: centeredLoadingMinHeight == nil ? nil : .infinity,
-                           minHeight: centeredLoadingMinHeight)
+                    .foregroundStyle(ReadingSpace.profileMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if let error {
-                Text(error).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                Button(action: onRetry) { Text("重试").frame(minHeight: AppLayout.minimumTouchTarget) }
-                    .tint(AppTheme.primary)
-                    .disabled(loading)
-            } else if hasMore && !loading {
-                Button(action: onMore) { Text("加载更多").frame(minHeight: AppLayout.minimumTouchTarget) }
-                    .tint(AppTheme.primary)
+            if showsAction {
+                Group {
+                    if loading {
+                        loadingStatus
+                    } else if error != nil {
+                        Button(action: onRetry) {
+                            Text("重试")
+                                .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                        }
+                        .tint(AppTheme.primary)
+                    } else if hasMore {
+                        Button(action: onMore) {
+                            Text("加载更多")
+                                .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                        }
+                        .tint(AppTheme.primary)
+                    } else {
+                        Color.clear.frame(height: AppLayout.minimumTouchTarget)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                .transition(.identity)
             }
         }
+    }
+
+    private var loadingStatus: some View {
+        HStack(spacing: 8) {
+            Group {
+                if reduceMotion {
+                    Image(systemName: "hourglass")
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .accessibilityHidden(true)
+            Text(loadingTitle)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption)
+        .foregroundStyle(ReadingSpace.profileMuted)
+        .multilineTextAlignment(centeredLoadingMinHeight == nil ? .leading : .center)
+        .frame(maxWidth: .infinity,
+               minHeight: max(AppLayout.minimumTouchTarget, centeredLoadingMinHeight ?? 0),
+               alignment: centeredLoadingMinHeight == nil ? .leading : .center)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(loadingTitle)
     }
 }
 struct SourceThoughtListView: View {
