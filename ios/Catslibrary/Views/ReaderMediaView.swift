@@ -432,24 +432,12 @@ private struct ImagePreview: View {
             .navigationTitle("图片预览")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.white)
-                            .frame(width: 32, height: 32)
-                            .background(Color.white.opacity(0.18), in: Circle())
-                            .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
-                            .contentShape(Rectangle())
+                if showChrome {
+                    ToolbarItem(placement: .topBarLeading) {
+                        ReaderPanelCloseButton { dismiss() }
+                            .accessibilityIdentifier("完成")
+                            .accessibilityHint("关闭图片预览")
                     }
-                    .accessibilityLabel("完成")
-                    .accessibilityIdentifier("完成")
-                    .accessibilityHint("关闭图片预览")
-                    .opacity(showChrome ? 1 : 0)
-                    .allowsHitTesting(showChrome)
-                    .accessibilityHidden(!showChrome)
                 }
 
                 ToolbarItem(placement: .principal) {
