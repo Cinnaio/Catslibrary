@@ -108,7 +108,8 @@ struct HomeView: View {
                         ReaderView(
                             novel: launch.novel,
                             chapterOrder: launch.chapterOrder,
-                            preloadedChapters: launch.preloadedChapters
+                            preloadedChapters: launch.preloadedChapters,
+                            entryProgress: launch.entryProgress
                         )
                     }
                 }

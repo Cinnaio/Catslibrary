@@ -384,9 +384,10 @@ private final class VisualAuditProtocol: URLProtocol {
             let recentBooks = VisualAudit.scenario == "ipad-bookshelf" ? VisualAudit.books : [book]
             let recentItems: [[String: Any]] = recentBooks.enumerated().map { index, item in
                 let order = index + 1
+                let percent = VisualAudit.scenario.hasPrefix("reader-resume") ? 0.10 : 0.42
                 return ["novelId": item.id, "chapterId": "\(item.id)-chapter-\(order)", "novelTitle": item.title,
                         "chapterTitle": VisualAudit.chapters(for: item.id)[index].title, "chapterOrder": order,
-                        "scrollPercent": 0.42, "updatedAt": VisualAudit.timestamp]
+                        "scrollPercent": percent, "updatedAt": VisualAudit.timestamp]
             }
             let thoughtCount = VisualAudit.scenario == "parity" ? 51 : 0
             let thoughts: [[String: Any]] = (offset..<min(offset + 50, max(offset, thoughtCount))).map { index in
@@ -503,8 +504,11 @@ private final class VisualAuditProtocol: URLProtocol {
         case ("GET", "/api/progress"):
             if VisualAudit.scenario == "reader-resume" {
                 responseDelay = 1.8
-                body = ["progress": ["novelId": "audit-book-1", "chapterId": "audit-book-1-chapter-1", "scrollPercent": 0.5,
+                body = ["progress": ["novelId": "audit-book-1", "chapterId": "audit-book-1-chapter-1", "scrollPercent": 0.10,
                                      "updatedAt": VisualAudit.timestamp]]
+            } else if VisualAudit.scenario == "reader-resume-progress-unavailable" {
+                status = 503
+                body = ["error": "暂时无法读取进度"]
             } else if VisualAudit.scenario == "parity" {
                 body = ["progress": ["novelId": "audit-book-1", "chapterId": "audit-book-1-chapter-2", "scrollPercent": 0.42,
                                      "updatedAt": Int64(Date().addingTimeInterval(-30 * 86_400).timeIntervalSince1970 * 1000)]]

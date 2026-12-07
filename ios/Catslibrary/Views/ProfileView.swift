@@ -114,7 +114,7 @@ struct ProfileView: View {
         case .about: ProfileAboutView().profileDestinationNavigation()
         case .admin: AdminRootView().profileDestinationNavigation()
         case .reader(let launch):
-            ReaderView(novel: launch.novel, chapterOrder: launch.chapterOrder)
+            ReaderView(novel: launch.novel, chapterOrder: launch.chapterOrder, entryProgress: launch.entryProgress)
                 .profileDestinationNavigation()
         }
     }

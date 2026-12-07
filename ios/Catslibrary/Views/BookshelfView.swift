@@ -535,7 +535,8 @@ struct BookshelfView: View {
             ReaderView(
                 novel: launch.novel,
                 chapterOrder: launch.chapterOrder,
-                preloadedChapters: launch.preloadedChapters
+                preloadedChapters: launch.preloadedChapters,
+                entryProgress: launch.entryProgress
             )
             .id("reader:\(launch.novel.id):\(launch.chapterOrder)")
         case .detail(let novel):

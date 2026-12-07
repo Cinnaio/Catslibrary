@@ -103,9 +103,13 @@ struct ReaderView: View {
     @State private var edgeStore = ReaderEdgeStore()
     @State private var showChrome = true
     @State private var scrollTapGuard = ReaderTapGuard()
-    @State private var scrolledParagraph: Int?
+    @State private var scrollPosition = ScrollPosition(idType: Int.self)
     @State private var pendingScrollRestore: Int?
     @State private var openingScrollTarget: Int?
+    @State private var openingVisibleParagraphs: [Int] = []
+    @State private var openingViewportPosition = OpeningViewportPosition.top
+    @State private var openingScrollFailed = false
+    @State private var entryProgress: ReadingProgress?
     @State private var paragraphCount = 0
     /// 章节正文一次性切分缓存，避免滚动时反复 split 整章字符串。
     @State private var paragraphs: [String] = []
@@ -165,11 +169,14 @@ struct ReaderView: View {
     @State private var recapEnabled = false
     @State private var autoScrollPaused = true
 
+    private enum OpeningViewportPosition: Equatable { case top, middle, end }
+
     private var previousChapter: ChapterMeta? {
         chapterMetas.filter { $0.order < chapterOrder }.max { $0.order < $1.order }
     }
 
     private var isPositioningChapter: Bool { openingScrollTarget != nil }
+    private var scrolledParagraph: Int? { scrollPosition.viewID(type: Int.self) }
 
     private var nextChapter: ChapterMeta? {
         chapterMetas.first { $0.order == chapterOrder + 1 }
@@ -212,7 +219,8 @@ struct ReaderView: View {
         offlineOnly: Bool = false,
         searchQuery: String = "",
         initialChapterID: String = "",
-        searchSnapshot: BookSearchSnapshot? = nil
+        searchSnapshot: BookSearchSnapshot? = nil,
+        entryProgress: ReadingProgress? = nil
     ) {
         self.novel = novel
         self.preloadedChapters = preloadedChapters
@@ -222,6 +230,7 @@ struct ReaderView: View {
         _requestedChapterID = State(initialValue: initialChapterID)
         _searchNeedsJump = State(initialValue: !searchQuery.isEmpty)
         _bodySearchSnapshot = State(initialValue: searchSnapshot)
+        _entryProgress = State(initialValue: entryProgress)
     }
 
     var totalOrderCount: Int {
@@ -972,126 +981,150 @@ struct ReaderView: View {
         let sideInset = max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing)
         let contentWidth = max(40, min(geo.size.width, 720) - (sideInset + 22) * 2)
         let scrollIdentity = readerScrollIdentity
-        return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: readerParagraphSpacing) {
-                    readingContent(width: contentWidth)
-                }
-                .padding(.horizontal, sideInset + 22)
-                .padding(.top, 18)
-                .padding(.bottom, 24)
-                // 固定正文容器宽度，字号变化时只重新排版，不让 SwiftUI 重新猜测横向尺寸。
-                .frame(width: min(geo.size.width, 720))
-                .frame(maxWidth: .infinity)
-                .scrollTargetLayout()
-                .opacity(isPositioningChapter ? 0 : 1)
-                .animation(reduceMotion || isPositioningChapter ? nil : AppMotion.micro, value: isPositioningChapter)
-                .allowsHitTesting(!isPositioningChapter)
-                .accessibilityHidden(isPositioningChapter)
-                .background {
-                    ReaderAutoScrollDriver(active: autoScrollActive, speed: settings.autoScrollSpeed) {
-                        autoScrollPaused = true
-                    }
-                    .allowsHitTesting(false)
-                }
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: readerParagraphSpacing) {
+                readingContent(width: contentWidth)
             }
-            // A chapter change must create a fresh UIScrollView. Clearing the
-            // binding alone leaves the old content offset attached to the reused
-            // scroll container while the next chapter is loading.
-            .id(scrollIdentity)
-            .accessibilityIdentifier("reader.body.scroll")
-            .scrollIndicators(.hidden)
-            .ignoresSafeArea(edges: .horizontal)
-            .background(paper)
-            .scrollEdgeEffectHidden(true, for: .bottom)
-            .contentShape(Rectangle())
-            .accessibilityHint("正文左滑下一章，右滑上一章；轻点中央显示阅读控制")
-            .accessibilityAction(named: showChrome ? "隐藏阅读控制" : "显示阅读控制") {
-                toggleChrome()
-            }
-            // 整个正文都接收横向滑动；与纵向滚动、原生选字同时监听，按方向过滤。
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 18)
-                    .onChanged { value in
-                        updateChapterSwipeProgress(value)
-                    }
-                    .onEnded { value in
-                        handleChapterSwipe(value)
-                        chapterSwipeProgress = 0
-                    }
-            )
-            // 控制区放进 ScrollView 的安全区，滚动到末尾时也不会压住正文。
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                readerChrome
-            }
-            // 只跟踪可见段落；固定顶端锚点会在懒加载正文测高时持续参与定位。
-            // 显式恢复统一交给 ScrollViewProxy，避免同一目标同时驱动两套定位。
-            .scrollPosition(id: $scrolledParagraph)
-            .task(id: contentWidth) {
-                await restoreAfterReaderWidthChange(identity: scrollIdentity)
-            }
-            .overlay(alignment: chapterSwipeProgress < 0 ? .trailing : .leading) {
-                if chapterSwipeProgress != 0 {
-                    let isReady = abs(chapterSwipeProgress) >= 1.0
-                    Image(systemName: chapterSwipeProgress < 0 ? "chevron.left" : "chevron.right")
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(isReady ? AppTheme.primary : ink.opacity(0.36 + abs(chapterSwipeProgress) * 0.38))
-                        .frame(width: 44, height: 52)
-                        .background(
-                            (isReady ? AppTheme.primaryLight.opacity(0.95) : AppTheme.surface.opacity(0.82)),
-                            in: Capsule()
-                        )
-                        .scaleEffect(isReady ? 1.12 : 1.0)
-                        .offset(x: (chapterSwipeProgress < 0 ? 1 : -1) * (12 - abs(chapterSwipeProgress) * 12))
-                        .padding(.horizontal, 8)
-                        .animation(reduceMotion ? nil : AppMotion.state, value: isReady)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .onScrollGeometryChange(for: CGSize.self) { geometry in
-                geometry.contentSize
-            } action: { _, contentSize in
-                guard contentSize.height > 0, let target = pendingScrollRestore else { return }
-                restoreScrollTarget(target, using: proxy, identity: scrollIdentity)
-            }
-            .onChange(of: pendingScrollRestore) { _, target in
-                guard let target else { return }
-                restoreScrollTarget(target, using: proxy, identity: scrollIdentity)
-            }
-            // 按段落更新阅读进度，避免滚动过程中每个 offset 变化都让整个阅读器重算。
-            .onChange(of: scrolledParagraph) { _, index in
-                if isPositioningChapter {
-                    if pendingScrollRestore == nil, index == openingScrollTarget {
-                        finishPositioningChapter()
-                    }
-                    return
-                }
-                ReadingStatsStore.shared.activity(owner: statsOwner)
-                updatePercent(from: index)
-            }
-            // 拖动正文时自动收起浮层，轻点恢复。
-            .onScrollPhaseChange { _, newPhase in
-                ReadingStatsStore.shared.activity(owner: statsOwner)
-                let phase: ReaderTapGuard.Phase
-                switch newPhase {
-                case .idle: phase = .idle
-                case .tracking: phase = .tracking
-                default: phase = .moving
-                }
-                scrollTapGuard.updatePhase(
-                    phase,
-                    at: ProcessInfo.processInfo.systemUptime
-                )
-                if newPhase == .interacting {
-                    allowProgressAfterInteraction()
+            .scrollTargetLayout()
+            .padding(.horizontal, sideInset + 22)
+            .padding(.top, 18)
+            .padding(.bottom, 24)
+            // 固定正文容器宽度，字号变化时只重新排版，不让 SwiftUI 重新猜测横向尺寸。
+            .frame(width: min(geo.size.width, 720))
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(!isPositioningChapter)
+            .accessibilityHidden(isPositioningChapter)
+            .background {
+                ReaderAutoScrollDriver(active: autoScrollActive, speed: settings.autoScrollSpeed) {
                     autoScrollPaused = true
-                    hideChrome()
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        // A chapter change must create a fresh UIScrollView. Clearing the
+        // binding alone leaves the old content offset attached to the reused
+        // scroll container while the next chapter is loading.
+        .id(scrollIdentity)
+        .accessibilityIdentifier("reader.body.scroll")
+        .scrollIndicators(.hidden)
+        .ignoresSafeArea(edges: .horizontal)
+        .background(paper)
+        .scrollEdgeEffectHidden(true, for: .bottom)
+        .contentShape(Rectangle())
+        .accessibilityHint("正文左滑下一章，右滑上一章；轻点中央显示阅读控制")
+        .accessibilityAction(named: showChrome ? "隐藏阅读控制" : "显示阅读控制") {
+            toggleChrome()
+        }
+        // 整个正文都接收横向滑动；与纵向滚动、原生选字同时监听，按方向过滤。
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18)
+                .onChanged { value in
+                    updateChapterSwipeProgress(value)
+                }
+                .onEnded { value in
+                    handleChapterSwipe(value)
+                    chapterSwipeProgress = 0
+                }
+        )
+        // 控制区放进 ScrollView 的安全区，滚动到末尾时也不会压住正文。
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            readerChrome
+        }
+        // 阅读时跟踪可见段落，只有显式定位才要求顶端对齐。
+        .scrollPosition($scrollPosition)
+        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { visibleIDs in
+            guard readerScrollIdentity == scrollIdentity, isPositioningChapter else { return }
+            openingVisibleParagraphs = visibleIDs
+            confirmOpeningScroll()
+        }
+        .onScrollGeometryChange(for: OpeningViewportPosition.self) { geometry in
+            if geometry.contentSize.height > 0 && geometry.visibleRect.maxY >= geometry.contentSize.height - 1 {
+                return .end
+            }
+            return geometry.contentOffset.y + geometry.contentInsets.top > 1 ? .middle : .top
+        } action: { _, position in
+            guard readerScrollIdentity == scrollIdentity, isPositioningChapter else { return }
+            openingViewportPosition = position
+            confirmOpeningScroll()
+        }
+        .overlay { openingScrollCover }
+        .animation(reduceMotion || isPositioningChapter ? nil : AppMotion.micro, value: isPositioningChapter)
+        .task(id: openingScrollFailed ? nil : openingScrollTarget) {
+            await retryOpeningScroll(identity: scrollIdentity)
+        }
+        .task(id: contentWidth) {
+            await restoreAfterReaderWidthChange(identity: scrollIdentity)
+        }
+        .overlay(alignment: chapterSwipeProgress < 0 ? .trailing : .leading) {
+            if chapterSwipeProgress != 0 {
+                let isReady = abs(chapterSwipeProgress) >= 1.0
+                Image(systemName: chapterSwipeProgress < 0 ? "chevron.left" : "chevron.right")
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(isReady ? AppTheme.primary : ink.opacity(0.36 + abs(chapterSwipeProgress) * 0.38))
+                    .frame(width: 44, height: 52)
+                    .background(
+                        (isReady ? AppTheme.primaryLight.opacity(0.95) : AppTheme.surface.opacity(0.82)),
+                        in: Capsule()
+                    )
+                    .scaleEffect(isReady ? 1.12 : 1.0)
+                    .offset(x: (chapterSwipeProgress < 0 ? 1 : -1) * (12 - abs(chapterSwipeProgress) * 12))
+                    .padding(.horizontal, 8)
+                    .animation(reduceMotion ? nil : AppMotion.state, value: isReady)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onChange(of: pendingScrollRestore, initial: true) { _, target in
+            guard let target else { return }
+            pendingScrollRestore = nil
+            scrollPosition.scrollTo(id: target == 0 ? readerTopScrollID : target, anchor: .top)
+            suppressPercent = false
+        }
+        // 按段落更新阅读进度，避免滚动过程中每个 offset 变化都让整个阅读器重算。
+        .onChange(of: scrolledParagraph) { _, index in
+            guard !isPositioningChapter else { return }
+            ReadingStatsStore.shared.activity(owner: statsOwner)
+            updatePercent(from: index)
+        }
+        // 拖动正文时自动收起浮层，轻点恢复。
+        .onScrollPhaseChange { _, newPhase in
+            ReadingStatsStore.shared.activity(owner: statsOwner)
+            let phase: ReaderTapGuard.Phase
+            switch newPhase {
+            case .idle: phase = .idle
+            case .tracking: phase = .tracking
+            default: phase = .moving
+            }
+            scrollTapGuard.updatePhase(
+                phase,
+                at: ProcessInfo.processInfo.systemUptime
+            )
+            if newPhase == .interacting {
+                allowProgressAfterInteraction()
+                autoScrollPaused = true
+                hideChrome()
+            }
+        }
+        .onDisappear {
+            scrollTapGuard = ReaderTapGuard()
+        }
+    }
+
+    @ViewBuilder private var openingScrollCover: some View {
+        if isPositioningChapter {
+            paper.overlay {
+                if openingScrollFailed {
+                    ContentUnavailableView {
+                        Label("暂时无法恢复阅读位置", systemImage: "book")
+                    } description: {
+                        Text("已保留上次的阅读进度。")
+                    } actions: {
+                        Button("重新定位") { openingScrollFailed = false }
+                    }
+                    .foregroundStyle(ink)
                 }
             }
-            .onDisappear {
-                scrollTapGuard = ReaderTapGuard()
-            }
+            .transition(reduceMotion ? .identity : .opacity)
         }
     }
 
@@ -1775,6 +1808,7 @@ struct ReaderView: View {
         chapterSwipeProgress = 0
         if mode == "page" {
             openingScrollTarget = nil
+            openingScrollFailed = false
             pages = []
             pageRanges = []
             pageIllustrations = [:]
@@ -1786,7 +1820,6 @@ struct ReaderView: View {
                 ? 0
                 : min(last, max(0, Int((progressPercent * Double(last)).rounded(.down))))
             suppressPercent = true
-            scrolledParagraph = nil
             pendingScrollRestore = target
         }
     }
@@ -1813,7 +1846,7 @@ struct ReaderView: View {
         paragraphs = []
         paragraphCount = 0
         setProgress(0)
-        scrolledParagraph = nil
+        scrollPosition = ScrollPosition(idType: Int.self)
         // Keep geometry callbacks from the old scroll container from writing
         // a new chapter's progress before its restore target is installed.
         suppressPercent = true
@@ -1824,6 +1857,7 @@ struct ReaderView: View {
         pendingRestorePercent = nil
         pendingScrollRestore = nil
         openingScrollTarget = nil
+        openingScrollFailed = false
         chapterIsSaved = false
         chapterThoughts = []
         chapterIllustrations = nil
@@ -1943,7 +1977,12 @@ struct ReaderView: View {
         guard ReaderProgressStore.shared.sessionID == progressSession else { return }
         if let remote {
             ReaderProgressStore.shared.rememberRemote(remote, novelID: novel.id, chapters: chapterMetas, pageMode: settings.pageMode)
+        } else if let entryProgress, entryProgress.chapterId == r.chapter.id,
+                  entryProgress.updatedAt > (ReaderProgressStore.shared.latestBody(for: novel.id)?.clientUpdatedAt ?? 0) {
+            ReaderProgressStore.shared.rememberRemote(ProgressResponse(progress: entryProgress), novelID: novel.id,
+                                                      chapters: chapterMetas, pageMode: settings.pageMode)
         }
+        entryProgress = nil
         let latest = ReaderProgressStore.shared.latestBody(for: novel.id)
         let restore = latest?.chapterId == r.chapter.id ? (latest?.scrollPercent ?? 0) : 0
         let isOpeningChapter = chapter?.id != r.chapter.id
@@ -1956,18 +1995,24 @@ struct ReaderView: View {
         paragraphCount = parsedParagraphs.count
 
         let last = max(paragraphCount - 1, 0)
-        let target = last == 0 ? 0 : min(last, max(0, Int((restore * Double(last)).rounded(.down))))
+        let target = Int((restore * Double(last)).rounded())
         setProgress(restore)
         // 无本地位置且远端读取失败时，必须等实际阅读交互后才允许保存初始值。
         restoredProgressSession = progressSession
         progressRestored = remote != nil || latest != nil
         pendingRestorePercent = restore > 0 ? restore : nil
-        scrolledParagraph = nil
-        pendingScrollRestore = isScrolling && isOpeningChapter && target == 0 ? nil : target
+        pendingScrollRestore = target
         installSearchTarget()
-        let openingTarget = pendingScrollRestore ?? 0
-        openingScrollTarget = isOpeningChapter && isScrolling && openingTarget > 0 ? openingTarget : nil
-        suppressPercent = pendingScrollRestore != nil || !isScrolling
+        if isOpeningChapter && isScrolling {
+            let openingTarget = pendingScrollRestore ?? 0
+            openingScrollTarget = openingTarget > 0 ? openingTarget : nil
+            openingVisibleParagraphs = []
+            openingViewportPosition = .top
+            openingScrollFailed = false
+            scrollPosition = openingTarget > 0 ? ScrollPosition(id: openingTarget, anchor: .top) : ScrollPosition(idType: Int.self)
+            pendingScrollRestore = nil
+        }
+        suppressPercent = isPositioningChapter || pendingScrollRestore != nil || !isScrolling
         loadThoughts(for: r.chapter.id)
         prefetchNextChapter()
         let isSaved = await APIClient.shared.hasCachedChapter(
@@ -2217,38 +2262,25 @@ struct ReaderView: View {
         pendingScrollRestore = target
     }
 
-    /// Initial placement and later in-chapter jumps share a single scroll command.
-    private func restoreScrollTarget(
-        _ target: Int,
-        using proxy: ScrollViewProxy,
-        identity: String
-    ) {
-        Task { @MainActor in
-            await Task.yield()
-            guard !Task.isCancelled, readerScrollIdentity == identity, settings.pageMode == "scroll",
-                  pendingScrollRestore == target else { return }
-            let scrollID = target == 0 ? readerTopScrollID : target
-            // 在触发懒加载排版前消费请求，后续 contentSize 回调不再重复排队。
-            pendingScrollRestore = nil
-            if openingScrollTarget == target {
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { proxy.scrollTo(scrollID, anchor: .top) }
-                // 短章节或接近章末时，滚动可能被夹在原位，不保证产生新的可见段落回调。
-                do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
-                guard readerScrollIdentity == identity, settings.pageMode == "scroll",
-                      openingScrollTarget == target, pendingScrollRestore == nil else { return }
-                finishPositioningChapter()
-            } else {
-                proxy.scrollTo(scrollID, anchor: .top)
-                suppressPercent = false
-            }
-        }
+    private func confirmOpeningScroll() {
+        guard let target = openingScrollTarget, openingVisibleParagraphs.contains(target) else { return }
+        // 靠前的目标段落在章首也可能可见。允许导航边缘露出上一段，章末以实际滚动到底为准。
+        let reachedTarget = openingViewportPosition == .middle && openingVisibleParagraphs.allSatisfy { $0 >= target - 1 }
+        guard reachedTarget || openingViewportPosition == .end else { return }
+        suppressPercent = false
+        openingScrollFailed = false
+        openingScrollTarget = nil
     }
 
-    private func finishPositioningChapter() {
-        suppressPercent = false
-        openingScrollTarget = nil
+    /// 初始位置随正文挂载。视口尚未到达目标时重发一次，保留已保存的进度。
+    private func retryOpeningScroll(identity: String) async {
+        guard let target = openingScrollTarget, !openingScrollFailed else { return }
+        do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+        guard !Task.isCancelled, readerScrollIdentity == identity, openingScrollTarget == target else { return }
+        scrollPosition.scrollTo(id: target, anchor: .top)
+        do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+        guard !Task.isCancelled, readerScrollIdentity == identity, openingScrollTarget == target else { return }
+        openingScrollFailed = true
     }
 
     private func debounceSaveProgress() {
@@ -2287,7 +2319,7 @@ struct ReaderView: View {
 
     /// 进度体与当前展示章节强一致：切章失败/错位时不写脏数据。
     private func progressBody() -> SaveProgressBody? {
-        guard progressRestored, restoredProgressSession == ReaderProgressStore.shared.sessionID,
+        guard !isPositioningChapter, progressRestored, restoredProgressSession == ReaderProgressStore.shared.sessionID,
               let chapter, chapter.order == chapterOrder else { return nil }
         return SaveProgressBody(
             novelId: novel.id,

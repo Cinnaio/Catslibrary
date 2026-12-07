@@ -65,6 +65,7 @@ struct ReaderLaunch: Hashable {
     var novel: Novel
     var chapterOrder: Int
     var preloadedChapters: [ChapterMeta] = []
+    var entryProgress: ReadingProgress? = nil
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(novel.id)
@@ -212,7 +213,14 @@ struct FavoriteItem: Codable, Hashable, Identifiable {
 
     var asLaunch: ReaderLaunch? {
         guard let chapterOrder, chapterOrder > 0 else { return nil }
-        return ReaderLaunch(novel: asNovel, chapterOrder: chapterOrder)
+        let entryProgress: ReadingProgress?
+        if let chapterId, let scrollPercent, let progressUpdatedAt {
+            entryProgress = ReadingProgress(novelId: novelId, chapterId: chapterId,
+                                            scrollPercent: scrollPercent, updatedAt: progressUpdatedAt)
+        } else {
+            entryProgress = nil
+        }
+        return ReaderLaunch(novel: asNovel, chapterOrder: chapterOrder, entryProgress: entryProgress)
     }
 }
 
@@ -237,7 +245,9 @@ struct RecentItem: Codable, Hashable, Identifiable {
     }
 
     var asLaunch: ReaderLaunch {
-        ReaderLaunch(novel: asNovel, chapterOrder: chapterOrder)
+        ReaderLaunch(novel: asNovel, chapterOrder: chapterOrder,
+                     entryProgress: ReadingProgress(novelId: novelId, chapterId: chapterId,
+                                                    scrollPercent: scrollPercent, updatedAt: updatedAt))
     }
 }
 

@@ -1,5 +1,11 @@
 # 发布与版本管理
 
+## iOS 1.11.1 build 54 续读定位修复（2026-12-07，源码候选）
+
+- 上一个续读首屏提交 `f967481c` 的 [fast #117](https://github.com/Cinnaio/Catslibrary/actions/runs/47730166493) 构建成功，生成 `1.11.0 (53)` [未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47730166493/artifacts/16021771642)。用户随后反馈已有进度的章节可能停在章首。
+- 修复源码为本节所在提交。主 App 与 Widget 使用 `ios/project.yml` 的 `1.11.1 (54)`。无 API、Web 或数据库迁移依赖。
+- 新增约 10% 位置的延迟与刷新失败两条界面回归路径。本轮尚未运行原生界面回归、构建 IPA 或完成真机验收。
+
 ## iOS 1.11.0 build 53 阅读与创作交互修复（2026-12-06，源码候选）
 
 - 源码为本节所在提交，纳入主 App 与 Widget 的 `1.11.0 (53)` 候选，版本来源为 `ios/project.yml`。无 API、Web 或数据库迁移依赖。

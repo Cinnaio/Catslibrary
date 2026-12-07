@@ -1117,7 +1117,17 @@ final class FrontendAuditTests: XCTestCase {
 
     @MainActor
     func testScrollResumeDoesNotExposeChapterStartWhileRestoringProgress() {
-        let app = launch("reader-resume")
+        assertScrollResumeAtTenPercent(scenario: "reader-resume")
+    }
+
+    @MainActor
+    func testScrollResumeUsesEntryProgressWhenRefreshFails() {
+        assertScrollResumeAtTenPercent(scenario: "reader-resume-progress-unavailable")
+    }
+
+    @MainActor
+    private func assertScrollResumeAtTenPercent(scenario: String) {
+        let app = launch(scenario)
         selectTab("我的", app: app)
         reveal(app.buttons["阅读设置"], app: app)
         tap(app.buttons["阅读设置"])
@@ -1126,11 +1136,14 @@ final class FrontendAuditTests: XCTestCase {
         tap(scrollMode)
         tap(app.buttons["reader.settings.close"])
         selectTab("发现", app: app)
-        tap(app.buttons["discovery.continue-reading"])
+        let entry = app.buttons["discovery.continue-reading"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        XCTAssertTrue((entry.value as? String)?.contains("10%") == true)
+        tap(entry)
 
         XCTAssertTrue(app.navigationBars["第 1 章 一封没有寄出的信"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.textViews["reader.paragraph.0"].isHittable)
-        let resumed = app.textViews["reader.paragraph.8"]
+        let resumed = app.textViews["reader.paragraph.2"]
         let placed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: resumed)
         XCTAssertEqual(XCTWaiter.wait(for: [placed], timeout: 10), .completed)
         XCTAssertFalse(app.textViews["reader.paragraph.0"].isHittable)
