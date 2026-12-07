@@ -89,6 +89,7 @@ private final class VisualAuditProtocol: URLProtocol {
     private static var catalogRequests = 0
     private static var discoverySafeCatalogRequested = false
     private static var discoveryChapterOpened = false
+    private static var warmResumeProgress: [String: Any]?
     private static var refreshFailureServed = false
     private static var restoreRequests = 0
     private static var mediaRequests = 0
@@ -406,14 +407,20 @@ private final class VisualAuditProtocol: URLProtocol {
             let recentItems: [[String: Any]] = recentBooks.enumerated().map { index, item in
                 let order = index + 1
                 let percent: Double
+                let updatedAt: Int64
                 if VisualAudit.scenario == "discovery-motion" {
                     percent = Self.discoveryChapterOpened ? 0.20 : 0.10
+                    updatedAt = VisualAudit.timestamp
+                } else if VisualAudit.scenario == "reader-warm-resume" {
+                    percent = Self.warmResumeProgress?["scrollPercent"] as? Double ?? 0.10
+                    updatedAt = Self.warmResumeProgress?["updatedAt"] as? Int64 ?? VisualAudit.timestamp
                 } else {
                     percent = VisualAudit.scenario.hasPrefix("reader-resume") ? 0.10 : 0.42
+                    updatedAt = VisualAudit.timestamp
                 }
                 return ["novelId": item.id, "chapterId": "\(item.id)-chapter-\(order)", "novelTitle": item.title,
                         "chapterTitle": VisualAudit.chapters(for: item.id)[index].title, "chapterOrder": order,
-                        "scrollPercent": percent, "updatedAt": VisualAudit.timestamp]
+                        "scrollPercent": percent, "updatedAt": updatedAt]
             }
             let thoughtCount = VisualAudit.scenario == "parity" ? 51 : 0
             let thoughts: [[String: Any]] = (offset..<min(offset + 50, max(offset, thoughtCount))).map { index in
@@ -528,7 +535,10 @@ private final class VisualAuditProtocol: URLProtocol {
                                "sourceLabel": "example.com", "sourceUrl": "https://example.com/book", "status": Self.importApplied ? "applied" : "preview",
                                "createdAt": VisualAudit.timestamp, "created": Self.importApplied ? 1 : 0, "updated": 0, "conflicts": 1]], "total": 1]
         case ("GET", "/api/progress"):
-            if VisualAudit.scenario == "reader-resume" {
+            if VisualAudit.scenario == "reader-warm-resume" {
+                body = ["progress": Self.warmResumeProgress ?? ["novelId": "audit-book-1", "chapterId": "audit-book-1-chapter-1",
+                                                                "scrollPercent": 0.10, "updatedAt": VisualAudit.timestamp]]
+            } else if VisualAudit.scenario == "reader-resume" {
                 responseDelay = 1.8
                 body = ["progress": ["novelId": "audit-book-1", "chapterId": "audit-book-1-chapter-1", "scrollPercent": 0.10,
                                      "updatedAt": VisualAudit.timestamp]]
@@ -539,6 +549,15 @@ private final class VisualAuditProtocol: URLProtocol {
                 body = ["progress": ["novelId": "audit-book-1", "chapterId": "audit-book-1-chapter-2", "scrollPercent": 0.42,
                                      "updatedAt": Int64(Date().addingTimeInterval(-30 * 86_400).timeIntervalSince1970 * 1000)]]
             } else { body = ["progress": NSNull()] }
+        case ("POST", "/api/progress") where VisualAudit.scenario == "reader-warm-resume":
+            if let novelId = payload["novelId"] as? String, let chapterId = payload["chapterId"] as? String,
+               let scrollPercent = payload["scrollPercent"] as? Double, let updatedAt = payload["clientUpdatedAt"] as? Int64 {
+                Self.warmResumeProgress = ["novelId": novelId, "chapterId": chapterId,
+                                           "scrollPercent": scrollPercent, "updatedAt": updatedAt]
+                body = ["success": true, "acknowledged": ["userId": VisualAudit.userID, "novelId": novelId, "clientUpdatedAt": updatedAt]]
+            } else {
+                status = 400
+            }
         case ("DELETE", "/api/progress"):
             Self.removedRecent = true
         case ("GET", "/api/source-thoughts") where VisualAudit.scenario == "thought-source-header":

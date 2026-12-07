@@ -1,5 +1,10 @@
 # 发布与版本管理
 
+## iOS 1.11.2 build 55 再次续读定位（2026-12-07，源码候选）
+
+- 前一版 `e6dcb67d` 的 [fast #118](https://github.com/Cinnaio/Catslibrary/actions/runs/47736350210) 构建成功，生成 `1.11.1 (54)` [未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47736350210/artifacts/16024665338)。用户随后反馈同一进程内改变阅读位置后再次进入会卡在提示页。
+- 修复源码为本节所在提交。主 App 与 Widget 版本为 `1.11.2 (55)`。无 API、Web 或数据库迁移依赖。已补同进程内滚动、返回发现及重新进入的界面回归路径，原生测试、IPA 构建及真机验收待完成。
+
 ## iOS 1.11.1 build 54 发现页首屏与续读过渡（2026-12-07，源码候选）
 
 - 源码为本节所在提交。主 App 与 Widget 沿用 `ios/project.yml` 的 `1.11.1 (54)` 源码候选。无 API、Web 或数据库迁移依赖。

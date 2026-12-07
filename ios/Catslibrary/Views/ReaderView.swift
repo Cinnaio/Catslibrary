@@ -106,9 +106,8 @@ struct ReaderView: View {
     @State private var scrollPosition = ScrollPosition(idType: Int.self)
     @State private var pendingScrollRestore: Int?
     @State private var openingScrollTarget: Int?
-    @State private var openingVisibleParagraphs: [Int] = []
+    @State private var openingTargetIsVisible = false
     @State private var openingViewportPosition = OpeningViewportPosition.top
-    @State private var openingScrollFailed = false
     @State private var entryProgress: ReadingProgress?
     @State private var paragraphCount = 0
     /// 章节正文一次性切分缓存，避免滚动时反复 split 整章字符串。
@@ -775,6 +774,7 @@ struct ReaderView: View {
                     handleScrollTap(x: value.location.x, width: width)
                 })
             ForEach(paragraphs.indices, id: \.self) { index in
+                let isOpeningTarget = openingScrollTarget == index
                 readerParagraph(
                     index: index,
                     text: paragraphs[index],
@@ -782,7 +782,17 @@ struct ReaderView: View {
                     renderKey: renderKey,
                     width: width
                 )
-                    .id(index)
+                .id(index)
+                .onGeometryChange(for: Bool.self) { geometry in
+                    guard isOpeningTarget, let bounds = geometry.bounds(of: .scrollView) else { return false }
+                    let frame = geometry.frame(in: .scrollView)
+                    let visible = frame.intersection(CGRect(origin: .zero, size: bounds.size))
+                    return !visible.isNull && frame.height > 0 && visible.height >= min(16, frame.height)
+                } action: { visible in
+                    guard openingScrollTarget == index else { return }
+                    openingTargetIsVisible = visible
+                    confirmOpeningScroll()
+                }
                 illustrationViews(items: mediaByPosition[index] ?? [])
             }
             illustrationViews(items: mediaByPosition[paragraphs.count] ?? [])
@@ -978,9 +988,16 @@ struct ReaderView: View {
     /// 正文左右留白会被压得一宽一窄。这里关掉自动水平安全区，
     /// 自己按“两侧取较大值”补一份对称留白，任何方向都左右等宽。
     private func readerScroll(geo: GeometryProxy) -> some View {
+        ScrollViewReader { proxy in
+            readerScrollSurface(geo: geo, proxy: proxy)
+        }
+    }
+
+    private func readerScrollSurface(geo: GeometryProxy, proxy: ScrollViewProxy) -> some View {
         let sideInset = max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing)
         let contentWidth = max(40, min(geo.size.width, 720) - (sideInset + 22) * 2)
         let scrollIdentity = readerScrollIdentity
+        let tracksOpeningPosition = isPositioningChapter
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: readerParagraphSpacing) {
                 readingContent(width: contentWidth)
@@ -992,6 +1009,8 @@ struct ReaderView: View {
             // 固定正文容器宽度，字号变化时只重新排版，不让 SwiftUI 重新猜测横向尺寸。
             .frame(width: min(geo.size.width, 720))
             .frame(maxWidth: .infinity)
+            .opacity(isPositioningChapter ? 0 : 1)
+            .animation(reduceMotion || isPositioningChapter ? nil : AppMotion.micro, value: isPositioningChapter)
             .allowsHitTesting(!isPositioningChapter)
             .accessibilityHidden(isPositioningChapter)
             .background {
@@ -1032,25 +1051,19 @@ struct ReaderView: View {
         }
         // 阅读时跟踪可见段落，只有显式定位才要求顶端对齐。
         .scrollPosition($scrollPosition)
-        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { visibleIDs in
-            guard readerScrollIdentity == scrollIdentity, isPositioningChapter else { return }
-            openingVisibleParagraphs = visibleIDs
-            confirmOpeningScroll()
-        }
-        .onScrollGeometryChange(for: OpeningViewportPosition.self) { geometry in
+        .onScrollGeometryChange(for: OpeningViewportPosition?.self) { geometry in
+            guard tracksOpeningPosition else { return nil }
             if geometry.contentSize.height > 0 && geometry.visibleRect.maxY >= geometry.contentSize.height - 1 {
                 return .end
             }
             return geometry.contentOffset.y + geometry.contentInsets.top > 1 ? .middle : .top
         } action: { _, position in
-            guard readerScrollIdentity == scrollIdentity, isPositioningChapter else { return }
+            guard readerScrollIdentity == scrollIdentity, isPositioningChapter, let position else { return }
             openingViewportPosition = position
             confirmOpeningScroll()
         }
-        .overlay { openingScrollCover }
-        .animation(reduceMotion || isPositioningChapter ? nil : AppMotion.micro, value: isPositioningChapter)
-        .task(id: openingScrollFailed ? nil : openingScrollTarget) {
-            await retryOpeningScroll(identity: scrollIdentity)
+        .task(id: openingScrollTarget) {
+            await retryOpeningScroll(identity: scrollIdentity, proxy: proxy)
         }
         .task(id: contentWidth) {
             await restoreAfterReaderWidthChange(identity: scrollIdentity)
@@ -1107,24 +1120,6 @@ struct ReaderView: View {
         }
         .onDisappear {
             scrollTapGuard = ReaderTapGuard()
-        }
-    }
-
-    @ViewBuilder private var openingScrollCover: some View {
-        if isPositioningChapter {
-            paper.overlay {
-                if openingScrollFailed {
-                    ContentUnavailableView {
-                        Label("暂时无法恢复阅读位置", systemImage: "book")
-                    } description: {
-                        Text("已保留上次的阅读进度。")
-                    } actions: {
-                        Button("重新定位") { openingScrollFailed = false }
-                    }
-                    .foregroundStyle(ink)
-                }
-            }
-            .transition(reduceMotion ? .identity : .opacity)
         }
     }
 
@@ -1808,7 +1803,6 @@ struct ReaderView: View {
         chapterSwipeProgress = 0
         if mode == "page" {
             openingScrollTarget = nil
-            openingScrollFailed = false
             pages = []
             pageRanges = []
             pageIllustrations = [:]
@@ -1857,7 +1851,6 @@ struct ReaderView: View {
         pendingRestorePercent = nil
         pendingScrollRestore = nil
         openingScrollTarget = nil
-        openingScrollFailed = false
         chapterIsSaved = false
         chapterThoughts = []
         chapterIllustrations = nil
@@ -2006,9 +1999,8 @@ struct ReaderView: View {
         if isOpeningChapter && isScrolling {
             let openingTarget = pendingScrollRestore ?? 0
             openingScrollTarget = openingTarget > 0 ? openingTarget : nil
-            openingVisibleParagraphs = []
+            openingTargetIsVisible = false
             openingViewportPosition = .top
-            openingScrollFailed = false
             scrollPosition = openingTarget > 0 ? ScrollPosition(id: openingTarget, anchor: .top) : ScrollPosition(idType: Int.self)
             pendingScrollRestore = nil
         }
@@ -2263,24 +2255,25 @@ struct ReaderView: View {
     }
 
     private func confirmOpeningScroll() {
-        guard let target = openingScrollTarget, openingVisibleParagraphs.contains(target) else { return }
-        // 靠前的目标段落在章首也可能可见。允许导航边缘露出上一段，章末以实际滚动到底为准。
-        let reachedTarget = openingViewportPosition == .middle && openingVisibleParagraphs.allSatisfy { $0 >= target - 1 }
-        guard reachedTarget || openingViewportPosition == .end else { return }
+        // 靠前的目标在章首也可能可见。离开章首或整章已显示后，以目标段落的实际位置为准。
+        guard isPositioningChapter, openingTargetIsVisible, openingViewportPosition != .top else { return }
         suppressPercent = false
-        openingScrollFailed = false
         openingScrollTarget = nil
     }
 
-    /// 初始位置随正文挂载。视口尚未到达目标时重发一次，保留已保存的进度。
-    private func retryOpeningScroll(identity: String) async {
-        guard let target = openingScrollTarget, !openingScrollFailed else { return }
+    /// 用已经挂载的滚动容器补一次定位。未收到确认时仍显示正文，等实际阅读后再保存。
+    private func retryOpeningScroll(identity: String, proxy: ScrollViewProxy) async {
+        guard let target = openingScrollTarget else { return }
         do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
         guard !Task.isCancelled, readerScrollIdentity == identity, openingScrollTarget == target else { return }
-        scrollPosition.scrollTo(id: target, anchor: .top)
-        do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { proxy.scrollTo(target, anchor: .top) }
+        do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
         guard !Task.isCancelled, readerScrollIdentity == identity, openingScrollTarget == target else { return }
-        openingScrollFailed = true
+        suppressPercent = true
+        progressRestored = false
+        openingScrollTarget = nil
     }
 
     private func debounceSaveProgress() {
@@ -2301,6 +2294,7 @@ struct ReaderView: View {
     private func allowProgressAfterInteraction() {
         guard !isLoading, pendingScrollRestore == nil, !isPositioningChapter,
               restoredProgressSession == ReaderProgressStore.shared.sessionID else { return }
+        if !progressRestored { suppressPercent = false }
         progressRestored = true
     }
 

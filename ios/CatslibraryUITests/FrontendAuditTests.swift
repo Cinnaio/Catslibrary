@@ -1142,16 +1142,44 @@ final class FrontendAuditTests: XCTestCase {
 
     @MainActor
     func testScrollResumeDoesNotExposeChapterStartWhileRestoringProgress() {
-        assertScrollResumeAtTenPercent(scenario: "reader-resume")
+        _ = openDiscoveryReaderAtTenPercent(scenario: "reader-resume")
     }
 
     @MainActor
     func testScrollResumeUsesEntryProgressWhenRefreshFails() {
-        assertScrollResumeAtTenPercent(scenario: "reader-resume-progress-unavailable")
+        _ = openDiscoveryReaderAtTenPercent(scenario: "reader-resume-progress-unavailable")
     }
 
     @MainActor
-    private func assertScrollResumeAtTenPercent(scenario: String) {
+    func testScrollResumeReopensAtNewPositionWithoutRelaunch() {
+        let app = openDiscoveryReaderAtTenPercent(scenario: "reader-warm-resume")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+            .press(forDuration: 0.08, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30)))
+        tap(app.navigationBars.buttons.firstMatch)
+
+        let entry = app.buttons["discovery.continue-reading"]
+        let advanced = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value ENDSWITH %@ AND NOT (value ENDSWITH %@)", "%", " 10%"), object: entry
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 10), .completed)
+        guard let value = entry.value as? String, let percentage = value.split(separator: " ").last,
+              let progress = Int(percentage.dropLast()) else {
+            XCTFail("续读入口应显示更新后的本章进度")
+            return
+        }
+        XCTAssertGreaterThan(progress, 10)
+
+        tap(entry)
+        let index = Int((Double(progress) * 17 / 100).rounded())
+        let paragraph = app.textViews["reader.paragraph.\(index)"]
+        let resumed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: paragraph)
+        XCTAssertEqual(XCTWaiter.wait(for: [resumed], timeout: 10), .completed)
+        XCTAssertFalse(app.textViews["reader.paragraph.0"].isHittable)
+        XCTAssertFalse(app.staticTexts["暂时无法恢复阅读位置"].exists)
+    }
+
+    @MainActor
+    private func openDiscoveryReaderAtTenPercent(scenario: String) -> XCUIApplication {
         let app = launch(scenario)
         selectTab("我的", app: app)
         reveal(app.buttons["阅读设置"], app: app)
@@ -1172,6 +1200,7 @@ final class FrontendAuditTests: XCTestCase {
         let placed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: resumed)
         XCTAssertEqual(XCTWaiter.wait(for: [placed], timeout: 10), .completed)
         XCTAssertFalse(app.textViews["reader.paragraph.0"].isHittable)
+        return app
     }
 
     @MainActor
