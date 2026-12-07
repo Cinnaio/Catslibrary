@@ -6,12 +6,13 @@
 - 独立构建机完成类型检查、API/Web 构建、267 项书源回归及发布包验收后上线。发布归档 SHA-256 为 `156690a9c48edeb5f56d7a2bf974924470506cdfa9324331d1b82379a74520aa`。
 - 线上 `/api/health` 和 `/api/ready` 均确认 `1.25.1` 与上述源码；首页目录返回 74 张番茄榜单，男频阅读榜、新书榜各 19 张，女频各 18 张。新增榜单可正确选中，内容按批次更新。无新增数据库迁移，既有 iOS 可读取完整目录；真机榜单选择与持久化另行验收。
 
-## iOS 1.11.2 build 55 再次续读定位（2026-12-07，fast 验收构建）
+## iOS 1.11.2 build 55 再次续读定位（2026-12-07，真机验收通过）
 
 - 前一版 `e6dcb67d` 的 [fast #118](https://github.com/Cinnaio/Catslibrary/actions/runs/47736350210) 构建成功，生成 `1.11.1 (54)` [未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47736350210/artifacts/16024665338)。用户随后反馈同一进程内改变阅读位置后再次进入会卡在提示页。
-- 修复源码为 `bd5692a4`。主 App 与 Widget 版本为 `1.11.2 (55)`。无 API、Web 或数据库迁移依赖。已补同进程内滚动、返回发现及重新进入的界面回归路径，原生界面回归和真机验收待完成。
+- 修复源码为 `bd5692a4`。主 App 与 Widget 版本为 `1.11.2 (55)`。无 API、Web 或数据库迁移依赖。已补同进程内滚动、返回发现及重新进入的界面回归路径，自动化原生界面回归尚未运行。
 - [fast #119](https://github.com/Cinnaio/Catslibrary/actions/runs/47751729320) 使用已推送的 `6465c4ac279ba47349ba9639554e3824ba34ffba` 构建，核心单元测试、Xcode 编译、Release 包校验和打包均通过，生成[未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47751729320/artifacts/16030715905)。fast 关闭 Swift 优化，用于日常功能验收。
 - 下载归档 SHA-256 与 GitHub 记录 `11bf0061e88b98960dd1fb97dea6364d463aebf42b70288de3afb201b0f57c05` 一致。主 App 与 Widget 均为 `1.11.2 (55)`、最低 iOS 26，使用 iOS 27.1 SDK；已核对可执行文件、隐私清单和 Release 网络配置。IPA SHA-256 为 `270add200884df28f186f4f9442d7b990d5a528f10c41bf10f960af225d9b6db`。
+- 2026-12-07 用户确认本次安装后的真机验证均正常，包含「读到新位置 → 返回发现 → 不关闭 App 再次续读」及正文显示。本条为用户真机验收结果，自动化原生界面回归的执行状态单独保留。
 
 ## iOS 1.11.1 build 54 发现页首屏与续读过渡（2026-12-07，源码候选）
 
