@@ -109,7 +109,10 @@ async function sourceBookAccess(c: Context<AuthEnv>) {
 }
 
 novelsRoutes.get('/source-rankings', optionalUser(), async (c) => {
-  return c.json(await readSourceRankings(getDb(), { ...await sourceBookAccess(c), rankingId: c.req.query('ranking') }), 200, contentPolicyHeaders())
+  const rankings = await readSourceRankings(getDb(), {
+    ...await sourceBookAccess(c), rankingId: c.req.query('ranking'), preview: c.req.query('preview') === '1',
+  })
+  return c.json(rankings, 200, contentPolicyHeaders())
 })
 
 novelsRoutes.get('/source-rankings/:resource{detail|cover}', optionalUser(), async (c) => {

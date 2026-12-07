@@ -22,8 +22,11 @@ struct SourceRankingResponse: Decodable {
     }
 
     @MainActor
-    static func load(rankingID: String? = nil) async throws -> Self {
-        let query = rankingID.map { "?" + HomeView.query(["ranking": $0]) } ?? ""
+    static func load(rankingID: String? = nil, preview: Bool = false) async throws -> Self {
+        var parameters: [String: String] = [:]
+        parameters["ranking"] = rankingID
+        if preview, rankingID != nil { parameters["preview"] = "1" }
+        let query = parameters.isEmpty ? "" : "?" + ReaderQuery.encode(parameters)
         return try await APIClient.shared.getReader("/api/novels/source-rankings" + query, refresh: true)
     }
 }
@@ -95,6 +98,7 @@ struct SourceRankingPreview: View {
 }
 
 struct SourceRankingsView: View {
+    let selectRanking: (String) -> Void
     let updatePreview: (SourceRankingResponse) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var path: [SourceRankingEntry]
@@ -110,7 +114,9 @@ struct SourceRankingsView: View {
         let attempt: Int
     }
 
-    init(presentation: SourceRankingsPresentation, updatePreview: @escaping (SourceRankingResponse) -> Void) {
+    init(presentation: SourceRankingsPresentation, selectRanking: @escaping (String) -> Void,
+         updatePreview: @escaping (SourceRankingResponse) -> Void) {
+        self.selectRanking = selectRanking
         self.updatePreview = updatePreview
         _requestedID = State(initialValue: presentation.rankingID)
         _path = State(initialValue: presentation.entry.map { [$0] } ?? [])
@@ -147,33 +153,65 @@ struct SourceRankingsView: View {
             if !result.contains(id) { result.append(id) }
         }
         let selected = rankings.first { $0.id == requestedID }
+        let title = selected.map { "\($0.sourceName) · \($0.label)" } ?? "选择书源和榜单"
         return Menu {
             ForEach(sourceIDs, id: \.self) { id in
                 if let boards = sources[id], let source = boards.first {
                     Section(source.sourceName) {
-                        ForEach(boards) { board in
-                            Button {
-                                guard requestedID != board.id else { return }
-                                requestedID = board.id
-                                if let response { updatePreview(response.preview(for: board.id)) }
-                            } label: {
-                                if board.id == selected?.id {
-                                    Label(board.label, systemImage: "checkmark")
-                                } else {
-                                    Text(board.label)
-                                }
-                            }
+                        if id == "fanqie" {
+                            fanqieRankingOptions(boards)
+                        } else {
+                            ForEach(boards) { rankingOption($0) }
                         }
                     }
                 }
             }
         } label: {
-            Label(selected.map { "\($0.sourceName) · \($0.label)" } ?? "选择书源和榜单", systemImage: "chevron.up.chevron.down")
+            Label(title, systemImage: "chevron.up.chevron.down")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(AppTheme.primary)
                 .frame(minHeight: AppLayout.minimumTouchTarget)
         }
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("sourceRankings.selector")
         .accessibilityHint("切换书源或榜单")
+    }
+
+    private func fanqieRankingOptions(_ boards: [SourceRankingResponse.Ranking]) -> some View {
+        let groups = Dictionary(grouping: boards) { board in
+            let parts = board.label.components(separatedBy: " · ")
+            return parts.count == 3 ? "\(parts[0]) · \(parts[2])" : ""
+        }
+        return ForEach(groups.keys.sorted(), id: \.self) { group in
+            let rankings = groups[group, default: []]
+            if group.isEmpty {
+                ForEach(rankings) { rankingOption($0) }
+            } else {
+                Menu(group) {
+                    ForEach(rankings) { board in
+                        rankingOption(board, title: board.label.components(separatedBy: " · ").dropFirst().first)
+                    }
+                }
+            }
+        }
+    }
+
+    private func rankingOption(_ board: SourceRankingResponse.Ranking, title: String? = nil) -> some View {
+        let isSelected = requestedID == board.id
+        return Button {
+            guard requestedID != board.id else { return }
+            requestedID = board.id
+            selectRanking(board.id)
+            if let response { updatePreview(response.preview(for: board.id)) }
+        } label: {
+            if isSelected {
+                Label(title ?? board.label, systemImage: "checkmark")
+            } else {
+                Text(title ?? board.label)
+            }
+        }
+        .accessibilityLabel(board.label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -223,10 +261,15 @@ struct SourceRankingsView: View {
         errorMessage = nil
         defer { if requestID == ticket { isLoading = false } }
         do {
-            let result = try await SourceRankingResponse.load(rankingID: id)
+            var result = try await SourceRankingResponse.load(rankingID: id)
             guard !Task.isCancelled, ticket == requestID, id == requestedID else { return }
+            if result.selectedId == nil {
+                result = try await SourceRankingResponse.load()
+                guard !Task.isCancelled, ticket == requestID, id == requestedID else { return }
+                if let fallback = result.selectedId { requestedID = fallback }
+            }
             response = result
-            if result.selectedId == id { updatePreview(result.preview()) }
+            updatePreview(result.preview())
         } catch {
             guard !Task.isCancelled, ticket == requestID, id == requestedID else { return }
             errorMessage = AppCopy.friendlyError(error)

@@ -64,6 +64,39 @@ final class FrontendAuditTests: XCTestCase {
     }
 
     @MainActor
+    func testDiscoveryRestoresSelectedSourceRankingAfterRelaunch() {
+        let app = launch("discovery-source-rankings")
+        let preview = app.buttons["书源榜单"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        reveal(preview, app: app)
+        tap(preview)
+        let selector = app.buttons["sourceRankings.selector"]
+        tap(selector)
+        tap(app.buttons["女频 · 新书榜"])
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "古风世情")).firstMatch)
+        let selectedBook = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "番茄新书榜示例作品")).firstMatch
+        XCTAssertTrue(selectedBook.waitForExistence(timeout: 10))
+        tap(app.buttons["关闭"])
+        XCTAssertTrue(selectedBook.waitForExistence(timeout: 10))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(selectedBook.waitForExistence(timeout: 10))
+        reveal(preview, app: app)
+        tap(preview)
+        XCTAssertTrue(selector.waitForExistence(timeout: 10))
+        XCTAssertTrue(selector.label.contains("女频 · 古风世情 · 新书榜"))
+
+        app.terminate()
+        var environment = app.launchEnvironment
+        environment["CATSLIBRARY_UI_ACCOUNT"] = UUID().uuidString
+        app.launchEnvironment = environment
+        app.launch()
+        let defaultBook = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "默认榜示例作品")).firstMatch
+        XCTAssertTrue(defaultBook.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     private func openBookWorkspace(_ bookID: String, app: XCUIApplication) {
         let book = app.buttons["catalog.\(bookID)"]
         reveal(book, app: app)

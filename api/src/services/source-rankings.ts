@@ -7,7 +7,7 @@ import { makeDeps } from './scraper/runtime'
 import { getPresetForUrl } from './scraper/store'
 import { adapterById, adapterForUrl, sourceFetcher } from './scraper/sources'
 
-// Only these existing source presets are published in the reader's discovery area.
+// Keep the existing default order and hourly refresh for the featured boards.
 const featuredRankings = {
   po18: ['po18-dayvisit', 'po18-weekvisit', 'po18-monthvisit'],
   fanqie: ['fanqie-0-2-267', 'fanqie-1-2-261', 'fanqie-0-2-249', 'fanqie-1-2-1140'],
@@ -15,6 +15,11 @@ const featuredRankings = {
 }
 
 export const discoverySourceIDs = Object.keys(featuredRankings)
+const featuredRefreshInterval = 60 * 60_000
+const additionalRefreshInterval = 6 * featuredRefreshInterval
+const additionalRefreshBatchSize = 12
+// A failed board should give other boards a turn in the next batch.
+const additionalRefreshAttempts = new Map<string, number>()
 
 interface SnapshotEntry {
   rank: number
@@ -29,25 +34,27 @@ interface SnapshotRow {
   source_id: string
   ranking_id: string
   refreshed_at: number
-  entries: SnapshotEntry[]
+  entries: SnapshotEntry[] | null
 }
 
 function configuredRankings() {
   return Object.entries(featuredRankings).flatMap(([sourceId, ids]) => {
     const source = adapterById(sourceId)
-    return ids.flatMap(rankingId => {
-      const preset = source?.rankings?.find(ranking => ranking.id === rankingId)
-      if (!source || !preset) return []
-      return [{ id: `${sourceId}:${rankingId}`, sourceId, sourceName: source.name, label: preset.label, preset }]
-    })
+    const presets = source?.rankings
+    if (!source || !presets) return []
+    const featured = ids.flatMap(id => presets.filter(preset => preset.id === id))
+    const additional = sourceId === 'fanqie' ? presets.filter(preset => !ids.includes(preset.id)) : []
+    return [...featured, ...additional].map(preset => ({
+      id: `${sourceId}:${preset.id}`, sourceId, sourceName: source.name, label: preset.label,
+      preset, featured: ids.includes(preset.id),
+    }))
   })
 }
 
-async function readSnapshots(db: Db, ranking?: ReturnType<typeof configuredRankings>[number]) {
-  const query = 'SELECT source_id, ranking_id, refreshed_at, entries FROM source_ranking_snapshots'
-  const { rows } = ranking
-    ? await db.query<SnapshotRow>(`${query} WHERE source_id=$1 AND ranking_id=$2`, [ranking.sourceId, ranking.preset.id])
-    : await db.query<SnapshotRow>(query)
+async function readSnapshots(db: Db, entryRankingIds: string[] = []) {
+  const { rows } = await db.query<SnapshotRow>(`SELECT source_id, ranking_id, refreshed_at,
+    CASE WHEN (source_id || ':' || ranking_id) = ANY($1::text[]) THEN entries END AS entries
+    FROM source_ranking_snapshots`, [entryRankingIds])
   return new Map(rows.map(row => [`${row.source_id}:${row.ranking_id}`, row]))
 }
 
@@ -56,9 +63,15 @@ export async function refreshSourceRankings(db: Db) {
   if (!rankings.length) return
   const snapshots = await readSnapshots(db)
   const deps = makeDeps(db)
-  for (const ranking of rankings) {
+  const now = Date.now()
+  const lastAdditionalRefresh = (id: string) => Math.max(snapshots.get(id)?.refreshed_at ?? 0, additionalRefreshAttempts.get(id) ?? 0)
+  const additional = rankings.filter(ranking => !ranking.featured && now - lastAdditionalRefresh(ranking.id) >= additionalRefreshInterval)
+    .sort((a, b) => lastAdditionalRefresh(a.id) - lastAdditionalRefresh(b.id))
+    .slice(0, additionalRefreshBatchSize)
+  for (const ranking of [...rankings.filter(ranking => ranking.featured), ...additional]) {
     const startedAt = Date.now()
-    if (startedAt - (snapshots.get(ranking.id)?.refreshed_at ?? 0) < 60 * 60_000) continue
+    if (ranking.featured && startedAt - (snapshots.get(ranking.id)?.refreshed_at ?? 0) < featuredRefreshInterval) continue
+    if (!ranking.featured) additionalRefreshAttempts.set(ranking.id, startedAt)
     try {
       const result = await discoverList(ranking.preset.listUrl, {
         db,
@@ -142,6 +155,7 @@ export interface SourceBookAccess {
 interface RankingReadOptions extends SourceBookAccess {
   rankingId: string | undefined
   entryKey?: string
+  preview?: boolean
 }
 
 export async function matchSourceBooks(db: Db, bookURLs: string[], access: SourceBookAccess) {
@@ -169,17 +183,14 @@ export async function matchSourceBooks(db: Db, bookURLs: string[], access: Sourc
   ]))
 }
 
-export async function readSourceRankings(db: Db, options: RankingReadOptions) {
-  const rankings = configuredRankings().filter(ranking => !options.entryKey || ranking.id === options.rankingId)
-  if (!rankings.length) return { rankings: [], selectedId: null, entries: [] }
-  const snapshots = await readSnapshots(db, options.entryKey ? rankings[0] : undefined)
-  const entriesFor = (id: string) => (snapshots.get(id)?.entries ?? [])
-    .filter(entry => !options.entryKey || rankingBookKey(entry.url) === options.entryKey)
-  const linked = await matchSourceBooks(db, rankings.flatMap(ranking => entriesFor(ranking.id).map(entry => entry.url)), options)
-
-  const available = rankings.flatMap(ranking => {
-    const snapshot = snapshots.get(ranking.id)
-    const entries = entriesFor(ranking.id).flatMap((entry): RankingEntry[] => {
+async function visibleRankingEntries(db: Db, snapshots: Map<string, SnapshotRow>, rankingIds: string[], options: RankingReadOptions) {
+  const entriesByRanking = rankingIds.map(id => ({
+    id, entries: (snapshots.get(id)?.entries ?? []).filter(entry => !options.entryKey || rankingBookKey(entry.url) === options.entryKey),
+  }))
+  const linked = await matchSourceBooks(db, entriesByRanking.flatMap(ranking => ranking.entries.map(entry => entry.url)), options)
+  return entriesByRanking.map(({ id, entries }) => ({
+    id,
+    entries: entries.flatMap((entry): RankingEntry[] => {
       const matches = linked.get(entry.url) ?? []
       const [novel] = matches
       if (matches.length === 1 && novel) {
@@ -189,20 +200,30 @@ export async function readSourceRankings(db: Db, options: RankingReadOptions) {
       if (matches.length || !options.includeUncollected) return []
       return [{
         rank: entry.rank, title: entry.title, author: entry.author, sourceUrl: entry.url, description: entry.description,
-        rankingId: ranking.id, bookKey: rankingBookKey(entry.url),
+        rankingId: id, bookKey: rankingBookKey(entry.url),
         ...(options.entryKey && { coverUrl: entry.coverUrl }),
       }]
-    })
-    return [{ id: ranking.id, sourceId: ranking.sourceId, sourceName: ranking.sourceName, label: ranking.label,
-      refreshedAt: snapshot?.refreshed_at ?? null, entries }]
-  })
-  const selected = options.rankingId === undefined
-    ? available.find(ranking => ranking.entries.length) ?? available[0]
-    : available.find(ranking => ranking.id === options.rankingId)
+    }),
+  }))
+}
+
+export async function readSourceRankings(db: Db, options: RankingReadOptions) {
+  const rankings = configuredRankings().filter(ranking => !options.entryKey || ranking.id === options.rankingId)
+  if (!rankings.length) return { rankings: [], selectedId: null, entries: [] }
+  const useDefault = options.rankingId === undefined
+  const featured = rankings.filter(ranking => ranking.featured)
+  const defaults = featured.length ? featured : rankings.slice(0, 1)
+  const candidates = useDefault ? defaults : rankings.filter(ranking => ranking.id === options.rankingId)
+  const candidateIds = candidates.map(ranking => ranking.id)
+  const snapshots = await readSnapshots(db, candidateIds)
+  const available = await visibleRankingEntries(db, snapshots, candidateIds, options)
+  const selected = useDefault ? available.find(ranking => ranking.entries.length) ?? available[0] : available[0]
   return {
-    rankings: available.map(({ entries: _entries, ...ranking }) => ranking),
+    rankings: rankings.map(({ id, sourceId, sourceName, label }) => ({
+      id, sourceId, sourceName, label, refreshedAt: snapshots.get(id)?.refreshed_at ?? null,
+    })),
     selectedId: selected?.id ?? null,
-    entries: options.rankingId === undefined ? selected?.entries.slice(0, 3) ?? [] : selected?.entries ?? [],
+    entries: useDefault || options.preview ? selected?.entries.slice(0, 3) ?? [] : selected?.entries ?? [],
   }
 }
 

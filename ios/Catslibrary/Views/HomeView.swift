@@ -5,6 +5,7 @@ import CatslibraryCore
 struct HomeView: View {
     private static let recentCoverSize = CGSize(width: 72, height: 104)
 
+    @Environment(AppState.self) private var appState
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -63,6 +64,11 @@ struct HomeView: View {
 
     private var recentRefreshScope: [String] {
         RecentReadingPresentation.scope + [ReaderProgressStore.shared.recentRevision.uuidString, String(showsTabBar)]
+    }
+
+    private var rankingPreferenceKey: String? {
+        guard let userID = appState.user?.id else { return nil }
+        return "sourceRanking.selection.\(ServerConfig.serverURL)|\(userID)"
     }
 
     private var catalogQuery: [String] {
@@ -316,7 +322,12 @@ struct HomeView: View {
             Task { await loadRankingPreview() }
         }) { presentation in
             if presentation.revision == ContentAccessStore.shared.revision {
-                SourceRankingsView(presentation: presentation) { preview in
+                let preferenceKey = rankingPreferenceKey
+                SourceRankingsView(presentation: presentation) { rankingID in
+                    guard presentation.revision == ContentAccessStore.shared.revision,
+                          let preferenceKey, preferenceKey == rankingPreferenceKey else { return }
+                    UserDefaults.standard.set(rankingID, forKey: preferenceKey)
+                } updatePreview: { preview in
                     guard presentation.revision == ContentAccessStore.shared.revision else { return }
                     rankingPreviewRequest = nil
                     rankingPreview = preview
@@ -740,11 +751,11 @@ struct HomeView: View {
 
     private func loadRankingPreview() async {
         let revision = ContentAccessStore.shared.revision
-        let rankingID = rankingPreviewRevision == revision ? rankingPreview?.selectedId : nil
+        let rankingID = rankingPreferenceKey.flatMap { UserDefaults.standard.string(forKey: $0) }
         let request = UUID()
         rankingPreviewRequest = request
         do {
-            var response = try await SourceRankingResponse.load(rankingID: rankingID)
+            var response = try await SourceRankingResponse.load(rankingID: rankingID, preview: true)
             guard !Task.isCancelled, request == rankingPreviewRequest,
                   revision == ContentAccessStore.shared.revision else { return }
             if rankingID != nil, response.selectedId == nil {

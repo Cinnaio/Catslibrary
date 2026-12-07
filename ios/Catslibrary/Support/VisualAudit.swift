@@ -277,6 +277,18 @@ private final class VisualAuditProtocol: URLProtocol {
                 body = ["novels": books.map(Self.json), "total": books.count, "page": 1,
                         "limit": 20, "totalPages": 1, "hasMore": false, "availableCategories": ["文学", "故事"]]
             }
+        case ("GET", "/api/novels/source-rankings") where VisualAudit.scenario == "discovery-source-rankings":
+            let boards = [
+                ("po18:po18-dayvisit", "po18", "PO18", "日点击榜", "默认榜示例作品"),
+                ("fanqie:fanqie-0-2-267", "fanqie", "番茄小说", "女频 · 现言脑洞 · 阅读榜", "番茄阅读榜示例作品"),
+                ("fanqie:fanqie-0-1-1139", "fanqie", "番茄小说", "女频 · 古风世情 · 新书榜", "番茄新书榜示例作品"),
+            ]
+            let selected = queryValue("ranking").flatMap { id in boards.first { $0.0 == id } } ?? boards[0]
+            let rankings: [[String: Any]] = boards.map {
+                ["id": $0.0, "sourceId": $0.1, "sourceName": $0.2, "label": $0.3, "refreshedAt": VisualAudit.timestamp]
+            }
+            let entries: [[String: Any]] = [["rank": 1, "title": selected.4, "author": "林溪", "novelId": VisualAudit.books[0].id]]
+            body = ["rankings": rankings, "selectedId": selected.0, "entries": entries]
         case ("GET", "/api/novels/source-search/sources"):
             let sources = VisualAudit.scenario == "discovery-source-search"
                 ? [["id": "fixture", "name": "示例书源"]] : []

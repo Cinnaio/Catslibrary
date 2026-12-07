@@ -152,6 +152,63 @@ describe('书籍可见范围与分级独立', () => {
     }
   })
 
+  it('发现页开放完整番茄目录，分批读取新增榜单并按已选榜返回预览', async () => {
+    const adapters = scrapeAdapters()
+    const host = 'fanqie-rank.example'
+    const preset = (id: string) => ({ id, label: `榜单 ${id}`, listUrl: `https://${host}/rank/${id}` })
+    const featured = preset('fanqie-0-2-267')
+    const additional = Array.from({ length: 13 }, (_, index) => preset(`fanqie-1-1-${index + 1}`))
+    const calls: string[] = []
+    const root = '/api/novels/source-rankings?contentMode=adult'
+    const headers = { Authorization: `Bearer ${tokens.admin}` }
+    const read = async (query = '') => {
+      const response = await app.request(root + query, { headers })
+      expect(response.status).toBe(200)
+      return response.json() as Promise<{
+        rankings: Array<{ id: string; refreshedAt: number | null }>;
+        selectedId: string | null;
+        entries: Array<{ rank: number }>;
+      }>
+    }
+    try {
+      setScrapeAdaptersForTest([{
+        id: 'fanqie', name: '番茄小说', hosts: [host], presets: {}, rankings: [...additional, featured],
+        async discover(_url, deps, ranking) {
+          expect(deps.includeRankingDetails).toBe(false)
+          calls.push(ranking!.id)
+          const novels = ranking === additional[0] ? [] : Array.from({ length: 4 }, (_, index) => ({
+            bookId: String(index), url: `https://${host}/book/${index}`, title: `作品 ${index}`, author: '作者',
+            coverUrl: '', description: '', existing: false, chapterCount: 0, status: '', categories: [],
+          }))
+          return { site: '番茄小说', total: novels.length, totalPages: 1, novels }
+        },
+      }])
+      const pendingID = `fanqie:${additional[12]!.id}`
+      const pendingQuery = `&ranking=${encodeURIComponent(pendingID)}`
+      const pending = await read(pendingQuery)
+      expect(pending.rankings.map(ranking => ranking.id)).toEqual([featured, ...additional].map(board => `fanqie:${board.id}`))
+      expect(pending).toMatchObject({ selectedId: pendingID, entries: [] })
+      expect(calls).toEqual([])
+
+      await refreshSourceRankings(t.db)
+      expect(calls).toEqual([featured, ...additional.slice(0, 12)].map(board => board.id))
+      expect((await read(pendingQuery)).rankings.at(-1)?.refreshedAt).toBeNull()
+      await refreshSourceRankings(t.db)
+      expect(calls).toEqual([featured, ...additional].map(board => board.id))
+
+      expect((await read()).selectedId).toBe(`fanqie:${featured.id}`)
+      const selected = await read(pendingQuery)
+      expect(selected.selectedId).toBe(pendingID)
+      expect(selected.rankings.at(-1)?.refreshedAt).toEqual(expect.any(Number))
+      expect(selected.entries.map(entry => entry.rank)).toEqual([1, 2, 3, 4])
+      expect((await read(pendingQuery + '&preview=1')).entries).toEqual(selected.entries.slice(0, 3))
+      expect(await read('&ranking=missing')).toMatchObject({ selectedId: null, entries: [] })
+    } finally {
+      setScrapeAdaptersForTest(adapters)
+      await t.db.query('DELETE FROM source_ranking_snapshots WHERE source_id=$1', ['fanqie'])
+    }
+  })
+
   it('书源榜单保留原始名次，隐藏不可读作品及其源站资料', async () => {
     const adapters = scrapeAdapters()
     const preset = { id: 'po18-dayvisit', label: '日点击榜', listUrl: 'https://ranking.example/top' }
