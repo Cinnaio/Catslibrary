@@ -87,6 +87,8 @@ private final class VisualAuditProtocol: URLProtocol {
     private static var currentUser = VisualAudit.user
     private static var removedRecent = false
     private static var catalogRequests = 0
+    private static var discoverySafeCatalogRequested = false
+    private static var discoveryChapterOpened = false
     private static var refreshFailureServed = false
     private static var restoreRequests = 0
     private static var mediaRequests = 0
@@ -144,6 +146,7 @@ private final class VisualAuditProtocol: URLProtocol {
         var responseDelay: TimeInterval = 0
         switch (method, path) {
         case (_, let path) where path.hasPrefix("/api/cover/"):
+            if VisualAudit.scenario == "discovery-motion" { responseDelay = 2.4 }
             image = VisualAudit.imageData(avatar: false)
         case (_, let path) where path.hasPrefix("/api/avatar/"):
             image = VisualAudit.imageData(avatar: true)
@@ -207,6 +210,14 @@ private final class VisualAuditProtocol: URLProtocol {
             body = ["user": Self.json(Self.currentUser)]
         case ("GET", "/api/auth/reader-settings"):
             body = ["settings": [:], "updatedAt": [:], "device": queryValue("device") ?? "ios"]
+        case ("GET", "/api/content-policy/status") where VisualAudit.scenario == "discovery-motion":
+            responseDelay = 0.65
+            body = ["adultContentEnabled": true, "turnstileConfigured": true, "contentMode": "adult",
+                    "sessionAuthorized": true, "expiresIn": 3600]
+        case ("GET", "/api/content-policy/status") where VisualAudit.scenario == "discovery-motion-slow-access":
+            responseDelay = 15
+            status = 503
+            body = ["error": "暂时无法确认阅读权限"]
         case ("GET", "/api/auth/sessions"):
             var sessions: [[String: Any]] = [["id": "audit-current", "deviceName": "iOS", "createdAt": VisualAudit.timestamp, "expiresAt": VisualAudit.timestamp + 86_400_000, "current": true]]
             if !Self.otherSessionRemoved {
@@ -273,12 +284,21 @@ private final class VisualAuditProtocol: URLProtocol {
                 body = ["error": "暂时无法刷新书单"]
             } else {
                 var books = search.isEmpty ? VisualAudit.books : VisualAudit.books.filter { $0.title.contains(search) }
+                var categories = ["文学", "故事"]
+                if VisualAudit.scenario.hasPrefix("discovery-motion") {
+                    if queryValue("contentMode") == "safe" {
+                        Self.discoverySafeCatalogRequested = true
+                        books = Array(books.prefix(1))
+                    }
+                    if Self.discoverySafeCatalogRequested { categories.insert("启动期间请求了安全书库", at: 0) }
+                }
                 if let filter = queryValue("status"), !filter.isEmpty { books = books.filter { $0.status == filter } }
                 if queryValue("sort") == "title" { books.sort { $0.title < $1.title } }
                 body = ["novels": books.map(Self.json), "total": books.count, "page": 1,
-                        "limit": 20, "totalPages": 1, "hasMore": false, "availableCategories": ["文学", "故事"]]
+                        "limit": 20, "totalPages": 1, "hasMore": false, "availableCategories": categories]
             }
-        case ("GET", "/api/novels/source-rankings") where VisualAudit.scenario == "discovery-source-rankings":
+        case ("GET", "/api/novels/source-rankings") where ["discovery-source-rankings", "discovery-motion"].contains(VisualAudit.scenario):
+            if VisualAudit.scenario == "discovery-motion" { responseDelay = 1.2 }
             let boards = [
                 ("po18:po18-dayvisit", "po18", "PO18", "日点击榜", "默认榜示例作品"),
                 ("fanqie:fanqie-0-2-267", "fanqie", "番茄小说", "女频 · 现言脑洞 · 阅读榜", "番茄阅读榜示例作品"),
@@ -351,6 +371,7 @@ private final class VisualAuditProtocol: URLProtocol {
         case ("GET", let path) where path.hasPrefix("/api/thoughts/image/"):
             image = VisualAudit.imageData(avatar: false)
         case ("GET", let path) where path.hasPrefix("/api/chapters/"):
+            if VisualAudit.scenario == "discovery-motion" { Self.discoveryChapterOpened = true }
             let chapter = VisualAudit.books.flatMap { VisualAudit.chapters(for: $0.id) }.first { path.hasSuffix($0.id) }!
             body = ["chapter": Self.json(ChapterFull(
                 id: chapter.id, novelId: chapter.novelId, title: chapter.title, order: chapter.order,
@@ -384,7 +405,12 @@ private final class VisualAuditProtocol: URLProtocol {
             let recentBooks = VisualAudit.scenario == "ipad-bookshelf" ? VisualAudit.books : [book]
             let recentItems: [[String: Any]] = recentBooks.enumerated().map { index, item in
                 let order = index + 1
-                let percent = VisualAudit.scenario.hasPrefix("reader-resume") ? 0.10 : 0.42
+                let percent: Double
+                if VisualAudit.scenario == "discovery-motion" {
+                    percent = Self.discoveryChapterOpened ? 0.20 : 0.10
+                } else {
+                    percent = VisualAudit.scenario.hasPrefix("reader-resume") ? 0.10 : 0.42
+                }
                 return ["novelId": item.id, "chapterId": "\(item.id)-chapter-\(order)", "novelTitle": item.title,
                         "chapterTitle": VisualAudit.chapters(for: item.id)[index].title, "chapterOrder": order,
                         "scrollPercent": percent, "updatedAt": VisualAudit.timestamp]

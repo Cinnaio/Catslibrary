@@ -26,8 +26,10 @@ struct HomeView: View {
     @State private var page = 1
     @State private var totalPages = 1
     @State private var totalNovelCount = 0
+    @State private var initialAccessWaitElapsed = false
+    @State private var catalogScope: ContentScope?
     @State private var recentReading: RecentReadingPresentation?
-    @State private var recentReadingScope: [String]?
+    @State private var recentReadingScope: ContentScope?
     @State private var recentReadingRequest: UUID?
     @State private var isLoading = false
     @State private var isLoadingMore = false
@@ -38,10 +40,21 @@ struct HomeView: View {
     @State private var displayedQuery: [String]?
     @State private var interactionFeedback = 0
     @State private var rankingPreview: SourceRankingResponse?
-    @State private var rankingPreviewRevision: UUID?
+    @State private var rankingPreviewScope: ContentScope?
     @State private var rankingPreviewRequest: UUID?
     @State private var rankingsPresentation: SourceRankingsPresentation?
     @Namespace private var categoryNamespace
+
+    private struct ContentScope: Equatable {
+        let account: UUID
+        let revision: UUID
+        let mode: String
+
+        func canDisplay(_ loaded: Self?) -> Bool {
+            guard let loaded, loaded.account == account else { return false }
+            return loaded == self || (loaded.mode == "safe" && mode == "adult")
+        }
+    }
 
     private enum HomeRoute: Hashable {
         case novel(Novel)
@@ -62,8 +75,21 @@ struct HomeView: View {
         navigationPath.isEmpty && rankingsPresentation == nil && sourceSearchBook == nil
     }
 
+    private var contentScope: ContentScope {
+        let access = ContentAccessStore.shared
+        return ContentScope(account: access.accountRevision, revision: access.revision, mode: access.mode)
+    }
+
+    private var waitingForInitialAccess: Bool {
+        let access = ContentAccessStore.shared
+        return !initialAccessWaitElapsed && !access.hasSyncedStatus && access.notice == nil && access.mode == "safe"
+    }
+
+    private var discoveryRevision: UUID? { waitingForInitialAccess ? nil : contentScope.revision }
+
     private var recentRefreshScope: [String] {
-        RecentReadingPresentation.scope + [ReaderProgressStore.shared.recentRevision.uuidString, String(showsTabBar)]
+        RecentReadingPresentation.scope + [ReaderProgressStore.shared.recentRevision.uuidString,
+                                           String(showsTabBar), String(waitingForInitialAccess)]
     }
 
     private var rankingPreferenceKey: String? {
@@ -84,7 +110,9 @@ struct HomeView: View {
     }
 
     private var visibleNovels: [Novel] {
-        novels.filter { ContentAccessStore.shared.mode == "adult" || !$0.isRestricted }
+        let scope = contentScope
+        guard catalogScope?.account == scope.account else { return [] }
+        return scope.mode == "adult" && scope.canDisplay(catalogScope) ? novels : novels.filter { !$0.isRestricted }
     }
 
     private var catalogTitle: String {
@@ -289,14 +317,19 @@ struct HomeView: View {
             } else {
                 async let rankings: Void = loadRankingPreview()
                 async let sources: Void = loadSearchSources()
+                async let recent: Void = loadReadingContext()
                 await reload()
-                await loadReadingContext()
                 await rankings
                 await sources
+                await recent
             }
         }
-        .task { await loadSearchSources() }
-        .task(id: ContentAccessStore.shared.revision) { await loadRankingPreview() }
+        .task(id: waitingForInitialAccess) {
+            guard waitingForInitialAccess else { return }
+            do { try await Task.sleep(for: .milliseconds(1_200)) }
+            catch { return }
+            initialAccessWaitElapsed = true
+        }
         .task(id: recentRefreshScope) {
             if showsTabBar { await loadReadingContext() }
         }
@@ -331,16 +364,20 @@ struct HomeView: View {
                 } updatePreview: { preview in
                     guard presentation.revision == ContentAccessStore.shared.revision else { return }
                     rankingPreviewRequest = nil
-                    rankingPreview = preview
-                    rankingPreviewRevision = presentation.revision
+                    setRankingPreview(preview, scope: contentScope)
                 }
             }
         }
-        .task(id: ContentAccessStore.shared.mode) {
+        .task(id: discoveryRevision) {
+            guard !waitingForInitialAccess else { return }
             if ContentAccessStore.shared.mode == "safe" {
                 novels.removeAll { $0.isRestricted }
             }
+            async let rankings: Void = loadRankingPreview()
+            async let sources: Void = loadSearchSources()
             await reload()
+            await rankings
+            await sources
         }
         .onChange(of: searchTerm) { _, _ in
             if !isSearchingSources { scheduleReload() }
@@ -359,29 +396,16 @@ struct HomeView: View {
 
     @ViewBuilder
     private var catalogSections: some View {
-        if !isFilteringCatalog, recentReadingScope == RecentReadingPresentation.scope, let recentReading {
-            continueReadingHero(recentReading)
-                .padding(.bottom, 24)
-                .transition(readingContextTransition)
-        }
+        discoveryHighlights
 
-        if !isFilteringCatalog,
-           rankingPreviewRevision == ContentAccessStore.shared.revision,
-           let rankingPreview, let rankingID = rankingPreview.selectedId {
-            SourceRankingPreview(response: rankingPreview) { entry in
-                rankingsPresentation = SourceRankingsPresentation(rankingID: rankingID, entry: entry,
-                    revision: ContentAccessStore.shared.revision)
-            }
-            .padding(.bottom, 24)
-        }
-
-        if !categories.isEmpty {
+        if contentScope.canDisplay(catalogScope), !categories.isEmpty {
             categoryChipsBar
                 .padding(.bottom, 18)
         }
 
         HStack(spacing: 8) {
-            sectionHeader(catalogTitle, trailing: displayedQuery == catalogQuery ? "\(totalNovelCount) 本" : nil)
+            sectionHeader(catalogTitle, trailing: contentScope.canDisplay(catalogScope) && displayedQuery == catalogQuery
+                ? "\(totalNovelCount) 本" : nil)
             if isSearchOpen {
                 categoryMenu
             }
@@ -391,19 +415,33 @@ struct HomeView: View {
         catalogContent
     }
 
-    private var readingContextTransition: AnyTransition {
-        if reduceMotion {
-            return .opacity.animation(.easeOut(duration: 0.16))
+    private var discoveryHighlights: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !isFilteringCatalog, contentScope.canDisplay(recentReadingScope), let recentReading {
+                continueReadingHero(recentReading)
+                    .padding(.bottom, 24)
+                    .transition(.opacity)
+            }
+
+            if !isFilteringCatalog, contentScope.canDisplay(rankingPreviewScope),
+               let rankingPreview, let rankingID = rankingPreview.selectedId {
+                SourceRankingPreview(response: rankingPreview) { entry in
+                    rankingsPresentation = SourceRankingsPresentation(rankingID: rankingID, entry: entry,
+                        revision: ContentAccessStore.shared.revision)
+                }
+                .padding(.bottom, 24)
+                .transition(.opacity)
+            }
         }
-        return .offset(y: 8).combined(with: .opacity)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
     private var catalogContent: some View {
-        if isLoading && novels.isEmpty {
+        if visibleNovels.isEmpty && (waitingForInitialAccess || isLoading || (catalogScope == nil && errorMessage == nil)) {
             AppLoadingState("正在读取书库…")
                 .frame(minHeight: 220)
-        } else if let errorMessage, novels.isEmpty {
+        } else if let errorMessage, visibleNovels.isEmpty {
             ContentUnavailableView {
                 Label("加载失败", systemImage: "wifi.slash")
             } description: {
@@ -418,7 +456,7 @@ struct HomeView: View {
                 .tint(AppTheme.primary)
             }
             .frame(maxWidth: .infinity, minHeight: 220)
-        } else if novels.isEmpty {
+        } else if visibleNovels.isEmpty {
             emptyState
                 .frame(maxWidth: .infinity, minHeight: 220)
         } else {
@@ -446,7 +484,8 @@ struct HomeView: View {
                         }
                     }
                 }
-                .id(displayedQuery)
+                .id((displayedQuery ?? []) + [catalogScope?.revision.uuidString ?? ""])
+                .transition(.opacity)
                 .opacity(displayedQuery != catalogQuery ? 0.45 : 1)
                 .disabled(displayedQuery != catalogQuery)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: displayedQuery != catalogQuery)
@@ -537,7 +576,7 @@ struct HomeView: View {
             layout {
                 NovelCoverView(
                     novelID: item.novelId,
-                    updatedAt: reading.cover?.version ?? item.updatedAt,
+                    updatedAt: reading.cover?.version,
                     size: Self.recentCoverSize,
                     preparedImage: reading.cover?.image
                 )
@@ -559,14 +598,7 @@ struct HomeView: View {
                             .appTextLineLimit(1)
                     }
 
-                    ProgressView(value: progress, total: 1)
-                        .tint(ReadingSpace.profileToday)
-                        .accessibilityHidden(true)
-
-                    Text("第 \(item.chapterOrder) 章 · 本章已读 \(Int((progress * 100).rounded()))%")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(ReadingSpace.summarySecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    continueReadingProgress(item, progress: progress)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -580,6 +612,30 @@ struct HomeView: View {
         .accessibilityValue("第 \(item.chapterOrder) 章，本章已读 \(Int((progress * 100).rounded()))%")
         .accessibilityHint("打开并从上次位置继续")
         .accessibilityIdentifier("discovery.continue-reading")
+    }
+
+    private func continueReadingProgress(_ item: RecentItem, progress: Double) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            GeometryReader { geometry in
+                Capsule()
+                    .fill(ReadingSpace.summarySecondary.opacity(0.24))
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(ReadingSpace.profileToday)
+                            .frame(width: geometry.size.width * CGFloat(progress))
+                    }
+            }
+            .frame(height: 4)
+            .accessibilityHidden(true)
+
+            Text("第 \(item.chapterOrder) 章 · 本章已读 \(Int((progress * 100).rounded()))%")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(ReadingSpace.summarySecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+        }
+        .animation(reduceMotion ? nil : AppMotion.value, value: progress)
+        .id(item.chapterId)
     }
 
     private func continueReadingChapterTitle(_ item: RecentItem) -> String? {
@@ -704,16 +760,18 @@ struct HomeView: View {
     }
 
     func reload() async {
+        guard !waitingForInitialAccess else { return }
         loadMoreError = nil
         let ticket = requests.begin(catalogQuery)
         isLoading = true
         isLoadingMore = false
-        await fetchPage(1, append: false, ticket: ticket)
+        await fetchPage(1, append: false, ticket: ticket, scope: contentScope)
     }
 
     @MainActor private func loadReadingContext() async {
-        guard APIClient.shared.isAuthenticated else { return }
-        let scope = RecentReadingPresentation.scope
+        guard !waitingForInitialAccess, APIClient.shared.isAuthenticated else { return }
+        let scope = contentScope
+        let requestScope = RecentReadingPresentation.scope
         let request = UUID()
         recentReadingRequest = request
         do {
@@ -721,57 +779,72 @@ struct HomeView: View {
                 "/api/bookshelf",
                 auth: true
             )
-            guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == scope else { return }
-            let visibleItems = response.recent.filter { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
-            var prepared: RecentReadingPresentation?
-            if let item = visibleItems.first {
-                if let recentReading, !visibleItems.contains(where: { $0.novelId == recentReading.item.novelId }) {
-                    self.recentReading = nil
-                }
-                let favoriteVersion = response.favorites.first { $0.novelId == item.novelId }?.novelUpdatedAt
-                prepared = try await RecentReadingPresentation.prepare(
-                    item, favoriteVersion: favoriteVersion, coverSize: Self.recentCoverSize, scale: displayScale
-                )
+            guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
+            let visibleItems = response.recent.filter { scope.mode == "adult" || !$0.asNovel.isRestricted }
+            guard let item = visibleItems.first else {
+                setRecentReading(nil, scope: scope)
+                return
             }
-            guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == scope else { return }
-            // Animate structural changes only; progress refreshes keep the existing entrance in place.
-            let wasVisible = recentReading != nil && recentReadingScope == scope
-            recentReadingScope = scope
-            let changesLayout = wasVisible != (prepared != nil)
-            if changesLayout {
-                withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 1)) {
-                    recentReading = prepared
-                }
-            } else {
-                recentReading = prepared
+            let displayed = scope.canDisplay(recentReadingScope) ? recentReading : nil
+            let sameBook = displayed?.item.novelId == item.novelId
+            let canKeepPrevious = displayed.map { prior in visibleItems.contains { $0.novelId == prior.item.novelId } } ?? false
+            if sameBook || !canKeepPrevious {
+                setRecentReading(RecentReadingPresentation(item: item, cover: sameBook ? displayed?.cover : nil), scope: scope)
             }
+            let favoriteVersion = response.favorites.first { $0.novelId == item.novelId }?.novelUpdatedAt
+            if sameBook, let cover = displayed?.cover, cover.image != nil, cover.version == favoriteVersion { return }
+            let prepared = try await RecentReadingPresentation.prepare(
+                item, favoriteVersion: favoriteVersion, coverSize: Self.recentCoverSize, scale: displayScale
+            )
+            guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
+            setRecentReading(prepared, scope: scope)
         } catch {
             // 阅读入口不是发现页的阻塞条件，书架请求失败时继续展示目录。
         }
     }
 
+    private func setRecentReading(_ reading: RecentReadingPresentation?, scope: ContentScope) {
+        let wasVisible = scope.canDisplay(recentReadingScope) && recentReading != nil
+        let animate = wasVisible != (reading != nil) && !isFilteringCatalog && showsTabBar && !reduceMotion
+        withAnimation(animate ? AppMotion.state : nil) {
+            recentReadingScope = scope
+            recentReading = reading
+        }
+    }
+
     private func loadRankingPreview() async {
-        let revision = ContentAccessStore.shared.revision
+        guard !waitingForInitialAccess else { return }
+        let scope = contentScope
         let rankingID = rankingPreferenceKey.flatMap { UserDefaults.standard.string(forKey: $0) }
         let request = UUID()
         rankingPreviewRequest = request
         do {
             var response = try await SourceRankingResponse.load(rankingID: rankingID, preview: true)
             guard !Task.isCancelled, request == rankingPreviewRequest,
-                  revision == ContentAccessStore.shared.revision else { return }
+                  scope == contentScope else { return }
             if rankingID != nil, response.selectedId == nil {
                 response = try await SourceRankingResponse.load()
                 guard !Task.isCancelled, request == rankingPreviewRequest,
-                      revision == ContentAccessStore.shared.revision else { return }
+                      scope == contentScope else { return }
             }
-            rankingPreview = response.preview()
-            rankingPreviewRevision = revision
+            setRankingPreview(response.preview(), scope: scope)
         } catch {
             // The discovery catalog remains available on older servers and during ranking failures.
         }
     }
 
+    private func setRankingPreview(_ preview: SourceRankingResponse, scope: ContentScope) {
+        let displayed = scope.canDisplay(rankingPreviewScope) ? rankingPreview : nil
+        let changesLayout = (displayed?.selectedId != nil) != (preview.selectedId != nil)
+            || (displayed?.entries.count ?? 0) != preview.entries.count
+        withAnimation(changesLayout && !isFilteringCatalog && showsTabBar && !reduceMotion ? AppMotion.state : nil) {
+            rankingPreviewScope = scope
+            rankingPreview = preview
+        }
+    }
+
     private func loadSearchSources() async {
+        guard !waitingForInitialAccess else { return }
         do {
             let options = try await SourceSearchOptions.load()
             guard !Task.isCancelled else { return }
@@ -783,14 +856,16 @@ struct HomeView: View {
     }
 
     private func loadMoreIfNeeded() {
-        guard !isLoading, !isLoadingMore, displayedQuery == catalogQuery, errorMessage == nil, page < totalPages,
+        let scope = contentScope
+        guard catalogScope == scope, !isLoading, !isLoadingMore, displayedQuery == catalogQuery,
+              errorMessage == nil, page < totalPages,
               let ticket = requests.beginNext(catalogQuery) else { return }
         isLoadingMore = true
         let target = page + 1
-        Task { await fetchPage(target, append: true, ticket: ticket) }
+        Task { await fetchPage(target, append: true, ticket: ticket, scope: scope) }
     }
 
-    private func fetchPage(_ target: Int, append: Bool, ticket: ListRequestGuard<[String]>.Ticket) async {
+    private func fetchPage(_ target: Int, append: Bool, ticket: ListRequestGuard<[String]>.Ticket, scope: ContentScope) async {
         defer {
             if requests.accepts(ticket, query: ticket.query) {
                 requests.finish(ticket)
@@ -804,7 +879,7 @@ struct HomeView: View {
                 "limit": "20",
                 "sort": ticket.query[3],
                 "order": ticket.query[3] == "title" ? "asc" : "desc",
-                "contentMode": ContentAccessStore.shared.mode,
+                "contentMode": scope.mode,
             ]
             let trimmed = ticket.query[0]
             if !trimmed.isEmpty { params["search"] = trimmed }
@@ -812,26 +887,30 @@ struct HomeView: View {
             if !ticket.query[2].isEmpty { params["status"] = ticket.query[2] }
 
             let r: NovelListResponse = try await APIClient.shared.getReader("/api/novels?" + Self.query(params))
-            guard !Task.isCancelled, requests.accepts(ticket, query: catalogQuery) else { return }
-            if append {
-                let existing = Set(novels.map(\.id))
-                novels += r.novels.filter { !existing.contains($0.id) }
-            } else {
-                novels = r.novels
-                categories = r.availableCategories
-                totalNovelCount = r.total
-                displayedQuery = ticket.query
+            guard !Task.isCancelled, scope == contentScope, requests.accepts(ticket, query: catalogQuery) else { return }
+            let firstPresentation = catalogScope == nil || (catalogScope?.mode == "safe" && scope.mode == "adult")
+            withAnimation(!append && firstPresentation && !reduceMotion ? AppMotion.state : nil) {
+                if append {
+                    let existing = Set(novels.map(\.id))
+                    novels += r.novels.filter { !existing.contains($0.id) }
+                } else {
+                    novels = r.novels
+                    categories = r.availableCategories
+                    totalNovelCount = r.total
+                    displayedQuery = ticket.query
+                    catalogScope = scope
+                }
+                page = r.page
+                totalPages = r.totalPages
+                errorMessage = nil
+                loadMoreError = nil
+                requests.finish(ticket, succeeded: true)
+                isLoading = false
+                isLoadingMore = false
             }
-            page = r.page
-            totalPages = r.totalPages
-            errorMessage = nil
-            loadMoreError = nil
-            requests.finish(ticket, succeeded: true)
-            isLoading = false
-            isLoadingMore = false
             await CoverPrefetcher.shared.prefetch(r.novels)
         } catch {
-            guard !Task.isCancelled, requests.accepts(ticket, query: catalogQuery) else { return }
+            guard !Task.isCancelled, scope == contentScope, requests.accepts(ticket, query: catalogQuery) else { return }
             let message = AppCopy.friendlyError(error)
             if append {
                 loadMoreError = "加载失败，点按重试"

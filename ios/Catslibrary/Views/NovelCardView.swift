@@ -73,7 +73,7 @@ struct NovelCardView: View {
 
 struct NovelCoverView: View {
     private let novelID: String
-    private let updatedAt: Int64
+    private let updatedAt: Int64?
     private let size: CGSize
     private let preparedImage: UIImage?
 
@@ -81,7 +81,7 @@ struct NovelCoverView: View {
         self.init(novelID: novel.id, updatedAt: novel.updatedAt, size: size)
     }
 
-    init(novelID: String, updatedAt: Int64, size: CGSize, preparedImage: UIImage? = nil) {
+    init(novelID: String, updatedAt: Int64?, size: CGSize, preparedImage: UIImage? = nil) {
         self.novelID = novelID
         self.updatedAt = updatedAt
         self.size = size
@@ -90,7 +90,7 @@ struct NovelCoverView: View {
 
     var body: some View {
         CachedAsyncImage(
-            url: APIClient.shared.coverURL(novelId: novelID, updatedAt: updatedAt),
+            url: updatedAt.flatMap { APIClient.shared.coverURL(novelId: novelID, updatedAt: $0) },
             targetSize: size,
             preparedImage: preparedImage
         ) { image in

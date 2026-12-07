@@ -97,6 +97,31 @@ final class FrontendAuditTests: XCTestCase {
     }
 
     @MainActor
+    func testDiscoveryColdLaunchWaitsForAccessAndRefreshesSameChapterProgress() {
+        let app = launch("discovery-motion")
+        let recent = app.buttons["discovery.continue-reading"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 10))
+        XCTAssertTrue((recent.value as? String)?.contains("10%") == true)
+        let ranking = app.buttons["书源榜单"]
+        XCTAssertTrue(ranking.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["启动期间请求了安全书库"].exists)
+        XCTAssertTrue(app.staticTexts["4 本"].waitForExistence(timeout: 10))
+
+        tap(recent)
+        XCTAssertTrue(app.navigationBars["第 1 章 一封没有寄出的信"].waitForExistence(timeout: 10))
+        tap(app.navigationBars.buttons.firstMatch)
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "20%"), object: recent)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed)
+    }
+
+    @MainActor
+    func testDiscoveryOpensSafeCatalogIfAccessCheckIsSlow() {
+        let app = launch("discovery-motion-slow-access")
+        XCTAssertTrue(app.staticTexts["1 本"].waitForExistence(timeout: 7))
+        XCTAssertTrue(app.buttons["catalog.audit-book-1"].exists)
+    }
+
+    @MainActor
     private func openBookWorkspace(_ bookID: String, app: XCUIApplication) {
         let book = app.buttons["catalog.\(bookID)"]
         reveal(book, app: app)
