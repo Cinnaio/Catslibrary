@@ -1,11 +1,18 @@
 # 发布与版本管理
 
+## iOS 1.11.4 build 57 书架标题间距统一（2026-12-07，源码候选）
+
+- 源码为本节所在提交。主 App 与 Widget 的 `ios/project.yml` 版本同步为 `1.11.4 (57)`，无新增 API、Web、数据库或持久化格式依赖。
+- 用户截图显示「在读」的书架标题和分区页签比「收藏」更靠下。两种布局共用标题，但原生 List 的标题行另有上下各 8pt 内边距，封面网格未应用这层留白。本次仅取消标题行额外的垂直内边距，共用原有上方 8pt、下方 12pt 的标题 padding；各分区的内容、侧滑删除、编辑与大字号适配沿用原实现。
+- Swift 语法解析、导航静态检查、主 App／Widget 版本一致性与 Git 差异检查通过。本次为本地源码提交，未推送或触发构建；Xcode 编译、新 IPA 与间距修复的真机验收待完成。
+
 ## iOS 1.11.3 build 56 fast 构建与包验收（2026-12-07）
 
 - 主线已推送源码 `f9d8cc40bf20ed4ea6e398e5aa48fe0698d0a525`，包含 `543aa944` 的列表刷新与进度过渡，以及 `f9d8cc40` 的批量操作条与减少动态效果。主 App 与 Widget 使用 `ios/project.yml` 的 `1.11.3 (56)`，无新增跨端依赖或数据库迁移。
 - [fast #120](https://github.com/Cinnaio/Catslibrary/actions/runs/47759944850) 核心单元测试、Xcode 编译、Release 包校验和打包全部通过，生成[未签名 IPA 工件](https://github.com/Cinnaio/Catslibrary/actions/runs/47759944850/artifacts/16033946133)。fast 使用关闭 Swift 优化的 Release 配置，用于日常功能验收，不作为运行性能验收。
 - 下载归档 SHA-256 与 GitHub 记录 `d1d002799d37f966b213841a69ceace639679716b469f15c22e7fac46f90665e` 一致，归档及 IPA 完整性检查通过。主 App 与 Widget 均为 `1.11.3 (56)`、最低 iOS 26，使用 iOS 27.1 SDK；已核对可执行文件、隐私清单和 Release 网络配置。
-- IPA SHA-256 为 `a593695add2283cb75f84fc67a24f94d9dead3fc6c5dfa5fa3a5a26fb812201b`。本机文件为 `.tmp/ios-fast-120/Catslibrary-1.11.3-56-fast.ipa`。新增的两条原生界面回归尚未运行，本版动效与减少动态效果的真机验收待完成；本次未部署 API 或 Web。
+- IPA SHA-256 为 `a593695add2283cb75f84fc67a24f94d9dead3fc6c5dfa5fa3a5a26fb812201b`。本机文件为 `.tmp/ios-fast-120/Catslibrary-1.11.3-56-fast.ipa`。新增的两条原生界面回归尚未运行；本次未部署 API 或 Web。
+- 2026-12-07 用户反馈普通模式未发现问题，并确认第 4 项整理书架批量操作条动效正常；第 5 项减少动态效果专项未实测，用户决定维持当前实现。用户另行发现「在读／收藏」标题间距差异，修复纳入上方 `1.11.4 (57)` 源码候选。
 
 ## iOS 1.11.3 build 56 批量操作条与减少动态效果（2026-12-07，源码候选）
 

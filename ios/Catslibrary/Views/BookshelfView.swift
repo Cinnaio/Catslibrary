@@ -318,7 +318,8 @@ struct BookshelfView: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 12)
-        .listRowInsets(EdgeInsets(top: 8, leading: 22, bottom: 8, trailing: 22))
+        // 标题的上下留白由 padding 统一管理，List 与封面网格保持一致。
+        .listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 22))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
     }
