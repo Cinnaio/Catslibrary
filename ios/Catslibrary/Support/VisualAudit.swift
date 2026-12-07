@@ -141,6 +141,7 @@ private final class VisualAuditProtocol: URLProtocol {
         var status = 200
         var body: Any = ["success": true]
         var image: Data?
+        var responseDelay: TimeInterval = 0
         switch (method, path) {
         case (_, let path) where path.hasPrefix("/api/cover/"):
             image = VisualAudit.imageData(avatar: false)
@@ -500,7 +501,11 @@ private final class VisualAuditProtocol: URLProtocol {
                                "sourceLabel": "example.com", "sourceUrl": "https://example.com/book", "status": Self.importApplied ? "applied" : "preview",
                                "createdAt": VisualAudit.timestamp, "created": Self.importApplied ? 1 : 0, "updated": 0, "conflicts": 1]], "total": 1]
         case ("GET", "/api/progress"):
-            if VisualAudit.scenario == "parity" {
+            if VisualAudit.scenario == "reader-resume" {
+                responseDelay = 1.8
+                body = ["progress": ["novelId": "audit-book-1", "chapterId": "audit-book-1-chapter-1", "scrollPercent": 0.5,
+                                     "updatedAt": VisualAudit.timestamp]]
+            } else if VisualAudit.scenario == "parity" {
                 body = ["progress": ["novelId": "audit-book-1", "chapterId": "audit-book-1-chapter-2", "scrollPercent": 0.42,
                                      "updatedAt": Int64(Date().addingTimeInterval(-30 * 86_400).timeIntervalSince1970 * 1000)]]
             } else { body = ["progress": NSNull()] }
@@ -547,9 +552,17 @@ private final class VisualAuditProtocol: URLProtocol {
         let data = image ?? (try! JSONSerialization.data(withJSONObject: body))
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
                                        headerFields: ["Content-Type": image == nil ? "application/json" : "image/jpeg"])!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
+        let deliver = { [weak self] in
+            guard let self else { return }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        if responseDelay > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + responseDelay) { deliver() }
+        } else {
+            deliver()
+        }
     }
 
     private static func json<T: Encodable>(_ value: T) -> Any {

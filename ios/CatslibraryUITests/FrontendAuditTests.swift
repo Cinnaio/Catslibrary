@@ -1116,6 +1116,27 @@ final class FrontendAuditTests: XCTestCase {
     }
 
     @MainActor
+    func testScrollResumeDoesNotExposeChapterStartWhileRestoringProgress() {
+        let app = launch("reader-resume")
+        selectTab("我的", app: app)
+        reveal(app.buttons["阅读设置"], app: app)
+        tap(app.buttons["阅读设置"])
+        let scrollMode = app.buttons["上下滚动"]
+        reveal(scrollMode, app: app)
+        tap(scrollMode)
+        tap(app.buttons["reader.settings.close"])
+        selectTab("发现", app: app)
+        tap(app.buttons["discovery.continue-reading"])
+
+        XCTAssertTrue(app.navigationBars["第 1 章 一封没有寄出的信"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textViews["reader.paragraph.0"].isHittable)
+        let resumed = app.textViews["reader.paragraph.8"]
+        let placed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: resumed)
+        XCTAssertEqual(XCTWaiter.wait(for: [placed], timeout: 10), .completed)
+        XCTAssertFalse(app.textViews["reader.paragraph.0"].isHittable)
+    }
+
+    @MainActor
     private func openReaderForBodySwipe(pageMode: Bool) -> XCUIApplication {
         let app = launch()
         XCTAssertTrue(app.buttons["catalog.audit-book-1"].waitForExistence(timeout: 15))

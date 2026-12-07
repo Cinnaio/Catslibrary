@@ -105,6 +105,7 @@ struct ReaderView: View {
     @State private var scrollTapGuard = ReaderTapGuard()
     @State private var scrolledParagraph: Int?
     @State private var pendingScrollRestore: Int?
+    @State private var openingScrollTarget: Int?
     @State private var paragraphCount = 0
     /// 章节正文一次性切分缓存，避免滚动时反复 split 整章字符串。
     @State private var paragraphs: [String] = []
@@ -168,6 +169,8 @@ struct ReaderView: View {
         chapterMetas.filter { $0.order < chapterOrder }.max { $0.order < $1.order }
     }
 
+    private var isPositioningChapter: Bool { openingScrollTarget != nil }
+
     private var nextChapter: ChapterMeta? {
         chapterMetas.first { $0.order == chapterOrder + 1 }
     }
@@ -178,14 +181,15 @@ struct ReaderView: View {
     }
 
     private var statisticsVisible: Bool {
-        !isLoading && chapter != nil && pendingScrollRestore == nil
+        !isLoading && chapter != nil && pendingScrollRestore == nil && !isPositioningChapter
             && (!novel.isRestricted || (!offlineOnly && ContentAccessStore.shared.mode == "adult"))
             && !hasReadingOverlay && scenePhase == .active
     }
 
     private var autoScrollActive: Bool {
         !autoScrollPaused && settings.pageMode == "scroll" && !isLoading && chapter != nil
-            && pendingScrollRestore == nil && !hasReadingOverlay && !isSelectingBodyText && scenePhase == .active
+            && pendingScrollRestore == nil && !isPositioningChapter
+            && !hasReadingOverlay && !isSelectingBodyText && scenePhase == .active
     }
 
     private var edgeContext: ReaderEdgeContext? {
@@ -818,7 +822,8 @@ struct ReaderView: View {
     }
 
     private func preserveScrollPosition() {
-        guard settings.pageMode != "page", chapter != nil else { return }
+        guard settings.pageMode != "page", chapter != nil,
+              pendingScrollRestore == nil, !isPositioningChapter else { return }
         let target = currentReadingParagraphIndex ?? 0
         suppressPercent = true
         pendingScrollRestore = target
@@ -979,6 +984,10 @@ struct ReaderView: View {
                 .frame(width: min(geo.size.width, 720))
                 .frame(maxWidth: .infinity)
                 .scrollTargetLayout()
+                .opacity(isPositioningChapter ? 0 : 1)
+                .animation(reduceMotion || isPositioningChapter ? nil : AppMotion.micro, value: isPositioningChapter)
+                .allowsHitTesting(!isPositioningChapter)
+                .accessibilityHidden(isPositioningChapter)
                 .background {
                     ReaderAutoScrollDriver(active: autoScrollActive, speed: settings.autoScrollSpeed) {
                         autoScrollPaused = true
@@ -1052,6 +1061,12 @@ struct ReaderView: View {
             }
             // 按段落更新阅读进度，避免滚动过程中每个 offset 变化都让整个阅读器重算。
             .onChange(of: scrolledParagraph) { _, index in
+                if isPositioningChapter {
+                    if pendingScrollRestore == nil, index == openingScrollTarget {
+                        finishPositioningChapter()
+                    }
+                    return
+                }
                 ReadingStatsStore.shared.activity(owner: statsOwner)
                 updatePercent(from: index)
             }
@@ -1759,6 +1774,7 @@ struct ReaderView: View {
         isSelectingBodyText = false
         chapterSwipeProgress = 0
         if mode == "page" {
+            openingScrollTarget = nil
             pages = []
             pageRanges = []
             pageIllustrations = [:]
@@ -1807,6 +1823,7 @@ struct ReaderView: View {
         currentPage = 0
         pendingRestorePercent = nil
         pendingScrollRestore = nil
+        openingScrollTarget = nil
         chapterIsSaved = false
         chapterThoughts = []
         chapterIllustrations = nil
@@ -1896,6 +1913,7 @@ struct ReaderView: View {
         let targetID = requestedChapterID
         let progressSession = ReaderProgressStore.shared.sessionID
         let useOfflineText = offlineOnly
+        async let remoteProgress = readOpeningProgress()
         let r: ChapterResponse
         if useOfflineText && !searchQuery.isEmpty {
             guard let userID = offlineStore.activeUserID,
@@ -1920,59 +1938,50 @@ struct ReaderView: View {
         } onCancel: {
             parsingTask.cancel()
         }
+        let remote = await remoteProgress
         guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
         guard ReaderProgressStore.shared.sessionID == progressSession else { return }
+        if let remote {
+            ReaderProgressStore.shared.rememberRemote(remote, novelID: novel.id, chapters: chapterMetas, pageMode: settings.pageMode)
+        }
+        let latest = ReaderProgressStore.shared.latestBody(for: novel.id)
+        let restore = latest?.chapterId == r.chapter.id ? (latest?.scrollPercent ?? 0) : 0
+        let isOpeningChapter = chapter?.id != r.chapter.id
+        let isScrolling = settings.pageMode == "scroll"
+
         paragraphTextCache.removeAll()
-        suppressPercent = true
-        scrolledParagraph = nil
-        pendingScrollRestore = nil
         chapter = r.chapter
         errorMessage = nil
         paragraphs = parsedParagraphs
-        paragraphCount = paragraphs.count
-        loadThoughts(for: r.chapter.id)
+        paragraphCount = parsedParagraphs.count
 
-        var progressReadConfirmed = false
-        if !offlineOnly && APIClient.shared.isAuthenticated {
-            do {
-                let p: ProgressResponse = try await APIClient.shared.get(
-                    "/api/progress?novelId=\(novel.id)", auth: true
-                )
-                guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
-                guard ReaderProgressStore.shared.sessionID == progressSession else { return }
-                ReaderProgressStore.shared.rememberRemote(p, novelID: novel.id, chapters: chapterMetas, pageMode: settings.pageMode)
-                progressReadConfirmed = true
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                // 正文已经可以从磁盘缓存离线打开；进度失败不应遮挡当前章节。
-                guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
-            }
-        }
-        guard ReaderProgressStore.shared.sessionID == progressSession else { return }
-        // 已确认和未上传的位置都独立保存在本机，离线入口不等待远端进度。
-        let latest = ReaderProgressStore.shared.latestBody(for: novel.id)
-        let restore = latest?.chapterId == r.chapter.id ? (latest?.scrollPercent ?? 0) : 0
-
-        let last = max(paragraphs.count - 1, 0)
+        let last = max(paragraphCount - 1, 0)
         let target = last == 0 ? 0 : min(last, max(0, Int((restore * Double(last)).rounded(.down))))
         setProgress(restore)
         // 无本地位置且远端读取失败时，必须等实际阅读交互后才允许保存初始值。
         restoredProgressSession = progressSession
-        progressRestored = progressReadConfirmed || latest != nil
+        progressRestored = remote != nil || latest != nil
         pendingRestorePercent = restore > 0 ? restore : nil
-        suppressPercent = true
         scrolledParagraph = nil
-        // contentSize 已准备好时由 geometry 回调定位；若进度响应更晚，
-        // pendingScrollRestore 的 change 回调会走同一条显式 proxy 路径。
-        pendingScrollRestore = target
+        pendingScrollRestore = isScrolling && isOpeningChapter && target == 0 ? nil : target
         installSearchTarget()
+        let openingTarget = pendingScrollRestore ?? 0
+        openingScrollTarget = isOpeningChapter && isScrolling && openingTarget > 0 ? openingTarget : nil
+        suppressPercent = pendingScrollRestore != nil || !isScrolling
+        loadThoughts(for: r.chapter.id)
         prefetchNextChapter()
         let isSaved = await APIClient.shared.hasCachedChapter(
             id: r.chapter.id, mode: offlineOnly ? "safe" : ContentAccessStore.shared.mode
         )
         guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
         chapterIsSaved = isSaved
+    }
+
+    private func readOpeningProgress() async -> ProgressResponse? {
+        guard !offlineOnly, APIClient.shared.isAuthenticated else { return nil }
+        let query = ReaderQuery.encode(["novelId": novel.id])
+        // 弱网时仍可及时从本机位置或章首打开正文。
+        return try? await APIClient.shared.request("GET", "/api/progress?\(query)", auth: true, timeout: 3)
     }
 
     private func installSearchTarget() {
@@ -2194,7 +2203,7 @@ struct ReaderView: View {
     /// task 的 id 使用实际正文宽度，已达到 720pt 上限的窗口缩放无需重复定位。
     private func restoreAfterReaderWidthChange(identity: String) async {
         guard ReadingSpaceWindowLayout.usesIPadLayout, settings.pageMode == "scroll",
-              progressRestored, pendingScrollRestore == nil,
+              progressRestored, pendingScrollRestore == nil, !isPositioningChapter,
               let target = currentReadingParagraphIndex else { return }
         let progressSession = ReaderProgressStore.shared.sessionID
         autoScrollPaused = true
@@ -2203,14 +2212,12 @@ struct ReaderView: View {
         guard !Task.isCancelled, readerScrollIdentity == identity,
               ReaderProgressStore.shared.sessionID == progressSession,
               settings.pageMode == "scroll", progressRestored,
-              pendingScrollRestore == nil else { return }
+              pendingScrollRestore == nil, !isPositioningChapter else { return }
         suppressPercent = true
         pendingScrollRestore = target
     }
 
-    /// A late progress response can install the restore target after the
-    /// scroll view has already reported its content size. Use the proxy as a
-    /// second, deterministic restore path for that timing window.
+    /// Initial placement and later in-chapter jumps share a single scroll command.
     private func restoreScrollTarget(
         _ target: Int,
         using proxy: ScrollViewProxy,
@@ -2218,13 +2225,30 @@ struct ReaderView: View {
     ) {
         Task { @MainActor in
             await Task.yield()
-            guard readerScrollIdentity == identity, pendingScrollRestore == target else { return }
+            guard !Task.isCancelled, readerScrollIdentity == identity, settings.pageMode == "scroll",
+                  pendingScrollRestore == target else { return }
             let scrollID = target == 0 ? readerTopScrollID : target
             // 在触发懒加载排版前消费请求，后续 contentSize 回调不再重复排队。
             pendingScrollRestore = nil
-            proxy.scrollTo(scrollID, anchor: .top)
-            suppressPercent = false
+            if openingScrollTarget == target {
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { proxy.scrollTo(scrollID, anchor: .top) }
+                // 短章节或接近章末时，滚动可能被夹在原位，不保证产生新的可见段落回调。
+                do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+                guard readerScrollIdentity == identity, settings.pageMode == "scroll",
+                      openingScrollTarget == target, pendingScrollRestore == nil else { return }
+                finishPositioningChapter()
+            } else {
+                proxy.scrollTo(scrollID, anchor: .top)
+                suppressPercent = false
+            }
         }
+    }
+
+    private func finishPositioningChapter() {
+        suppressPercent = false
+        openingScrollTarget = nil
     }
 
     private func debounceSaveProgress() {
@@ -2243,7 +2267,7 @@ struct ReaderView: View {
     }
 
     private func allowProgressAfterInteraction() {
-        guard !isLoading, pendingScrollRestore == nil,
+        guard !isLoading, pendingScrollRestore == nil, !isPositioningChapter,
               restoredProgressSession == ReaderProgressStore.shared.sessionID else { return }
         progressRestored = true
     }
