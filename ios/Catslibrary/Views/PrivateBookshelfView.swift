@@ -61,7 +61,9 @@ struct PrivateBookshelfView: View {
                         .padding(.bottom, 8)
                     }
                     if showsBatchActionsInContent && !selection.isEmpty {
-                        batchActions(selection).padding(.bottom, 16)
+                        batchActions(selection)
+                            .padding(.bottom, 16)
+                            .transition(reduceMotion ? .identity : .opacity)
                     }
                     shelfRows
                 }
@@ -79,8 +81,11 @@ struct PrivateBookshelfView: View {
                         .frame(maxWidth: 760)
                         .frame(maxWidth: .infinity)
                         .background(ReadingSpace.profilePaper, ignoresSafeAreaEdges: .bottom)
+                        .transition(reduceMotion ? .identity : .opacity)
                 }
             }
+            // 只过渡操作条的有无；选中数量变化和账号重载不驱动布局动画。
+            .animation(reduceMotion || !loaded ? nil : AppMotion.state, value: selection.isEmpty)
             .background(ReadingSpace.profilePaper)
             .animation(reduceMotion ? nil : AppMotion.micro, value: groupID)
             .readingSpaceNavigation()

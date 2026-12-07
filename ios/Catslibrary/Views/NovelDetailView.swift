@@ -407,7 +407,7 @@ struct NovelDetailView: View {
                     .controlSize(.small)
                 Text("正在下载 · \(offlineStore.batchCompleted)/\(offlineStore.batchTotal)")
                     .font(.footnote)
-                    .contentTransition(.numericText())
+                    .contentTransition(reduceMotion ? .identity : .numericText())
                     .monospacedDigit()
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
@@ -632,7 +632,7 @@ struct NovelDetailView: View {
 
     private func toggleOfflineSelection(_ chapter: ChapterMeta) {
         guard !offlineStore.isDownloaded(chapter.id) else { return }
-        withAnimation(reduceMotion ? AppMotion.micro : AppMotion.state) {
+        withAnimation(reduceMotion ? nil : AppMotion.state) {
             if selectedChapterIDs.contains(chapter.id) {
                 selectedChapterIDs.remove(chapter.id)
             } else {
@@ -644,7 +644,7 @@ struct NovelDetailView: View {
 
     private func toggleOfflineSelectAll() {
         let downloadableIDs = Set(downloadableChapters.map(\.id))
-        withAnimation(reduceMotion ? AppMotion.micro : AppMotion.state) {
+        withAnimation(reduceMotion ? nil : AppMotion.state) {
             if downloadableIDs.isSubset(of: selectedChapterIDs) {
                 selectedChapterIDs.subtract(downloadableIDs)
             } else {
@@ -655,7 +655,7 @@ struct NovelDetailView: View {
     }
 
     private func withSelectionModeAnimation(_ update: () -> Void) {
-        withAnimation(reduceMotion ? AppMotion.micro : AppMotion.structural, update)
+        withAnimation(reduceMotion ? nil : AppMotion.structural, update)
     }
 
     private func startAllDownload() {
@@ -799,7 +799,7 @@ struct NovelDetailView: View {
 
     private var selectionModeTransition: AnyTransition {
         if reduceMotion {
-            return .opacity.animation(AppMotion.micro)
+            return .identity
         }
         return .move(edge: .bottom).combined(with: .opacity)
     }
@@ -965,7 +965,7 @@ struct NovelDetailView: View {
             } label: {
                 Image(systemName: isAllDownloadableSelected ? "checkmark.circle.fill" : "checkmark.circle")
                     .font(.system(size: 22, weight: .medium))
-                    .contentTransition(.symbolEffect(.replace))
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .frame(width: 52, height: 52)
             }
             .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass))

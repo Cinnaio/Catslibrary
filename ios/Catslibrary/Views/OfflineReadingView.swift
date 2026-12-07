@@ -300,7 +300,7 @@ struct OfflineReadingView: View {
 
     private var selectionModeTransition: AnyTransition {
         if reduceMotion {
-            return .opacity.animation(AppMotion.micro)
+            return .identity
         }
         return .move(edge: .top).combined(with: .opacity)
     }
@@ -431,7 +431,7 @@ struct OfflineReadingView: View {
 
     private func enterBookSelection() {
         guard !offlineStore.books.isEmpty else { return }
-        withAnimation(reduceMotion ? AppMotion.micro : AppMotion.structural) {
+        withAnimation(reduceMotion ? nil : AppMotion.structural) {
             isSelectingBooks = true
             selectedBookIDs.removeAll()
             expandedBookIDsBeforeSelection = expandedBookIDs
@@ -440,7 +440,7 @@ struct OfflineReadingView: View {
     }
 
     private func exitBookSelection() {
-        withAnimation(reduceMotion ? AppMotion.micro : AppMotion.structural) {
+        withAnimation(reduceMotion ? nil : AppMotion.structural) {
             isSelectingBooks = false
             selectedBookIDs.removeAll()
             if let savedExpansion = expandedBookIDsBeforeSelection {
@@ -453,7 +453,7 @@ struct OfflineReadingView: View {
 
     private func toggleBookSelection(_ bookID: String) {
         interactionFeedback &+= 1
-        withAnimation(reduceMotion ? AppMotion.micro : AppMotion.state) {
+        withAnimation(reduceMotion ? nil : AppMotion.state) {
             if selectedBookIDs.contains(bookID) {
                 selectedBookIDs.remove(bookID)
             } else {
@@ -465,7 +465,7 @@ struct OfflineReadingView: View {
     private func toggleAllBookSelection() {
         let bookIDs = Set(offlineStore.books.map(\.id))
         interactionFeedback &+= 1
-        withAnimation(reduceMotion ? AppMotion.micro : AppMotion.state) {
+        withAnimation(reduceMotion ? nil : AppMotion.state) {
             if bookIDs.isSubset(of: selectedBookIDs) {
                 selectedBookIDs.removeAll()
             } else {

@@ -833,7 +833,7 @@ struct BookshelfView: View {
                 receiveRecent(r.recent, favorites: updated.favorites, scope: scope)
             }
             if animate {
-                withAnimation(reduceMotion ? AppMotion.micro : AppMotion.state) {
+                withAnimation(reduceMotion ? nil : AppMotion.state) {
                     response = updated
                 }
             } else {

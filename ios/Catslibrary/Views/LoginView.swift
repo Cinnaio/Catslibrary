@@ -79,9 +79,9 @@ struct LoginView: View {
                     .padding(.bottom, 28)
                     .frame(maxWidth: 460)
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
-                    .animation(reduceMotion ? AppMotion.micro : AppMotion.state, value: registerMode)
+                    .animation(reduceMotion ? nil : AppMotion.state, value: registerMode)
                     .animation(
-                        reduceMotion ? AppMotion.micro : AppMotion.state,
+                        reduceMotion ? nil : AppMotion.state,
                         value: appState.sessionRestoreFailed || errorMessage != nil
                     )
                 }
@@ -120,7 +120,7 @@ struct LoginView: View {
 
     private var statusTransition: AnyTransition {
         if reduceMotion {
-            return .opacity.animation(AppMotion.micro)
+            return .identity
         }
         return .move(edge: .top).combined(with: .opacity)
     }
@@ -193,7 +193,7 @@ struct LoginView: View {
     }
 
     private func switchMode() {
-        withAnimation(reduceMotion ? AppMotion.micro : AppMotion.state) {
+        withAnimation(reduceMotion ? nil : AppMotion.state) {
             mode = mode == .login ? .register : .login
             errorMessage = nil
             focusedField = nil
@@ -266,8 +266,8 @@ struct LoginView: View {
                 }
             }
         }
-        .animation(reduceMotion ? AppMotion.micro : AppMotion.state, value: mode)
-        .animation(reduceMotion ? AppMotion.micro : AppMotion.state, value: registerMode)
+        .animation(reduceMotion ? nil : AppMotion.state, value: mode)
+        .animation(reduceMotion ? nil : AppMotion.state, value: registerMode)
     }
 
     private func fieldSurface<Content: View>(
