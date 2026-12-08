@@ -41,6 +41,7 @@ export interface NovelListResponse {
   limit: number
   totalPages: number
   hasMore: boolean
+  /** 书库筛选用的去重标准标签，作品的 categories 保留原始写法。 */
   availableCategories: string[]
   /** 全库标注进度（不受当前筛选影响），用于标注作业台显示「还剩多少未判定」。 */
   ratingCounts?: RatingCounts

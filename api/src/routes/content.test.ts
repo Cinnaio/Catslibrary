@@ -363,4 +363,36 @@ describe('内容 API 端到端（pglite）', () => {
     expect(replay.status).toBe(200)
     expect(replay.headers.get('x-idempotent-replay')).toBe('true')
   })
+
+  it('书库筛选选项仅返回标准标签，单标签查询仍匹配作品的原始写法', async () => {
+    const fixtures = [
+      ['h', 'np', 'bg', '甜'],
+      ['H', 'NP', '甜文'],
+      ['Ｈ', 'ＮＰ'],
+      ['高H'],
+    ]
+    for (const [index, tags] of fixtures.entries()) {
+      await run(t.db,
+        `INSERT INTO novels (id, title, author, categories, content_rating, visibility, created_at, updated_at)
+         VALUES ($1, $2, '测试作者', $3, 'restricted', 'public', 1, 1)`,
+        [`catalog-alias-${index}`, `书库选项别名${index}`, JSON.stringify(tags)],
+      )
+    }
+    const headers = { Authorization: `Bearer ${adminToken}` }
+    const options = await req('/api/novels?contentMode=adult', { headers })
+    expect(options.status).toBe(200)
+    const { availableCategories } = await jsonOf<{ availableCategories: string[] }>(options)
+    expect(availableCategories).toEqual(expect.arrayContaining(['H', 'NP', 'BG', '高H', '甜', '甜文']))
+    expect(availableCategories.filter((tag) => ['h', 'Ｈ', 'np', 'ＮＰ', 'bg'].includes(tag))).toEqual([])
+    expect(availableCategories).toHaveLength(new Set(availableCategories).size)
+
+    for (const category of ['H', 'h', 'NP', 'np']) {
+      const query = new URLSearchParams({ category, search: '书库选项别名', contentMode: 'adult' })
+      const response = await req(`/api/novels?${query}`, { headers })
+      expect(response.status).toBe(200)
+      const { novels, total } = await jsonOf<{ novels: Novel[]; total: number }>(response)
+      expect(total).toBe(3)
+      expect(novels.map((novel) => novel.categories)).toEqual(fixtures.slice(0, 3))
+    }
+  })
 })

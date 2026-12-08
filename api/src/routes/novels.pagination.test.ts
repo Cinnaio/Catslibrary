@@ -64,7 +64,7 @@ describe('书库先筛选再分页', () => {
     const books = pages.flatMap(page => page.novels)
     expect(books.map(book => book.id)).toEqual(Array.from({ length: 45 }, (_, i) => `visible-${i}`))
     expect(books.at(-1)?.contentRating).toBe('unknown')
-    expect(pages[0]!.availableCategories).not.toContain('h')
+    expect(pages[0]!.availableCategories).toEqual(['现代'])
     expect(pages[0]!.hiddenRestricted).toBe(true)
   })
 

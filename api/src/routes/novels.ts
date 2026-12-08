@@ -269,7 +269,7 @@ novelsRoutes.get('/', optionalUser(), async (c) => {
   const pendingCounts = await getPendingChapterCounts(db, rows.map(row => row.id))
   const novels = rows.map(row => ({ ...presentNovel(c, row), ...pendingCounts.get(row.id) }))
 
-  // 分类筛选 UI 用的全量分类集合（管理列表用 includeCategories=0 走 /api/categories）
+  // 书库筛选用标准标签选项（管理列表用 includeCategories=0 走 /api/categories）
   let availableCategories: string[] = []
   if (c.req.query('includeCategories') !== '0') {
     availableCategories = await loadAvailableCategories(db, canViewRestricted, visibleNovelSql(c, 'novels'))
@@ -723,8 +723,8 @@ async function loadAvailableCategories(db: ReturnType<typeof getDb>, includeRest
     for (const row of rows) {
       try {
         const arr = safeJsonParse<string[]>(row.categories, [])
-        arr.forEach((c) => {
-          if (c) set.add(c)
+        arr.forEach((category) => {
+          if (category) set.add(canonicalCategory(category))
         })
       } catch {
         /* skip */
