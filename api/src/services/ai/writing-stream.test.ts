@@ -99,6 +99,16 @@ it('preserves a mismatched bare title and flags it until the body is corrected',
   expect((await getGenerationDetail(t.db, saved.generation.id))?.quality?.warnings).toEqual([])
 })
 
+it('retains the whole mixed response and flags a cutoff without flagging first-person narrative', async () => {
+  const text = '让我仔细分析任务要求。\n\n关键要求：保持第三人称。\n\n正文草稿：\n\n标题：雨夜来信\n\n他走了几步。\n\n第2章 次日\n\n我又重新写'
+  mocks.chatStream.mockResolvedValueOnce({ ...result, text, finishReason: 'length' })
+  const saved = await generateWriting(t.db, { userId: 'test', novelId: '', kind: 'continue', title: '书', instruction: '写一章', profileOverrides: {}, promptPipelineVersion: 1 })
+  expect(saved.generation.result).toBe(text)
+  expect(saved.generation.quality?.warnings.map(warning => warning.code)).toEqual(['output_limit', 'writing_process'])
+  await updateGenerationResult(t.db, saved.generation.id, '我仔细看了看信。\n\n“让我重新读一遍。”我说。')
+  expect((await getGenerationDetail(t.db, saved.generation.id))?.quality?.warnings.map(warning => warning.code)).toEqual(['output_limit'])
+})
+
 it.each([1, WRITING_PROMPT_PIPELINE_VERSION])('passes the plot after a message to the next chapter, excluding archived overflow (pipeline %s)', async (promptPipelineVersion) => {
   const body = `${'他等着回信。'.repeat(40)}\n\n【明天见】\n\n他已把钥匙交给沈月。`
   mocks.chatStream

@@ -6,7 +6,7 @@ import type { WritingPromptCompilation } from './writing-prompt'
 
 const labels: Record<string, string> = {
   'novel-title': '作品名称', outline: '输入大纲', 'request-context': '写作上下文',
-  'continuation-context': '前文正文片段', 'author-instruction': '本次写作要求',
+  'continuation-context': '前文正文片段', 'continuation-anchor-ending': '接写起点原文结尾', 'author-instruction': '本次写作要求',
   'writing-brief': '结构化写作要求', 'confirmed-chapter-plan': '已确认章节计划',
   'writing-studio': '写作工坊资料', 'novel-analysis': '分析报告', 'novel-style-analysis': '文风报告',
   'content-preferences': '内容偏好', 'agent-brief': '作品创作说明', 'agent-continuation-notes': '续写交接事项',
@@ -31,7 +31,7 @@ export function writingInputReceipt(compiled: WritingPromptCompilation, model: s
         (block.id.startsWith('history-') ? '检索到的旧章片段' : block.id.startsWith('author-message-') ? '作者消息' :
           block.id.startsWith('batch-draft-') ? '本批前一份草稿' : '续写承接资料'),
       ...(revision ? { revision } : {}), ...(block.source?.chapterId ? { chapterId: block.source.chapterId } : {}),
-      fingerprint: writingInputHash(block.text), preview: limitMaterialText(block.text, 320, 'head') }
+      fingerprint: writingInputHash(block.text), preview: limitMaterialText(block.text, 320, block.id === 'continuation-anchor-ending' ? 'tail' : 'head') }
     }),
     chapters: materials.some(block => ['continuation-context', 'request-context'].includes(block.id)) ? chapters : [],
     cards: materials.some(block => block.id === 'writing-studio')

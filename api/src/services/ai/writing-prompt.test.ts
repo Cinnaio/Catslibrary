@@ -31,6 +31,27 @@ const brief = {
 }
 
 describe('writing prompt compiler', () => {
+  it('isolates the frozen chapter ending and asks for exact continuity and knowledge sources', () => {
+    const anchorEnding = '刚到天津，歇了一会，便带着未拆的信到了营门。'
+    const opts = {
+      kind: 'continue' as const, title: '天津', instruction: '只写营门外。', writingSystemPrompt: '写作',
+      agentContext: { sessionId: 'session', sources: [], authorMessages: [], brief: '', chapterPlan: {
+        version: 1 as const, revision: 2, updatedAt: 1, title: '营门', goal: '询问', beats: '在营门外候着',
+        characters: '第一人称', ending: '文杏农未到', constraints: '信未拆。已取消客室等候。', targetWords: 800,
+      } },
+      continuationSnapshot: { version: 2 as const, contextPolicyVersion: 2 as const, anchor: { chapterId: 'ch-67', title: '天津', sortOrder: 67 },
+        context: anchorEnding, anchorEnding, profiles: { style: '', relationship: '', plot: '' }, profileSources: {}, profileRevisions: {}, profileBaseRevisions: {}, excludedProfiles: [] },
+    }
+    const result = compileWritingPrompt(opts)
+    expect(result.plan.currentState).toContainEqual(expect.objectContaining({ id: 'continuation-anchor-ending', kind: 'published_context', text: anchorEnding,
+      source: { field: 'anchor_ending', chapterId: 'ch-67' } }))
+    expect(result.user).toContain('信未拆。已取消客室等候。')
+    expect(result.system).toContain('口头转述、未读的信')
+    expect(result.system).toContain('被撤销或明确禁止的行动')
+    const continued = compileWritingPrompt({ ...opts, agentContext: { ...opts.agentContext, priorDraft: { id: 'draft', revision: 'original', text: '我已经见到了文杏农。' } } })
+    expect(continued.plan.currentState.some(block => block.id === 'continuation-anchor-ending')).toBe(false)
+    expect(continued.user).toContain('我已经见到了文杏农。')
+  })
   it('does not inject retired archives even when legacy fields are supplied', () => {
     const plot = '起初的关键伏笔。' + '情节'.repeat(6000) + '结尾的新进展。'
     const relationship = '关系形成的旧承诺。' + '关系'.repeat(4000) + '最近的变化。'

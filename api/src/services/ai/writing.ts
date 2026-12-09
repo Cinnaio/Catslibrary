@@ -4,7 +4,7 @@ import type { AgentWritingContext } from './agent-writing'
 import { partialUsageRecorder } from './partial-usage'
 import { removeAdPatterns } from '@shared/ad-cleaner'
 import { normalizePlotTimeoutSeconds } from '@shared/ai-plot-timeout'
-import { detectRepeatedOpening } from '@shared/ai-writing-quality'
+import { containsWritingProcess, detectRepeatedOpening } from '@shared/ai-writing-quality'
 import type { Db } from '../../db/pool'
 import { all, first, withTx } from '../../db/query'
 import { newId } from '../auth'
@@ -160,6 +160,7 @@ export interface ContinuationSnapshotV1 {
   anchor: { chapterId: string; title: string; sortOrder: number }
   context: string
   contextChapters?: AgentWritingInputReceipt['chapters']
+  anchorEnding?: string
   profiles: { style: string; relationship: string; plot: string }
   profileSources: Record<string, unknown>
   /** 每类画像当时绑定的人工 revision；没有人工层时为 0。 */
@@ -857,7 +858,8 @@ export async function generateWriting(db: Db, opts: {
     // 供发布时自动填充；若 AI 漏输出了标题行，优先使用大纲中提取的章节标题作为兜底；
     // 正文剥掉标题行后落库，避免标题混入章节正文。
     const fallbackTitle = (opts.kind === 'continue' || opts.kind === 'write_chapter') && opts.outlineTitle ? cleanTitle(opts.outlineTitle) : ''
-    const parsedTitle = opts.kind === 'continue' || opts.kind === 'write_chapter' ? parseContinuationTitle(res.text, fallbackTitle) : null
+    const isChapter = opts.kind === 'continue' || opts.kind === 'write_chapter'
+    const parsedTitle = isChapter && !containsWritingProcess(res.text) ? parseContinuationTitle(res.text, fallbackTitle) : null
     const effectiveDraftTitle = parsedTitle?.title || fallbackTitle
     const resultText = parsedTitle?.title ? parsedTitle.body : res.text
     const firstLines = res.text.trimStart().replace(/\r\n/g, '\n').split('\n')
@@ -882,7 +884,7 @@ export async function generateWriting(db: Db, opts: {
         maxTokens,
         reasoningMode: settings.writingReasoningMode || 'inherit',
         performance: { ...progress.metrics(), outputCharacters: res.text.length, resultCharacters: resultText.length, finishReason: res.finishReason || '', reasoningTokens: res.reasoningTokens ?? null, completionTokens: res.completionTokens, streamRequested: !!settings.writingStreamEnabled, streamed: !!res.streamed },
-        ...(parsedTitle ? { writingQuality: {
+        ...(isChapter ? { writingQuality: {
           version: 1, originalRevision: generationContentRevision(resultText), finishReason: res.finishReason || '',
           upstreamIncomplete: res.truncated === true, titleNeedsReview,
           repeatedOpening: detectRepeatedOpening(resultText, opts.batchDrafts?.at(-1)?.text || opts.agentContext?.priorDraft?.text || opts.context || ''),
@@ -1051,12 +1053,12 @@ export async function recentNovelContext(db: Db, novelId: string, afterChapterId
 
 /** 读取实际起点并构造确定性尾部上下文；无章节返回 undefined，由路由映射为 422。 */
 export async function loadContinuationContext(db: Db, novelId: string, afterChapterId?: string): Promise<{
-  context: string; anchor: ContinuationAnchor; contextChapters: AgentWritingInputReceipt['chapters']
+  context: string; anchor: ContinuationAnchor; contextChapters: AgentWritingInputReceipt['chapters']; anchorEnding: string
 } | undefined> {
   const requested = String(afterChapterId || '').trim()
   const anchor = requested
-    ? await first<{ id: string; title: string; content: string; sort_order: number }>(db, 'SELECT id, title, content, sort_order FROM chapters WHERE id = $1 AND novel_id = $2', [requested, novelId])
-    : await first<{ id: string; title: string; content: string; sort_order: number }>(db, 'SELECT id, title, content, sort_order FROM chapters WHERE novel_id = $1 ORDER BY sort_order DESC, id DESC LIMIT 1', [novelId])
+    ? await first<{ id: string; title: string; sort_order: number }>(db, 'SELECT id, title, sort_order FROM chapters WHERE id = $1 AND novel_id = $2', [requested, novelId])
+    : await first<{ id: string; title: string; sort_order: number }>(db, 'SELECT id, title, sort_order FROM chapters WHERE novel_id = $1 ORDER BY sort_order DESC, id DESC LIMIT 1', [novelId])
   if (requested && !anchor) throw new AiError('invalid', '起点章节不存在或不属于该小说', 404)
   if (!anchor) return undefined
   const ordinal = await first<{ count: number }>(
@@ -1090,6 +1092,7 @@ export async function loadContinuationContext(db: Db, novelId: string, afterChap
   }
   return {
     context: context.slice(-MAX_CONTEXT_CHARS),
+    anchorEnding: cleanWritingTail(ordered.find(row => row.id === anchor.id)?.content || '', 1400),
     contextChapters: ordered.map((row, index) => ({ ...row, body: parts[index]?.body })).filter(row => row.body)
       .map(row => ({ id: row.id, title: row.title, revision: Number(row.search_revision), fingerprint: writingInputHash(row.content) })),
     anchor: {

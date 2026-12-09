@@ -69,12 +69,15 @@ export async function getAgentRecovery(db: Db, session: AgentSession, task?: AiT
   )
   const tooLong = failure?.metadata.summaryDiagnostic?.reason === 'input_too_long'
   const phase = failure?.metadata.failurePhase || params.agentPhase || 'context'
+  const canRetryPlanning = !tooLong && task.status === 'failed' && params.planningOnly === true && !params.chapterPlanProposed
   return {
     taskId: task.id,
     phase,
     canResume: !tooLong,
+    ...(canRetryPlanning ? { canRetryPlanning: true as const } : {}),
     message: tooLong
       ? '早前单条消息过长，请新建对话并保存必要的作品记忆。'
+      : canRetryPlanning ? '这轮未能保存新计划。可以用原来的要求重新拟定，已有计划仍可查看。'
       : task.status === 'cancelled'
         ? '本轮已停止。已保存的对话和产出仍可查看。'
         : '本轮未完成。已保存的对话和产出仍可查看；继续整理会重新调用文本模型。',

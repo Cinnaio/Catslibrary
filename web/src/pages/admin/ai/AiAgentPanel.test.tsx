@@ -234,6 +234,35 @@ describe('creative agent conversation', () => {
     expect(mocks.message).not.toHaveBeenCalled()
   })
 
+  it('labels a cutoff as a partial draft while keeping its saved text readable', async () => {
+    const value = detail()
+    value.artifacts = [{
+      task: { id: 'partial-task', status: 'completed', kind: 'continue', step: '已完成', current: 1, total: 1, error: '' },
+      covers: [], drafts: [{ id: 'partial', revision: 'rev', title: '营门', status: 'draft', content: '我正要开口，', deliveryLabel: '部分草稿',
+        quality: { bodyCharacters: 6, targetWords: 800, finishReason: 'length', editedSinceGeneration: false,
+          warnings: [{ code: 'output_limit', source: 'generation', message: '原始生成达到上游输出上限' }] } }],
+    }]
+    mocks.get.mockResolvedValue(value)
+    open()
+    fireEvent.click(await screen.findByRole('button', { name: '产出与采纳', expanded: false }))
+    expect(screen.getByText('部分草稿')).toBeVisible()
+    expect(screen.getByText('原始生成达到上游输出上限')).toBeVisible()
+    expect(screen.getByRole('region', { name: '章节草稿正文' })).toHaveTextContent('我正要开口，')
+  })
+
+  it('asks for confirmation before sending a planning-only retry', async () => {
+    const value = detail()
+    value.activeTask = { id: 'failed-plan', status: 'failed', kind: 'agent_chat', step: '', current: 0, total: 1, error: '模型请求了未开放的工具' }
+    value.recovery = { taskId: 'failed-plan', phase: 'model', canResume: true, canRetryPlanning: true, message: '这轮未能保存新计划。' }
+    mocks.get.mockResolvedValue(value)
+    mocks.resume.mockResolvedValue({ taskId: 'retried-plan', created: true })
+    open()
+    fireEvent.click(await screen.findByRole('button', { name: '重试拟计划' }))
+    expect(mocks.resume).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: '确认重试拟计划' }))
+    expect(mocks.resume).toHaveBeenCalledWith('session', 'failed-plan', true)
+  })
+
   it('opens a recent conversation directly from the unselected book workspace', async () => {
     const other = detail('other-session', 'other')
     mocks.sessions.mockImplementation(async (novelId: string) => ({ sessions: !novelId || novelId === 'other' ? [other.session] : [], hasMore: false }))

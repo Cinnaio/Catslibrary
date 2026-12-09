@@ -108,7 +108,7 @@ export async function runAgentTurn(
     await stage('context', '正在读取对话与已保存的结果')
     const params = agentTaskParams(await getAiTask(db, taskId))
     const recovery = params.recoveryFromTaskId ? await getAiTask(db, params.recoveryFromTaskId) : undefined
-    const readOnly = !!params.recoveryFromTaskId
+    const readOnly = !!params.recoveryFromTaskId && !params.planningOnly
     const tools = readOnly ? AGENT_TOOLS.filter(tool => AGENT_READ_TOOLS.has(tool.function.name))
       : params.planningOnly ? AGENT_TOOLS.filter(tool => AGENT_READ_TOOLS.has(tool.function.name) || ['propose_chapter_plan', 'propose_outline'].includes(tool.function.name)) : AGENT_TOOLS
     const { history, summary, gap } = await loadAgentContext(db, session, userId, controller.signal, assertActive, audit, async () => {
@@ -145,7 +145,7 @@ export async function runAgentTurn(
     const selectedIds = citedIds.length > 8 ? [...citedIds.slice(0, 4), ...citedIds.slice(-4)] : citedIds
     const summaryOriginalMessages = selectedIds.length ? await readConversationSources(db, session, userId, selectedIds) : null
     const messages: AiMessage[] = [
-      { role: 'system', content: SYSTEM + '\n' + WRITING_REFERENCE_GUIDANCE + (params.planningOnly ? '\n本轮只规划：按作者本轮要求拟定单章计划（propose_chapter_plan）或多章大纲（先 read_outline，再 propose_outline）；不允许生成正文或其他写入。' : '') + (readOnly ? '\n本轮是作者确认的只读恢复：利用已保存的资料、对话和产出继续回答。仅允许查阅工具，不能再次提交生成、修改记忆或创建采纳操作。未完成的生成仍在原任务中查看；需要新生成时告知作者另发明确要求。不要把继续整理说成从中断位置自动恢复了生成。' : '') +
+      { role: 'system', content: SYSTEM + '\n' + WRITING_REFERENCE_GUIDANCE + (params.planningOnly ? '\n本轮只规划：按作者本轮要求拟定单章计划（propose_chapter_plan）或多章大纲（先 read_outline，再 propose_outline）；不允许生成正文或其他写入。从起点原文的最后一个动作安排下一步，保留已确定的时间、地点和人物或物件状态，写清谁知道什么、从哪里知道。作者撤回安排时核对目标、步骤、人物、结尾与约束各栏，移除已失效的安排，保留其余决定。' : '') + (readOnly ? '\n本轮是作者确认的只读恢复：利用已保存的资料、对话和产出继续回答。仅允许查阅工具，不能再次提交生成、修改记忆或创建采纳操作。未完成的生成仍在原任务中查看；需要新生成时告知作者另发明确要求。不要把继续整理说成从中断位置自动恢复了生成。' : '') +
         (gap ? `\n摘要后至近期窗口之前有未整理原文（从消息 ${gap.firstEventId} 起，到 ${gap.beforeEventId} 之前）。涉及早前决定时，用 read_conversation 从 beforeId=${gap.beforeEventId} 开始查找最新更正，或用 read_conversation_sources 回查已知原话。摘要中的决定可能已被更改。仅依赖本轮和近期消息的问题直接回答；所需的旧约定未核实时，请作者确认后再生成或准备采纳。` : '') },
       ...(readOnly ? [{ role: 'user' as const, content: `待整理的旧任务（资料）：${JSON.stringify({ taskId: recovery?.id, request: recovery?.prompt, status: recovery?.status })}` }] : []),
       {

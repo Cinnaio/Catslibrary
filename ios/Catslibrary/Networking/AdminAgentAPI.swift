@@ -126,9 +126,9 @@ struct AdminAgentAPI {
         }
     }
 
-    func resume(_ id: String, taskID: String) async throws -> AIAgentTurn {
+    func resume(_ id: String, taskID: String, retryPlanning: Bool = false) async throws -> AIAgentTurn {
         try await AdminAPI.parityRequest("POST", Self.path(id) + "/tasks/" + ReaderMediaAPI.pathSegment(taskID) + "/resume",
-                                        body: ["confirmModelCall": true], token: token)
+                                        body: retryPlanning ? ["confirmModelCall": true, "retryPlanning": true] : ["confirmModelCall": true], token: token)
     }
 
     func save(_ id: String, brief: String, preferences: AIAgentPreferences, updatedAt: Int64, bookSettingsRevision: Int?) async throws -> AIAgentSession {

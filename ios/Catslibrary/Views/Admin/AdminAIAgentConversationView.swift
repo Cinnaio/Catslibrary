@@ -220,13 +220,14 @@ private struct AgentMessagesView: View {
             .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
             .safeAreaBar(edge: .bottom, spacing: 0) { composerBar(proxy) }
         }
-        .confirmationDialog("继续整理回复？", isPresented: Binding(get: { recoveryOffer != nil }, set: {
+        .confirmationDialog(recoveryOffer?.canRetryPlanning == true ? "重试拟计划？" : "继续整理回复？", isPresented: Binding(get: { recoveryOffer != nil }, set: {
             if !$0 { recoveryOffer = nil }
         }), titleVisibility: .visible, presenting: recoveryOffer) { offer in
-            Button("确认继续整理") { Task { await model.resume(offer) } }
+            Button(offer.canRetryPlanning == true ? "确认重试拟计划" : "确认继续整理") { Task { await model.resume(offer) } }
             Button("取消", role: .cancel) {}
-        } message: { _ in
-            Text("会再次调用文本模型，仅查阅和答复。已有草稿、封面和采纳预览会保留，不会重新生成。")
+        } message: { offer in
+            Text(offer.canRetryPlanning == true ? "会再次调用文本模型，用原来的要求和取材重新拟定计划。草稿仍须另行确认生成。"
+                 : "会再次调用文本模型，仅查阅和答复。已有草稿、封面和采纳预览会保留，不会重新生成。")
         }
     }
 
@@ -321,7 +322,7 @@ private struct AgentMessagesView: View {
                     .font(.footnote).frame(minHeight: 44)
             }
             if offer.canResume {
-                Button("继续整理回复", systemImage: "arrow.clockwise") { recoveryOffer = offer }
+                Button(offer.canRetryPlanning == true ? "重试拟计划" : "继续整理回复", systemImage: "arrow.clockwise") { recoveryOffer = offer }
                     .font(.footnote).frame(minHeight: 44)
                     .disabled(model.working || model.sending || model.localDraft.pending != nil)
             }
@@ -611,7 +612,8 @@ private struct AgentMessageRow: View {
         let title = draft?.title ?? artifact?.chapterEdit?.chapterTitle ?? artifact?.analysisReport?.title ?? kind
         let excerpt = draft?.content ?? artifact?.rewrite?.after ?? artifact?.chapterEdit?.after ?? ""
         let status = artifactStatus(task: task, draft: draft, artifact: artifact)
-        let warning = draft?.minimumLengthWarning ?? artifact?.rewrite?.minimumLengthWarning
+        let warning = draft?.quality?.warnings.first(where: { ["output_limit", "upstream_incomplete", "writing_process"].contains($0.code) })?.message
+            ?? draft?.minimumLengthWarning ?? artifact?.rewrite?.minimumLengthWarning
         let hasSuggestion = artifact?.rewrite != nil || artifact?.chapterEdit != nil
         return Button { showArtifact(id) } label: {
             VStack(alignment: .leading, spacing: 12) {
@@ -666,6 +668,7 @@ private struct AgentMessageRow: View {
     private func artifactStatus(task: AIAgentTask?, draft: AIAgentArtifact.Draft?, artifact: AIAgentArtifact?) -> String? {
         if let task, task.status != "completed" { return AgentDisplay.status(task.status) }
         if let draft {
+            if let deliveryLabel = draft.deliveryLabel { return deliveryLabel }
             switch draft.status {
             case "draft": return "未发布草稿"
             case "published": return "已发布"

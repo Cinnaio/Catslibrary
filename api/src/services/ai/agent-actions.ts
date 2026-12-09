@@ -3,7 +3,7 @@ import { resolveRewriteSelection, rewriteSelectionRevision } from './rewrite-sel
 import { confirmChapterAction, parseChapterEdit, prepareChapterAction } from './chapter-edit'
 import type { AgentActionKind, AgentArtifact, AgentSession } from '@shared/ai-agent'
 import { ANALYSIS_KINDS, type AnalysisKind } from '@shared/novel-analysis'
-import { assessWritingQuality } from '@shared/ai-writing-quality'
+import { assessWritingQuality, writingDeliveryLabel } from '@shared/ai-writing-quality'
 import type { Db, DbClient } from '../../db/pool'
 import { all, first, run, withTx } from '../../db/query'
 import { newId } from '../auth'
@@ -85,6 +85,7 @@ export async function readAgentArtifact(db: Db, session: AgentSession, taskId: s
       if (draft) {
         const quality = generationWritingQuality(draft.kind, draft.result, draft.params_json)
         const minimumLengthWarning = quality?.warnings.find(warning => warning.code === 'minimum_length')?.message
+        const deliveryLabel = draft.status === 'draft' ? writingDeliveryLabel(quality) : undefined
         result.drafts.push({
           id: draft.id,
           title: agentDraftTitle(draft),
@@ -94,6 +95,8 @@ export async function readAgentArtifact(db: Db, session: AgentSession, taskId: s
           ...(draft.created_by === task.userId ? { inputReceipt: readWritingInputReceipt(draft.params_json) } : {}),
           publishedChapter: await publishedAgentDraftChapter(db, draft),
           ...(minimumLengthWarning ? { minimumLengthWarning } : {}),
+          ...(quality ? { quality } : {}),
+          ...(deliveryLabel ? { deliveryLabel } : {}),
           ...(quality && (quality.minimumWords || quality.targetWords) ? {
             lengthCheck: { actualWords: quality.bodyCharacters, minimumWords: quality.minimumWords, targetWords: quality.targetWords || undefined },
           } : {}),

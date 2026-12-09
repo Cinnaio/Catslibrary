@@ -274,6 +274,13 @@ public struct AIAgentArtifact: Codable, Identifiable, Equatable, Sendable {
         public let cards: [Source]
     }
     public struct Draft: Codable, Identifiable, Equatable, Sendable {
+        public struct Quality: Codable, Equatable, Sendable {
+            public struct Warning: Codable, Equatable, Sendable {
+                public let code: String
+                public let message: String
+            }
+            public let warnings: [Warning]
+        }
         public struct LengthCheck: Codable, Equatable, Sendable {
             public let actualWords: Int
             public let minimumWords: Int?
@@ -287,6 +294,8 @@ public struct AIAgentArtifact: Codable, Identifiable, Equatable, Sendable {
         public let inputReceipt: WritingInputReceipt?
         public let minimumLengthWarning: String?
         public let lengthCheck: LengthCheck?
+        public let quality: Quality?
+        public let deliveryLabel: String?
     }
     public struct Cover: Codable, Identifiable, Equatable, Sendable {
         public let id: String
@@ -334,6 +343,7 @@ public struct AIAgentRecovery: Codable, Equatable, Sendable {
     public let taskId: String
     public let phase: String
     public let canResume: Bool
+    public let canRetryPlanning: Bool?
     public let message: String
 }
 

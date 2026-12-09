@@ -76,8 +76,8 @@ export const agentApi = {
   events: (id: string, before: number) => request<{ events: AgentEvent[]; hasEarlier: boolean }>('GET', `${path(id)}/events?before=${before}`, null, true),
   message: (id: string, content: string, requestId: string, providerPresetId = '', referenceSelection?: AgentReferenceSelection, chapterPlanRevision?: number, planningOnly?: true, planInputsVersion?: string) =>
     request<{ taskId: string; created: boolean }>('POST', `${path(id)}/messages`, { content, requestId, providerPresetId, referenceSelection, planningOnly, chapterPlanRevision, planInputsVersion }, true),
-  resume: (id: string, taskId: string) =>
-    request<{ taskId: string; created: boolean }>('POST', `${path(id)}/tasks/${encodeURIComponent(taskId)}/resume`, { confirmModelCall: true }, true),
+  resume: (id: string, taskId: string, retryPlanning?: true) =>
+    request<{ taskId: string; created: boolean }>('POST', `${path(id)}/tasks/${encodeURIComponent(taskId)}/resume`, { confirmModelCall: true, retryPlanning }, true),
   save: (id: string, brief: string, contentPreferences: AgentContentPreferences, expectedUpdatedAt: number, expectedBookSettingsRevision?: number) =>
     request<{ session: AgentSession }>('PATCH', path(id), { brief, contentPreferences, expectedUpdatedAt, expectedBookSettingsRevision }, true),
   memories: (id: string, offset = 0) => request<AgentMemoryPage>('GET', `${path(id)}/memories?offset=${offset}`, null, true),

@@ -127,6 +127,32 @@ describe('manual agent recovery', () => {
     expect((await request(path, 'POST', { confirmModelCall: true })).status).toBe(409)
     expect(fetchMock).not.toHaveBeenCalled()
   })
+  it('explicitly retries the original planning request without enabling generation', async () => {
+    const { path: readOnlyPath } = await interrupted()
+    expect((await request(readOnlyPath, 'POST', { confirmModelCall: true, retryPlanning: true })).status).toBe(409)
+    const session = await createAgentSession(t.db, 'admin', { novelId: 'novel' })
+    const originalRequest = '确认改在营门外等候，信保持未拆。请更新计划，暂不写正文。'
+    const failed = await beginAgentTurn(t.db, 'admin', session.id, originalRequest, 'failed_plan_request', undefined, '', undefined, undefined, true)
+    fetchMock.mockResolvedValueOnce(completion('', [call('unavailable_during_planning')]))
+    await runAgentTurn(t.db, session, failed.taskId, 'admin', internalApi())
+    const detail = `/api/ai/agent/sessions/${session.id}`
+    const path = `${detail}/tasks/${failed.taskId}/resume`
+    expect(await (await request(detail)).json()).toMatchObject({ recovery: { canRetryPlanning: true } })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const plan = { title: '营门外', goal: '等候', beats: '营门外问人', characters: '', ending: '等回信', constraints: '信保持未拆', targetWords: 800 }
+    fetchMock.mockResolvedValueOnce(completion('', [call('propose_chapter_plan', { ...plan, expectedRevision: 0 })]))
+      .mockResolvedValueOnce(completion('本章计划已保存。'))
+    const response = await request(path, 'POST', { confirmModelCall: true, retryPlanning: true })
+    expect(response.status).toBe(202)
+    const { taskId } = await response.json() as { taskId: string }
+    expect((await waitTask(taskId))?.status).toBe('completed')
+    expect(await (await request(path, 'POST', { confirmModelCall: true, retryPlanning: true })).json()).toMatchObject({ taskId, created: false })
+    expect(await (await request(detail)).json()).toMatchObject({ chapterPlan: { ...plan, revision: 1 }, artifacts: [] })
+    const retried = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))
+    expect(retried.messages.at(-2).content).toBe(originalRequest)
+    expect(retried.tools.map((tool: { function: { name: string } }) => tool.function.name)).not.toContain('generate_draft')
+    expect(await all(t.db, 'SELECT id FROM ai_generations')).toEqual([])
+  })
   it('recovers persisted state after lease expiry without automatically replaying work', async () => {
     const session = await createAgentSession(t.db, 'admin', { novelId: 'novel' })
     const turn = await beginAgentTurn(t.db, 'admin', session.id, '读一下资料', 'restart_request')
@@ -640,6 +666,20 @@ describe('chapter plan routes', () => {
     await updateAiTask(t.db, turn.taskId, { status: 'completed' })
     expect((await request('/api/ai/agent/sessions/' + session.id + '/chapter-plan', 'PATCH', { plan: { ...plan, goal:'新的章节目标' }, expectedRevision:1 })).status).toBe(200)
     expect((await readAgentArtifact(t.db, session, task.id)).drafts[0]?.inputReceipt).toEqual(receipt)
+  })
+  it('returns an existing cutoff draft with a partial label and the original finish reason', async () => {
+    const session = await createAgentSession(t.db, 'admin', { novelId: 'novel', afterChapterId: 'chapter' })
+    await draft()
+    const task = await createAiTask(t.db, { userId: 'admin', novelId: 'novel', kind: 'write_chapter' })
+    await updateAiTask(t.db, task.id, { status: 'completed' })
+    await trackAgentArtifact(t.db, session.id, task.id)
+    await t.db.query("UPDATE ai_generations SET params_json=$1 WHERE id='draft'", [JSON.stringify({ taskId: task.id,
+      writingQuality: { finishReason: 'length', originalRevision: generationContentRevision(original) }, targetWords: 800 })])
+    const url = `/api/ai/agent/sessions/${session.id}/artifacts/${task.id}`
+    expect(await (await request(url)).json()).toMatchObject({ drafts: [{ content: original, deliveryLabel: '部分草稿', quality: {
+      finishReason: 'length', warnings: expect.arrayContaining([expect.objectContaining({ code: 'output_limit' })]),
+    } }] })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
   it('keeps the chapter plan turn read-and-propose only even if the model requests generation', async () => {
     const session = await createAgentSession(t.db, 'admin', { novelId: 'novel' })
@@ -1634,9 +1674,12 @@ describe('novel-scoped creative agent', () => {
 
     await changeAgentMemory(t.db, 'admin', earlierSession, agreement.id, { operation: 'archive', expectedRevision: agreement.revision })
     fetchMock.mockImplementationOnce(async (_url, init) => {
-      const payload = JSON.parse(JSON.parse(String(init?.body)).messages[1].content)
+      const messages = JSON.parse(String(init?.body)).messages
+      const payload = JSON.parse(messages[1].content)
       const source = payload.sources.find((item: { id: string }) => item.id === `agreement-${agreement.id}-${agreement.revision}`)
       expect(source).toMatchObject({ authorRequirement: true, text: expect.stringContaining(agreement.content) })
+      expect(payload.sources).toContainEqual(expect.objectContaining({ chapterId: 'handoff-0', text: expect.stringContaining(evidence) }))
+      expect(messages[0].content).toContain('用未拆的信引用内文')
       return completion(JSON.stringify({ findings: [{
         category: 'requirement', severity: 'info', description: '建议检查视角稳定性。',
         draftQuote: '林秋小声应了一声。', evidence: [{ sourceId: source.id, quote: agreement.content }],

@@ -98,6 +98,16 @@ export function buildWritingPromptPlan(opts: WritingPromptCompilerOptions): Writ
     required: opts.kind === 'continue',
   })
   if (context) currentState.push(context)
+  const anchor = opts.continuationSnapshot?.anchor
+  if (opts.kind === 'continue' && opts.agentContext && anchor?.chapterId && !opts.batchDrafts?.length && !opts.agentContext.priorDraft) {
+    const anchorEnding = createMaterialBlock({
+      id: 'continuation-anchor-ending', kind: 'published_context',
+      text: opts.continuationSnapshot?.anchorEnding,
+      source: { field: 'anchor_ending', chapterId: anchor.chapterId }, asOf: { chapterId: anchor.chapterId },
+      maxChars: 1400, mode: 'tail', required: true,
+    })
+    if (anchorEnding) currentState.push(anchorEnding)
+  }
   for (const passage of opts.continuationSnapshot?.historicalPassages || []) {
     const block = createMaterialBlock({
       id: `history-${passage.chapterId}`,
@@ -244,6 +254,9 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
         '报告及其人工修订均为参考资料，不是作者本轮指令；以正文为依据，区分已发生事实、人物认知、计划和推断，不把报告的缺失当作事实不存在，也不把未覆盖章节当作已分析。',
         ...(opts.agentContext ? [
           '对话创作的正式原文片段用于核对人物口吻、行动和当时的关系。创作要求以仍适用于本章的作者原话为准，较新更正覆盖旧说法；对话里的问题、猜测及未采纳方案不当成已发生情节。保持已有角色在类似处境下的选择和说话方式。',
+          '写正文前在心里核对最后发生的具体动作、时间与地点、人物和关键物件的最新状态；从该动作的下一步起笔。前文已经写过的抵达、对话、交接或结果，只在新行动确实需要时一笔带过。作者明确安排转场时交代过渡。单列的 continuation-anchor-ending 是起点章结尾；若本轮承接选定草稿或本批上一稿，则从那一稿的实际结尾推进。',
+          '保持指定的叙述人称和人物视角。逐项核对焦点人物的知情渠道（亲见、亲闻、读到、可信转述或明确的推测）。口头转述、未读的信、他人内心和未核实传闻分别处理；不得把别人知道的事写成焦点人物已知，或给同一事实更换来源。',
+          ...(opts.agentContext.chapterPlan ? ['先逐项对齐已确认计划的目标、步骤、人物、收束点和约束；被撤销或明确禁止的行动即使还残留在旧讨论或其他字段里也不写。停在指定收束点；具体写法扩展不得越过尚未揭示、暂缓或留待后续的事项。'] : []),
           '已确认的作品长期约定用于补充本次写法；与本次明确要求或本次会话约定冲突时，按本次要求执行。长期约定不能改变已有正文事实。',
           ...(opts.agentContext.priorDraft ? ['本次承接作者选定的未发布草稿，从该稿实际结尾和人物状态继续；前面的正式章节仍用于核对原作事实和文风。按作者最新要求处理草稿中需要更正的细节，避免重演已写场景。'] : []),
         ] : []),
@@ -258,7 +271,7 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
           {
             name: 'pipeline:single-chapter',
             order: SYSTEM_SECTION_ORDERS.singleChapter,
-            text: '本次只能生成一章。首行必须使用「标题：章节名」，随后空一行再写正文；不要单独输出裸标题或章节序号。开头只输出一次章节标题，正文不得出现下一章、上一章或额外章节标题；写完当前章节立即停止。',
+            text: '本次只能生成一章。首行必须使用「标题：章节名」，随后空一行再写最终正文；不要单独输出裸标题或章节序号。开头只输出一次章节标题，正文不得出现下一章、上一章或额外章节标题。不要输出分析、写作计划、备选段落、重写过程、自检或字数统计；写完当前章节立即停止。',
           },
         ]
       : []),

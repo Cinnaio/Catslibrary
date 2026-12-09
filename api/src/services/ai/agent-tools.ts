@@ -106,7 +106,7 @@ export const AGENT_TOOLS: AiFunctionTool[] = [
   tool('list_covers', '列出本书封面候选的描述词与 ID。只提供文本材料，不代表你看到了图像。'),
   tool('inspect_cover_images', '只有作者明确提出看图或比较封面时使用。把本书一张或两张候选的实际图片送视觉模型检查，结果是视觉意见。',
     { candidateId: id, comparisonId: id, question: { type: 'string', maxLength: 800 } }, ['candidateId']),
-  tool('read_task', '读取本对话生成任务的真实进度和产出。改写任务的 version 是应用建议后拼接的整章，按 nextOffset 继续读取；rewrite 和 chapterEdit 描述改动段，章改前后对照省略时可从 chapterEdit.startUTF16 读取建议正文。任务未完成时不反复轮询。', {
+  tool('read_task', '读取本对话生成任务的真实进度和产出。草稿标为「部分草稿」或「草稿需检查」时，告知作者具体质量提示。改写任务的 version 是应用建议后拼接的整章，按 nextOffset 继续读取；rewrite 和 chapterEdit 描述改动段，章改前后对照省略时可从 chapterEdit.startUTF16 读取建议正文。任务未完成时不反复轮询。', {
     taskId: id, offset: { type: 'integer', minimum: 0, maximum: 1000000 },
   }, ['taskId']),
   tool('read_conversation', '读取本会话 beforeId 之前最近最多 20 条原始消息。结果过长时减小 limit；用当前页最早消息 ID 向前翻页。已知编号时优先用 read_conversation_sources。', {

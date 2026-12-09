@@ -417,7 +417,7 @@ final class AdminAIAgentConversationModel {
               !sending, beginWork() else { return }
         defer { working = false }
         do {
-            let result = try await api.resume(sessionID, taskID: offer.taskId)
+            let result = try await api.resume(sessionID, taskID: offer.taskId, retryPlanning: offer.canRetryPlanning == true)
             guard isCurrentAccount else { return }
             dataRevision &+= 1
             awaitingTaskID = result.taskId

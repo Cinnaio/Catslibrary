@@ -128,7 +128,8 @@ private struct AgentArtifactsView: View {
         let kind = AgentDisplay.kind(task.kind)
         let draft = artifact.drafts.count == 1 ? artifact.drafts.first : nil
         let title = draft?.title ?? artifact.analysisReport?.title ?? kind
-        let status = task.status == "completed" ? draft.map { $0.status == "draft" ? "未发布" : "已发布" } : nil
+        let status = task.status == "completed" ? artifact.drafts.compactMap(\.deliveryLabel).first
+            ?? draft.map { $0.status == "draft" ? "未发布" : "已发布" } : nil
         let state = status ?? AgentDisplay.status(task.status)
         return AgentOutputRow(title: title, subtitle: title == kind ? state : "\(kind) · \(state)", symbol: outputSymbol(task.kind))
     }
@@ -407,11 +408,16 @@ private struct AgentDraftResultView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            AgentPanelHeading(draft.title, detail: draft.status == "draft" ? "未发布草稿" : "已发布章节")
+            AgentPanelHeading(draft.title, detail: draft.deliveryLabel ?? (draft.status == "draft" ? "未发布草稿" : "已发布章节"))
             let opening = excerpt
-            if let warning = draft.minimumLengthWarning {
+            ForEach(draft.quality?.warnings ?? [], id: \.code) { warning in
+                AgentPanelNotice(warning.message)
+            }
+            if draft.quality == nil, let warning = draft.minimumLengthWarning {
                 AgentPanelNotice(warning)
-            } else if let length = draft.lengthCheck {
+            } else if let length = draft.lengthCheck, draft.quality?.warnings.contains(where: {
+                ["minimum_length", "short_chapter", "long_chapter"].contains($0.code)
+            }) != true {
                 let target = length.minimumWords.map { "要求至少 \($0) 字" } ?? length.targetWords.map { "目标约 \($0) 字" } ?? ""
                 Text(target.isEmpty ? "正文 \(length.actualWords) 字" : "正文 \(length.actualWords) 字 · \(target)")
                     .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)

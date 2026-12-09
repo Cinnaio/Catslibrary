@@ -625,14 +625,14 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
     })
     if (rejection) throw rejection
   }
-  async function resume() {
+  async function resume(retryPlanning?: true) {
     if (!activeTask || pendingRequest.current) return false
     return perform(async () => {
-      const result = await agentApi.resume(sessionId, activeTask.id)
+      const result = retryPlanning ? await agentApi.resume(sessionId, activeTask.id, true) : await agentApi.resume(sessionId, activeTask.id)
       if (mounted.current) setData(current => current ? {
         ...current,
         session: { ...current.session, activeTaskId: result.taskId },
-        activeTask: { id: result.taskId, kind: 'agent_chat', status: 'queued', step: '正在继续整理回复', current: 0, total: 1, error: '' },
+        activeTask: { id: result.taskId, kind: 'agent_chat', status: 'queued', step: retryPlanning ? '正在重新拟定计划' : '正在继续整理回复', current: 0, total: 1, error: '' },
         recovery: null,
       } : current)
     })
@@ -1023,13 +1023,14 @@ function AgentArtifactView({
     : editAction?.status === 'executing' ? '查看写回状态'
     : editAction?.status === 'pending' ? '核对并确认'
     : artifact.chapterEdit ? '预览写回原章' : '预览采纳'
+  const deliveryLabel = artifact.task.status === 'completed' ? artifact.drafts.find(draft => draft.deliveryLabel)?.deliveryLabel : undefined
   return (
     <div className={styles.artifact} data-text-review={!!edit}>
       {!edit && <><div className={styles.taskStatus}>
         <strong>{kindLabel(artifact.task.kind)}</strong>
-        <span>{taskStatusLabel(artifact.task.status)}</span>
+        <span>{deliveryLabel || taskStatusLabel(artifact.task.status)}</span>
       </div>
-      <p className={styles.muted}>{artifact.task.step}</p></>}
+      {!deliveryLabel && <p className={styles.muted}>{artifact.task.step}</p>}</>}
       {agentTaskRunning(artifact.task) && (
         <div className={styles.taskProgress}>
           <div className={styles.taskProgressTrack}>
@@ -1047,8 +1048,11 @@ function AgentArtifactView({
           <FormField label="章节标题">
             <Input value={chapterTitle} onChange={(e) => setChapterTitle(e.target.value)} maxLength={200} />
           </FormField>
-          {draft.minimumLengthWarning ? <p className={styles.muted} role="status">{draft.minimumLengthWarning}</p>
-            : draft.lengthCheck && <p className={styles.muted}>
+          {!!draft.quality?.warnings.length && <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground" aria-label="生成质量提示">
+            {draft.quality.warnings.map(warning => <li key={warning.code}>{warning.message}</li>)}
+          </ul>}
+          {!draft.quality && draft.minimumLengthWarning ? <p className={styles.muted} role="status">{draft.minimumLengthWarning}</p>
+            : draft.lengthCheck && !draft.quality?.warnings.some(warning => ['minimum_length', 'short_chapter', 'long_chapter'].includes(warning.code)) && <p className={styles.muted}>
               正文 {draft.lengthCheck.actualWords} 字（{draft.lengthCheck.minimumWords ? `要求至少 ${draft.lengthCheck.minimumWords}` : `目标约 ${draft.lengthCheck.targetWords}`} 字）
             </p>}
           <div className={styles.prose} tabIndex={0} role="region" aria-label="章节草稿正文">

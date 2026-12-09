@@ -45,7 +45,7 @@ export default function AiAgentOutputHeader({ artifacts, artifact, actions, curr
       <div className={styles.outputHeaderActions}>
         {choices.length > 0 && <SearchSelect compact className={styles.outputPicker} aria-label="切换产出" placeholder="切换产出"
           value={artifact?.task.id || ''} options={choices.map((item, index) => ({ value: item.task.id,
-            label: `${choices.length - index} · ${kindLabel(item.task.kind)}`, sub: taskStatusLabel(item.task.status) }))}
+            label: `${choices.length - index} · ${kindLabel(item.task.kind)}`, sub: (item.task.status === 'completed' ? item.drafts.find(draft => draft.deliveryLabel)?.deliveryLabel : undefined) || taskStatusLabel(item.task.status) }))}
           onChange={onSelect} searchable searchPlaceholder="搜索产出类型…" />}
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label="产出更多操作"><MoreHorizontal size={16} aria-hidden="true" /></Button></DropdownMenuTrigger>

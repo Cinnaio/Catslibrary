@@ -1,5 +1,6 @@
 import type { StoryThread } from './story-graph'
 import type { AgentTextDifference } from './ai-text-diff'
+import type { WritingQualityReport } from './ai-writing-quality'
 /** Conversation state belongs to an author and a novel; it is never formal story memory. */
 export interface AgentContentPreferences {
   version: 1
@@ -26,6 +27,7 @@ export interface AgentRecovery {
   taskId: string
   phase: AgentPhase
   canResume: boolean
+  canRetryPlanning?: true
   message: string
 }
 
@@ -397,6 +399,8 @@ export interface AgentArtifact {
     publishedChapter?: { id: string; title: string; order: number; url: string }
     minimumLengthWarning?: string
     lengthCheck?: { actualWords: number; minimumWords?: number; targetWords?: number }
+    quality?: WritingQualityReport
+    deliveryLabel?: string
   }>
   covers: Array<{ id: string; prompt: string; imageUrl: string }>
   rewrite?: { draftId: string; before: string; after: string; baseRevision: string; selectionRevision?: string; differences?: AgentTextDifference[]; minimumLengthWarning?: string }
