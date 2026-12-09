@@ -35,6 +35,7 @@ export function agentTaskParams(task?: Pick<AiTask, 'params'>) {
       writingStudio?: import('@shared/ai-writing-studio').StudioSnapshot
       writingReferences?: AgentWritingReferenceSnapshot[]
       reviewedAgreements?: NonNullable<import('./agent-writing').AgentWritingContext['agreements']>
+      reviewedContinuity?: boolean[]
       sessionId?: string
       providerPresetId?: string
       model?: string

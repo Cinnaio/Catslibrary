@@ -165,6 +165,12 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
                 {loaded.preview.brief && <div><dt>创作约定</dt><dd>{loaded.preview.brief}</dd></div>}
                 <div><dt>已确认的作者约定</dt><dd>{loaded.preview.agreements.map(item => `${item.title}（第 ${item.revision} 版）`).join('、') || '暂无'}</dd></div>
                 <div><dt>本次选用的写作参考</dt><dd>{loaded.preview.references.map(item => `${item.title}（第 ${item.revision} 版）`).join('、') || '未选择'}</dd></div>
+                {loaded.preview.continuityPoints?.map((point, index) => <div key={`${point.sourceId}:${point.offset}:${index}`}>
+                  <dt>{point.stale ? '续写要点 · 来源已变化，本轮略过' : '续写要点'}</dt>
+                  <dd>{point.statement}</dd>
+                  {!point.stale && <dd>原文：“{point.quote}”</dd>}
+                  <dd><a href={`/read/${encodeURIComponent(novelId)}/${encodeURIComponent(point.chapterId)}`} target="_blank" rel="noreferrer">{point.title}</a></dd>
+                </div>)}
               </dl>
             </MotionDetails>
           </>)}

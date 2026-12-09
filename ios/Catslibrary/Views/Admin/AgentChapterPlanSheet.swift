@@ -189,6 +189,15 @@ struct AgentChapterPlanSheet: View {
                     if !basis.brief.isEmpty { AgentPanelFact(title: "创作约定", value: basis.brief) }
                     AgentPanelFact(title: "已确认的作者约定", value: materialNames(basis.agreements, empty: "暂无"))
                     AgentPanelFact(title: "本次选用的写作参考", value: materialNames(basis.references, empty: "未选择"))
+                    ForEach(Array((basis.continuityPoints ?? []).enumerated()), id: \.offset) { _, point in
+                        AgentPanelFact(title: point.stale ? "续写要点 · 来源已变化，本轮略过" : "续写要点", value: point.statement)
+                        if !point.stale { Text(verbatim: "原文：“\(point.quote)”").font(.footnote).textSelection(.enabled) }
+                        NavigationLink {
+                            SavedChapterDestination(novelID: model.session.novelId, chapterID: point.chapterId)
+                        } label: {
+                            Label(point.title, systemImage: "book").frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                        }
+                    }
                 }.padding(.top, 12)
             }.frame(minHeight: AppLayout.minimumTouchTarget)
         } else if let basisError {

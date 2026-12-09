@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createTestDb, type TestDb } from '../../test/db'
 import { first } from '../../db/query'
-import { createAgentSession, beginAgentTurn, readAgentEvents } from './agent-store'
+import { appendAgentEvent, createAgentSession, beginAgentTurn, readAgentEvents } from './agent-store'
 import { parseChapterPlan, readChapterPlan, saveChapterPlan } from './agent-chapter-plan'
 import { resolveAgentWritingContext, agentWritingMaterials } from './agent-writing'
 import { executeAgentTool, validateAgentCall } from './agent-tools'
 import { createAiTask } from './tasks'
+import { chapterEvidence } from './agent-retrieval'
+import { reviewAgentPlanInputs } from './agent-plan-inputs'
 
 let t: TestDb
 const input = { title: '雨夜来信', goal: '让主角发现信件被换过', beats: '回家发现信件\n查验封口\n决定独自赴约', characters: '主角保持警惕，不立即和解', ending: '信背面有第二个地址', constraints: '第三人称，不提前揭露送信者', targetWords: 2300 }
@@ -24,6 +26,45 @@ it('validates chapter plan fields, sizes and the provider tool contract', () => 
   expect(parseChapterPlan(input)).toEqual(input)
   for (const invalid of [null, [], { ...input, beats: '' }, { ...input, goal: 3 }, { ...input, ending: '字'.repeat(1201) }, { ...input, targetWords: 299 }, { ...input, targetWords: 2300.5 }]) expect(() => parseChapterPlan(invalid)).toThrow()
   expect(validateAgentCall({ id: 'plan-call', type: 'function', function: { name: 'propose_chapter_plan', arguments: JSON.stringify({ ...input, expectedRevision: 0 }) } })).toMatchObject(input)
+})
+it('freezes exact oral and timeline evidence across plan confirmation and notices changed sources', async () => {
+  await t.db.query("INSERT INTO novels(id,title,created_at,updated_at) VALUES('continuity-book','旧书续写',1,1)")
+  const rows = [
+    { id: 'heard', sort_order: 1, title: '谈话', content: '📝述农当面说：“我弟在水师营，我给你写封信。”' },
+    { id: 'arrival', sort_order: 2, title: '抵津', content: '船到天津，安顿行李，歇了一会便去水师营。' },
+    { id: 'later', sort_order: 3, title: '后文', content: '次日他打开那封信。' },
+  ]
+  for (const row of rows) await t.db.query('INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES($1,$2,$3,$4,$5,1)',
+    [row.id, 'continuity-book', row.title, row.content, row.sort_order])
+  const own = await createAgentSession(t.db, 'plan-author', { novelId: 'continuity-book', afterChapterId: 'arrival' })
+  const turn = await beginAgentTurn(t.db, 'plan-author', own.id, '先规划，信留在主角手里且不拆', 'plan-continuity', undefined, '', undefined, undefined, true)
+  const sources = rows.map(row => chapterEvidence(own, row))
+  await appendAgentEvent(t.db, own.id, 'activity', '读原文', turn.taskId, { sources })
+  const quote = rows[0]!.content.slice(2)
+  const knowledge = { kind: 'knowledge', person: '主角', access: 'heard', statement: '主角听述农当面告诉自己其弟在水师营。', sourceId: sources[0]!.id, quote }
+  const timeline = { kind: 'timeline', statement: '同日歇了一会便去水师营。', sourceId: sources[1]!.id, quote: rows[1]!.content }
+  const save = (points: unknown) => executeAgentTool(t.db, own, 'propose_chapter_plan', { ...input, expectedRevision: 0, continuityPoints: JSON.stringify(points) },
+    'plan-continuity-propose', vi.fn(), 'plan-author', turn.taskId)
+  await expect(save([{ ...knowledge, quote: '述农在信里说。' }])).rejects.toMatchObject({ status: 422 })
+  await expect(save([{ ...timeline, sourceId: sources[2]!.id, quote: rows[2]!.content }])).rejects.toMatchObject({ status: 409 })
+  const saved = await save([knowledge, timeline])
+  expect(saved).toMatchObject({ plan: { continuityPoints: [expect.objectContaining({ ...knowledge, chapterId: 'heard', offset: 2 }), expect.objectContaining({ ...timeline, chapterId: 'arrival' })] } })
+  expect(await save([knowledge, timeline])).toEqual(saved)
+  await expect(save([timeline])).rejects.toMatchObject({ status: 409 })
+  await finish(turn.taskId)
+  const plan = (await readChapterPlan(t.db, 'plan-author', own.id))!
+  const { preview } = await reviewAgentPlanInputs(t.db, 'plan-author', own, plan, [])
+  expect(preview.continuityPoints?.map(point => point.stale)).toEqual([false, false])
+  const confirmed = await beginAgentTurn(t.db, 'plan-author', own.id, '确认续写', 'plan-continuity-confirm', undefined, '', undefined, 1, undefined, preview.version)
+  const context = () => resolveAgentWritingContext(t.db, { userId: 'plan-author', novelId: own.novelId }, { sessionId: own.id, authorTaskId: confirmed.taskId })
+  const materials = agentWritingMaterials((await context())!)
+  expect(materials.continuity[0]?.text).toContain('主角（听到或转述）')
+  expect(materials.continuity[0]?.text).toContain(quote)
+  expect(materials.authors[0]?.text).not.toContain(knowledge.statement)
+  await t.db.query("UPDATE chapters SET content=content || '但他后来改口了。' WHERE id='heard'")
+  await expect(context()).rejects.toThrow('续写依据在确认后发生变化')
+  expect((await reviewAgentPlanInputs(t.db, 'plan-author', own, plan, [])).preview.continuityPoints?.map(point => point.stale)).toEqual([true, false])
+  await finish(confirmed.taskId)
 })
 it('isolates plans by owner and session and rejects a stale edit without creating writing tasks', async () => {
   const own = await session()

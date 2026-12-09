@@ -216,7 +216,9 @@ describe('creative agent conversation', () => {
     providerMocks.writing.reviewDraft.mockResolvedValue({ report: {
       draftRevision: 'rev', inputHash: 'hash', updatedAt: 1,
       findings: [{ category: 'requirement', severity: 'warning', description: '本段变成了第一人称。', draftQuote: '我推开门。',
-        evidence: [{ sourceId: 'task-instruction', quote: '请用第三人称。' }] }],
+        evidence: [{ sourceId: 'task-instruction', quote: '请用第三人称。' }] },
+      { category: 'consistency', continuity: 'check', severity: 'info', description: '还需确认门有没有锁。', draftQuote: '我推开门。',
+        evidence: [{ sourceId: 'chapter-1', quote: '锁插过钥匙。' }] }],
       sources: [{ id: 'task-instruction', title: '提交时的写作指令' }],
     } })
     open()
@@ -228,6 +230,9 @@ describe('creative agent conversation', () => {
     fireEvent.click(screen.getByText('核对草稿'))
     fireEvent.click(await screen.findByRole('button', { name: '检查草稿' }))
     expect(providerMocks.writing.reviewDraft).toHaveBeenCalledWith('aigen_test', 'rev', expect.any(Function))
+    expect(await screen.findByText('一致性 · 待核对')).toBeVisible()
+    expect(screen.getAllByRole('button', { name: '为这一段生成改写' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: '带到对话中核对' })).toBeVisible()
     fireEvent.click(await screen.findByRole('button', { name: '带到对话中修改' }))
     expect((composer as HTMLTextAreaElement).value).toContain('现在的输入。\n\n请读取草稿 aigen_test')
     expect((composer as HTMLTextAreaElement).value).toContain('我推开门。')

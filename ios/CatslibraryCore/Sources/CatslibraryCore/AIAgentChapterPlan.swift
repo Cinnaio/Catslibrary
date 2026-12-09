@@ -1,6 +1,13 @@
 import Foundation
 
 public struct AIAgentPlanInputs: Decodable, Sendable {
+    public struct ContinuityPoint: Decodable, Sendable {
+        public let chapterId: String
+        public let title: String
+        public let statement: String
+        public let quote: String
+        public let stale: Bool
+    }
     public struct Material: Decodable, Identifiable, Sendable {
         public let id: String
         public let title: String
@@ -23,6 +30,7 @@ public struct AIAgentPlanInputs: Decodable, Sendable {
     public let agreements: [Material]
     public let references: [Material]
     public let changedChapters: [ChapterChange]
+    public let continuityPoints: [ContinuityPoint]?
 }
 
 public struct AIAgentChapterPlanInput: Codable, Equatable, Sendable {

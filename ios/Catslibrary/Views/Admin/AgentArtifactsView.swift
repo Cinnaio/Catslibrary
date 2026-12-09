@@ -542,12 +542,13 @@ private struct AgentDraftReviewContent: View {
                             }
                         }
                         if !stale && !finding.draftQuote.isEmpty {
-                            if let hash = report.inputHash {
-                                Button(rewritingIndex == index ? "正在提交…" : "为这一段生成改写") { Task { await rewrite(index: index, hash: hash) } }
+                            if let hash = report.inputHash, finding.continuity != "check" {
+                                Button(rewritingIndex == index ? "正在提交…" : finding.continuity == "conflict" ? "为这一处生成修正" : "为这一段生成改写") { Task { await rewrite(index: index, hash: hash) } }
                                     .buttonStyle(AgentPanelButtonStyle()).disabled(model.working || checking || rewritingIndex != nil)
                             }
-                            Button("带到对话中修改") {
-                                let prompt = "请读取草稿 \(draft.id)。质量检查指出：\(finding.description)\n对应原文：“\(finding.draftQuote)”\n请核对原文与作者要求。若问题确实存在，请只针对这一点提出改写建议。"
+                            Button(finding.continuity == "check" ? "带到对话中核对" : "带到对话中修改") {
+                                let instruction = finding.continuity == "check" ? "先核对原文与作者要求，说明依据和不确定的地方，暂时只查证。" : "请核对原文与作者要求。若问题确实存在，请只针对这一点提出改写建议。"
+                                let prompt = "请读取草稿 \(draft.id)。质量检查指出：\(finding.description)\n对应原文：“\(finding.draftQuote)”\n\(instruction)"
                                 let input = model.localDraft.input
                                 model.localDraft.input = input.isEmpty ? prompt : input + "\n\n" + prompt
                                 returnToConversation()

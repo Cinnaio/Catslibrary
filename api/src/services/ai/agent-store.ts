@@ -297,7 +297,9 @@ export async function beginAgentTurn(
       kind: 'agent_chat',
       total: 1,
       prompt: content,
-      params: JSON.stringify({ sessionId, agentUsageVersion: 1, ...provider, writingReferences, writingStudio, ...(planningOnly ? { planningOnly: true } : {}), ...(chapterPlan ? { chapterPlan } : {}), ...(reviewed ? { reviewedAgreements: reviewed.agreements } : {}), ...(recoveryFromTaskId ? { recoveryFromTaskId } : {}) }),
+      params: JSON.stringify({ sessionId, agentUsageVersion: 1, ...provider, writingReferences, writingStudio, ...(planningOnly ? { planningOnly: true } : {}), ...(chapterPlan ? { chapterPlan } : {}),
+        ...(reviewed ? { reviewedAgreements: reviewed.agreements, reviewedContinuity: reviewed.preview.continuityPoints?.map(point => point.stale) || [] } : {}),
+        ...(recoveryFromTaskId ? { recoveryFromTaskId } : {}) }),
     })
     await appendAgentEvent(scoped, sessionId, 'user', content, task.id, { ...provider, ...(planningOnly ? { planningOnly: true } : {}), ...(chapterPlan ? { chapterPlanRevision: chapterPlan.revision } : {}), ...(typeof planInputsVersion === 'string' ? { planInputsVersion } : {}), referenceSelection: selection, ...(referenceMetadata.length ? { writingReferences: referenceMetadata } : {}), ...(recoveryFromTaskId ? { recoveryFromTaskId } : {}) }, requestId)
     await query(

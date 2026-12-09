@@ -2313,6 +2313,7 @@ export interface AiWritingReview {
   findings: Array<{
     category: 'consistency' | 'foreshadow' | 'relationship' | 'requirement'
     severity: 'warning' | 'info'
+    continuity?: 'conflict' | 'check'
     description: string
     draftQuote: string
     evidence: Array<{ sourceId: string; quote: string }>

@@ -26,13 +26,19 @@ it('previews selected writing inputs and shows the exact changed chapter version
   const user = userEvent.setup()
   const referenceSelection = { ids: ['style'], scope: 'turn' as const }
   api.planInputs.mockResolvedValue({ revision: 3, version: 'inputs-version', brief: '', agreements: [],
-    references: [{ id: 'style', title: '短句', revision: 2 }], changedChapters: [{ id: 'old', title: '旧章', comparison: { before: 1, after: 3 } }] })
+    references: [{ id: 'style', title: '短句', revision: 2 }], changedChapters: [{ id: 'old', title: '旧章', comparison: { before: 1, after: 3 } }],
+    continuityPoints: [{ sourceId: 'point', offset: 0, chapterId: 'earlier', title: '旧信', statement: '她听到消息。', quote: '他低声告诉了她。', stale: false },
+      { sourceId: 'stale', offset: 0, chapterId: 'earliest', title: '旧约', statement: '已弃用的时间。', quote: '旧时间。', stale: true }] })
   api.history.mockResolvedValueOnce({ content: '旧章里的原句。' }).mockResolvedValueOnce({ content: '旧章里的新句。' })
   render(<AiAgentChapterPlan {...p} novelId="book" planInputsAvailable referenceSelection={referenceSelection} />)
   await user.click(screen.getByRole('button', { name: /章节计划/ }))
   await user.click(await screen.findByText('本次写作依据'))
   expect(api.planInputs).toHaveBeenCalledExactlyOnceWith('session', 3, referenceSelection)
   expect(screen.getByText('短句（第 2 版）')).toBeVisible()
+  expect(screen.getByText('原文：“他低声告诉了她。”')).toBeVisible()
+  expect(screen.getByRole('link', { name: '旧信' })).toHaveAttribute('href', '/read/book/earlier')
+  expect(screen.getByText('续写要点 · 来源已变化，本轮略过')).toBeVisible()
+  expect(screen.queryByText('原文：“旧时间。”')).not.toBeInTheDocument()
   expect(p.onStart).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: '查看正文差异' }))
   expect(await screen.findByText('旧章里的新句。')).toBeInTheDocument()

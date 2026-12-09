@@ -60,6 +60,19 @@ export interface AgentChapterPlanInput {
   targetWords: number
 }
 
+export interface AgentContinuityPoint {
+  kind: 'opening' | 'timeline' | 'state' | 'knowledge'
+  statement: string
+  person?: string
+  access?: 'seen' | 'heard' | 'read' | 'uncertain'
+  sourceId: string
+  chapterId: string
+  title: string
+  revision: string
+  offset: number
+  quote: string
+}
+
 /** A session-scoped proposal. Only an explicit author message can snapshot it for writing. */
 export interface AgentChapterPlan extends AgentChapterPlanInput {
   version: 1
@@ -70,6 +83,7 @@ export interface AgentChapterPlan extends AgentChapterPlanInput {
   handoffSource?: { chapterId: string; revision: string }
   handoffStale?: boolean
   storyThreads?: AgentStoryThreadPlan[]
+  continuityPoints?: AgentContinuityPoint[]
 }
 
 export interface AgentPlanInputs {
@@ -79,6 +93,7 @@ export interface AgentPlanInputs {
   agreements: Array<{ id: string; title: string; revision: number }>
   references: Array<{ id: string; title: string; revision: number }>
   anchor?: { id: string; title: string; revision: number }
+  continuityPoints?: Array<AgentContinuityPoint & { stale: boolean }>
   changedChapters: Array<{ id: string; title: string; missing: boolean; comparison?: { before: number; after: number } }>
 }
 

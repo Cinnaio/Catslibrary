@@ -1,4 +1,4 @@
-import type { AgentContinuationNote, AgentEvidence, AgentMemory, AgentWritingReferenceSnapshot } from '@shared/ai-agent'
+import type { AgentContinuationNote, AgentContinuityPoint, AgentEvidence, AgentMemory, AgentWritingReferenceSnapshot } from '@shared/ai-agent'
 import type { Db } from '../../db/pool'
 import { all, first } from '../../db/query'
 import { quotedAgentText } from './agent-conversation'
@@ -11,6 +11,7 @@ import { getAgentSession } from './agent-store'
 import { AiError } from './client'
 import { generationContentRevision, getGeneration } from './generations'
 import { createMaterialBlock, limitMaterialText, type MaterialBlock } from './prompt-material'
+import { checkContinuityPoints, continuityPointMaterial, parseContinuityPoints, readSessionChapterEvidence, resolveContinuityPoints } from './agent-continuity-evidence'
 
 export interface AgentWritingLength {
   kind: 'target' | 'minimum'
@@ -25,6 +26,7 @@ export interface AgentWritingContext {
   continuationNotes?: AgentContinuationNote[]
   sessionId: string
   sources: AgentEvidence[]
+  continuityPoints?: AgentContinuityPoint[]
   authorMessages: Array<{ id: number; content: string }>
   agreements?: Array<Pick<AgentMemory, 'id' | 'revision' | 'title' | 'content'>>
   afterChapterId?: string
@@ -135,12 +137,7 @@ export async function resolveAgentWritingContext(
     throw new AiError('invalid', '整章篇幅只适用于整章改写', 422)
 
   const sourceIds = parseAgentSourceIds(raw.sourceIds)
-  const saved = sourceIds.length ? (await all<{ source: AgentEvidence }>(db, `
-    SELECT DISTINCT ON (source->>'id') source
-    FROM ai_agent_events e
-    CROSS JOIN LATERAL jsonb_array_elements(COALESCE(e.metadata->'sources','[]')) AS material(source)
-    WHERE e.session_id=$1 AND e.role='activity' AND source->>'kind'='chapter' AND source->>'id'=ANY($2::text[])
-    ORDER BY source->>'id',e.id DESC`, [session.id, sourceIds])).map(row => row.source) : []
+  const saved = await readSessionChapterEvidence(db, session.id, sourceIds)
   const selected = raw.sourceIds === undefined ? previous?.sources || [] : sourceIds.map(id => saved.find(row => row.id === id))
   const sources = await Promise.all(selected.map(async item => {
     if (!item?.chapterId || item.novelId !== session.novelId)
@@ -158,9 +155,19 @@ export async function resolveAgentWritingContext(
   const authorTask = taskId ? await first<{ params: string }>(db, `SELECT params FROM ai_tasks
     WHERE id=$1 AND user_id=$2 AND kind='agent_chat' AND params::jsonb->>'sessionId'=$3`, [taskId, scope.userId, session.id]) : undefined
   if (taskId && !authorTask) throw new AiError('invalid', '写作参考必须来自当前会话的作者轮次', 422)
-  const chapterPlan = !scope.rewrite && authorTask ? agentTaskParams(authorTask).chapterPlan : undefined
+  const authorParams = agentTaskParams(authorTask)
+  const chapterPlan = !scope.rewrite ? authorParams.chapterPlan : undefined
   if (chapterPlan) length = { kind: 'target', words: chapterPlan.targetWords }
-  const writingReferences = authorTask ? agentTaskParams(authorTask).writingReferences || [] : previous?.writingReferences || []
+  const reviewedPoints = await checkContinuityPoints(db, session, chapterPlan?.continuityPoints)
+  if (chapterPlan && authorParams.reviewedContinuity && JSON.stringify(authorParams.reviewedContinuity) !== JSON.stringify(reviewedPoints.map(point => point.stale)))
+    throw new AiError('conflict', '续写依据在确认后发生变化，请重新核对章节计划', 409)
+  const newPoints = scope.rewrite ? [] : await resolveContinuityPoints(db, session, parseContinuityPoints(raw.continuityPoints) || [])
+  const points = reviewedPoints.filter(point => !point.stale).map(({ stale: _stale, ...point }) => point)
+  for (const point of newPoints) {
+    if (points.length >= 5) break
+    if (!points.some(existing => existing.kind === point.kind && existing.chapterId === point.chapterId && existing.offset === point.offset && existing.person === point.person)) points.push(point)
+  }
+  const writingReferences = authorTask ? authorParams.writingReferences || [] : previous?.writingReferences || []
   const messages = authorIds.length || taskId ? await all<{ id: number; content: string; task_id: string }>(db, `
     SELECT id,content,task_id FROM ai_agent_events WHERE session_id=$1 AND role='user'
     AND (id=ANY($2::bigint[]) OR ($3<>'' AND task_id=$3)) ORDER BY id`, [session.id, authorIds, taskId]) : []
@@ -183,11 +190,12 @@ export async function resolveAgentWritingContext(
     priorDraft = { id: draft.id, revision, text: limitMaterialText(draft.result, 6000, 'tail') }
   }
   const passages = [...new Map([...cited, ...sources].map(source => [source.id, source])).values()].slice(0, MAX_REFERENCES + MAX_CITED_PASSAGES)
-  const agreements = (authorTask && agentTaskParams(authorTask).reviewedAgreements) ?? (await activeAgentMemories(db, scope.userId, scope.novelId))
+  const agreements = authorParams.reviewedAgreements ?? (await activeAgentMemories(db, scope.userId, scope.novelId))
     .map(({ id, revision, title, content }) => ({ id, revision, title, content }))
   return {
-    ...(authorTask && agentTaskParams(authorTask).writingStudio ? { writingStudio: agentTaskParams(authorTask).writingStudio } : previous?.writingStudio ? { writingStudio: previous.writingStudio } : {}),
+    ...(authorParams.writingStudio ? { writingStudio: authorParams.writingStudio } : previous?.writingStudio ? { writingStudio: previous.writingStudio } : {}),
     ...(chapterPlan ? { chapterPlan } : {}),
+    ...(points.length ? { continuityPoints: points } : {}),
     ...(!scope.rewrite && session.continuationNotes?.length ? { continuationNotes: await currentContinuationNotes(db, session) } : {}),
     sessionId: session.id, afterChapterId: session.afterChapterId, sources: passages, authorMessages, agreements, writingReferences,
     brief: session.brief, ...(priorDraft ? { priorDraft } : {}), ...(length ? { length } : {}),
@@ -195,6 +203,7 @@ export async function resolveAgentWritingContext(
 }
 
 export function agentWritingMaterials(context: AgentWritingContext) {
+  const continuity = (context.continuityPoints || []).map(continuityPointMaterial).filter((block): block is MaterialBlock => !!block)
   const evidence = context.sources.map(source => createMaterialBlock({
     id: source.id,
     kind: 'published_context',
@@ -213,7 +222,7 @@ export function agentWritingMaterials(context: AgentWritingContext) {
     })] : []),
     ...(context.chapterPlan ? [createMaterialBlock({
       id: 'confirmed-chapter-plan', kind: 'author_request', required: true,
-      text: '作者已确认的本章计划（待创作情节，不是既有正文事实）。storyThreads 中 advance 本章推进、later 留给后续、hold 暂缓、partial 部分回收。targetChapterNumber/targetStage 是作者计划；progress 是作者记录，quote 保存时核对过正文，sourceChanged 为 true 时必须重新核对。原文匹配不证明回收判断正确，提醒不要求强制回收；thread.evidence 是报告摘录而非章节原句，不得当成无误事实：' + JSON.stringify(context.chapterPlan),
+      text: '作者已确认的本章计划（待创作情节，不是既有正文事实）。storyThreads 中 advance 本章推进、later 留给后续、hold 暂缓、partial 部分回收。targetChapterNumber/targetStage 是作者计划；progress 是作者记录，quote 保存时核对过正文，sourceChanged 为 true 时必须重新核对。原文匹配不证明回收判断正确，提醒不要求强制回收；thread.evidence 是报告摘录而非章节原句，不得当成无误事实：' + JSON.stringify({ ...context.chapterPlan, continuityPoints: undefined }),
       source: { field: 'agent_chapter_plan', revision: String(context.chapterPlan.revision) },
     })] : []),
     ...(references.length ? [createMaterialBlock({ id: 'writing-reference-guidance', kind: 'author_request', text: WRITING_REFERENCE_GUIDANCE })] : []),
@@ -243,7 +252,7 @@ export function agentWritingMaterials(context: AgentWritingContext) {
     maxChars: 6000,
     mode: 'tail',
   })
-  return { evidence, authors, prior, references }
+  return { evidence, authors, prior, references, continuity }
 }
 
 export function agentLengthInstruction(length: AgentWritingLength) {

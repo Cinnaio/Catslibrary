@@ -175,8 +175,9 @@ export function buildWritingPromptPlan(opts: WritingPromptCompilerOptions): Writ
     if (brief) chapterTask.push(brief)
   }
   if (opts.agentContext) {
-    const { evidence, authors, prior, references } = agentWritingMaterials(opts.agentContext)
+    const { evidence, authors, prior, references, continuity } = agentWritingMaterials(opts.agentContext)
     facts.push(...evidence)
+    currentState.push(...continuity)
     chapterTask.push(...authors, ...references)
     if (prior) currentState.push(prior)
   }
@@ -256,6 +257,7 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
           '对话创作的正式原文片段用于核对人物口吻、行动和当时的关系。创作要求以仍适用于本章的作者原话为准，较新更正覆盖旧说法；对话里的问题、猜测及未采纳方案不当成已发生情节。保持已有角色在类似处境下的选择和说话方式。',
           '写正文前在心里核对最后发生的具体动作、时间与地点、人物和关键物件的最新状态；从该动作的下一步起笔。前文已经写过的抵达、对话、交接或结果，只在新行动确实需要时一笔带过。作者明确安排转场时交代过渡。单列的 continuation-anchor-ending 是起点章结尾；若本轮承接选定草稿或本批上一稿，则从那一稿的实际结尾推进。',
           '保持指定的叙述人称和人物视角。逐项核对焦点人物的知情渠道（亲见、亲闻、读到、可信转述或明确的推测）。口头转述、未读的信、他人内心和未核实传闻分别处理；不得把别人知道的事写成焦点人物已知，或给同一事实更换来源。',
+          ...(opts.agentContext.continuityPoints?.length ? ['continuity-point-* 是经版本和逐字引文核对的续写要点。按引用原文核实说明，必要时保留不确定性；只把亲见、听到或读到的内容分别写成对应的知情方式。开场落实实际续写起点的动作与时间地点。承接选定草稿或本批上一稿时，以它的最新状态开场，正式原文要点用于核对前史。'] : []),
           ...(opts.agentContext.chapterPlan ? ['先逐项对齐已确认计划的目标、步骤、人物、收束点和约束；被撤销或明确禁止的行动即使还残留在旧讨论或其他字段里也不写。停在指定收束点；具体写法扩展不得越过尚未揭示、暂缓或留待后续的事项。'] : []),
           '已确认的作品长期约定用于补充本次写法；与本次明确要求或本次会话约定冲突时，按本次要求执行。长期约定不能改变已有正文事实。',
           ...(opts.agentContext.priorDraft ? ['本次承接作者选定的未发布草稿，从该稿实际结尾和人物状态继续；前面的正式章节仍用于核对原作事实和文风。按作者最新要求处理草稿中需要更正的细节，避免重演已写场景。'] : []),

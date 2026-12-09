@@ -5,6 +5,7 @@ import { activeAgentMemories } from './agent-memory'
 import { chapterEvidence } from './agent-retrieval'
 import { AiError } from './client'
 import { readWritingInputReceipt, writingInputHash } from './writing-input-receipt'
+import { checkContinuityPoints } from './agent-continuity-evidence'
 
 type Scope = { id: string; novelId: string; afterChapterId: string; brief: string }
 type Chapter = { id: string; title: string; sort_order: number; content: string; search_revision: number }
@@ -53,15 +54,17 @@ export async function reviewAgentPlanInputs(db: DbClient, userId: string, sessio
       changed.set(item.chapterId, { id: item.chapterId, title: current?.title || item.label.replace(/^原文章节 · /, ''), missing: !current })
   }
   const publicAnchor = anchor ? { id: anchor.id, title: anchor.title, revision: Number(anchor.search_revision) + 1 } : undefined
+  const continuityPoints = await checkContinuityPoints(db, session, plan.continuityPoints)
   const preview: AgentPlanInputs = {
     revision: plan.revision,
     version: writingInputHash(JSON.stringify([session.id, plan.revision, session.brief, versions(agreements), versions(references), publicAnchor,
       anchor && writingInputHash(anchor.content), [...chapterIds].map(id => {
         const chapter = byId.get(id)
         return chapter ? chapterEvidence({ novelId: session.novelId }, chapter).revision : null
-      })])),
+      }), continuityPoints.map(point => point.stale)])),
     brief: session.brief,
     agreements: versions(agreements), references: versions(references), anchor: publicAnchor, changedChapters: [...changed.values()],
+    ...(continuityPoints.length ? { continuityPoints } : {}),
   }
   return { preview, agreements }
 }

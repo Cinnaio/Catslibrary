@@ -330,12 +330,15 @@ struct AgentDraftReview: Decodable {
     struct Finding: Decodable {
         struct Evidence: Decodable { let sourceId: String; let quote: String }
         let category: String
+        let continuity: String?
         let description: String
         let draftQuote: String
         let evidence: [Evidence]
 
         var label: String {
-            switch category {
+            if continuity == "conflict" { return "前文冲突 · 有原文可核对" }
+            if continuity == "check" { return "一致性 · 待核对" }
+            return switch category {
             case "requirement": "作者要求"
             case "foreshadow": "伏笔提醒"
             case "relationship": "关系发展"

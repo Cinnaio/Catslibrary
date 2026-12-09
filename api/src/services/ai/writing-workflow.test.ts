@@ -142,6 +142,26 @@ describe('writing history and quality workflow', () => {
     const duplicate = await reviewWritingDraft(t.db, ambiguousRow, snap, { userId: 'test', expectedRevision: generationContentRevision(ambiguous) })
     await expect(reviewRewriteSelection(t.db, ambiguousRow, { inputHash: duplicate.inputHash, index: 0 })).rejects.toThrow('无法唯一定位')
   })
+  it('distinguishes chapter contradictions from unproven suspicions and rewrites the quote alone', async () => {
+    const before = '🗝️雨还在下。'
+    const after = '林舟转身走了。'
+    const result = before + '钥匙在林舟手里。' + after
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [result])
+    const row = await draft()
+    const snap = { ...snapshot, historicalPassages: await retrieveWritingHistory(t.db, 'book', snapshot.anchor, brief) }
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [
+      { ...findings[0], continuity: 'conflict' }, { ...findings[0], continuity: 'check', description: '需要核对是否重新取得钥匙' },
+    ] }) })
+    const report = await reviewWritingDraft(t.db, row, snap, { userId: 'test', expectedRevision: generationContentRevision(result) })
+    expect(report.findings.map(item => item.continuity)).toEqual(['conflict', 'check'])
+    const selection = await reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 0 })
+    expect(selection).toMatchObject({ selectedText: '钥匙在林舟手里', startUTF16: before.length, reviewEvidence: [{ quote: '钥匙交给沈月' }] })
+    expect(result.slice(0, selection.startUTF16) + '钥匙在沈月手里' + result.slice(selection.endUTF16)).toBe(before + '钥匙在沈月手里。' + after)
+    await expect(reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 1 })).rejects.toMatchObject({ status: 422 })
+    const analysisFinding = { ...findings[0], continuity: 'conflict', evidence: [{ sourceId: 'report', quote: '钥匙交给沈月' }] }
+    expect(parseReview(JSON.stringify({ findings: [analysisFinding] }), result, [{ id: 'report', title: '分析', text: '钥匙交给沈月', fingerprint: '' }]).findings)
+      .toMatchObject([{ continuity: 'check', severity: 'info' }])
+  })
   it('omits unverifiable findings, marks even an empty result partial, and accounts for invalid replies', async () => {
     const row = await draft()
     vi.mocked(chat).mockResolvedValueOnce({

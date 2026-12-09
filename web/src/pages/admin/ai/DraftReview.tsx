@@ -104,8 +104,8 @@ export default function DraftReview(props: {
           {report.findings.map((finding, i) => (
             <div key={i} className={props.onDiscussFinding ? 'grid gap-2 pb-3' : 'grid gap-2 border-b border-border pb-3'}>
               <p className="text-sm font-medium">
-                {{ consistency: '一致性', foreshadow: '伏笔提醒', relationship: '关系发展', requirement: '作者要求' }[finding.category]} ·{' '}
-                {finding.severity === 'warning' ? '建议核对' : '供参考'}
+                {finding.continuity === 'conflict' ? '前文冲突 · 有原文可核对' : finding.continuity === 'check' ? '一致性 · 待核对' :
+                  `${{ consistency: '一致性', foreshadow: '伏笔提醒', relationship: '关系发展', requirement: '作者要求' }[finding.category]} · ${finding.severity === 'warning' ? '建议核对' : '供参考'}`}
               </p>
               <p className="whitespace-pre-wrap break-words text-sm">{finding.description}</p>
               {finding.draftQuote && (
@@ -118,11 +118,11 @@ export default function DraftReview(props: {
               ))}
               {!stale && finding.draftQuote && (
                 <div className="flex flex-wrap gap-2">
-                  {props.onRewriteFinding && <Button size="sm" variant="outline" disabled={props.disabled || busy || rewriting !== null} onClick={() => void rewrite(report, i)}>
-                    {rewriting === i ? '正在提交…' : '为这一段生成改写'}
+                  {props.onRewriteFinding && finding.continuity !== 'check' && <Button size="sm" variant="outline" disabled={props.disabled || busy || rewriting !== null} onClick={() => void rewrite(report, i)}>
+                    {rewriting === i ? '正在提交…' : finding.continuity === 'conflict' ? '为这一处生成修正' : '为这一段生成改写'}
                   </Button>}
                   {props.onDiscussFinding && <Button size="sm" variant="ghost" disabled={props.disabled || busy || rewriting !== null} onClick={() => props.onDiscussFinding?.(finding)}>
-                    带到对话中修改
+                    {finding.continuity === 'check' ? '带到对话中核对' : '带到对话中修改'}
                   </Button>}
                 </div>
               )}

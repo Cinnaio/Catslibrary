@@ -28,6 +28,7 @@ function tool(name: string, description: string, properties: Record<string, Prop
 const id: Property = { type: 'string', maxLength: 160 }
 const editScope: Property = { type: 'string', enum: ['edit'], description: '明确查阅或改写正式章节时使用。包含本会话在起点之后发布的章节；省略时截至续写起点。' }
 const instruction: Property = { type: 'string', maxLength: 4000 }
+const continuityPoints: Property = { type: 'string', maxLength: 3600, description: '最多五条 JSON 数组。每项 kind（opening/timeline/state/knowledge）、statement、sourceId（已读的 sources[].id）、quote（连续逐字原句）；knowledge 另填 person、access（seen/heard/read/uncertain）。statement 只写原句支持的已发生事项，作者拟议动作留在计划。无直接引文时省略。修改计划时省略保留已有条目，[] 清除。' }
 const writingReferences = {
   sourceIds: { type: 'array', items: { type: 'string' }, maxItems: 6, description: '相关正式原文片段 sources[].id 的数组，最多六段。选择实际覆盖人物对白或行为的片段。' },
   authorEventIds: { type: 'string', maxLength: 100, description: '本次仍适用的作者消息编号（不含 #），以逗号分隔，最多六条。选择作者已确认的要求与最新更正。' },
@@ -67,7 +68,8 @@ export const AGENT_TOOLS: AiFunctionTool[] = [
     ending: { type: 'string', maxLength: 1200 }, constraints: { type: 'string', maxLength: 1200 },
     targetWords: { type: 'integer', minimum: 300, maximum: 30000 },
     expectedRevision: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-  }),
+    continuityPoints,
+  }, ['title', 'goal', 'beats', 'characters', 'ending', 'constraints', 'targetWords', 'expectedRevision']),
   tool('read_overview', '读取当前小说、冻结的续写起点和最近章节目录。需要了解作品或定位章节时使用；核对聊天中的作者决定无需先读目录。'),
   tool('find_chapter', '按页面显示章号、目录位置或章名定位正式章节，三项只填一项。结果同时返回 order（页面章号）、ordinal（第几项）和原始章名；同名或同号时进一步核对。', {
     order: { type: 'integer', minimum: -1000000, maximum: 1000000, description: '作品目录或阅读器显示的章号。例如页面的“第161章”用 order=161。' },
@@ -121,7 +123,7 @@ export const AGENT_TOOLS: AiFunctionTool[] = [
     'generate_draft',
     '用户要求开始生成时，启动一章续写或新写草稿。仅讨论方向时不要调用。正文不会自动发布。',
     { instruction, title: { type: 'string', maxLength: 200 }, outline: { type: 'string', maxLength: 6000 },
-      ...writingReferences, ...writingLength,
+      ...writingReferences, ...writingLength, continuityPoints,
       characters: { type: 'string', maxLength: 400, description: '本章出场的已有角色，按原书姓名填写，逗号分隔。' },
       priorDraftId: { ...id, description: '作者明确要接着写的未发布章节草稿。由 read_draft 或 read_task 取得。' },
       priorDraftRevision: { ...id, description: '该次读取返回的 revision，与 priorDraftId 同时提交。' },
@@ -312,7 +314,7 @@ export async function executeAgentTool(
   }
   if (name === 'propose_chapter_plan') {
     if (!currentTaskId || !operationId) throw new AiError('invalid', '章节计划需要当前作者轮次', 422)
-    return { plan: await saveChapterPlan(db, userId, session.id, a, a.expectedRevision, { taskId: currentTaskId, operationId }),
+    return { plan: await saveChapterPlan(db, userId, session.id, a, a.expectedRevision, { taskId: currentTaskId, operationId, continuityPoints: a.continuityPoints }),
       message: '计划已保存，尚未确认。请作者打开章节计划，核对后确认计划并写作。' }
   }
   if (name === 'read_overview') {
@@ -518,7 +520,7 @@ export async function executeAgentTool(
       contentPreferences: session.contentPreferences,
       analysisReferences: references.reports.map(report => ({ reportId: report.id, revision: report.revision })),
       ...(a.characters ? { writingBrief: { version: 1, characters: String(a.characters).split(/[,，、]/u).map(name => name.trim()).filter(Boolean) } } : {}),
-      agentWriting: { ...agentWriting, priorDraftId: a.priorDraftId, priorDraftRevision: a.priorDraftRevision },
+      agentWriting: { ...agentWriting, priorDraftId: a.priorDraftId, priorDraftRevision: a.priorDraftRevision, continuityPoints: a.continuityPoints },
       operationId: confirmedPlan ? currentTaskId + '_chapter_plan_' + confirmedPlan.revision : operationId,
     })
   } else if (draftForRewrite && !focusedRewriteTask) {

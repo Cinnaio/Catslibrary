@@ -28,7 +28,7 @@ export function writingInputReceipt(compiled: WritingPromptCompilation, model: s
       const revision = block.source?.revision
         || (context.agreements || []).find(item => `agreement-${item.id}-${item.revision}` === block.id)?.revision.toString()
       return { id: block.id, label: titles.get(block.id) || labels[block.id] ||
-        (block.id.startsWith('history-') ? '检索到的旧章片段' : block.id.startsWith('author-message-') ? '作者消息' :
+        (block.id.startsWith('continuity-point-') ? '续写要点' : block.id.startsWith('history-') ? '检索到的旧章片段' : block.id.startsWith('author-message-') ? '作者消息' :
           block.id.startsWith('batch-draft-') ? '本批前一份草稿' : '续写承接资料'),
       ...(revision ? { revision } : {}), ...(block.source?.chapterId ? { chapterId: block.source.chapterId } : {}),
       fingerprint: writingInputHash(block.text), preview: limitMaterialText(block.text, 320, block.id === 'continuation-anchor-ending' ? 'tail' : 'head') }

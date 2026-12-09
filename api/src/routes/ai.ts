@@ -66,7 +66,7 @@ import {
 import { WRITING_PROMPT_PIPELINE_VERSION } from '../services/ai/writing-prompt'
 import { resolveAgentWritingContext, type AgentWritingContext } from '../services/ai/agent-writing'
 import { COVER_PROMPT_PIPELINE_VERSION } from '../services/ai/cover-brief'
-import { reviewWritingDraft, getWritingReview, reviewRewriteSelection } from '../services/ai/writing-review'
+import { reviewWritingDraft, getWritingReview, reviewRewriteSelection, reviewChapterSourceCurrent } from '../services/ai/writing-review'
 import { scopedAgentDraft } from '../services/ai/agent-actions'
 import { getAgentSession, trackAgentArtifact } from '../services/ai/agent-store'
 import { editCoverCandidate, inspectCoverImages, letterCoverCandidate, verifiedCoverExcerpt } from '../services/ai/cover-workspace'
@@ -1561,6 +1561,8 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
   const operationKey = idempotencyKeyFromRequest(c, body, ['clientRequestId'])
   if (!operationKey) return c.json({ error: 'clientRequestId 必填以保证改写幂等' }, 422)
   const params = buildRewriteTaskParams(id, draft.result, validation.value)
+  if (findingSelection?.reviewEvidence) params.reviewEvidence = findingSelection.reviewEvidence
+  if (findingSelection?.reviewPlan) params.reviewPlan = findingSelection.reviewPlan
   let previousAgentContext: AgentWritingContext | undefined
   if (body.previousTaskId) {
     const previous = await getAiTask(db, String(body.previousTaskId))
@@ -1572,6 +1574,8 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
       return c.json({ error: '上次改写版本与当前草稿选段不匹配' }, 409)
     params.previousSuggestion = previousResult.suggestion
     params.previousTaskId = previous.id
+    params.reviewEvidence ??= previousParams.reviewEvidence
+    params.reviewPlan ??= previousParams.reviewPlan
     previousAgentContext = previousParams.agentContext
   }
   return withIdempotency(
@@ -1658,6 +1662,10 @@ aiRoutes.post('/writing/drafts/:id/rewrite/:taskId/apply', requireAdmin(), async
           if (currentRevision !== params!.baseRevision) throw new AiError('conflict', '草稿正文已变化，请重新选择选段', 409)
           const validated = validateRewriteSelection(row.result, params!)
           if (!validated.value) throw new AiError('conflict', validated.error || '原选段已变化，请重新选择', 409)
+          for (const evidence of params!.reviewEvidence || []) {
+            if (!(await reviewChapterSourceCurrent({ query: q }, row.novel_id, evidence, true)))
+              throw new AiError('conflict', '这处修正引用的前文已更新，请重新检查草稿', 409)
+          }
           const result = row.result.slice(0, params!.startUTF16) + selected.text + row.result.slice(params!.endUTF16)
           if (!result.trim() || Array.from(result).length > 12000) throw new AiError('invalid', '应用后的正文超出允许范围', 422)
           await q("UPDATE ai_generations SET result = $1 WHERE id = $2 AND status = 'draft' AND deleted_at = 0", [result, id])
