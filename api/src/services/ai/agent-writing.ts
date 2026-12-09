@@ -183,7 +183,7 @@ export async function resolveAgentWritingContext(
     priorDraft = { id: draft.id, revision, text: limitMaterialText(draft.result, 6000, 'tail') }
   }
   const passages = [...new Map([...cited, ...sources].map(source => [source.id, source])).values()].slice(0, MAX_REFERENCES + MAX_CITED_PASSAGES)
-  const agreements = (await activeAgentMemories(db, scope.userId, scope.novelId))
+  const agreements = (authorTask && agentTaskParams(authorTask).reviewedAgreements) ?? (await activeAgentMemories(db, scope.userId, scope.novelId))
     .map(({ id, revision, title, content }) => ({ id, revision, title, content }))
   return {
     ...(authorTask && agentTaskParams(authorTask).writingStudio ? { writingStudio: agentTaskParams(authorTask).writingStudio } : previous?.writingStudio ? { writingStudio: previous.writingStudio } : {}),

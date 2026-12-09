@@ -45,6 +45,7 @@ export interface RewriteSuggestionResult {
   selectedText: string
   mode: RewriteMode
   suggestion: string
+  focusedChange?: { before: string; after: string }
 }
 
 const MAX_SELECTED_SCALARS = 6_000
@@ -175,11 +176,14 @@ export function detectRewriteContinuation(suggestion: string, params: Pick<Rewri
   return undefined
 }
 
-export async function runRewriteTask(db: Db, opts: { taskId: string; userId: string; params: TextRewriteTaskParams & { draftId?: string }; generationType?: 'rewrite_selection' | 'chapter_edit'; ipAddress?: string; userAgent?: string }): Promise<RewriteSuggestionResult> {
+export async function runRewriteTask(db: Db, opts: { taskId: string; userId: string; params: TextRewriteTaskParams & { draftId?: string }; focus?: { text: string; prefix: string; suffix: string }; generationType?: 'rewrite_selection' | 'chapter_edit'; ipAddress?: string; userAgent?: string }): Promise<RewriteSuggestionResult> {
   if (!isTextAiConfigured()) throw new AiError('disabled', 'AI 文本服务未配置', 503)
   const provider = textProvider()
   const settings = await getAiSettings(db)
-  const { params } = opts
+  const { params: original, focus } = opts
+  const params = focus ? { ...original, previousSuggestion: undefined, selectedText: focus.text,
+    contextBefore: (original.contextBefore + focus.prefix).slice(-MAX_CONTEXT_UTF16),
+    contextAfter: (focus.suffix + original.contextAfter).slice(0, MAX_CONTEXT_UTF16) } : original
   // 提示词刻意把「待改写选段」放在上下文之前，并显式给出字数上界。
   // 原先把 2000 字后文放在选段之后，模型会把那段后文当成待写内容继续往下写：
   // 实测 polish 模式提交 70 字选段，返回 2069 字建议（约 30 倍），
@@ -187,8 +191,8 @@ export async function runRewriteTask(db: Db, opts: { taskId: string; userId: str
   // 并明确「不得重复、不得续写、字数应与选段相当」。
   const selectedCount = Array.from(params.selectedText).length
   const agentMaterials = params.agentContext && agentWritingMaterials(params.agentContext)
-  const length = params.agentContext?.length
-  const wholeChapter = params.startUTF16 === 0 && params.endUTF16 === params.baseContent.length
+  const length = focus ? undefined : params.agentContext?.length
+  const wholeChapter = !focus && params.startUTF16 === 0 && params.endUTF16 === params.baseContent.length
   const system = agentMaterials ? [
     wholeChapter ? '你是中文小说编辑。输出改写后的整章正文，可自然分段。' : '你是中文小说编辑。仅输出改写后的选段正文。选段前后的材料仅供衔接，不输出或改写这些内容。',
     '只输出正文，不写标题或解释，不越过本次改写的结尾续写情节。',
@@ -239,7 +243,10 @@ export async function runRewriteTask(db: Db, opts: { taskId: string; userId: str
     if (continuation) {
       throw new AiError('invalid', continuation === 'after' ? '改写建议续写了选段之后的内容，未通过校验，请缩小选段或重试' : '改写建议重复了选段之前的内容，未通过校验，请缩小选段或重试')
     }
-    const result: RewriteSuggestionResult = { version: 1, draftId: params.draftId || '', baseRevision: params.baseRevision, startUTF16: params.startUTF16, endUTF16: params.endUTF16, selectedText: params.selectedText, mode: params.mode, suggestion }
+    const merged = focus ? focus.prefix + suggestion + focus.suffix : suggestion
+    if (Array.from(merged).length > MAX_RESULT_SCALARS) throw new AiError('invalid', `合并建议超过 ${MAX_RESULT_SCALARS} 个 Unicode 标量`)
+    const result: RewriteSuggestionResult = { version: 1, draftId: original.draftId || '', baseRevision: original.baseRevision, startUTF16: original.startUTF16, endUTF16: original.endUTF16, selectedText: original.selectedText, mode: original.mode, suggestion: merged,
+      ...(focus ? { focusedChange: { before: focus.text, after: suggestion } } : {}) }
     await recordUsage(db, { userId: opts.userId, model: res.model, provider: providerLabel(provider.baseUrl), promptTokens: res.promptTokens, completionTokens: res.completionTokens, ...usageAuditFields(res), costMillicents: res.cost * 100000, generationType: opts.generationType || 'rewrite_selection', ipAddress: opts.ipAddress, userAgent: opts.userAgent })
     await updateAiTask(db, opts.taskId, { status: 'completed', current: 1, total: 1, step: '改写建议已生成', result: JSON.stringify(result) })
     return result

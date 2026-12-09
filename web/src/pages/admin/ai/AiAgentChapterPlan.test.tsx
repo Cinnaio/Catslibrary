@@ -4,8 +4,9 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { AgentChapterPlan } from '@shared/ai-agent'
 import AiAgentChapterPlan from './AiAgentChapterPlan'
 
-const api = vi.hoisted(() => ({ saveChapterPlan: vi.fn(), planBranches: vi.fn(), selectPlanBranch: vi.fn(), outline: vi.fn(), applyOutlineChapter: vi.fn() }))
+const api = vi.hoisted(() => ({ saveChapterPlan: vi.fn(), planBranches: vi.fn(), selectPlanBranch: vi.fn(), outline: vi.fn(), applyOutlineChapter: vi.fn(), planInputs: vi.fn(), history: vi.fn() }))
 vi.mock('@/lib/ai-agent-api', () => ({ agentApi: api }))
+vi.mock('@/lib/api', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/api')>(), request: api.history }))
 const plan: AgentChapterPlan = { version: 1, revision: 3, updatedAt: 1, title: '雨夜', goal: '发现线索', beats: '归家\n拆信', characters: '', ending: '门外响起脚步', constraints: '不揭露身份', targetWords: 2000 }
 const props = () => ({ sessionId: 'session', plan, disabled: false, onChanged: vi.fn(), onStart: vi.fn().mockResolvedValue(undefined), onDiscuss: vi.fn().mockResolvedValue(undefined) })
 beforeEach(() => vi.clearAllMocks())
@@ -19,6 +20,25 @@ it('reads a saved plan and starts writing only after explicit confirmation', asy
   expect(p.onStart).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: '确认计划并写作' }))
   expect(p.onStart).toHaveBeenCalledExactlyOnceWith(plan)
+})
+it('previews selected writing inputs and shows the exact changed chapter versions before confirmation', async () => {
+  const p = props()
+  const user = userEvent.setup()
+  const referenceSelection = { ids: ['style'], scope: 'turn' as const }
+  api.planInputs.mockResolvedValue({ revision: 3, version: 'inputs-version', brief: '', agreements: [],
+    references: [{ id: 'style', title: '短句', revision: 2 }], changedChapters: [{ id: 'old', title: '旧章', comparison: { before: 1, after: 3 } }] })
+  api.history.mockResolvedValueOnce({ content: '旧章里的原句。' }).mockResolvedValueOnce({ content: '旧章里的新句。' })
+  render(<AiAgentChapterPlan {...p} novelId="book" planInputsAvailable referenceSelection={referenceSelection} />)
+  await user.click(screen.getByRole('button', { name: /章节计划/ }))
+  await user.click(await screen.findByText('本次写作依据'))
+  expect(api.planInputs).toHaveBeenCalledExactlyOnceWith('session', 3, referenceSelection)
+  expect(screen.getByText('短句（第 2 版）')).toBeVisible()
+  expect(p.onStart).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: '查看正文差异' }))
+  expect(await screen.findByText('旧章里的新句。')).toBeInTheDocument()
+  expect(api.history.mock.calls.map(call => call[1])).toEqual(['/chapters/old/history/1', '/chapters/old/history/3'])
+  await user.click(screen.getByRole('button', { name: '确认计划并写作' }))
+  expect(p.onStart).toHaveBeenCalledExactlyOnceWith(plan, 'inputs-version')
 })
 it('saves edits against the read revision and requires reviewing the saved result before writing', async () => {
   const p = props()

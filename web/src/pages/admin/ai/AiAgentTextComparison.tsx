@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { compareAgentText } from './agent-text-diff'
@@ -13,13 +13,14 @@ export interface AgentTextSelectionControls {
 }
 
 /** Both suggestion review and final adoption compare the exact saved source texts. */
-export default function AiAgentTextComparison({ before, after, controls, selection, beforeLabel = '原文', afterLabel = '改写后' }: {
+export default function AiAgentTextComparison({ before, after, controls, selection, beforeLabel = '原文', afterLabel = '改写后', renderChangeTools }: {
   before?: string
   after?: string
   beforeLabel?: string
   afterLabel?: string
   controls: AgentTextComparisonControls
   selection?: AgentTextSelectionControls
+  renderChangeTools?: (index: number, text: string) => ReactNode
 }) {
   const { side, onlyChanges } = controls
   const differences = useMemo(() => before !== undefined && after !== undefined ? compareAgentText(before, after) : [], [before, after])
@@ -49,6 +50,7 @@ export default function AiAgentTextComparison({ before, after, controls, selecti
         <section className={styles.diffCell} data-side="after" aria-label={`${afterLabel}段落`}>
           {part.kind === 'equal' ? <span>{part.after}</span> : part.after ? <><span className={styles.changeLabel}>{part.kind === 'added' ? '新增' : '新版改动'}</span><ins>{part.after}</ins></> : <span className={styles.placeholder}>此处无新版内容</span>}
         </section>
+        {selection && index >= 0 && renderChangeTools?.(index, selection.acceptedChanges.includes(index) ? part.after : part.before)}
       </div>)}
       {onlyChanges && !hasChanges && <p className={styles.placeholder}>没有需要对照的改动。</p>}
     </div>

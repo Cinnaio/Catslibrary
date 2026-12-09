@@ -170,7 +170,7 @@ private struct AgentOutputRow: View {
     }
 }
 
-private struct AgentArtifactDetail: View {
+struct AgentArtifactDetail: View {
     let model: AdminAIAgentConversationModel
     let artifactID: String
     let returnToConversation: () -> Void
@@ -248,6 +248,12 @@ private struct AgentArtifactContent: View {
                     Text(verbatim: progress.preview).font(.callout).textSelection(.enabled).lineSpacing(5).padding(.top, 12)
                 }
             }
+            if let change = artifact.focusedChange {
+                AgentPanelSection("本轮改动") {
+                    AgentPlainPreview(title: "这轮调整前", text: change.before)
+                    AgentPlainPreview(title: "这轮调整后", text: change.after)
+                }
+            }
             ForEach(artifact.drafts) { draft in
                 AgentDraftResultView(model: model, draft: draft, publishable: ["continue", "write_chapter"].contains(task.kind),
                                      returnToConversation: returnToConversation)
@@ -299,7 +305,7 @@ private struct AgentArtifactContent: View {
                     .buttonStyle(AgentPanelButtonStyle())
                     if let revision = edit.selectionRevision, let differences = edit.differences {
                         AgentRewriteSelectionView(model: model, artifactID: artifact.id, kind: .applyChapterEdit,
-                            revision: revision, differences: differences, before: edit.before, after: edit.after)
+                            revision: revision, differences: differences, before: edit.before, after: edit.after, returnToConversation: returnToConversation)
                     } else {
                         AgentPlainPreview(title: "建议正文", text: edit.after)
                         Button("预览写回原章节") { Task { await model.prepare(.applyChapterEdit, targetID: artifact.id) } }
@@ -341,7 +347,7 @@ private struct AgentArtifactContent: View {
             if let warning = rewrite.minimumLengthWarning { AgentPanelNotice(warning) }
             if let revision = rewrite.selectionRevision, let differences = rewrite.differences {
                 AgentRewriteSelectionView(model: model, artifactID: artifact.id, kind: .applyRewrite,
-                    revision: revision, differences: differences, before: rewrite.before, after: rewrite.after)
+                    revision: revision, differences: differences, before: rewrite.before, after: rewrite.after, returnToConversation: returnToConversation)
             } else {
                 AgentPlainPreview(title: "改写后", text: rewrite.after)
                 Button { Task { await model.prepare(.applyRewrite, targetID: artifact.id) } } label: { Text("预览采纳") }
@@ -351,7 +357,7 @@ private struct AgentArtifactContent: View {
     }
 }
 
-private struct AgentTextComparison: View {
+struct AgentTextComparison: View {
     let title: String
     let beforeTitle: String
     let afterTitle: String

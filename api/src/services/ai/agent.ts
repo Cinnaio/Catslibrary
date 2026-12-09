@@ -128,7 +128,7 @@ export async function runAgentTurn(
       })
     }
     await stage('context', '正在读取作品记忆与已有产出')
-    const memories = await activeAgentMemories(db, userId, session.novelId)
+    const memories = params.reviewedAgreements ?? await activeAgentMemories(db, userId, session.novelId)
     const artifacts = await all<{ taskId: string }>(db, 'SELECT task_id AS "taskId" FROM ai_agent_artifacts WHERE session_id=$1 ORDER BY created_at DESC LIMIT 15', [session.id])
     const recentPublishedChapters = artifacts.length ? await all(db,
       `SELECT id AS "chapterId",title,sort_order AS "order",ai_task_id AS "taskId" FROM chapters

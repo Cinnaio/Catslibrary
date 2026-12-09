@@ -18,7 +18,7 @@ import { setAgentPhase } from '../services/ai/agent-recovery'
 import { generationContentRevision } from '../services/ai/generations'
 import { replaceCoverForAdmin } from '../services/covers'
 import { AiError, type AiToolCall } from '../services/ai/client'
-import type { AgentAction, AgentChapterImpactReport, AgentChapterPlan, AgentContinuationPreview, AgentSession, AgentSessionDetail } from '@shared/ai-agent'
+import type { AgentAction, AgentChapterImpactReport, AgentChapterPlan, AgentContinuationPreview, AgentPlanInputs, AgentSession, AgentSessionDetail } from '@shared/ai-agent'
 import { subscribeAiTask } from '../services/ai/task-events'
 import { buildChapterEditParams, chapterRevision } from '../services/ai/chapter-edit'
 import { activeAgentMemories, changeAgentMemory, createAgentMemory, getAgentSummary, listAgentMemories, saveAgentSummary } from '../services/ai/agent-memory'
@@ -576,6 +576,46 @@ describe('chapter plan routes', () => {
     const { taskId } = await response.json() as { taskId: string }
     await vi.waitFor(async () => expect((await getAiTask(t.db, taskId))?.status).toBe('completed'))
     expect(JSON.parse((await getAiTask(t.db, taskId))!.params).chapterPlan).toMatchObject({ ...plan, revision: 1 })
+  })
+  it('previews writing inputs without spending a model call and rejects a changed reference before writing', async () => {
+    const session = await createAgentSession(t.db, 'admin', { novelId: 'novel', afterChapterId: 'chapter', brief: '用第三人称' })
+    const url = '/api/ai/agent/sessions/' + session.id
+    await request(url + '/chapter-plan', 'PATCH', { plan, expectedRevision: 0 })
+    const { reference } = await (await request('/api/ai/agent/writing-references', 'POST', { title: '雨夜节奏', content: '短句', tags: [] })).json() as { reference: { id: string } }
+    await createAgentMemory(t.db, 'admin', session, { title: '人物约定', content: '保留沉默' })
+    await draft()
+    const oldTask = await createAiTask(t.db, { userId: 'admin', novelId: 'novel', kind: 'continue' })
+    await trackAgentArtifact(t.db, session.id, oldTask.id)
+    await updateAiTask(t.db, oldTask.id, { status: 'completed' })
+    const prior = await first<{ content: string; search_revision: number }>(t.db, "SELECT content,search_revision FROM chapters WHERE id='chapter'")
+    const before = Number(prior!.search_revision)
+    await t.db.query("UPDATE ai_generations SET params_json=$1 WHERE id='draft'", [JSON.stringify({ taskId: oldTask.id, writingInputReceipt:
+      { version: 1, chapters: [{ id: 'chapter', title: '开头', revision: before, fingerprint: generationContentRevision(prior!.content) }], materials: [] } })])
+    await t.db.query("UPDATE chapters SET content='作者改过开头。' WHERE id='chapter'")
+    const selection = { revision: 1, referenceSelection: { ids: [reference.id], scope: 'turn' } }
+    const inputs = () => request(url + '/chapter-plan/inputs', 'POST', selection)
+    expect((await request(url + '/chapter-plan/inputs', 'POST', selection, otherToken)).status).toBe(404)
+    const preview = await (await inputs()).json() as AgentPlanInputs
+    expect(preview).toMatchObject({ revision: 1, brief: '用第三人称',
+      anchor: { id: 'chapter' }, agreements: [{ title: '人物约定', revision: 1 }], references: [{ title: '雨夜节奏', revision: 1 }],
+      changedChapters: [{ id: 'chapter', missing: false, comparison: { before, after: before + 1 } }] })
+    expect(fetchMock).not.toHaveBeenCalled()
+    await t.db.query("UPDATE ai_agent_writing_references SET content='新节奏',revision=revision+1 WHERE id=$1", [reference.id])
+    const message = { content: '确认写作', requestId: 'plan-inputs-confirm', chapterPlanRevision: 1,
+      referenceSelection: selection.referenceSelection, planInputsVersion: preview.version }
+    expect((await request(url + '/messages', 'POST', message)).status).toBe(409)
+    expect(fetchMock).not.toHaveBeenCalled()
+    const next = await (await inputs()).json() as AgentPlanInputs
+    expect(next.references[0]?.revision).toBe(2)
+    const confirmed = { ...message, planInputsVersion: next.version }
+    const response = await request(url + '/messages', 'POST', confirmed)
+    expect(response.status).toBe(202)
+    const turn = await response.json() as { taskId: string }
+    const task = await waitTask(turn.taskId)
+    expect(JSON.parse(task.params)).toMatchObject({ reviewedAgreements: [{ title: '人物约定', content: '保留沉默' }],
+      writingReferences: [{ id: reference.id, revision: 2, content: '新节奏' }] })
+    expect(await (await request(url + '/messages', 'POST', confirmed)).json()).toEqual({ taskId: turn.taskId, created: false })
+    await t.db.query("UPDATE chapters SET content=$1 WHERE id='chapter'", [prior!.content])
   })
   it('generates a draft from the confirmed chapter plan snapshot without publishing or duplicating it', async () => {
     const session = await createAgentSession(t.db, 'admin', { novelId: 'empty-novel' })
@@ -1718,6 +1758,53 @@ describe('novel-scoped creative agent', () => {
     await t.db.query("UPDATE ai_generations SET result='作者另存正文' WHERE id='draft'")
     await expect(confirmAgentAction(t.db, session, pending.id, internalApi())).rejects.toMatchObject({ status: 409 })
     expect((await first<{ result: string }>(t.db, "SELECT result FROM ai_generations WHERE id='draft'"))!.result).toBe('作者另存正文')
+  })
+
+  it.each(['rewrite_selection', 'chapter_edit'] as const)('generates two focused Agent rewrites without touching the other choices for %s', async kind => {
+    const before = '开篇。\r\n第一处旧句。\r\n共同段 🚪。\r\n第二处旧句。\r\n结尾。'
+    const after = before.replace('第一处旧句', '第一处新版').replace('第二处旧句', '第二处新版')
+    const session = await createAgentSession(t.db, 'admin', { novelId: 'novel', afterChapterId: 'chapter' })
+    const isChapter = kind === 'chapter_edit'
+    await draft('draft', 'novel', before)
+    await t.db.query("UPDATE chapters SET content=$1 WHERE id='chapter'", [before])
+    const chapter = await scopedEditableChapter(t.db, session, 'chapter')
+    const input = { baseRevision: isChapter ? chapterRevision(session, chapter) : generationContentRevision(before),
+      selectedText: before, startUTF16: 0, endUTF16: before.length, mode: 'custom' as const, instruction: '改两处' }
+    const params = isChapter ? buildChapterEditParams(session, chapter, input) : buildRewriteTaskParams('draft', before, input)
+    const start = await createAiTask(t.db, { userId: 'admin', novelId: 'novel', kind, params: JSON.stringify(params) })
+    await updateAiTask(t.db, start.id, { status: 'completed', result: JSON.stringify({ version: 1, suggestion: after }) })
+    await trackAgentArtifact(t.db, session.id, start.id)
+    const root = '/api/ai/agent/sessions/' + session.id
+    let artifact = await readAgentArtifact(t.db, session, start.id)
+    for (let round = 1; round <= 2; round++) {
+      const edit = artifact.rewrite ?? artifact.chapterEdit
+      const selection = { version: 1, revision: edit?.selectionRevision, acceptedChanges: round === 1 ? [0] : [0, 1] }
+      const path = root + '/artifacts/' + artifact.task.id + '/focus-rewrite'
+      const requestBody = { selection, changeIndex: 1, instruction: '只调整这句话', clientRequestId: 'focused-request-' + round }
+      if (round === 1) {
+        expect((await request(path, 'POST', { ...requestBody, selection: { ...selection, revision: 'stale' } })).status).toBe(409)
+        expect((await request(path, 'POST', requestBody, otherToken)).status).toBe(404)
+        expect(fetchMock).not.toHaveBeenCalled()
+      }
+      const replacement = '第二处局部改写' + round + '。'
+      fetchMock.mockResolvedValueOnce(completion(replacement))
+      const response = await request(path, 'POST', requestBody)
+      expect(response.status).toBe(202)
+      const { taskId } = await response.json() as { taskId: string }
+      expect((await waitTask(taskId)).status).toBe('completed')
+      expect(await (await request(path, 'POST', requestBody)).json()).toEqual({ taskId })
+      artifact = await readAgentArtifact(t.db, session, taskId)
+      expect(artifact.focusedChange).toEqual({ before: round === 1 ? '第二处旧句。' : '第二处局部改写1。', after: replacement })
+      expect((artifact.rewrite ?? artifact.chapterEdit)?.after)
+        .toBe(before.replace('第一处旧句', '第一处新版').replace('第二处旧句。', replacement))
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect((await first<{ content: string }>(t.db, "SELECT content FROM chapters WHERE id='chapter'"))?.content).toBe(before)
+    expect((await first<{ result: string }>(t.db, "SELECT result FROM ai_generations WHERE id='draft'"))?.result).toBe(before)
+    const kindToApply = isChapter ? 'apply_chapter_edit' : 'apply_rewrite'
+    const action = await prepareAgentAction(t.db, session, kindToApply, artifact.task.id)
+    expect(action.preview.after).toBe(before.replace('第一处旧句', '第一处新版').replace('第二处旧句。', '第二处局部改写2。'))
+    await t.db.query("UPDATE chapters SET content=$1 WHERE id='chapter'", [original])
   })
   it('refines an unadopted suggestion and preserves the original apply revision', async () => {
     await draft()

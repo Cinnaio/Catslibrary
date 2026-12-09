@@ -92,7 +92,7 @@ export async function updateAiTask(db: DbClient, id: string, patch: { status?: A
   return updated
 }
 
-export async function getAiTask(db: Db, id: string): Promise<AiTask | undefined> {
+export async function getAiTask(db: DbClient, id: string): Promise<AiTask | undefined> {
   const row = await first<AiTaskRow>(db, 'SELECT * FROM ai_tasks WHERE id = $1', [id])
   return row ? mapTask(row) : undefined
 }
@@ -227,7 +227,7 @@ export async function claimInterruptedCoverPromptTask(db: Db): Promise<AiTask | 
 }
 
 /** 运行中（含排队）的创作任务数：路由据此做并发上限拦截。 */
-export async function countActiveWritingTasks(db: Db): Promise<number> {
+export async function countActiveWritingTasks(db: DbClient): Promise<number> {
   const row = await first<{ total: number }>(
     db,
     `SELECT COUNT(*)::int AS total FROM ai_tasks

@@ -1,21 +1,25 @@
 import AiAgentStoryThreads from './AiAgentStoryThreads'
 import { useEffect, useRef, useState } from 'react'
-import { AGENT_CHAPTER_PLAN_LIMITS, type AgentChapterPlan, type AgentChapterPlanInput } from '@shared/ai-agent'
+import { AGENT_CHAPTER_PLAN_LIMITS, type AgentChapterPlan, type AgentChapterPlanInput, type AgentPlanInputs, type AgentReferenceSelection } from '@shared/ai-agent'
 import { agentApi } from '@/lib/ai-agent-api'
+import { request } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import FormField from '@/components/shared/FormField'
 import { ReadingDialog } from '@/components/shared/ReadingDialog'
+import { MotionDetails } from '@/components/ui/motion'
 import styles from './agent-chapter-plan.module.css'
 import AiAgentPlanBranches from './AiAgentPlanBranches'
 import AiAgentOutline from './AiAgentOutline'
+import AiAgentTextComparison, { AiAgentTextComparisonToolbar } from './AiAgentTextComparison'
+import { useAgentTextComparisonControls } from './useAgentTextComparison'
 import { chapterPlanLabels as labels, chapterPlanFields as fields } from './agent-chapter-plan-fields'
 
 const empty: AgentChapterPlanInput = { title: '', goal: '', beats: '', characters: '', ending: '', constraints: '', targetWords: 2000 }
 
-export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapterId = '', storyThreadsAvailable = false, outlineWorkflowAvailable = false, plan, branchesAvailable = false, outlineAvailable = false, disabled, onChanged, onStart, onDiscuss }: {
+export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapterId = '', storyThreadsAvailable = false, outlineWorkflowAvailable = false, plan, branchesAvailable = false, outlineAvailable = false, planInputsAvailable = false, referenceSelection, disabled, onChanged, onStart, onDiscuss }: {
   sessionId: string
   novelId?: string
   afterChapterId?: string
@@ -24,9 +28,11 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
   plan: AgentChapterPlan | null
   branchesAvailable?: boolean
   outlineAvailable?: boolean
+  planInputsAvailable?: boolean
+  referenceSelection?: AgentReferenceSelection
   disabled: boolean
   onChanged: () => void
-  onStart: (plan: AgentChapterPlan) => Promise<void>
+  onStart: (plan: AgentChapterPlan, inputsVersion?: string) => Promise<void>
   onDiscuss: (prompt: string) => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
@@ -37,6 +43,8 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
   const [saved, setSaved] = useState<AgentChapterPlan | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [check, setCheck] = useState(0)
+  const [basis, setBasis] = useState<{ key: string; preview?: AgentPlanInputs; error?: string } | null>(null)
   const locked = useRef(false)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
@@ -45,6 +53,21 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
   const showEditor = !!editing || !current
   const valid = input.title.trim() && input.goal.trim() && input.beats.trim() && Number.isSafeInteger(input.targetWords) && input.targetWords >= 300 && input.targetWords <= 30000
   const blocked = disabled || busy
+  const revision = current?.revision
+  const refs = JSON.stringify(referenceSelection ?? null)
+  const checkKey = JSON.stringify([sessionId, revision, refs, check])
+  const loaded = basis?.key === checkKey ? basis : null
+  useEffect(() => {
+    if (!planInputsAvailable || !open || !revision || showEditor || showThreads || showOutline || showBranches) return
+    let active = true
+    const selected = JSON.parse(refs) as AgentReferenceSelection | null
+    void agentApi.planInputs(sessionId, revision, selected ?? undefined).then(preview => {
+      if (active) setBasis({ key: checkKey, preview })
+    }, error => {
+      if (active) setBasis({ key: checkKey, error: error instanceof Error ? error.message : '未能读取写作依据' })
+    })
+    return () => { active = false }
+  }, [checkKey, open, planInputsAvailable, refs, revision, sessionId, showBranches, showEditor, showOutline, showThreads])
   function change<K extends keyof AgentChapterPlanInput>(key: K, value: AgentChapterPlanInput[K]) {
     setEditing({ input: { ...input, [key]: value }, revision: editing?.revision ?? current?.revision ?? 0 })
   }
@@ -82,21 +105,25 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
     }
   }
   async function start() {
-    if (!current || showEditor || locked.current || blocked) return
+    if (!current || showEditor || locked.current || blocked || (planInputsAvailable && !loaded?.preview)) return
     locked.current = true
     setBusy(true)
     setError('')
     try {
-      await onStart(current)
+      if (loaded?.preview) await onStart(current, loaded.preview.version)
+      else await onStart(current)
       if (alive.current) setOpen(false)
     } catch (e) {
-      if (alive.current) setError(e instanceof Error ? e.message : '未能提交写作，请重试')
+      if (alive.current) {
+        setError(e instanceof Error ? e.message : '未能提交写作，请重试')
+        setCheck(value => value + 1)
+      }
     } finally {
       locked.current = false
       if (alive.current) setBusy(false)
     }
   }
-  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
+  return <Dialog open={open} onOpenChange={value => { if (!busy) { if (value) setCheck(count => count + 1); setOpen(value) } }}>
     <DialogTrigger asChild><Button type="button" size="sm" variant="ghost">章节计划{current ? ' · 第 ' + current.revision + ' 版' : ''}</Button></DialogTrigger>
     {open && showThreads ? <AiAgentStoryThreads sessionId={sessionId} novelId={novelId} afterChapterId={afterChapterId} plan={current} disabled={disabled} onBusyChange={setBusy} onBack={() => setShowThreads(false)}
       onApplied={next => { setSaved(next); setShowThreads(false); onChanged() }} onDiscuss={async prompt => { await onDiscuss(prompt); if (alive.current) setOpen(false) }} /> : open && showOutline ? <AiAgentOutline novelId={novelId} workflowAvailable={outlineWorkflowAvailable} onDiscuss={async prompt => { await onDiscuss(prompt); if (alive.current) setOpen(false) }} sessionId={sessionId} currentPlan={current} disabled={disabled} onBack={() => setShowOutline(false)}
@@ -112,7 +139,7 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
         </> : <>
           {branchesAvailable && <Button variant="outline" disabled={blocked} onClick={() => setShowBranches(true)}>分支对比</Button>}
           <Button variant="ghost" disabled={blocked} onClick={() => setEditing({ input: current!, revision: current!.revision })}>编辑计划</Button>
-          <Button disabled={blocked || current?.handoffStale} onClick={() => void start()}>确认计划并写作</Button>
+          <Button disabled={blocked || current?.handoffStale || (planInputsAvailable && !loaded?.preview)} onClick={() => void start()}>确认计划并写作</Button>
         </>}
       </div>}>
       <div className={styles.content}>
@@ -125,6 +152,22 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
         {!!current?.storyThreads?.length && <p className={styles.note}>本章已带入：{current.storyThreads.map(item => item.thread.title).join("、")}。修改线索安排后需重新保存本章选择。</p>}
         {current?.sourceBranch && <p className={styles.note}>当前走向来自分支「{current.sourceBranch.name}」。核对后仍需确认写作。</p>}
         {current?.handoffStale && <p role="status" className={styles.note}>交接所用的正文或大纲已更新。请核对并重新保存本章计划。</p>}
+        {!showEditor && planInputsAvailable && (!loaded ? <p role="status" className={styles.note}>正在核对写作依据…</p> : loaded.error ?
+          <div role="alert"><p>{loaded.error}</p><Button variant="ghost" size="sm" onClick={() => setCheck(value => value + 1)}>重新核对写作依据</Button></div> : loaded.preview && <>
+            {!!loaded.preview.changedChapters.length && <ul className={styles.note} aria-label="上份草稿的章节来源变化">
+              {loaded.preview.changedChapters.map(item => <PlanChapterChange key={`${item.id}:${item.comparison?.before}:${item.comparison?.after}`} novelId={novelId} item={item} />)}
+            </ul>}
+            <MotionDetails>
+              <summary>本次写作依据</summary>
+              <dl className={styles.reading}>
+                <div><dt>章节计划</dt><dd>第 {loaded.preview.revision} 版</dd></div>
+                <div><dt>续写起点</dt><dd>{loaded.preview.anchor ? <a href={`/read/${encodeURIComponent(novelId)}/${encodeURIComponent(loaded.preview.anchor.id)}`} target="_blank" rel="noreferrer">{loaded.preview.anchor.title} · 正文第 {loaded.preview.anchor.revision} 版</a> : '从本书开篇写起'}</dd></div>
+                {loaded.preview.brief && <div><dt>创作约定</dt><dd>{loaded.preview.brief}</dd></div>}
+                <div><dt>已确认的作者约定</dt><dd>{loaded.preview.agreements.map(item => `${item.title}（第 ${item.revision} 版）`).join('、') || '暂无'}</dd></div>
+                <div><dt>本次选用的写作参考</dt><dd>{loaded.preview.references.map(item => `${item.title}（第 ${item.revision} 版）`).join('、') || '未选择'}</dd></div>
+              </dl>
+            </MotionDetails>
+          </>)}
         {error && <div role="alert"><p>{error}</p><Button variant="ghost" size="sm" disabled={busy} onClick={() => { setEditing(null); setSaved(null); setError(''); onChanged() }}>放弃编辑并刷新计划</Button></div>}
         {showEditor ? <div className={styles.fields}>
           {fields.map(key => <FormField key={key} label={labels[key] + (['title', 'goal', 'beats'].includes(key) ? '（必填）' : '')}>
@@ -140,4 +183,39 @@ export default function AiAgentChapterPlan({ sessionId, novelId = '', afterChapt
       </div>
     </ReadingDialog>}
   </Dialog>
+}
+
+function PlanChapterChange({ item, novelId }: { item: AgentPlanInputs['changedChapters'][number]; novelId: string }) {
+  const controls = useAgentTextComparisonControls(true)
+  const [loading, setLoading] = useState(false)
+  const [comparison, setComparison] = useState<{ before: string; after: string } | null>(null)
+  const [error, setError] = useState('')
+  async function compare() {
+    if (!item.comparison || loading) return
+    setLoading(true)
+    setError('')
+    const path = '/chapters/' + encodeURIComponent(item.id) + '/history/'
+    try {
+      const [before, after] = await Promise.all([
+        request<{ content: string }>('GET', path + item.comparison.before, null, true),
+        request<{ content: string }>('GET', path + item.comparison.after, null, true),
+      ])
+      setComparison({ before: before.content, after: after.content })
+    } catch {
+      setError('未能读取这两版正文，可以重试或打开当前章节。')
+    } finally { setLoading(false) }
+  }
+  return <li>{item.missing ? <>上份草稿依据的「{item.title}」已移除</> : <>
+    上份草稿依据的 <a href={`/read/${encodeURIComponent(novelId)}/${encodeURIComponent(item.id)}`} target="_blank" rel="noreferrer">「{item.title}」</a> 正文已更新
+    {item.comparison && <div>
+      <Button variant="ghost" size="sm" disabled={loading} onClick={() => comparison ? setComparison(null) : void compare()}>
+        {loading ? '正在读取正文…' : comparison ? '收起正文差异' : '查看正文差异'}
+      </Button>
+      {error && <p role="alert">{error}</p>}
+      {comparison && <>
+        <AiAgentTextComparisonToolbar controls={controls} hasChanges={comparison.before !== comparison.after} beforeLabel="上份草稿所用正文" afterLabel="更新后正文" />
+        <AiAgentTextComparison {...comparison} controls={controls} beforeLabel="上份草稿所用正文" afterLabel="更新后正文" />
+      </>}
+    </div>}
+  </>}</li>
 }

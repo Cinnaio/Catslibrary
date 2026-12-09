@@ -15,6 +15,7 @@ export interface PendingAgentMessage {
   providerPresetId: string
   planningOnly?: true
   chapterPlanRevision?: number
+  planInputsVersion?: string
   referenceSelection?: AgentReferenceSelection
 }
 export function pendingAgentKey(novelId: string, sessionId: string) {
@@ -34,6 +35,7 @@ export function readPendingAgentMessage(key: string): PendingAgentMessage | null
       item.providerPresetId.length <= 160 &&
       (item.planningOnly === undefined || (item.planningOnly === true && item.chapterPlanRevision === undefined)) &&
       (item.chapterPlanRevision === undefined || (Number.isSafeInteger(item.chapterPlanRevision) && item.chapterPlanRevision > 0)) &&
+      (item.planInputsVersion === undefined || (item.chapterPlanRevision && /^[0-9a-f]{64}$/.test(item.planInputsVersion))) &&
       (item.referenceSelection === undefined || (item.referenceSelection &&
         ['turn', 'session'].includes(item.referenceSelection.scope) && Array.isArray(item.referenceSelection.ids) &&
         item.referenceSelection.ids.length <= 6 && item.referenceSelection.ids.every((id: unknown) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(id))))

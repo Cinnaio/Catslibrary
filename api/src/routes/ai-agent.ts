@@ -2,6 +2,9 @@ import { assembleWritingScenes, changeWritingCard, readWritingStudio, readStudio
 import type { StudioEvidence } from '@shared/ai-writing-studio'
 import { readStoryThreadPlans, changeStoryThreadPlan, removeStoryThreadPlan, applyStoryThreadPlans } from '../services/ai/agent-story-threads'
 import { chapterEditSource, chapterEditHistory } from '../services/ai/chapter-edit'
+import { queueAgentFocusedRewrite } from '../services/ai/agent-focused-rewrite'
+import { runRewriteTask } from '../services/ai/rewrite'
+import { idempotencyKeyFromRequest, withIdempotency } from '../services/idempotency'
 import { reviewChapterImpact } from '../services/ai/chapter-impact'
 import { continuePublishedChapter, currentContinuationNotes, readAgentContinuation, reviewAgentContinuation } from '../services/ai/agent-continuation'
 import { Hono } from 'hono'
@@ -15,7 +18,7 @@ import { AiError, isTextAiConfigured, textProvider } from '../services/ai/client
 import { clientIpFromContext } from '../services/ai/audit-context'
 import { withProviderSnapshot } from '../services/ai/provider-snapshot'
 import { getProviderPreset } from '../services/ai/provider-presets'
-import { cancelAiTask, getAiTask } from '../services/ai/tasks'
+import { cancelAiTask, getAiTask, updateAiTask } from '../services/ai/tasks'
 import { runAgentTurn } from '../services/ai/agent'
 import { confirmAgentAction, prepareAgentAction, readAgentArtifact, type AgentApi } from '../services/ai/agent-actions'
 import {
@@ -35,7 +38,8 @@ import {
 import { agentMemorySource, changeAgentMemory, createAgentMemory, getAgentSummary, listAgentMemories } from '../services/ai/agent-memory'
 import { agentTaskParams, getAgentRecovery, requireRecoveryTask } from '../services/ai/agent-recovery'
 import { readAgentTurnUsage } from '../services/ai/agent-usage'
-import { readChapterPlan, saveChapterPlan } from '../services/ai/agent-chapter-plan'
+import { readChapterPlan, saveChapterPlan, snapshotChapterPlan } from '../services/ai/agent-chapter-plan'
+import { reviewAgentPlanInputs } from '../services/ai/agent-plan-inputs'
 import { applyAgentOutlineChapter, readAgentOutline, saveAgentOutline } from '../services/ai/agent-outline'
 import { changePlanBranch, readPlanBranches, removePlanBranch } from '../services/ai/agent-plan-branches'
 
@@ -135,6 +139,8 @@ export function createAgentRoutes(dispatch: Dispatch) {
         ...(session.continuationNotes?.length !== currentNotes?.length ? { continuationNotesStale: true } : {}) },
       chapterPlan: await readChapterPlan(db, c.get('user').id, session.id),
       chapterPlanBranchesAvailable: true,
+      planInputsAvailable: true,
+      focusedRewriteAvailable: true,
       outlineAvailable: true,
       outlineWorkflowAvailable: true,
       storyThreadPlansAvailable: true,
@@ -163,6 +169,42 @@ export function createAgentRoutes(dispatch: Dispatch) {
   routes.patch('/sessions/:id/chapter-plan', async c => {
     const body = await c.req.json().catch(() => ({}))
     return c.json({ plan: await saveChapterPlan(getDb(), c.get('user').id, c.req.param('id'), body.plan, body.expectedRevision) })
+  })
+  routes.post('/sessions/:id/chapter-plan/inputs', async c => {
+    const db = getDb()
+    const userId = c.get('user').id
+    const session = await getAgentSession(db, userId, c.req.param('id'))
+    const body = await c.req.json().catch(() => ({})) || {}
+    const plan = snapshotChapterPlan(await readChapterPlan(db, userId, session.id), body.revision)
+    if (!plan) throw new AiError('invalid', '请先保存本章计划', 422)
+    const selection = referenceSelection(body.referenceSelection)
+    const references = await snapshotWritingReferences(db, userId, selection?.ids ?? session.writingReferenceIds ?? [], !!selection)
+    return c.json((await reviewAgentPlanInputs(db, userId, session, plan, references)).preview)
+  })
+  routes.post('/sessions/:id/artifacts/:taskId/focus-rewrite', async c => {
+    const db = getDb()
+    const userId = c.get('user').id
+    const sessionId = c.req.param('id')
+    const taskId = c.req.param('taskId')
+    const body = await c.req.json().catch(() => ({})) || {}
+    const operationKey = idempotencyKeyFromRequest(c, body, ['clientRequestId'])
+    if (!operationKey) throw new AiError('invalid', '请提供调整请求标识', 422)
+    const presetId = body.providerPresetId ?? ''
+    if (typeof presetId !== 'string' || presetId.length > 160) throw new AiError('invalid', '模型预设标识无效', 422)
+    const preset = presetId ? getProviderPreset(presetId) : undefined
+    if (preset && preset.scope !== 'text') throw new AiError('invalid', '请选择文本模型预设', 422)
+    return withProviderSnapshot(() => withIdempotency(db, {
+      scope: `ai.agent.focus-rewrite.${userId}.${sessionId}`, operationKey, payload: { taskId, body },
+      audit: { actorUserId: userId, action: 'ai.agent.focus-rewrite', targetCount: 1 },
+    }, async () => {
+      if (!isTextAiConfigured()) throw new AiError('disabled', 'AI 文本服务未配置', 503)
+      const task = await queueAgentFocusedRewrite(db, userId, sessionId, taskId, body)
+      void runRewriteTask(db, { ...task, userId, generationType: task.kind,
+        ipAddress: clientIpFromContext(c), userAgent: c.req.header('User-Agent') }).catch(async error => {
+        await updateAiTask(db, task.taskId, { status: 'failed', error: error instanceof AiError ? error.message : '局部调整失败' }).catch(() => {})
+      })
+      return c.json({ taskId: task.taskId }, 202)
+    }), preset ? { text: { baseUrl: preset.baseUrl, apiKey: preset.apiKey, model: preset.model } } : undefined)
   })
   routes.get('/sessions/:id/chapter-plan/branches', async c => c.json(await readPlanBranches(getDb(), c.get('user').id, c.req.param('id'))))
   routes.get('/sessions/:id/story-threads', async c => c.json(await readStoryThreadPlans(getDb(), c.get('user').id, c.req.param('id'))))
@@ -239,7 +281,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
         const turn = await beginAgentTurn(db, c.get('user').id, session.id, String(body.content || ''), String(body.requestId || ''), {
           providerPresetId,
           model: textProvider().model,
-        }, '', referenceSelection(body.referenceSelection), body.chapterPlanRevision, body.planningOnly)
+        }, '', referenceSelection(body.referenceSelection), body.chapterPlanRevision, body.planningOnly, body.planInputsVersion)
         if (turn.created) {
           const current = await getAgentSession(db, c.get('user').id, session.id)
           void runAgentTurn(db, current, turn.taskId, c.get('user').id, agentApiAdapter(c.req.raw, dispatch), {

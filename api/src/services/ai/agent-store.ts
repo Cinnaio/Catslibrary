@@ -11,6 +11,7 @@ import { DEFAULT_WRITING_CONTENT_PREFERENCES, validateWritingContentPreferences 
 
 import { agentTaskParams } from './agent-recovery'
 import { handoffPlanCurrent, snapshotChapterPlan } from './agent-chapter-plan'
+import { reviewAgentPlanInputs } from './agent-plan-inputs'
 import type { AgentChapterPlan } from '@shared/ai-agent'
 import { referenceSelection, snapshotWritingReferences } from './agent-writing-references'
 
@@ -229,9 +230,12 @@ export async function beginAgentTurn(
   references?: AgentReferenceSelection,
   chapterPlanRevision?: unknown,
   planningOnly?: unknown,
+  planInputsVersion?: unknown,
 ) {
   if (planningOnly !== undefined && planningOnly !== true) throw new AiError('invalid', '章节规划模式无效', 422)
   if (planningOnly && chapterPlanRevision !== undefined) throw new AiError('invalid', '拟定计划与确认写作不能同时提交', 422)
+  if (planInputsVersion !== undefined && (chapterPlanRevision === undefined || typeof planInputsVersion !== 'string' || !/^[0-9a-f]{64}$/.test(planInputsVersion)))
+    throw new AiError('invalid', '写作依据版本无效', 422)
   const selection = referenceSelection(references)
   if (!content.trim() || content.length > 8000) throw new AiError('invalid', '请输入 1–8000 字的消息', 422)
   if (!/^[a-zA-Z0-9_-]{8,160}$/.test(requestId)) throw new AiError('invalid', '消息请求标识无效', 422)
@@ -247,6 +251,7 @@ export async function beginAgentTurn(
     if (previous) {
       if (previous.metadata.planningOnly !== planningOnly) throw new AiError('conflict', '同一消息不能切换规划模式', 409)
       if (previous.metadata.chapterPlanRevision !== chapterPlanRevision) throw new AiError('conflict', '同一消息不能更换章节计划版本', 409)
+      if (previous.metadata.planInputsVersion !== planInputsVersion) throw new AiError('conflict', '同一消息不能更换写作依据版本', 409)
       if (previous.content !== content) throw new AiError('conflict', '同一请求标识不能提交不同消息', 409)
       if ((previous.metadata.providerPresetId || '') !== provider.providerPresetId) throw new AiError('conflict', '同一请求标识不能切换模型预设', 409)
       if ((previous.metadata.recoveryFromTaskId || '') !== recoveryFromTaskId) throw new AiError('conflict', '同一请求标识不能切换恢复来源', 409)
@@ -278,6 +283,10 @@ export async function beginAgentTurn(
     const recoveryParams = recoveryFromTaskId ? await first<{ params: string }>(scoped, 'SELECT params FROM ai_tasks WHERE id=$1', [recoveryFromTaskId]) : undefined
     const writingReferences = recoveryFromTaskId ? agentTaskParams(recoveryParams).writingReferences || []
       : await snapshotWritingReferences(scoped, userId, selection?.ids ?? session.writing_reference_ids ?? [], !!selection)
+    const reviewed = chapterPlan && planInputsVersion ? await reviewAgentPlanInputs(scoped, userId,
+      { id: sessionId, novelId: session.novel_id, afterChapterId: session.after_chapter_id, brief: session.brief }, chapterPlan, writingReferences) : undefined
+    if (reviewed && reviewed.preview.version !== planInputsVersion)
+      throw new AiError('conflict', '写作依据已更新，请重新查看后再确认写作', 409)
     if (selection?.scope === 'session') await query('UPDATE ai_agent_sessions SET writing_reference_ids=$1::jsonb WHERE id=$2', [JSON.stringify(selection.ids), sessionId])
     const writingStudio = recoveryFromTaskId ? agentTaskParams(recoveryParams).writingStudio
       : studioSnapshot((await readWritingStudio(scoped, userId, sessionId)).cards)
@@ -288,9 +297,9 @@ export async function beginAgentTurn(
       kind: 'agent_chat',
       total: 1,
       prompt: content,
-      params: JSON.stringify({ sessionId, agentUsageVersion: 1, ...provider, writingReferences, writingStudio, ...(planningOnly ? { planningOnly: true } : {}), ...(chapterPlan ? { chapterPlan } : {}), ...(recoveryFromTaskId ? { recoveryFromTaskId } : {}) }),
+      params: JSON.stringify({ sessionId, agentUsageVersion: 1, ...provider, writingReferences, writingStudio, ...(planningOnly ? { planningOnly: true } : {}), ...(chapterPlan ? { chapterPlan } : {}), ...(reviewed ? { reviewedAgreements: reviewed.agreements } : {}), ...(recoveryFromTaskId ? { recoveryFromTaskId } : {}) }),
     })
-    await appendAgentEvent(scoped, sessionId, 'user', content, task.id, { ...provider, ...(planningOnly ? { planningOnly: true } : {}), ...(chapterPlan ? { chapterPlanRevision: chapterPlan.revision } : {}), referenceSelection: selection, ...(referenceMetadata.length ? { writingReferences: referenceMetadata } : {}), ...(recoveryFromTaskId ? { recoveryFromTaskId } : {}) }, requestId)
+    await appendAgentEvent(scoped, sessionId, 'user', content, task.id, { ...provider, ...(planningOnly ? { planningOnly: true } : {}), ...(chapterPlan ? { chapterPlanRevision: chapterPlan.revision } : {}), ...(typeof planInputsVersion === 'string' ? { planInputsVersion } : {}), referenceSelection: selection, ...(referenceMetadata.length ? { writingReferences: referenceMetadata } : {}), ...(recoveryFromTaskId ? { recoveryFromTaskId } : {}) }, requestId)
     await query(
       "UPDATE ai_agent_sessions SET active_task_id=$1,title=CASE WHEN title='新的创作对话' THEN $2 ELSE title END,updated_at=GREATEST(updated_at+1,$3) WHERE id=$4",
       [task.id, content.slice(0, 32), Date.now(), sessionId],
@@ -307,7 +316,7 @@ export async function trackAgentArtifact(db: DbClient, sessionId: string, taskId
   ])
 }
 
-export async function requireAgentArtifact(db: Db, sessionId: string, taskId: string) {
+export async function requireAgentArtifact(db: DbClient, sessionId: string, taskId: string) {
   if (!(await first(db, 'SELECT task_id FROM ai_agent_artifacts WHERE task_id=$1 AND session_id=$2', [taskId, sessionId])))
     throw new AiError('invalid', '该任务不属于此对话', 404)
   const task = await getAiTask(db, taskId)

@@ -60,7 +60,7 @@ function snapshot(input: Omit<AgentEvidence, 'id' | 'endOffset' | 'excerpt' | 't
   }
 }
 
-export function chapterEvidence(session: AgentSession, chapter: Chapter, offset = 0): AgentEvidence {
+export function chapterEvidence(session: Pick<AgentSession, 'novelId'>, chapter: Chapter, offset = 0): AgentEvidence {
   return snapshot(
     {
       kind: 'chapter',

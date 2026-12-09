@@ -70,6 +70,16 @@ export interface AgentChapterPlan extends AgentChapterPlanInput {
   storyThreads?: AgentStoryThreadPlan[]
 }
 
+export interface AgentPlanInputs {
+  revision: number
+  version: string
+  brief: string
+  agreements: Array<{ id: string; title: string; revision: number }>
+  references: Array<{ id: string; title: string; revision: number }>
+  anchor?: { id: string; title: string; revision: number }
+  changedChapters: Array<{ id: string; title: string; missing: boolean; comparison?: { before: number; after: number } }>
+}
+
 export interface AgentChapterPlanBranch {
   id: string
   name: string
@@ -321,6 +331,7 @@ export interface AgentEvent {
     planningOnly?: true
     chapterPlanRevision?: number
     referenceSelection?: AgentReferenceSelection
+    planInputsVersion?: string
     providerPresetId?: string
     model?: string
     round?: number
@@ -390,10 +401,13 @@ export interface AgentArtifact {
   covers: Array<{ id: string; prompt: string; imageUrl: string }>
   rewrite?: { draftId: string; before: string; after: string; baseRevision: string; selectionRevision?: string; differences?: AgentTextDifference[]; minimumLengthWarning?: string }
   chapterEdit?: { chapterId: string; chapterTitle: string; before: string; after: string; baseRevision: string; selectionRevision?: string; differences?: AgentTextDifference[] }
+  focusedChange?: { before: string; after: string }
   analysisReport?: { id: string; title: string; url: string }
 }
 
 export interface AgentSessionDetail {
+  planInputsAvailable?: true
+  focusedRewriteAvailable?: true
   writingStudioAvailable?: true
   chapterPlan?: AgentChapterPlan | null
   chapterPlanBranchesAvailable?: true

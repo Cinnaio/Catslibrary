@@ -2,6 +2,7 @@ import type { StudioCard, StudioCardInput, StudioState, StudioVersion, StudioSea
 import type { AgentChapterEditSource, AgentChapterHistory } from '@shared/ai-agent'
 import type {
   AgentChapterPlan,
+  AgentPlanInputs,
   AgentStoryThreadState,
   AgentStoryThreadInput,
   AgentChapterImpactReport,
@@ -57,6 +58,8 @@ export const agentApi = {
     request<AgentChapterPlanBranchState>('DELETE', path(id) + '/chapter-plan/branches/' + encodeURIComponent(branchId), null, true),
   saveChapterPlan: (id: string, plan: AgentChapterPlanInput, expectedRevision: number) =>
     request<{ plan: AgentChapterPlan }>('PATCH', path(id) + '/chapter-plan', { plan, expectedRevision }, true),
+  planInputs: (id: string, revision: number, referenceSelection?: AgentReferenceSelection) =>
+    request<AgentPlanInputs>('POST', path(id) + '/chapter-plan/inputs', { revision, referenceSelection }, true),
   writingReferences: (query = '', offset = 0) => request<{ references: AgentWritingReference[]; hasMore: boolean }>('GET', `/ai/agent/writing-references?${new URLSearchParams({ q: query, offset: String(offset) })}`, null, true),
   createWritingReference: (value: Pick<AgentWritingReference, 'title' | 'tags' | 'content' | 'usage'>) => request<{ reference: AgentWritingReference }>('POST', '/ai/agent/writing-references', value, true),
   editWritingReference: (id: string, value: Pick<AgentWritingReference, 'title' | 'tags' | 'content' | 'usage'>, expectedRevision: number) => request<{ reference: AgentWritingReference }>('PATCH', `/ai/agent/writing-references/${encodeURIComponent(id)}`, { ...value, expectedRevision }, true),
@@ -71,8 +74,8 @@ export const agentApi = {
   remove: (id: string) => request<{ ok: boolean }>('DELETE', path(id), null, true),
   get: (id: string, requestId?: string) => request<AgentSessionDetail>('GET', `${path(id)}${requestId ? `?${new URLSearchParams({ requestId })}` : ''}`, null, true),
   events: (id: string, before: number) => request<{ events: AgentEvent[]; hasEarlier: boolean }>('GET', `${path(id)}/events?before=${before}`, null, true),
-  message: (id: string, content: string, requestId: string, providerPresetId = '', referenceSelection?: AgentReferenceSelection, chapterPlanRevision?: number, planningOnly?: true) =>
-    request<{ taskId: string; created: boolean }>('POST', `${path(id)}/messages`, { content, requestId, providerPresetId, referenceSelection, ...(planningOnly ? { planningOnly } : {}), ...(chapterPlanRevision === undefined ? {} : { chapterPlanRevision }) }, true),
+  message: (id: string, content: string, requestId: string, providerPresetId = '', referenceSelection?: AgentReferenceSelection, chapterPlanRevision?: number, planningOnly?: true, planInputsVersion?: string) =>
+    request<{ taskId: string; created: boolean }>('POST', `${path(id)}/messages`, { content, requestId, providerPresetId, referenceSelection, planningOnly, chapterPlanRevision, planInputsVersion }, true),
   resume: (id: string, taskId: string) =>
     request<{ taskId: string; created: boolean }>('POST', `${path(id)}/tasks/${encodeURIComponent(taskId)}/resume`, { confirmModelCall: true }, true),
   save: (id: string, brief: string, contentPreferences: AgentContentPreferences, expectedUpdatedAt: number, expectedBookSettingsRevision?: number) =>
@@ -85,6 +88,8 @@ export const agentApi = {
     request<{ memory: AgentMemory }>('PATCH', `${path(id)}/memories/${encodeURIComponent(memoryId)}`, { operation, expectedRevision, title, content }, true),
   stop: (id: string, taskId: string) => request('POST', `${path(id)}/stop`, { taskId }, true),
   artifact: (id: string, taskId: string) => request<AgentArtifact>('GET', `${path(id)}/artifacts/${encodeURIComponent(taskId)}`, null, true),
+  focusRewrite: (id: string, taskId: string, input: { selection: AgentRewriteSelection; changeIndex: number; instruction: string; clientRequestId: string; providerPresetId: string }) =>
+    request<{ taskId: string }>('POST', `${path(id)}/artifacts/${encodeURIComponent(taskId)}/focus-rewrite`, input, true),
   prepare: (id: string, kind: AgentActionKind, targetId: string, title = '', selection?: AgentRewriteSelection) =>
     request<{ action: AgentAction }>('POST', `${path(id)}/actions`, { kind, targetId, title, ...(selection ? { selection } : {}) }, true),
   action: (id: string, actionId: string) => request<{ action: AgentAction }>('GET', `${path(id)}/actions/${encodeURIComponent(actionId)}`, null, true),

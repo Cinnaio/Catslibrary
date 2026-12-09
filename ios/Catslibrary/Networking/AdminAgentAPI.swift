@@ -57,6 +57,7 @@ struct AdminAgentAPI {
         case .writing(let revision)?: body["chapterPlanRevision"] = revision
         case nil: break
         }
+        if let version = pending.planInputsVersion { body["planInputsVersion"] = version }
         return try await AdminAPI.parityRequest("POST", Self.path(id) + "/messages", body: body, token: token)
     }
 
@@ -70,6 +71,12 @@ struct AdminAgentAPI {
 
     func planBranches(_ id: String) async throws -> AIAgentPlanBranches {
         try await AdminAPI.parityRequest("GET", Self.path(id) + "/chapter-plan/branches", token: token)
+    }
+
+    func planInputs(_ id: String, revision: Int, selection: AIAgentReferenceSelection?) async throws -> AIAgentPlanInputs {
+        var body: [String: Any] = ["revision": revision]
+        if let selection { body["referenceSelection"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(selection)) }
+        return try await AdminAPI.parityRequest("POST", Self.path(id) + "/chapter-plan/inputs", body: body, token: token)
     }
 
     func outline(_ id: String) async throws -> AIAgentOutline? {
@@ -167,6 +174,17 @@ struct AdminAgentAPI {
 
     func artifact(_ id: String, taskID: String) async throws -> AIAgentArtifact {
         try await AdminAPI.parityRequest("GET", Self.path(id) + "/artifacts/" + ReaderMediaAPI.pathSegment(taskID), token: token)
+    }
+
+    func focusRewrite(_ id: String, taskID: String, selection: AIAgentRewriteSelection, changeIndex: Int,
+                      instruction: String, requestID: String, providerPresetID: String) async throws -> String {
+        struct Receipt: Decodable { let taskId: String }
+        let choices = try JSONSerialization.jsonObject(with: JSONEncoder().encode(selection))
+        let result: Receipt = try await AdminAPI.parityRequest("POST",
+            Self.path(id) + "/artifacts/" + ReaderMediaAPI.pathSegment(taskID) + "/focus-rewrite",
+            body: ["selection": choices, "changeIndex": changeIndex, "instruction": instruction,
+                   "clientRequestId": requestID, "providerPresetId": providerPresetID], token: token)
+        return result.taskId
     }
 
     func draftReview(_ draft: AIAgentArtifact.Draft, run: Bool = false) async throws -> AgentDraftReview? {

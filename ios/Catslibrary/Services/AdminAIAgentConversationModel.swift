@@ -16,6 +16,8 @@ final class AdminAIAgentConversationModel {
     private(set) var chapterPlan: AIAgentChapterPlan?
     private(set) var supportsChapterPlan = false
     private(set) var supportsPlanBranches = false
+    private(set) var supportsPlanInputs = false
+    private(set) var supportsFocusedRewrite = false
     private(set) var supportsOutline = false
     private(set) var supportsOutlineWorkflow = false
     private(set) var supportsStoryThreads = false
@@ -178,6 +180,8 @@ final class AdminAIAgentConversationModel {
             actions = value.actions
             supportsChapterPlan = value.supportsChapterPlan
             supportsPlanBranches = value.chapterPlanBranchesAvailable == true
+            supportsPlanInputs = value.planInputsAvailable == true
+            supportsFocusedRewrite = value.focusedRewriteAvailable == true
             supportsOutline = value.outlineAvailable == true
             supportsOutlineWorkflow = value.outlineWorkflowAvailable == true
             supportsStoryThreads = value.storyThreadPlansAvailable == true
@@ -297,7 +301,7 @@ final class AdminAIAgentConversationModel {
         await deliver(pending)
     }
 
-    func sendChapterPlan(confirmed plan: AIAgentChapterPlan? = nil) async -> Bool {
+    func sendChapterPlan(confirmed plan: AIAgentChapterPlan? = nil, inputsVersion: String? = nil) async -> Bool {
         guard canChangeChapterPlan else { return false }
         let content: String
         let intent: AIAgentPendingMessage.ChapterPlanIntent
@@ -315,7 +319,7 @@ final class AdminAIAgentConversationModel {
             intent = .planning
         }
         let pending = AIAgentPendingMessage(content: content, providerPresetId: localDraft.providerPresetId,
-                                            chapterPlanIntent: intent, referenceSelection: referenceSelection)
+                                            chapterPlanIntent: intent, referenceSelection: referenceSelection, planInputsVersion: inputsVersion)
         localDraft.pending = pending
         return await deliver(pending, newChapterPlanRequest: true)
     }
@@ -456,6 +460,18 @@ final class AdminAIAgentConversationModel {
             guard isCurrentAccount, !Task.isCancelled, !(error is CancellationError) else { return }
             artifactErrors[id] = AppCopy.friendlyError(error)
         }
+    }
+
+    func focusRewrite(_ id: String, selection: AIAgentRewriteSelection, index: Int, instruction: String, requestID: String) async throws -> String {
+        guard supportsFocusedRewrite, beginWork() else { throw CancellationError() }
+        defer { working = false }
+        let taskID = try await api.focusRewrite(sessionID, taskID: id, selection: selection, changeIndex: index,
+            instruction: instruction, requestID: requestID, providerPresetID: localDraft.providerPresetId)
+        guard isCurrentAccount else { throw CancellationError() }
+        dataRevision &+= 1
+        await refreshArtifact(taskID)
+        await refresh()
+        return taskID
     }
 
     func openAction(_ id: String) async {

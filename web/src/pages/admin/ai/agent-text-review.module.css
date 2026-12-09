@@ -73,3 +73,17 @@
   .toolbar button, .actions button { min-height: 48px; }
   .toolbar [data-slot='tabs-trigger'] { min-height: 48px; }
 }
+.refine {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2, 8px);
+}
+
+.refine > :first-child:not(button) {
+  width: 100%;
+}
+
+@media (max-width: 800px) {
+  .refine button { min-height: 48px; }
+}

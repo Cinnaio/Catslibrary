@@ -4,7 +4,7 @@ import { confirmChapterAction, parseChapterEdit, prepareChapterAction } from './
 import type { AgentActionKind, AgentArtifact, AgentSession } from '@shared/ai-agent'
 import { ANALYSIS_KINDS, type AnalysisKind } from '@shared/novel-analysis'
 import { assessWritingQuality } from '@shared/ai-writing-quality'
-import type { Db } from '../../db/pool'
+import type { Db, DbClient } from '../../db/pool'
 import { all, first, run, withTx } from '../../db/query'
 import { newId } from '../auth'
 import { getCurrentCoverState } from '../covers'
@@ -17,7 +17,7 @@ import { appendAgentEvent, publicAgentAction, requireAgentArtifact, type AgentAc
 /** This adapter dispatches fixed, server-selected routes through the application's middleware. */
 export type AgentApi = (path: string, method?: string, body?: unknown) => Promise<Record<string, unknown>>
 
-export async function scopedAgentDraft(db: Db, session: AgentSession, id: string) {
+export async function scopedAgentDraft(db: DbClient, session: AgentSession, id: string) {
   const draft = await getGeneration(db, id)
   if (!draft || draft.deleted_at || draft.novel_id !== session.novelId || !['continue', 'write_chapter', 'write_outline'].includes(draft.kind))
     throw new AiError('invalid', '该草稿不属于当前小说或已删除', 404)
@@ -131,6 +131,11 @@ export async function readAgentArtifact(db: Db, session: AgentSession, taskId: s
       before: edit.params.selectedText, after: edit.suggestion, baseRevision: edit.params.baseRevision,
       selectionRevision: rewriteSelectionRevision(edit.params.selectedText, edit.suggestion),
       differences: compareAgentText(edit.params.selectedText, edit.suggestion) }
+  }
+  if (result.rewrite || result.chapterEdit) {
+    const focus = JSON.parse(task.result)?.focusedChange
+    if (typeof focus?.before === 'string' && typeof focus.after === 'string')
+      result.focusedChange = { before: focus.before, after: focus.after }
   }
   if (task.kind === 'novel_analysis') {
     const report = await first<{ id: string; kind: AnalysisKind }>(db,

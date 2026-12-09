@@ -9,10 +9,16 @@ struct AgentRewriteSelectionView: View {
     let differences: [AIAgentTextDifference]
     let before: String
     let after: String
+    let returnToConversation: () -> Void
     @State private var accepted: Set<Int> = []
     @State private var ready = false
     @State private var changesOnly = true
     @State private var width: CGFloat = 0
+    @State private var target: Int?
+    @State private var instruction = ""
+    @State private var focusError: String?
+    @State private var focusReceipt: (key: String, id: String)?
+    @State private var newTaskID: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var count: Int { differences.filter { $0.kind != "equal" }.count }
@@ -66,12 +72,23 @@ struct AgentRewriteSelectionView: View {
                                 column("原文", part.before)
                                 column("修改后", part.after)
                             }
+                            if part.kind != "equal", model.supportsFocusedRewrite, !locked {
+                                let choice = changeIndex(index)
+                                focusControls(choice, text: accepted.contains(choice) ? part.after : part.before)
+                            }
                         }
                         Divider().overlay(ReadingSpace.profileLine)
                     }
                 }
             }
             DisclosureGroup("阅读合并结果") { Text(verbatim: merged).lineSpacing(6).textSelection(.enabled).padding(.top, 12) }
+            if let newTaskID {
+                NavigationLink {
+                    AgentArtifactDetail(model: model, artifactID: newTaskID, returnToConversation: returnToConversation)
+                } label: {
+                    Label("查看新的局部建议", systemImage: "arrow.forward")
+                }.buttonStyle(AgentPanelButtonStyle(prominent: true))
+            }
             if let saved, locked {
                 Button("查看采纳记录") { Task { await model.openAction(saved.id) } }
                     .buttonStyle(AgentPanelButtonStyle()).disabled(model.working)
@@ -97,6 +114,52 @@ struct AgentRewriteSelectionView: View {
                 accepted = Set(stored.acceptedChanges)
             } else { accepted = Set(0..<count) }
             ready = true
+        }
+    }
+
+    @ViewBuilder
+    private func focusControls(_ index: Int, text: String) -> some View {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canRefine = !trimmed.isEmpty && trimmed.unicodeScalars.count <= 6000
+        if target == index {
+            TextField("这一处想怎么改", text: $instruction, axis: .vertical)
+                .lineLimit(3...6)
+                .textFieldStyle(.roundedBorder)
+                .disabled(model.working)
+            if let focusError { AgentPanelNotice(focusError, isError: true) }
+            AppAdaptiveRow(spacing: 12) {
+                Button("取消调整") { target = nil }
+                    .buttonStyle(AgentPanelButtonStyle())
+                Button("生成局部建议") { Task { await sendFocus(index) } }
+                    .buttonStyle(AgentPanelButtonStyle(prominent: true))
+                    .disabled(!canRefine || instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || instruction.unicodeScalars.count > 2000)
+            }.disabled(model.working)
+        } else if canRefine {
+            Button("只调整这一处") { target = index; focusError = nil }
+                .buttonStyle(AgentPanelButtonStyle())
+                .accessibilityLabel("只调整第 (index + 1) 处改动")
+                .disabled(model.working || !ready || !valid)
+        }
+    }
+
+    private func sendFocus(_ index: Int) async {
+        guard model.isCurrentAccount, !model.working, !locked, target == index else { return }
+        let text = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = "(revision):(accepted.sorted()):(index):(model.localDraft.providerPresetId):(text)"
+        let priorID = focusReceipt.flatMap { $0.key == key ? $0.id : nil }
+        let id = priorID ?? UUID().uuidString
+        focusReceipt = (key, id)
+        focusError = nil
+        do {
+            newTaskID = try await model.focusRewrite(artifactID,
+                selection: AIAgentRewriteSelection(revision: revision, acceptedChanges: Array(accepted)),
+                index: index, instruction: text, requestID: id)
+            focusReceipt = nil
+            target = nil
+            instruction = ""
+        } catch {
+            if model.isCurrentAccount, !Task.isCancelled { focusError = AppCopy.friendlyError(error) }
         }
     }
     private func column(_ title: String, _ text: String) -> some View {

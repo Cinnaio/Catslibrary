@@ -86,4 +86,24 @@ describe('Agent suggestion reading', () => {
     expect(onAdopt).toHaveBeenCalledExactlyOnceWith()
   })
 
+  it('sends exactly the active choices and target and keeps the request ID on retry', async () => {
+    const onRefine = vi.fn().mockRejectedValueOnce(new Error('网络中断')).mockResolvedValueOnce(undefined)
+    const onAdopt = vi.fn()
+    render(<AiAgentTextReview title="选择改动" before={'旧一。\n共同段。\n旧二。'} after={'新一。\n共同段。\n新二。'}
+      status="待选择" actionLabel="预览采纳" busy={false} selectionRevision="revision" onDiscuss={vi.fn()} onAdopt={onAdopt} onRefine={onRefine} />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '查看差异' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('checkbox', { name: /采用第 2 处改动/ }))
+    await user.click(within(dialog).getByRole('button', { name: /只调整这一处.*第 2 处/ }))
+    await user.type(within(dialog).getByLabelText('这一处想怎么改'), '语气放轻')
+    const submit = within(dialog).getByRole('button', { name: '生成局部建议' })
+    await user.click(submit)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('网络中断')
+    expect(onRefine).toHaveBeenCalledWith({ version: 1, revision: 'revision', acceptedChanges: [0] }, 1, '语气放轻', expect.any(String))
+    await user.click(submit)
+    expect(onRefine.mock.calls[1]).toEqual(onRefine.mock.calls[0])
+    expect(onAdopt).not.toHaveBeenCalled()
+  })
+
 })

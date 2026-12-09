@@ -483,7 +483,7 @@ export async function purgeExpiredDeletions(db: Db): Promise<number> {
   return run(db, 'DELETE FROM ai_generations WHERE deleted_at > 0 AND deleted_at <= $1', [cutoff])
 }
 
-export async function getGeneration(db: Db, id: string): Promise<GenerationRow | undefined> {
+export async function getGeneration(db: DbClient, id: string): Promise<GenerationRow | undefined> {
   return first<GenerationRow>(db, 'SELECT * FROM ai_generations WHERE id = $1', [id])
 }
 

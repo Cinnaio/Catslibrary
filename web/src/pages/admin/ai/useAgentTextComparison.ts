@@ -1,8 +1,8 @@
 import { useState } from 'react'
 
-export function useAgentTextComparisonControls() {
+export function useAgentTextComparisonControls(changesOnly = false) {
   const [side, setSide] = useState('after')
-  const [onlyChanges, setOnlyChanges] = useState(false)
+  const [onlyChanges, setOnlyChanges] = useState(changesOnly)
   return { side, setSide, onlyChanges, setOnlyChanges }
 }
 

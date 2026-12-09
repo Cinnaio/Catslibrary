@@ -20,7 +20,7 @@ import {
   type AgentSessionDetail,
 } from '@shared/ai-agent'
 import { agentApi } from '@/lib/ai-agent-api'
-import { aiApi, chaptersApi, newOperationId, url } from '@/lib/api'
+import { aiApi, chaptersApi, newOperationId, url, type ApiError } from '@/lib/api'
 import { loadAdminNovelIndex } from '@/lib/admin-novel-index'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -469,6 +469,8 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
   const followBottom = useRef(true)
   const activeTask = data?.activeTask ? currentAgentTask(data.activeTask, liveTasks[data.activeTask.id]) : null
   const running = agentTaskRunning(activeTask)
+  const referenceSelection = writingReferences && (writingReferences.references.length || writingReferences.scope === 'session' || data?.session.writingReferenceIds?.length)
+    ? { ids: writingReferences.references.map(item => item.id), scope: writingReferences.scope } : undefined
   const reload = useCallback(() => setRefresh((v) => v + 1), [])
   const clearPending = useCallback((request: PendingAgentMessage) => {
     // A late response may only remove its own receipt, including after navigation.
@@ -588,26 +590,40 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
       if (mounted.current) setBusy(false)
     }
   }
-  async function send(content = input, chapterPlanRevision?: number, planningOnly?: true) {
+  async function send(content = input, chapterPlanRevision?: number, planningOnly?: true, planInputsVersion?: string) {
     if (!content.trim() || busyRef.current || running || pendingRequest.current) return
-    await submitMessage({ content, id: newOperationId('agent-message'), providerPresetId, ...(planningOnly ? { planningOnly } : {}), ...(chapterPlanRevision === undefined ? {} : { chapterPlanRevision }), ...(writingReferences && (writingReferences.references.length || writingReferences.scope === 'session' || data?.session.writingReferenceIds?.length) ? { referenceSelection: { ids: writingReferences.references.map(item => item.id), scope: writingReferences.scope } } : {}) })
+    await submitMessage({ content, id: newOperationId('agent-message'), providerPresetId, planningOnly, chapterPlanRevision, planInputsVersion, referenceSelection }, !!planInputsVersion)
   }
-  async function submitMessage(request: PendingAgentMessage) {
+  async function submitMessage(request: PendingAgentMessage, showPlanRejection = false) {
     if (busyRef.current) return
     pendingRequest.current = request
     setPending(request)
     savePendingAgentMessage(pendingKey, request)
+    let rejection: unknown
     await perform(async () => {
-      if (request.planningOnly) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection, undefined, true)
-      else if (request.chapterPlanRevision !== undefined) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection, request.chapterPlanRevision)
-      else if (request.referenceSelection) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection)
-      else await agentApi.message(sessionId, request.content, request.id, request.providerPresetId)
+      try {
+        if (request.planInputsVersion) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection, request.chapterPlanRevision, undefined, request.planInputsVersion)
+        else if (request.planningOnly) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection, undefined, true)
+        else if (request.chapterPlanRevision !== undefined) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection, request.chapterPlanRevision)
+        else if (request.referenceSelection) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection)
+        else await agentApi.message(sessionId, request.content, request.id, request.providerPresetId)
+      } catch (error) {
+        const status = (error as ApiError).status
+        if (showPlanRejection && status && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          if (readPendingAgentMessage(pendingKey)?.id === request.id) savePendingAgentMessage(pendingKey, null)
+          pendingRequest.current = null
+          if (mounted.current) { setPending(null); reload() }
+          rejection = error
+        }
+        throw error
+      }
       clearPending(request)
       if (mounted.current) {
         followBottom.current = true
         setMobileView('chat')
       }
     })
+    if (rejection) throw rejection
   }
   async function resume() {
     if (!activeTask || pendingRequest.current) return false
@@ -870,9 +886,10 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
             tools={<>{data.chapterPlan !== undefined && <AiAgentChapterPlan key={sessionId} sessionId={sessionId} plan={data.chapterPlan || null} branchesAvailable={data.chapterPlanBranchesAvailable === true}
               novelId={novelId} afterChapterId={data.session.afterChapterId} storyThreadsAvailable={data.storyThreadPlansAvailable === true} outlineWorkflowAvailable={data.outlineWorkflowAvailable === true}
               outlineAvailable={data.outlineAvailable === true}
+              planInputsAvailable={data.planInputsAvailable === true} referenceSelection={referenceSelection}
               disabled={busy || running || !!pending} onChanged={reload}
               onDiscuss={prompt => send(prompt, undefined, true)}
-              onStart={plan => send('我已确认章节计划第 ' + plan.revision + ' 版《' + plan.title + '》，请按这版计划生成一章草稿，暂不发布。', plan.revision)} />}
+              onStart={(plan, version) => send('我已确认章节计划第 ' + plan.revision + ' 版《' + plan.title + '》，请按这版计划生成一章草稿，暂不发布。', plan.revision, undefined, version)} />}
               {data.writingStudioAvailable && <AiAgentWritingStudio key={'studio-' + sessionId} sessionId={sessionId} disabled={busy || running || !!pending} onChanged={reload} onDiscuss={prompt => {
                 setInput(current => current.trim() ? `${current}\n\n${prompt}` : prompt)
                 setMobileView('chat'); setFocusRequest(value => value + 1)
@@ -896,6 +913,11 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
                 busy={busy}
                 onStop={() => void perform(() => agentApi.stop(sessionId, artifact.task.id))}
                 onPrepare={prepare}
+                onRefine={data.focusedRewriteAvailable ? async (selection, changeIndex, instruction, clientRequestId) => {
+                  const { taskId } = await agentApi.focusRewrite(sessionId, artifact.task.id,
+                    { selection, changeIndex, instruction, clientRequestId, providerPresetId })
+                  if (mounted.current) await showArtifact(taskId)
+                } : undefined}
                 onRewriteFinding={async (draftId, revision, hash, index) => {
                   const { taskId } = await aiApi.writing.rewriteDraftFinding(draftId, revision, hash, index, sessionId)
                   if (mounted.current) await showArtifact(taskId)
@@ -970,6 +992,7 @@ function AgentArtifactView({
   onStop,
   onPrepare,
   onDiscuss,
+  onRefine,
   onReviewFinding,
   onRewriteFinding,
 }: {
@@ -980,6 +1003,7 @@ function AgentArtifactView({
   onStop: () => void
   onPrepare: (kind: AgentActionKind, targetId: string, title?: string, selection?: AgentRewriteSelection) => Promise<void>
   onDiscuss: () => void
+  onRefine?: (selection: AgentRewriteSelection, index: number, instruction: string, requestId: string) => Promise<void>
   onReviewFinding: (prompt: string) => void
   onRewriteFinding: (draftId: string, revision: string, hash: string, index: number) => Promise<void>
 }) {
@@ -1079,6 +1103,8 @@ function AgentArtifactView({
         savedSelection={editAction?.preview.selection}
         selectionLocked={saved || editAction?.status === 'executing'}
         onDiscuss={onDiscuss}
+        onRefine={onRefine}
+        focusedChange={artifact.focusedChange}
         onAdopt={selection => {
           const sameSelection = !selection || (editAction?.preview.selection
             ? JSON.stringify(editAction.preview.selection) === JSON.stringify(selection)

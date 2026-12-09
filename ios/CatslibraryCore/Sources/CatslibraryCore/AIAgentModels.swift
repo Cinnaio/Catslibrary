@@ -316,12 +316,17 @@ public struct AIAgentArtifact: Codable, Identifiable, Equatable, Sendable {
         public let title: String
         public let url: String
     }
+    public struct FocusedChange: Codable, Equatable, Sendable {
+        public let before: String
+        public let after: String
+    }
     public let task: AIAgentTask
     public let drafts: [Draft]
     public let covers: [Cover]
     public let rewrite: Rewrite?
     public let chapterEdit: ChapterEdit?
     public let analysisReport: AnalysisReport?
+    public let focusedChange: FocusedChange?
     public var id: String { task.id }
 }
 
@@ -350,6 +355,8 @@ public struct AIAgentDetail: Decodable, Sendable {
     public let recovery: AIAgentRecovery?
     public let chapterPlan: AIAgentChapterPlan?
     public let supportsChapterPlan: Bool
+    public let planInputsAvailable: Bool?
+    public let focusedRewriteAvailable: Bool?
     public let chapterPlanBranchesAvailable: Bool?
     public let outlineAvailable: Bool?
     public let outlineWorkflowAvailable: Bool?
@@ -361,6 +368,7 @@ public struct AIAgentDetail: Decodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case session, events, hasEarlier, activeTask, artifacts, actions, memories, summary, messageReceipt, recovery
         case writingStudioAvailable
+        case planInputsAvailable, focusedRewriteAvailable
         case chapterPlan, chapterPlanBranchesAvailable, outlineAvailable, outlineWorkflowAvailable, storyThreadPlansAvailable, writingReferencesAvailable, writingReferences
     }
 
@@ -378,6 +386,8 @@ public struct AIAgentDetail: Decodable, Sendable {
         recovery = try values.decodeIfPresent(AIAgentRecovery.self, forKey: .recovery)
         chapterPlan = try values.decodeIfPresent(AIAgentChapterPlan.self, forKey: .chapterPlan)
         supportsChapterPlan = values.contains(.chapterPlan)
+        planInputsAvailable = try values.decodeIfPresent(Bool.self, forKey: .planInputsAvailable)
+        focusedRewriteAvailable = try values.decodeIfPresent(Bool.self, forKey: .focusedRewriteAvailable)
         chapterPlanBranchesAvailable = try values.decodeIfPresent(Bool.self, forKey: .chapterPlanBranchesAvailable)
         outlineAvailable = try values.decodeIfPresent(Bool.self, forKey: .outlineAvailable)
         outlineWorkflowAvailable = try values.decodeIfPresent(Bool.self, forKey: .outlineWorkflowAvailable)
@@ -425,13 +435,15 @@ public struct AIAgentPendingMessage: Codable, Equatable, Sendable {
     public let providerPresetId: String
     public let chapterPlanIntent: ChapterPlanIntent?
     public let referenceSelection: AIAgentReferenceSelection?
+    public let planInputsVersion: String?
 
-    public init(content: String, providerPresetId: String, chapterPlanIntent: ChapterPlanIntent? = nil, referenceSelection: AIAgentReferenceSelection? = nil) {
+    public init(content: String, providerPresetId: String, chapterPlanIntent: ChapterPlanIntent? = nil, referenceSelection: AIAgentReferenceSelection? = nil, planInputsVersion: String? = nil) {
         requestId = "ios_agent_" + UUID().uuidString
         self.content = content
         self.providerPresetId = providerPresetId
         self.chapterPlanIntent = chapterPlanIntent
         self.referenceSelection = referenceSelection
+        self.planInputsVersion = planInputsVersion
     }
 }
 

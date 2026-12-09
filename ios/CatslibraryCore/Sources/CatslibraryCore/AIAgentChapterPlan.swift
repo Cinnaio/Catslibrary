@@ -1,5 +1,30 @@
 import Foundation
 
+public struct AIAgentPlanInputs: Decodable, Sendable {
+    public struct Material: Decodable, Identifiable, Sendable {
+        public let id: String
+        public let title: String
+        public let revision: Int
+    }
+    public struct ChapterChange: Decodable, Identifiable, Sendable {
+        public struct Comparison: Decodable, Sendable {
+            public let before: Int
+            public let after: Int
+        }
+        public let id: String
+        public let title: String
+        public let missing: Bool
+        public let comparison: Comparison?
+    }
+    public let revision: Int
+    public let version: String
+    public let brief: String
+    public let anchor: Material?
+    public let agreements: [Material]
+    public let references: [Material]
+    public let changedChapters: [ChapterChange]
+}
+
 public struct AIAgentChapterPlanInput: Codable, Equatable, Sendable {
     public var title = ""
     public var goal = ""

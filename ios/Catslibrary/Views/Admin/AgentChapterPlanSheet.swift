@@ -16,10 +16,23 @@ struct AgentChapterPlanSheet: View {
     @State private var threadEditing = false
     @State private var outlineEditing = false
     @State private var confirmation: Confirmation?
+    @State private var basis: AIAgentPlanInputs?
+    @State private var basisError: String?
+    @State private var basisRefresh = 0
+
+    private struct BasisRequest: Equatable {
+        let revision: Int?
+        let references: AIAgentReferenceSelection?
+        let refresh: Int
+    }
+    private var basisRequest: BasisRequest {
+        .init(revision: model.supportsPlanInputs && !editing ? model.chapterPlan?.revision : nil,
+              references: model.referenceSelection, refresh: basisRefresh)
+    }
 
     private enum Confirmation {
         case discard
-        case write(AIAgentChapterPlan)
+        case write(AIAgentChapterPlan, String?)
 
         var title: String {
             switch self {
@@ -77,18 +90,19 @@ struct AgentChapterPlanSheet: View {
                 case .discard:
                     Button("放弃编辑", role: .destructive) { endEditing() }
                     Button("继续编辑", role: .cancel) {}
-                case .write(let plan):
-                    Button("确认生成草稿") { Task { await submit(plan) } }
+                case .write(let plan, let version):
+                    Button("确认生成草稿") { Task { await submit(plan, version: version) } }
                     Button("取消", role: .cancel) {}
                 }
             } message: { option in
                 switch option {
                 case .discard:
                     Text("尚未保存的改动会丢失。")
-                case .write(let plan):
+                case .write(let plan, _):
                     Text("将按第 \(plan.revision) 版《\(plan.input.title)》生成一章草稿，写完后可在「产出与采纳」中审阅。")
                 }
             }
+            .task(id: basisRequest) { await readBasis(basisRequest) }
         }
     }
 
@@ -129,11 +143,75 @@ struct AgentChapterPlanSheet: View {
                         }
                         AgentPanelFact(title: "目标篇幅", value: "约 \(plan.input.targetWords) 字")
                     }
-                    Button("确认计划并写作", systemImage: "pencil.and.outline") { confirmation = .write(plan) }
+                    if model.supportsPlanInputs { planBasis }
+                    Button("确认计划并写作", systemImage: "pencil.and.outline") { confirmation = .write(plan, basis?.version) }
                         .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                        .disabled(busy || !model.canChangeChapterPlan || plan.handoffStale == true)
+                        .disabled(busy || !model.canChangeChapterPlan || plan.handoffStale == true
+                                  || (model.supportsPlanInputs && basis?.revision != plan.revision))
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var planBasis: some View {
+        if let basis, basis.revision == model.chapterPlan?.revision {
+            ForEach(basis.changedChapters) { chapter in
+                if chapter.missing {
+                    AgentPanelNotice("上份草稿依据的「(chapter.title)」已移除。")
+                } else {
+                    NavigationLink {
+                        SavedChapterDestination(novelID: model.session.novelId, chapterID: chapter.id)
+                    } label: {
+                        Label("上份草稿依据的「(chapter.title)」正文已更新", systemImage: "book")
+                            .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                    }
+                    if let comparison = chapter.comparison {
+                        NavigationLink {
+                            PlanChapterComparison(chapter: chapter, versions: comparison)
+                        } label: {
+                            Label("查看正文差异", systemImage: "rectangle.split.2x1")
+                        }.buttonStyle(AgentPanelButtonStyle())
+                    }
+                }
+            }
+            DisclosureGroup("本次写作依据") {
+                VStack(alignment: .leading, spacing: 12) {
+                    AgentPanelFact(title: "章节计划", value: "第 (basis.revision) 版")
+                    if let anchor = basis.anchor {
+                        NavigationLink {
+                            SavedChapterDestination(novelID: model.session.novelId, chapterID: anchor.id)
+                        } label: {
+                            AgentPanelFact(title: "续写起点", value: "(anchor.title) · 正文第 (anchor.revision) 版")
+                                .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                        }
+                    } else { AgentPanelFact(title: "续写起点", value: "从本书开篇写起") }
+                    if !basis.brief.isEmpty { AgentPanelFact(title: "创作约定", value: basis.brief) }
+                    AgentPanelFact(title: "已确认的作者约定", value: materialNames(basis.agreements, empty: "暂无"))
+                    AgentPanelFact(title: "本次选用的写作参考", value: materialNames(basis.references, empty: "未选择"))
+                }.padding(.top, 12)
+            }.frame(minHeight: AppLayout.minimumTouchTarget)
+        } else if let basisError {
+            AgentPanelNotice(basisError, isError: true)
+            Button("重新核对写作依据") { basisRefresh += 1 }.buttonStyle(AgentPanelButtonStyle())
+        } else { ProgressView("正在核对写作依据…") }
+    }
+
+    private func materialNames(_ items: [AIAgentPlanInputs.Material], empty: String) -> String {
+        items.isEmpty ? empty : items.map { "($0.title)（第 ($0.revision) 版）" }.joined(separator: "、")
+    }
+
+    private func readBasis(_ request: BasisRequest) async {
+        basis = nil
+        basisError = nil
+        guard let revision = request.revision else { return }
+        do {
+            let response = try await model.api.planInputs(model.sessionID, revision: revision, selection: request.references)
+            guard model.isCurrentAccount, !Task.isCancelled, request == basisRequest else { return }
+            basis = response
+        } catch {
+            guard model.isCurrentAccount, !Task.isCancelled, request == basisRequest else { return }
+            basisError = AppCopy.friendlyError(error)
         }
     }
 
@@ -255,15 +333,54 @@ struct AgentChapterPlanSheet: View {
         }
     }
 
-    private func submit(_ plan: AIAgentChapterPlan? = nil) async {
+    private func submit(_ plan: AIAgentChapterPlan? = nil, version: String? = nil) async {
         guard !busy, !editing, model.canChangeChapterPlan else { return }
         busy = true
         defer { busy = false }
         error = nil
-        if await model.sendChapterPlan(confirmed: plan) {
+        if await model.sendChapterPlan(confirmed: plan, inputsVersion: version) {
             dismiss()
         } else {
             error = model.messageError
+            basisRefresh += 1
+        }
+    }
+}
+
+private struct PlanChapterComparison: View {
+    let chapter: AIAgentPlanInputs.ChapterChange
+    let versions: AIAgentPlanInputs.ChapterChange.Comparison
+    @State private var texts: (before: String, after: String)?
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if let texts {
+                AgentTextComparison(title: chapter.title, beforeTitle: "上份草稿所用正文", afterTitle: "更新后正文",
+                                    before: texts.before, after: texts.after)
+            } else {
+                AgentPanelPage {
+                    if let error {
+                        AgentPanelNotice(error, isError: true)
+                        Button("重新读取") { Task { await load() } }.buttonStyle(AgentPanelButtonStyle())
+                    } else { ProgressView("正在读取两版正文…") }
+                }
+            }
+        }.agentPanelSurface()
+        .task { await load() }
+    }
+
+    private func load() async {
+        error = nil
+        let path = "/api/chapters/" + ReaderMediaAPI.pathSegment(chapter.id) + "/history/"
+        do {
+            async let before: ChapterBodyVersionResponse = APIClient.shared.getChapterHistory(path + String(versions.before), offlineScope: false)
+            async let after: ChapterBodyVersionResponse = APIClient.shared.getChapterHistory(path + String(versions.after), offlineScope: false)
+            let copies = try await (before, after)
+            guard !Task.isCancelled else { return }
+            texts = (copies.0.content, copies.1.content)
+        } catch {
+            if !Task.isCancelled { self.error = AppCopy.friendlyError(error) }
         }
     }
 }
