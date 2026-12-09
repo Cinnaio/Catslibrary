@@ -116,6 +116,33 @@ describe('Agent evidence retrieval', () => {
     expect(read.content).toBe(content.slice(source.offset, source.offset + 12000))
     expect(read.nextOffset).toBe(source.offset + 12000)
   })
+  it('finds a passage with multiple keywords after repeated isolated mentions of each', async () => {
+    const gap = '🌧️雨落了半夜。'.repeat(135)
+    const quote = '林岚拆开密函，发现落款是师父。'
+    const content = (`林岚收伞。${gap}旧密函还在桌上。${gap}`).repeat(8) + quote
+    await t.db.query("UPDATE chapters SET content=$1 WHERE id='early'", [content])
+
+    const result = await searchAgentStory(t.db, session, '林岚 密函', 'chapter')
+    const source = result.sources[0]!
+    expect(source).toMatchObject({ chapterId: 'early', excerpt: expect.stringContaining(quote) })
+    expect(source.offset).toBeGreaterThan(12000)
+    expect(source.excerpt).toBe(content.slice(source.offset, source.endOffset))
+    expect(source.excerpt).not.toMatch(/[\uD800-\uDFFF]/u)
+    expect((await readAgentChapter(t.db, session, 'early', source.offset, source.revision)).content).toContain(quote)
+  })
+  it('ranks action and subject matches above chapter title noise without filtering other results', async () => {
+    await chapter('actual-action', '林岚翻过铜牌，砸碎了封印。', -10)
+    for (let i = 0; i < 7; i++)
+      await chapter(`mention-${i}`, '林岚把铜牌放回箱中。', -2, 'book', '铜牌录')
+
+    const first = await searchAgentStory(t.db, session, '林岚 铜牌', 'chapter', 0, false, { related: '砸碎' })
+    expect(first.sources[0]).toMatchObject({ chapterId: 'actual-action', excerpt: expect.stringContaining('砸碎了封印') })
+    expect(first.sources).toHaveLength(6)
+    expect(first.nextChapterOffset).toBe(6)
+    const next = await searchAgentStory(t.db, session, '林岚 铜牌', 'chapter', first.nextChapterOffset!, false, { related: '砸碎' })
+    expect(next.sources.some(source => source.chapterId?.startsWith('mention-'))).toBe(true)
+    expect(next.sources.some(source => first.sources.some(previous => previous.chapterId === source.chapterId))).toBe(false)
+  })
   it('escapes LIKE wildcards and rejects empty or excessive keywords', async () => {
     await t.db.query("UPDATE chapters SET content='进度 100%_done，原样保留。' WHERE id='early'")
     expect((await searchAgentStory(t.db, session, '%_', 'chapter')).sources.map((s) => s.chapterId)).toEqual(['early'])

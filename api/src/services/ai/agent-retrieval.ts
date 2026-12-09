@@ -12,8 +12,12 @@ import { findExplicitAliasPairs } from './story-ledger-integrity'
 const CHAPTER_BATCH = 6
 const MAX_SOURCES = 10
 const EXCERPT_LENGTH = 900
+const EXCERPT_LEAD = 180
+const EXCERPT_STEP = EXCERPT_LENGTH - EXCERPT_LEAD * 2
 const splitTerms = (value: string) => [...new Set(value.trim().split(/[\s,，、;；]+/u).filter(Boolean))]
 type Chapter = { id: string; title: string; content: string; sort_order: number; write_revision?: number }
+type PassageRank = { focused: boolean; score: number }
+const comparePassages = (a: PassageRank, b: PassageRank) => Number(b.focused) - Number(a.focused) || b.score - a.score
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const sessionPublication = `EXISTS (SELECT 1 FROM ai_agent_artifacts a WHERE a.session_id=$2 AND a.task_id=c.ai_task_id)`
 
@@ -45,7 +49,8 @@ export async function agentAnchor(db: Db, session: AgentSession) {
 }
 
 function snapshot(input: Omit<AgentEvidence, 'id' | 'endOffset' | 'excerpt' | 'truncated'>, text: string, length = EXCERPT_LENGTH): AgentEvidence {
-  const endOffset = Math.min(text.length, input.offset + length)
+  let endOffset = Math.min(text.length, input.offset + length)
+  if (/[\uDC00-\uDFFF]/u.test(text[endOffset] || '')) endOffset--
   return {
     ...input,
     id: hash([input.novelId, input.kind, input.chapterId, input.reportId, input.revision, input.offset, endOffset]).slice(0, 24),
@@ -227,54 +232,83 @@ export async function searchAgentStory(
   const aliasTerms = aliases.map(alias => alias.term)
   const contextTerms = related.filter(term => !terms.includes(term) && !aliasTerms.includes(term))
   const keywords = [
-    ...terms.map(term => ({ term, textWeight: 5, titleWeight: 8 })),
-    ...aliasTerms.map(term => ({ term, textWeight: 4, titleWeight: 6 })),
-    ...contextTerms.map(term => ({ term, textWeight: 2, titleWeight: 3 })),
+    ...terms.map(term => ({ term, textWeight: 5, titleWeight: 8, context: false })),
+    ...aliasTerms.map(term => ({ term, textWeight: 4, titleWeight: 6, context: false })),
+    ...contextTerms.map(term => ({ term, textWeight: 2, titleWeight: 3, context: true })),
   ]
   const byChapter = options.order === 'earliest' && !literalPhrase && kind !== 'analysis'
   const chapterRanks = new Map<string, number>()
-  const candidates: Array<{ source: AgentEvidence; score: number }> = []
+  const candidates: Array<{ source: AgentEvidence } & PassageRank> = []
   const analyses: Array<{ id: string; kind: string; revision: number }> = []
   let analysisLimited = false
   let matchingChapters = 0,
     selectedChapters = 0
   const patterns = keywords.map(keyword => ({ ...keyword, pattern: new RegExp(keyword.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu') }))
-  const score = (text: string, title = '') => patterns.reduce((sum, { pattern, textWeight, titleWeight }) =>
-    sum + (pattern.test(text) ? textWeight : 0) + (pattern.test(title) ? titleWeight : 0), 0)
   let omittedPassages = 0
   function passages(text: string, title: string, create: (offset: number) => AgentEvidence, max = 2) {
-    // Bounded candidate windows; regex indices preserve original UTF-16 offsets.
-    const positions: number[] = []
+    const positions = new Set<number>()
     for (const { pattern } of patterns) {
       let count = 0
       for (const match of text.matchAll(new RegExp(pattern, 'giu'))) {
-        positions.push(Math.max(0, match.index! - 180))
+        positions.add(Math.max(0, match.index! - EXCERPT_LEAD))
         if (++count === 6) break
       }
     }
-    const starts = [...new Set(positions)]
-    if (!starts.length && score('', title)) starts.push(0)
-    const windows = starts
-      .map((start) => ({ source: create(start), score: score(text.slice(start, start + EXCERPT_LENGTH), title) }))
-      .sort((a, b) => b.score - a.score || a.source.offset - b.source.offset)
-    const chosen: typeof windows = []
-    for (const window of windows) {
-      if (chosen.some((other) => window.source.offset < other.source.endOffset && other.source.offset < window.source.endOffset)) continue
-      chosen.push(window)
+    const titleScore = patterns.reduce((sum, { pattern, titleWeight }) => sum + (pattern.test(title) ? titleWeight : 0), 0)
+    const titleOnly = positions.size === 0 && titleScore > 0
+    if (titleOnly) positions.add(0)
+
+    // A late scene may come after many individual mentions of each keyword. Overlapping
+    // windows cover the whole chapter with a predictable number of scores.
+    if (patterns.length > 1 && text.length > EXCERPT_LENGTH)
+      for (let offset = 0; offset < text.length; offset += EXCERPT_STEP) positions.add(offset)
+
+    const windows: Array<{ offset: number } & PassageRank> = []
+    for (const start of positions) {
+      const offset = start > 0 && /[\uDC00-\uDFFF]/u.test(text[start] || '') ? start - 1 : start
+      const passage = text.slice(offset, offset + EXCERPT_LENGTH)
+      let bodyScore = 0
+      let subject = false
+      let context = false
+      for (const keyword of patterns) {
+        if (!keyword.pattern.test(passage)) continue
+        bodyScore += keyword.textWeight
+        if (keyword.context) context = true
+        else subject = true
+      }
+      if (bodyScore || (offset === 0 && titleOnly))
+        windows.push({ offset, focused: subject && context, score: titleScore + bodyScore })
     }
-    omittedPassages += Math.max(0, chosen.length - max)
-    candidates.push(...chosen.slice(0, max))
+    windows.sort((a, b) => comparePassages(a, b) || a.offset - b.offset)
+
+    // Non-overlapping excerpts have at most one start per bucket. Checking adjacent
+    // buckets keeps dense keyword matches from making passage selection quadratic.
+    const chosen = new Map<number, number>()
+    for (const window of windows) {
+      const bucket = Math.floor(window.offset / EXCERPT_LENGTH)
+      if ([bucket - 1, bucket, bucket + 1].some(key => Math.abs(window.offset - (chosen.get(key) ?? Infinity)) < EXCERPT_LENGTH)) continue
+      chosen.set(bucket, window.offset)
+      if (chosen.size <= max) candidates.push({ source: create(window.offset), focused: window.focused, score: window.score })
+    }
+    omittedPassages += Math.max(0, chosen.size - max)
   }
   if (anchor && (kind === 'all' || kind === 'chapter')) {
-    const clauses = keywords.map((_, index) => `(title ILIKE $${index + 4} ESCAPE '\\' OR content ILIKE $${index + 4} ESCAPE '\\')`)
+    const bodyMatches = keywords.map((_, index) => `content ILIKE $${index + 4} ESCAPE '\\'`)
+    const titleMatches = keywords.map((_, index) => `title ILIKE $${index + 4} ESCAPE '\\'`)
+    const clauses = keywords.map((_, index) => `(${titleMatches[index]} OR ${bodyMatches[index]})`)
     const ranking = keywords
       .map(
         ({ titleWeight, textWeight }, index) =>
-          `(CASE WHEN title ILIKE $${index + 4} ESCAPE '\\' THEN ${titleWeight} ELSE 0 END + CASE WHEN content ILIKE $${index + 4} ESCAPE '\\' THEN ${textWeight} ELSE 0 END)`,
+          `(CASE WHEN ${titleMatches[index]} THEN ${titleWeight} ELSE 0 END + CASE WHEN ${bodyMatches[index]} THEN ${textWeight} ELSE 0 END)`,
       )
       .join(' + ')
     const values = [session.novelId, anchor.order, anchor.id, ...keywords.map(({ term }) => `%${escapeLike(term)}%`)]
-    const order = byChapter ? 'sort_order ASC,id ASC' : `(${ranking}) DESC,sort_order DESC,id DESC`
+    const subjectMatches = bodyMatches.filter((_, index) => !keywords[index]!.context)
+    const contextMatches = bodyMatches.filter((_, index) => keywords[index]!.context)
+    const focusRanking = contextMatches.length
+      ? `((${subjectMatches.join(' OR ')}) AND (${contextMatches.join(' OR ')})) DESC,`
+      : ''
+    const order = byChapter ? 'sort_order ASC,id ASC' : `${focusRanking}(${ranking}) DESC,sort_order DESC,id DESC`
     const rows = await all<Chapter & { total: number }>(
       db,
       `SELECT id,title,content,sort_order,COUNT(*) OVER()::int AS total FROM chapters
@@ -311,7 +345,7 @@ export async function searchAgentStory(
   }
   candidates.sort(
     (a, b) => (byChapter ? (chapterRanks.get(a.source.chapterId || '') ?? CHAPTER_BATCH) - (chapterRanks.get(b.source.chapterId || '') ?? CHAPTER_BATCH) : 0) ||
-      b.score - a.score || Number(b.source.kind === 'chapter') - Number(a.source.kind === 'chapter') || a.source.id.localeCompare(b.source.id),
+      comparePassages(a, b) || Number(b.source.kind === 'chapter') - Number(a.source.kind === 'chapter') || a.source.id.localeCompare(b.source.id),
   )
   const sources = candidates.slice(0, MAX_SOURCES - Math.min(aliases.length, 2)).map((candidate) => candidate.source)
   const resultCount = sources.length

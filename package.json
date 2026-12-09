@@ -20,6 +20,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "eval:agent": "tsx --tsconfig api/tsconfig.json api/scripts/evaluate-agent.ts",
+    "eval:agent:retrieval": "tsx --tsconfig api/tsconfig.json api/scripts/evaluate-agent-retrieval.ts",
     "eval:agent:check": "tsc -p api/scripts/tsconfig.evaluate-agent.json",
     "eval:agent:contract": "tsx --tsconfig api/tsconfig.json api/scripts/evaluate-agent-contract.ts",
     "eval:agent:review": "tsx --tsconfig api/tsconfig.json api/scripts/export-agent-review.ts",
