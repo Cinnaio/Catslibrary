@@ -9,7 +9,7 @@ export default function DraftReview(props: {
   contentRevision: string
   disabled?: boolean
   onDiscussFinding?: (finding: AiWritingReview['findings'][number]) => void
-  onRewriteFinding?: (report: AiWritingReview, index: number) => Promise<void>
+  onRewriteFinding?: (report: AiWritingReview, index: number, choiceIndex?: number) => Promise<void>
 }) {
   const [report, setReport] = useState<AiWritingReview | null>(null)
   const [attempt, setAttempt] = useState<AiWritingReviewAttempt | null>(null)
@@ -59,12 +59,12 @@ export default function DraftReview(props: {
       if (current === version.current) setBusy(false)
     }
   }
-  async function rewrite(input: AiWritingReview, index: number) {
+  async function rewrite(input: AiWritingReview, index: number, choiceIndex?: number) {
     if (!props.onRewriteFinding || rewriting !== null || busy) return
     const current = version.current
     setRewriting(index)
     setError('')
-    try { await props.onRewriteFinding(input, index) }
+    try { await props.onRewriteFinding(input, index, choiceIndex) }
     catch (err) { if (current === version.current) setError((err as Error).message) }
     finally { if (current === version.current) setRewriting(null) }
   }
@@ -104,13 +104,16 @@ export default function DraftReview(props: {
           {report.findings.map((finding, i) => (
             <div key={i} className={props.onDiscussFinding ? 'grid gap-2 pb-3' : 'grid gap-2 border-b border-border pb-3'}>
               <p className="text-sm font-medium">
-                {finding.continuity === 'conflict' ? '前文冲突 · 有原文可核对' : finding.continuity === 'check' ? '一致性 · 待核对' :
+                {finding.draftContinuity ? '章内衔接' : finding.continuity === 'conflict' ? '前文冲突 · 有原文可核对' : finding.continuity === 'check' ? '一致性 · 待核对' :
                   `${{ consistency: '一致性', foreshadow: '伏笔提醒', relationship: '关系发展', requirement: '作者要求' }[finding.category]} · ${finding.severity === 'warning' ? '建议核对' : '供参考'}`}
               </p>
               <p className="whitespace-pre-wrap break-words text-sm">{finding.description}</p>
               {finding.draftQuote && (
                 <blockquote className="whitespace-pre-wrap break-words text-sm text-muted-foreground">草稿：“{finding.draftQuote}”</blockquote>
               )}
+              {finding.draftContinuity?.relatedQuotes.map((quote, j) => (
+                <blockquote key={j} className="whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">关联原句：“{quote}”</blockquote>
+              ))}
               {finding.evidence.map((e, j) => (
                 <p key={j} className="break-words text-xs leading-5 text-muted-foreground">
                   来源 {report.sources.find((s) => s.id === e.sourceId)?.title || e.sourceId}：“{e.quote}”
@@ -118,11 +121,16 @@ export default function DraftReview(props: {
               ))}
               {!stale && finding.draftQuote && (
                 <div className="flex flex-wrap gap-2">
-                  {props.onRewriteFinding && finding.continuity !== 'check' && <Button size="sm" variant="outline" disabled={props.disabled || busy || rewriting !== null} onClick={() => void rewrite(report, i)}>
+                  {props.onRewriteFinding && finding.draftContinuity?.choices.map((choice, j) => (
+                    <Button key={j} size="sm" variant="outline" className="h-auto min-h-9 whitespace-normal text-left" disabled={props.disabled || busy || rewriting !== null} onClick={() => void rewrite(report, i, j)}>
+                      {rewriting === i ? '正在提交…' : `生成修正 · ${choice.direction}`}
+                    </Button>
+                  ))}
+                  {props.onRewriteFinding && !finding.draftContinuity && finding.continuity !== 'check' && <Button size="sm" variant="outline" disabled={props.disabled || busy || rewriting !== null} onClick={() => void rewrite(report, i)}>
                     {rewriting === i ? '正在提交…' : finding.continuity === 'conflict' ? '为这一处生成修正' : '为这一段生成改写'}
                   </Button>}
                   {props.onDiscussFinding && <Button size="sm" variant="ghost" disabled={props.disabled || busy || rewriting !== null} onClick={() => props.onDiscussFinding?.(finding)}>
-                    {finding.continuity === 'check' ? '带到对话中核对' : '带到对话中修改'}
+                    {finding.draftContinuity || finding.continuity === 'check' ? '带到对话中核对' : '带到对话中修改'}
                   </Button>}
                 </div>
               )}

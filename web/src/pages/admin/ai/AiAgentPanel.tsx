@@ -918,8 +918,8 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
                     { selection, changeIndex, instruction, clientRequestId, providerPresetId })
                   if (mounted.current) await showArtifact(taskId)
                 } : undefined}
-                onRewriteFinding={async (draftId, revision, hash, index) => {
-                  const { taskId } = await aiApi.writing.rewriteDraftFinding(draftId, revision, hash, index, sessionId)
+                onRewriteFinding={async (draftId, revision, hash, index, choiceIndex) => {
+                  const { taskId } = await aiApi.writing.rewriteDraftFinding(draftId, revision, hash, index, sessionId, choiceIndex)
                   if (mounted.current) await showArtifact(taskId)
                 }}
                 onReviewFinding={(prompt) => {
@@ -1005,7 +1005,7 @@ function AgentArtifactView({
   onDiscuss: () => void
   onRefine?: (selection: AgentRewriteSelection, index: number, instruction: string, requestId: string) => Promise<void>
   onReviewFinding: (prompt: string) => void
-  onRewriteFinding: (draftId: string, revision: string, hash: string, index: number) => Promise<void>
+  onRewriteFinding: (draftId: string, revision: string, hash: string, index: number, choiceIndex?: number) => Promise<void>
 }) {
   const [editedTitle, setChapterTitle] = useState<string | null>(null)
   const [openedReviews, setOpenedReviews] = useState<string[]>([])
@@ -1075,9 +1075,12 @@ function AgentArtifactView({
             }}>
               <summary>核对草稿</summary>
               {openedReviews.includes(draft.id) && <DraftReview draftId={draft.id} contentRevision={draft.revision} disabled={busy}
-                onRewriteFinding={(review, index) => onRewriteFinding(draft.id, draft.revision, review.inputHash, index)}
+                onRewriteFinding={(review, index, choiceIndex) => onRewriteFinding(draft.id, draft.revision, review.inputHash, index, choiceIndex)}
                 onDiscussFinding={(finding) => onReviewFinding(
-                  `请读取草稿 ${draft.id}。质量检查指出：${finding.description}\n对应原文：“${finding.draftQuote}”\n${finding.continuity === 'check' ? '先核对原文与作者要求，说明依据和不确定的地方，暂时只查证。' : '请核对原文与作者要求。若问题确实存在，请只针对这一点提出改写建议。'}`,
+                  [`请读取草稿 ${draft.id}。质量检查指出：${finding.description}`, `对应原文：“${finding.draftQuote}”`,
+                    ...(finding.draftContinuity?.relatedQuotes.map(quote => `关联原句：“${quote}”`) || []),
+                    finding.draftContinuity ? '请结合已确认计划核对这些位置，并列出需要一起调整的片段及可选方向，等我确认。'
+                      : finding.continuity === 'check' ? '先核对原文与作者要求，说明依据和不确定的地方，暂时只查证。' : '请核对原文与作者要求。若问题确实存在，请只针对这一点提出改写建议。'].join('\n'),
                 )} />}
             </MotionDetails>
           )}

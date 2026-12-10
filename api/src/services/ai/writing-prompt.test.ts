@@ -51,6 +51,7 @@ describe('writing prompt compiler', () => {
     expect(result.system).toContain('接续点之后可以创作新事件')
     expect(result.system).toContain('正在承接的草稿或作者明确补充的前情')
     expect(result.system).toContain('原文只写部分人物经历了某件事时')
+    expect(result.system).toContain('接续本章最新的人物位置、关键物件归属和知情范围')
     expect(compileWritingPrompt({ ...opts, agentContext: { ...opts.agentContext, chapterPlan: undefined } }).system)
       .toContain('缺少依据的前情留白')
     expect(compileWritingPrompt({ ...opts, kind: 'write_chapter' }).system).not.toContain('缺少依据的前情留白')

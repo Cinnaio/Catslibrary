@@ -12,7 +12,7 @@ vi.mock('@/lib/ai-task-stream', () => ({ watchAiTask: streams.watch }))
 const mocks = vi.hoisted(() => ({ get: vi.fn(), sessions: vi.fn(), remove: vi.fn(), create: vi.fn(), message: vi.fn(), save: vi.fn(), confirm: vi.fn(), reject: vi.fn(), prepare: vi.fn(), resume: vi.fn(), stop: vi.fn(), memories: vi.fn(), changeMemory: vi.fn(), writingReferences: vi.fn() }))
 const books = vi.hoisted(() => ({ discover: vi.fn(), previewUrl: vi.fn(), commit: vi.fn(), chapters: vi.fn() }))
 const providerMocks = vi.hoisted(() => ({
-  providerPresets: vi.fn(), status: vi.fn(), writing: { getDraftReview: vi.fn(), reviewDraft: vi.fn() },
+  providerPresets: vi.fn(), status: vi.fn(), writing: { getDraftReview: vi.fn(), reviewDraft: vi.fn(), rewriteDraftFinding: vi.fn() },
 }))
 vi.mock('@/lib/ai-agent-api', () => ({ agentApi: { ...mocks } }))
 vi.mock('@/lib/api', () => ({
@@ -236,6 +236,32 @@ describe('creative agent conversation', () => {
     fireEvent.click(await screen.findByRole('button', { name: '带到对话中修改' }))
     expect((composer as HTMLTextAreaElement).value).toContain('现在的输入。\n\n请读取草稿 aigen_test')
     expect((composer as HTMLTextAreaElement).value).toContain('我推开门。')
+    expect(mocks.message).not.toHaveBeenCalled()
+  })
+
+  it('shows chapter evidence together and submits only the chosen correction direction', async () => {
+    const value = detail()
+    value.artifacts = [{ task: { id: 'write-task', status: 'completed', kind: 'continue', step: '', current: 1, total: 1, error: '' },
+      drafts: [{ id: 'draft', title: '院门', content: '我把钥匙给了他。我推开了门。', revision: 'rev', status: 'draft' }], covers: [] }]
+    mocks.get.mockResolvedValue(value)
+    providerMocks.writing.getDraftReview.mockResolvedValue({ report: { draftRevision: 'rev', inputHash: 'hash', updatedAt: 1, sources: [], findings: [
+      { category: 'consistency', continuity: 'check', severity: 'info', description: '开门的人需要核对。', draftQuote: '我推开了门。', evidence: [], draftContinuity: {
+        relatedQuotes: ['我把钥匙给了他。'], choices: [{ direction: '先归还钥匙', targetQuote: '我推开了门。' }, { direction: '由他开门', targetQuote: '我推开了门。' }],
+      } },
+      { category: 'consistency', continuity: 'check', severity: 'info', description: '两处出场安排需要一起核对。', draftQuote: '她已走出城。', evidence: [], draftContinuity: {
+        relatedQuotes: ['她回到了院中。', '她在院中和同伴换了伞。'], choices: [],
+      } },
+    ] } })
+    providerMocks.writing.rewriteDraftFinding.mockResolvedValue({ taskId: 'rewrite' })
+    open()
+    fireEvent.click(await screen.findByRole('button', { name: '产出与采纳', expanded: false }))
+    fireEvent.click(screen.getByText('核对草稿'))
+    expect(await screen.findByText('关联原句：“她在院中和同伴换了伞。”')).toBeVisible()
+    fireEvent.click(screen.getAllByRole('button', { name: '带到对话中核对' })[1]!)
+    expect((await screen.findByRole('textbox', { name: '发送给创作助手的消息' }) as HTMLTextAreaElement).value).toContain('关联原句：“她回到了院中。”')
+    expect(providerMocks.writing.rewriteDraftFinding).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '生成修正 · 由他开门' }))
+    expect(providerMocks.writing.rewriteDraftFinding).toHaveBeenCalledWith('draft', 'rev', 'hash', 0, 'session', 1)
     expect(mocks.message).not.toHaveBeenCalled()
   })
 

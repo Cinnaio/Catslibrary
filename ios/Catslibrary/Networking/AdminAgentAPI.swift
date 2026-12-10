@@ -195,10 +195,12 @@ struct AdminAgentAPI {
         return value.report
     }
 
-    func rewriteReviewFinding(_ draft: AIAgentArtifact.Draft, sessionID: String, inputHash: String, index: Int) async throws -> String {
+    func rewriteReviewFinding(_ draft: AIAgentArtifact.Draft, sessionID: String, inputHash: String, index: Int, choiceIndex: Int? = nil) async throws -> String {
         struct Response: Decodable { let taskId: String }
+        var finding: [String: Any] = ["inputHash": inputHash, "index": index]
+        if let choiceIndex { finding["choiceIndex"] = choiceIndex }
         let response: Response = try await AdminAPI.parityRequest("POST", "/api/ai/writing/drafts/" + ReaderMediaAPI.pathSegment(draft.id) + "/rewrite",
-            body: ["baseRevision": draft.revision, "sessionId": sessionID, "reviewFinding": ["inputHash": inputHash, "index": index] as [String: Any],
+            body: ["baseRevision": draft.revision, "sessionId": sessionID, "reviewFinding": finding,
                    "clientRequestId": UUID().uuidString], token: token)
         return response.taskId
     }
@@ -329,13 +331,20 @@ struct AgentDraftReview: Decodable {
     struct Source: Decodable { let id: String; let title: String }
     struct Finding: Decodable {
         struct Evidence: Decodable { let sourceId: String; let quote: String }
+        struct DraftContinuity: Decodable {
+            struct Choice: Decodable { let direction: String }
+            let relatedQuotes: [String]
+            let choices: [Choice]
+        }
         let category: String
         let continuity: String?
         let description: String
         let draftQuote: String
         let evidence: [Evidence]
+        let draftContinuity: DraftContinuity?
 
         var label: String {
+            if draftContinuity != nil { return "章内衔接" }
             if continuity == "conflict" { return "前文冲突 · 有原文可核对" }
             if continuity == "check" { return "一致性 · 待核对" }
             return switch category {

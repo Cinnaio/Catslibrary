@@ -1563,6 +1563,7 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
   const params = buildRewriteTaskParams(id, draft.result, validation.value)
   if (findingSelection?.reviewEvidence) params.reviewEvidence = findingSelection.reviewEvidence
   if (findingSelection?.reviewPlan) params.reviewPlan = findingSelection.reviewPlan
+  if (findingSelection?.reviewDraft) params.reviewDraft = findingSelection.reviewDraft
   let previousAgentContext: AgentWritingContext | undefined
   if (body.previousTaskId) {
     const previous = await getAiTask(db, String(body.previousTaskId))
@@ -1576,6 +1577,7 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
     params.previousTaskId = previous.id
     params.reviewEvidence ??= previousParams.reviewEvidence
     params.reviewPlan ??= previousParams.reviewPlan
+    params.reviewDraft ??= previousParams.reviewDraft
     previousAgentContext = previousParams.agentContext
   }
   return withIdempotency(

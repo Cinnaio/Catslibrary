@@ -45,7 +45,7 @@ export async function queueAgentFocusedRewrite(db: Db, userId: string, sessionId
       const validated = validateRewriteSelection(draft.result, { ...old, mode: 'custom', instruction })
       if (!validated.value) throw new AiError('conflict', '草稿选段已变化，请重新读取正文', 409)
       return { params: { ...buildRewriteTaskParams(draft.id, draft.result, validated.value), agentContext: old.agentContext,
-        reviewEvidence: old.reviewEvidence, reviewPlan: old.reviewPlan }, suggestion: suggestion.suggestion }
+        reviewEvidence: old.reviewEvidence, reviewPlan: old.reviewPlan, reviewDraft: old.reviewDraft }, suggestion: suggestion.suggestion }
     })()
     const focus = focusRewriteSelection(params.selectedText, suggestion, body.selection, body.changeIndex)
     if ((await countActiveWritingTasks(scoped)) >= settings.maxConcurrentWritingTasks)

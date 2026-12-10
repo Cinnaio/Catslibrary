@@ -1744,6 +1744,62 @@ describe('novel-scoped creative agent', () => {
     finally { await t.db.query("UPDATE chapters SET content=$1 WHERE id='chapter'", [original]) }
     expect(await (await apply('continuity-edit-apply')).json()).toMatchObject({ result: before + fixed + after })
   })
+  it('requires a direction for a draft continuity choice and adopts only the chosen quote', async () => {
+    const session = await createAgentSession(t.db, 'admin', { novelId: 'novel', afterChapterId: 'chapter' })
+    const writing = await createAiTask(t.db, { userId: 'admin', novelId: 'novel', kind: 'continue', params: JSON.stringify({
+      afterChapterId: 'chapter', agentContext: { sessionId: session.id, brief: '', sources: [], authorMessages: [],
+        chapterPlan: { title: '门外', goal: '进院', beats: '两人走到院门，再进院。', characters: '小溪和妈妈', targetWords: 800,
+          constraints: '不能引入新人物。', ending: '在院中停下。', version: 1, revision: 2, updatedAt: 1 } },
+    }) })
+    const handoff = '小溪把钥匙交给妈妈。'
+    const action = '小溪用钥匙开了门。'
+    const afterward = '她们进了院子。\r\n雨刚停。'
+    const before = '🗝️' + handoff + '\r\n她们一起走到门口。'
+    const text = before + action + afterward
+    await draft('draft', 'novel', text)
+    await t.db.query("UPDATE ai_generations SET params_json=$1 WHERE id='draft'", [JSON.stringify({ taskId: writing.id })])
+    const revision = generationContentRevision(text)
+    const direction = '由妈妈用手中的钥匙开门'
+    fetchMock.mockResolvedValueOnce(completion(JSON.stringify({ findings: [{ category: 'consistency', severity: 'warning',
+      description: '拿钥匙的人发生了变化，中间缺少交接。', draftQuote: action, evidence: [],
+      draftContinuity: { relatedQuotes: [handoff], choices: [{ direction: '补写妈妈归还钥匙', targetQuote: action }, { direction, targetQuote: action }] } },
+    { category: 'consistency', severity: 'info', description: '另有一处待核对。', draftQuote: action, evidence: [],
+      draftContinuity: { relatedQuotes: ['模型捏造的引句。'], choices: [] } }] })))
+    const review = await request('/api/ai/writing/drafts/draft/review', 'POST', { expectedRevision: revision })
+    expect(review.status).toBe(200)
+    const { report } = await review.json() as { report: { inputHash: string; findings: Array<{ continuity: string }> } }
+    expect(report).toMatchObject({ rejectedFindings: 1, findings: [{ continuity: 'check', draftContinuity: { relatedQuotes: [handoff] } }] })
+    const queue = (clientRequestId: string, choiceIndex?: number) => request('/api/ai/writing/drafts/draft/rewrite', 'POST', {
+      baseRevision: revision, sessionId: session.id, clientRequestId, reviewFinding: { inputHash: report.inputHash, index: 0, choiceIndex },
+    })
+    expect((await queue('chapter-review-no-choice')).status).toBe(422)
+    expect((await queue('chapter-review-invalid-choice', 2)).status).toBe(422)
+    expect(fetchMock.mock.calls).toHaveLength(1)
+    const fixed = '妈妈用钥匙开了门。'
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      const content: string = messages[1].content
+      for (const part of [handoff, action, direction, 'DRAFT_CONTINUITY', '两人走到院门，再进院。', '在院中停下。']) expect(content).toContain(part)
+      expect(messages[0].content).toContain('若选定方向与已确认的计划冲突')
+      expect(content).not.toContain('补写妈妈归还钥匙')
+      return completion(fixed)
+    })
+    const queued = await queue('chapter-review-rewrite', 1)
+    expect(queued.status).toBe(202)
+    const { taskId, selectedText } = await queued.json() as { taskId: string; selectedText: string }
+    expect(selectedText).toBe(action)
+    expect((await waitTask(taskId)).status).toBe('completed')
+    fetchMock.mockResolvedValueOnce(completion(action))
+    const unchanged = await queue('chapter-review-no-safe-rewrite', 0)
+    expect(unchanged.status).toBe(202)
+    const unchangedTask = await unchanged.json() as { taskId: string }
+    expect(await waitTask(unchangedTask.taskId)).toMatchObject({ status: 'failed', error: expect.stringContaining('未生成可采纳') })
+    const apply = (operationId: string) => request(`/api/ai/writing/drafts/draft/rewrite/${taskId}/apply`, 'POST', { baseRevision: revision, operationId })
+    await t.db.query("UPDATE ai_generations SET result=result || '开了灯。' WHERE id='draft'")
+    expect((await apply('chapter-review-stale')).status).toBe(409)
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='draft'", [text])
+    expect(await (await apply('chapter-review-apply')).json()).toMatchObject({ result: before + fixed + afterward })
+  })
   it('uses one explicit length requirement for full-chapter expansion and retains it when refining', async () => {
     await draft()
     const session = await createAgentSession(t.db, 'admin', { novelId: 'novel', afterChapterId: 'chapter' })

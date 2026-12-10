@@ -2313,10 +2313,11 @@ export interface AiWritingReview {
   findings: Array<{
     category: 'consistency' | 'foreshadow' | 'relationship' | 'requirement'
     severity: 'warning' | 'info'
-    continuity?: 'conflict' | 'check'
+    continuity?: 'conflict' | 'check' | 'draft'
     description: string
     draftQuote: string
     evidence: Array<{ sourceId: string; quote: string }>
+    draftContinuity?: { relatedQuotes: string[]; choices: Array<{ direction: string; targetQuote: string }> }
   }>
 }
 
@@ -2836,9 +2837,9 @@ export const aiApi = {
       const clientRequestId = data.clientRequestId || newOperationId('ai-rewrite')
       return request('POST', `/ai/writing/drafts/${encodeURIComponent(id)}/rewrite`, { ...data, clientRequestId }, true)
     },
-    rewriteDraftFinding(id: string, baseRevision: string, inputHash: string, index: number, sessionId?: string) {
+    rewriteDraftFinding(id: string, baseRevision: string, inputHash: string, index: number, sessionId?: string, choiceIndex?: number) {
       return request<{ taskId: string; selectedText: string }>('POST', `/ai/writing/drafts/${encodeURIComponent(id)}/rewrite`, {
-        baseRevision, reviewFinding: { inputHash, index }, ...(sessionId ? { sessionId } : {}), clientRequestId: newOperationId('ai-review-rewrite'),
+        baseRevision, reviewFinding: { inputHash, index, choiceIndex }, ...(sessionId ? { sessionId } : {}), clientRequestId: newOperationId('ai-review-rewrite'),
       }, true)
     },
     /**

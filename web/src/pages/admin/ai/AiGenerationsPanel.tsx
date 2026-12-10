@@ -1145,8 +1145,8 @@ export default function AiGenerationsPanel(props: {
               {viewing.status === 'draft' && editingText === null && REWRITABLE_KINDS.has(viewing.kind) && (
                 <>
                   <DraftReview draftId={viewing.id} contentRevision={viewing.contentRevision || ''} disabled={publishing || viewing.association?.state === 'missing' || viewing.association?.state === 'unassigned'}
-                    onRewriteFinding={async (review, index) => {
-                      const { taskId, selectedText } = await aiApi.writing.rewriteDraftFinding(viewing.id, review.draftRevision, review.inputHash, index)
+                    onRewriteFinding={async (review, index, choiceIndex) => {
+                      const { taskId, selectedText } = await aiApi.writing.rewriteDraftFinding(viewing.id, review.draftRevision, review.inputHash, index, undefined, choiceIndex)
                       setFindingTask({ draftId: viewing.id, id: taskId, selected: selectedText, revision: review.draftRevision })
                     }} />
                   <DraftRewrite

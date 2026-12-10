@@ -162,6 +162,27 @@ describe('writing history and quality workflow', () => {
     expect(parseReview(JSON.stringify({ findings: [analysisFinding] }), result, [{ id: 'report', title: '分析', text: '钥匙交给沈月', fingerprint: '' }]).findings)
       .toMatchObject([{ continuity: 'check', severity: 'info' }])
   })
+  it('uses the direct correction once and keeps linked draft changes available for discussion only', async () => {
+    const handoff = '林舟递出了钥匙。'
+    const opening = '林舟掏出钥匙开门。'
+    const departure = '沈月已离开院子。'
+    const appearance = '她又坐在门边。'
+    const result = [handoff, opening, departure, appearance].join('\n')
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [result])
+    const row = await draft()
+    const direct = { category: 'consistency', severity: 'warning', description: '要交代林舟取回钥匙。', draftQuote: opening, evidence: [],
+      draftContinuity: { relatedQuotes: [handoff], choices: [{ direction: '补一句同伴归还钥匙', targetQuote: opening }] } }
+    const discussion = { ...direct, draftQuote: appearance, draftContinuity: { relatedQuotes: [departure, handoff], choices: [] } }
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [direct, discussion] }) })
+    const report = await reviewWritingDraft(t.db, row, undefined, { userId: 'test', expectedRevision: generationContentRevision(result),
+      authorRequest: { context: { sessionId: 'plan', brief: '', authorMessages: [], sources: [] }, instruction: '', outline: '' } })
+    expect(report.findings.map(f => f.continuity)).toEqual(['draft', 'check'])
+    expect(report.findings[1]?.draftContinuity?.relatedQuotes).toEqual([handoff, departure])
+    const selection = await reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 0 })
+    expect(selection).toMatchObject({ selectedText: opening, reviewDraft: { quotes: [opening, handoff], direction: '补一句同伴归还钥匙' } })
+    await expect(reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 1, choiceIndex: 0 })).rejects.toMatchObject({ status: 422 })
+    expect(parseReview(JSON.stringify({ findings: [direct] }), result + handoff, [], true)).toMatchObject({ rejectedFindings: 1, findings: [] })
+  })
   it('omits unverifiable findings, marks even an empty result partial, and accounts for invalid replies', async () => {
     const row = await draft()
     vi.mocked(chat).mockResolvedValueOnce({
