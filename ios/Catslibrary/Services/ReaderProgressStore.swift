@@ -15,26 +15,30 @@ final class ReaderProgressStore {
             localStore: localStore,
             uploader: { body, userID in
                 let encoded = try APIClient.shared.jsonBody(body)
-                try await Self.write("POST", "/api/progress", body: encoded,
+                _ = try await Self.write("POST", "/api/progress", body: encoded,
                                      userID: userID, novelID: body.novelId, clientUpdatedAt: body.clientUpdatedAt)
             },
-            deleter: { novelID, clientUpdatedAt, userID in
+            deleteWithResult: { novelID, clientUpdatedAt, userID in
                 let query = ReaderQuery.encode([
                     "novelId": novelID,
                     "clientUpdatedAt": String(clientUpdatedAt),
                 ])
-                try await Self.write("DELETE", "/api/progress?\(query)",
+                let receipt = try await Self.write("DELETE", "/api/progress?\(query)",
                                      userID: userID, novelID: novelID, clientUpdatedAt: clientUpdatedAt)
+                return try receipt.deletionResult(userID: userID, novelID: novelID, clientUpdatedAt: clientUpdatedAt)
             }
         )
         outbox.onChangeConfirmed = { [weak self] in self?.recentRevision = UUID() }
     }
 
     private static func write(_ method: String, _ path: String, body: Data? = nil,
-                              userID: String, novelID: String, clientUpdatedAt: Int64) async throws {
+                              userID: String, novelID: String, clientUpdatedAt: Int64) async throws -> ProgressWriteAcknowledgement {
         do {
             let receipt: ProgressWriteAcknowledgement = try await APIClient.shared.request(method, path, body: body, auth: true)
-            try receipt.validate(userID: userID, novelID: novelID, clientUpdatedAt: clientUpdatedAt, deleting: method == "DELETE")
+            if method != "DELETE" {
+                try receipt.validate(userID: userID, novelID: novelID, clientUpdatedAt: clientUpdatedAt)
+            }
+            return receipt
         } catch APIError.http(let status, let message) where [400, 403, 404, 410, 422].contains(status) {
             throw ProgressSyncError.itemRejected(message ?? "这本作品暂时无法同步（HTTP \(status)）")
         }
@@ -68,18 +72,21 @@ final class ReaderProgressStore {
         }
     }
 
+    enum DeleteOutcome { case deleted, retained, pending }
+
     /// 删除服务端阅读记录，并将删除操作放入同一个 outbox，避免旧进度在
     /// 网络恢复后把已删除记录重新创建。
-    func delete(novelID: String) async -> Bool {
-        guard !novelID.isEmpty, let userID = activeUserID else { return false }
+    func delete(novelID: String) async -> DeleteOutcome {
+        guard !novelID.isEmpty, let userID = activeUserID else { return .pending }
         let sessionID = outbox.sessionID
         outbox.discard(novelID: novelID)
         await flush()
         await outbox.waitForIdle()
-        guard activeUserID == userID, outbox.sessionID == sessionID else { return false }
-        let synced = outbox.pendingDelete(for: novelID) == nil
-        if synced { LibraryWidgetStore.shared.invalidateReading(novelID: novelID) }
-        return synced
+        guard activeUserID == userID, outbox.sessionID == sessionID else { return .pending }
+        guard outbox.pendingDelete(for: novelID) == nil else { return .pending }
+        guard outbox.latestBody(for: novelID) == nil else { return .retained }
+        LibraryWidgetStore.shared.invalidateReading(novelID: novelID)
+        return .deleted
     }
 
     func activate(userID: String) {

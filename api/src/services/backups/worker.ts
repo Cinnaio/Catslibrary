@@ -114,7 +114,7 @@ async function assertIdle(db: Db) {
   )
   if (ai?.count || scrape?.count) throw new BackupError('BUSINESS_BUSY', '仍有抓取或 AI 任务执行中，请等待或终止任务后重新恢复')
 }
-async function executeRestore(db: Db, task: TaskRow) {
+async function executeRestore(db: Db, task: TaskRow, onCommitted: () => void) {
   const payload = JSON.parse(task.payload) as { previewToken: string; previewTaskId: string }
   const preview = await first<TaskRow>(db, "SELECT * FROM backup_control.tasks WHERE id=$1 AND kind='preview' AND state='completed'", [payload.previewTaskId])
   const result = preview?.result ? JSON.parse(preview.result) : null
@@ -162,45 +162,63 @@ async function executeRestore(db: Db, task: TaskRow) {
       if ((await getSetting(db, 'restoreCommit', '')) !== task.id) throw error
     }
     committed = true
-    const healthy = await first<{ count: number }>(db, "SELECT count(*)::int AS count FROM public.users WHERE role='super_admin' AND status='active'")
-    if (!healthy?.count) throw new BackupError('HEALTH_FAILED', '恢复后业务检查失败')
-    await durableJson(path.join(backupRoot(), 'restore-journal.json'), {
-      taskId: task.id,
-      versionId: manifest.id,
-      protectionId: protection.id,
-      stage: 'completed',
-      at: Date.now(),
-    })
-    await setSetting(db, 'maintenance', false)
-    await logEvent(db, task.id, '恢复完成，所有用户需要重新登录')
+    onCommitted()
+    await finalizeRestore(db, task.id, manifest.id, protection)
   } catch (error) {
-    if (committed && protection) {
-      await logEvent(db, task.id, '提交后检查失败，正在使用保护版本补偿恢复', 'error')
-      try {
-        await restoreBusiness(db, protection, `${task.id}:compensation`)
-        await setSetting(db, 'maintenance', false)
-        await durableJson(path.join(backupRoot(), 'restore-journal.json'), {
-          taskId: task.id,
-          stage: 'compensated',
-          protectionId: protection.id,
-          at: Date.now(),
-        })
-      } catch {
-        await logEvent(db, task.id, '补偿恢复失败，保持维护模式，请使用部署侧恢复工具', 'error')
-        throw new BackupError('RESTORE_MANUAL_REQUIRED', '恢复失败，站点保持维护模式，保护备份与日志已保留')
-      }
-    } else {
-      // 未提交且数据库仍能确认状态，原业务事务已回滚。
-      const marker = await getSetting(db, 'restoreCommit', '')
-      if (marker === task.id) throw new BackupError('RESTORE_MANUAL_REQUIRED', '已提交的恢复状态待核实，保持维护模式')
-      await setSetting(db, 'maintenance', false)
-    }
+    if (committed) throw error
+    // 未提交且事务标记可核实时，才允许恢复业务请求。
+    const marker = await getSetting(db, 'restoreCommit', '')
+    if (marker === task.id) throw new BackupError('RESTORE_MANUAL_REQUIRED', '已提交的恢复状态待核实，保持维护模式')
+    await setSetting(db, 'maintenance', false)
     throw error
   } finally {
     if (locked) await gate.query('SELECT pg_advisory_unlock($1)', [BUSINESS_LOCK]).catch(() => {})
     gate.release()
   }
 }
+async function restoreEvent(db: Db, taskId: string, message: string, level = 'info') {
+  try {
+    await logEvent(db, taskId, message, level)
+  } catch {
+    console.warn('[backup] 无法记录恢复事件', taskId, message)
+  }
+}
+
+/** 只有已提交后的业务检查失败才补偿。日志与维护开关故障不能触发第二次数据恢复。 */
+export async function finalizeRestore(db: Db, taskId: string, versionId: string, protection: Manifest) {
+  let healthFailure: BackupError | undefined
+  try {
+    const healthy = await first<{ count: number }>(db, "SELECT count(*)::int AS count FROM public.users WHERE role='super_admin' AND status='active'")
+    if (!healthy?.count) throw new BackupError('HEALTH_FAILED', '恢复后业务检查失败')
+  } catch {
+    healthFailure = new BackupError('HEALTH_FAILED', '恢复后业务检查失败，已恢复到保护版本')
+    await restoreEvent(db, taskId, '提交后检查失败，正在使用保护版本补偿恢复', 'error')
+    const marker = taskId + ':compensation'
+    try {
+      await restoreBusiness(db, protection, marker)
+    } catch {
+      if ((await getSetting(db, 'restoreCommit', '').catch(() => '')) !== marker) {
+        await restoreEvent(db, taskId, '补偿恢复失败，保持维护模式，请使用部署侧恢复工具', 'error')
+        throw new BackupError('RESTORE_MANUAL_REQUIRED', '恢复失败，站点保持维护模式，保护备份与日志已保留')
+      }
+    }
+  }
+  try {
+    await durableJson(path.join(backupRoot(), 'restore-journal.json'), {
+      taskId, versionId, protectionId: protection.id, stage: healthFailure ? 'compensated' : 'completed', at: Date.now(),
+    })
+  } catch {
+    throw new BackupError('RESTORE_MANUAL_REQUIRED', '数据库已提交，恢复日志写入失败，站点保持维护模式，请核实提交标记')
+  }
+  try {
+    await setSetting(db, 'maintenance', false)
+  } catch {
+    throw new BackupError('RESTORE_MANUAL_REQUIRED', '数据库已提交，无法确认维护模式是否解除，请核实站点状态')
+  }
+  if (healthFailure) throw healthFailure
+  await restoreEvent(db, taskId, '恢复完成，所有用户需要重新登录')
+}
+
 async function removeCopy(db: Db, id: string, targetId: string, manifest: Manifest | null, config: string) {
   await db.query("UPDATE backup_control.copies SET state='delete_pending' WHERE version_id=$1 AND target_id=$2", [id, targetId])
   try {
@@ -377,20 +395,24 @@ export async function runBackupTick(db: Db) {
         await db.query('UPDATE backup_control.tasks SET result=$2 WHERE id=$1', [task.id, JSON.stringify(result)])
         await logEvent(db, task.id, '恢复演练与回滚影响分析通过，报告在 10 分钟内有效')
       } else if (task.kind === 'restore') {
-        await executeRestore(db, task)
-        restored = true
+        await executeRestore(db, task, () => { restored = true })
       } else if (task.kind === 'delete') await deleteVersion(db, task)
       await db.query("UPDATE backup_control.tasks SET state=CASE WHEN state='partial' THEN state ELSE 'completed' END,finished_at=$2 WHERE id=$1", [
         task.id,
         Date.now(),
       ])
-      await db.query(
-        "DELETE FROM backup_control.events WHERE created_at<$1 AND task_id IN (SELECT id FROM backup_control.tasks WHERE kind IN ('backup','test','retry','delete'))",
-        [Date.now() - (await backupSettings(db)).logRetentionDays * 86400000],
-      )
+      try {
+        await db.query(
+          "DELETE FROM backup_control.events WHERE created_at<$1 AND task_id IN (SELECT id FROM backup_control.tasks WHERE kind IN ('backup','test','retry','delete'))",
+          [Date.now() - (await backupSettings(db)).logRetentionDays * 86400000],
+        )
+      } catch {
+        console.warn('[backup] 清理过期事件失败', task.id)
+      }
     } catch (error) {
       const message = safeError(error)
-      await logEvent(db, task.id, message, 'error')
+      if (task.kind === 'restore') await restoreEvent(db, task.id, message, 'error')
+      else await logEvent(db, task.id, message, 'error')
       await db.query("UPDATE backup_control.tasks SET state='failed',error=$2,finished_at=$3 WHERE id=$1", [task.id, message, Date.now()])
       if (task.kind === 'backup')
         await db.query("UPDATE backup_control.versions SET state=CASE WHEN manifest='' THEN 'failed' ELSE 'partial' END WHERE id=$1", [task.version_id])

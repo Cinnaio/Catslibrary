@@ -918,13 +918,18 @@ struct BookshelfView: View {
         guard !isPerformingAction else { return }
         isPerformingAction = true
         defer { isPerformingAction = false }
-        guard await ReaderProgressStore.shared.delete(novelID: recent.novelId) else {
+        let outcome = await ReaderProgressStore.shared.delete(novelID: recent.novelId)
+        if case .pending = outcome {
             AppFeedback.error()
             actionError = "阅读记录删除请求尚未同步，请稍后重试。"
             return
         }
         await load(animate: true)
-        AppFeedback.success("已删除阅读记录", using: actionFeedback)
+        if case .retained = outcome {
+            AppFeedback.success("阅读位置已更新，已保留较新的记录", using: actionFeedback)
+        } else {
+            AppFeedback.success("已删除阅读记录", using: actionFeedback)
+        }
     }
 }
 

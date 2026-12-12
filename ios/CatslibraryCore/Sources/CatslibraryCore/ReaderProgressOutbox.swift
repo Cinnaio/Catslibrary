@@ -3,6 +3,11 @@ import Foundation
 public typealias ProgressUploader = (SaveProgressBody, String) async throws -> Void
 public typealias ProgressDeleter = (String, Int64, String) async throws -> Void
 
+public enum ProgressDeletionResult: Sendable, Equatable {
+    case deleted(Int64)
+    case retained(SaveProgressBody)
+}
+
 /// 阅读进度 outbox：最新进度按小说保留，回到前台或下次登录时继续发送。
 @MainActor
 public final class ReaderProgressOutbox {
@@ -13,7 +18,7 @@ public final class ReaderProgressOutbox {
 
     private let localStore: ReaderLocalStore
     private let uploader: ProgressUploader
-    private let deleter: ProgressDeleter
+    private let deleter: (String, Int64, String) async throws -> ProgressDeletionResult
     public private(set) var activeUserID: String?
     public private(set) var sessionID = UUID()
     private var pending: [String: SaveProgressBody] = [:]
@@ -25,14 +30,22 @@ public final class ReaderProgressOutbox {
     private var flushRequested = false
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
-    public init(
+    public convenience init(
         localStore: ReaderLocalStore = ReaderLocalStore(),
         uploader: @escaping ProgressUploader,
         deleter: @escaping ProgressDeleter = { _, _, _ in throw ProgressSyncError.unconfirmed }
     ) {
+        self.init(localStore: localStore, uploader: uploader, deleteWithResult: { id, timestamp, user in
+            try await deleter(id, timestamp, user)
+            return .deleted(timestamp)
+        })
+    }
+
+    public init(localStore: ReaderLocalStore, uploader: @escaping ProgressUploader,
+                deleteWithResult: @escaping (String, Int64, String) async throws -> ProgressDeletionResult) {
         self.localStore = localStore
         self.uploader = uploader
-        self.deleter = deleter
+        self.deleter = deleteWithResult
     }
 
     public var pendingCount: Int { pending.count }
@@ -169,9 +182,19 @@ public final class ReaderProgressOutbox {
             .sorted { $0.value < $1.value }
         for (novelID, deletedAt) in deleteSnapshot {
             do {
-                try await deleter(novelID, deletedAt, userID)
+                let result = try await deleter(novelID, deletedAt, userID)
                 guard isCurrent(session) else { return }
                 if pendingDeletes[novelID] == deletedAt {
+                    switch result {
+                    case .retained(let position):
+                        rememberRemote(position)
+                        if let queued = pending[novelID], queued.clientUpdatedAt <= position.clientUpdatedAt {
+                            pending.removeValue(forKey: novelID)
+                            localStore.saveProgress(pending, userID: userID)
+                        }
+                    case .deleted(let version):
+                        rememberRemoteDeletion(novelID: novelID, deletedAt: version)
+                    }
                     pendingDeletes.removeValue(forKey: novelID)
                     localStore.saveProgressTombstones(pendingDeletes, userID: userID)
                 }

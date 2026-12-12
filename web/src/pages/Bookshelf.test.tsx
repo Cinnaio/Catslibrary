@@ -221,3 +221,19 @@ it('撤销移出收藏时恢复私人备注、多重归类和置顶', async () =
   await act(async () => { options.action.onClick() })
   await waitFor(() => expect(mocks.editOrganization).toHaveBeenCalledWith({ novelIds: ['n'], note: '想二刷', pinned: true, groupIds: ['g'], expectedVersion: 0 }, 'adult'))
 })
+
+it.each([true, false])('清除期间另一标签页继续阅读，保留本机新位置（有墓碑 %s）', async hasTombstone => {
+  mocks.recent.mockResolvedValue({ progress: [{ novelId: 'n', novelTitle: '跨页阅读', chapterId: 'old', updatedAt: 100 }], tombstones: [] })
+  let finish!: () => void
+  mocks.removeProgress.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ success: true, progress: null, tombstone: hasTombstone ? { deletedAt: 200 } : null })
+  }))
+  render(<MemoryRouter initialEntries={['/bookshelf?view=recent']}><Bookshelf /></MemoryRouter>)
+  await screen.findByText('跨页阅读')
+  await removeFromCard('清除记录')
+  saveHistory('n', { novelTitle: '跨页阅读', chapterId: 'later', timestamp: Date.now() + 1 })
+  await act(async () => finish())
+  await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('阅读位置已更新，保留较新的记录', 'default'))
+  expect(getNovelHistory('n')?.chapterId).toBe('later')
+  expect(screen.getByRole('link', { name: '继续阅读《跨页阅读》' })).toHaveAttribute('href', '/read/n/later')
+})

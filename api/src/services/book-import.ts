@@ -1872,10 +1872,10 @@ function snapshotChapter(row: ChapterRow): Record<string, unknown> {
 function sameSnapshotChapter(row: Record<string, unknown> | undefined, after: Record<string, unknown>): boolean {
   if (!row) return false
   return (
-    importContentHash(row.content) === importContentHash(after.content) &&
+    row.content === after.content &&
     String(row.title || '') === String(after.title || '') &&
     Number(row.sort_order ?? row.order) === Number(after.order) &&
-    safeSourceUrl(row.source_url) === safeSourceUrl(after.sourceUrl)
+    String(row.source_url ?? '') === String(after.sourceUrl ?? '')
   )
 }
 
@@ -2048,6 +2048,13 @@ export async function applyImport(
       }
     }
     const localById = new Map(localRows.rows.map((row) => [row.id, row]))
+    // Compare against the locked directory once, before our own inserts change matching.
+    const freshDiffs = !supplementary && !resolutions.length && localRows.rows.length
+      ? new Map(buildChapterDiff(payload, localRows.rows).map(diff => [diff.id, diff])) : undefined
+    const occupiedOrders = new Map<number, number>()
+    const reserveOrder = (order: number) => occupiedOrders.set(order, (occupiedOrders.get(order) || 0) + 1)
+    for (const row of localRows.rows) reserveOrder(row.sort_order)
+    const incomingById = new Map(payload.chapters.map((chapter, index) => ['chapter-' + (index + 1), chapter]))
     for (const diff of preview.chapters) {
       if (!selectedChapters.has(diff.id)) {
         skipped++
@@ -2057,12 +2064,20 @@ export async function applyImport(
         skipped++
         continue
       }
-      const sourceChapter = payload.chapters.find((chapter, index) => `chapter-${index + 1}` === diff.id)
+      const sourceChapter = incomingById.get(diff.id)
       if (!sourceChapter) continue
       const incoming = supplementary || diff.variantGroup || resolutions.length ? { ...sourceChapter, order: diff.incomingOrder } : sourceChapter
+      const freshMatch = freshDiffs?.get(diff.id)
+      if (freshMatch && (freshMatch.status !== diff.status || freshMatch.localChapterId !== diff.localChapterId)) {
+        conflicts.push({ id: diff.id, title: diff.incomingTitle, reason: '预览后章节对应关系已变化，请重新生成预览' })
+        continue
+      }
+      const ownSlot = diff.status === 'changed' && diff.localOrder === incoming.order
+      if ((occupiedOrders.get(incoming.order) || 0) > (ownSlot ? 1 : 0)) {
+        conflicts.push({ id: diff.id, title: diff.incomingTitle, reason: '目标序号已被其他章节占用，请核对章节对应关系' })
+        continue
+      }
       if (supplementary || diff.variantGroup || resolutions.length) {
-        const occupied = localRows.rows.find(c=>c.sort_order===incoming.order && c.id!==diff.localChapterId)
-        if (occupied) { conflicts.push({id:diff.id,title:diff.incomingTitle,reason:'目标序号已被其他章节占用，请核对章节对应关系'}); continue }
         if (diff.status === 'new' && !resolutions.some(r => r.chapterId === diff.id && r.action === 'insert')) {
           const fresh = buildChapterDiff({...payload,chapters:[incoming]},localRows.rows)[0]
           if (fresh?.status === 'unchanged') { skipped++; continue }
@@ -2075,7 +2090,7 @@ export async function applyImport(
         continue
       }
       if (diff.status === 'changed') {
-        if (!current || importContentHash(current.content) !== importContentHash(diff.localContent) || current.title !== diff.localTitle || current.sort_order !== diff.localOrder) {
+        if (!current || current.content !== diff.localContent || current.source_url !== diff.localSourceUrl || current.title !== diff.localTitle || current.sort_order !== diff.localOrder) {
           conflicts.push({ id: diff.id, title: diff.incomingTitle, reason: '预览后本地章节已发生变化' })
           continue
         }
@@ -2083,6 +2098,8 @@ export async function applyImport(
         const next = { id: current.id, title: incoming.title, order: incoming.order, content: incoming.content, sourceUrl: safeSourceUrl(incoming.sourceUrl) }
         await q('UPDATE chapters SET title=$1, content=$2, sort_order=$3, word_count=$4, source_url=$5 WHERE id=$6 AND novel_id=$7', [next.title, next.content, next.order, normalizeImportContent(next.content).length, next.sourceUrl, current.id, novelId])
         applied.push({ id: diff.id, kind: 'update-chapter', title: incoming.title, novelId, chapterId: current.id, before, after: next })
+        occupiedOrders.set(current.sort_order, (occupiedOrders.get(current.sort_order) || 1) - 1)
+        reserveOrder(next.order)
         updated++
       } else {
         const id = newId('ch')
@@ -2096,6 +2113,7 @@ export async function applyImport(
         )
         applied.push({ id: diff.id, kind: 'create-chapter', title: incoming.title, novelId, chapterId: id, before: null, after: next })
         created++
+        reserveOrder(next.order)
         if (supplementary) localRows.rows.push({id,title:next.title,sort_order:next.order,content:next.content,source_url:next.sourceUrl})
       }
     }
@@ -2174,6 +2192,7 @@ export async function rollbackImport(db: Db, run: StoredImportRun): Promise<Book
     const lockedRun = await q<{ status: string }>('SELECT status FROM book_import_runs WHERE id = $1 FOR UPDATE', [run.id])
     if (!lockedRun.rows.length) throw new Error('导入记录不存在')
     if (!['applied', 'partial'].includes(lockedRun.rows[0]!.status)) throw new Error('这次导入当前不可撤回')
+    if (run.target_novel_id) await q('SELECT id FROM novels WHERE id=$1 FOR UPDATE', [run.target_novel_id])
     // 先保护整本新作品，再处理子项；不能删完章节才发现作品已经被人工审核。
     const protectedNovels = new Set<string>()
     for (const change of changes.filter(item => item.kind === 'cover-image')) {
@@ -2185,7 +2204,6 @@ export async function rollbackImport(db: Db, run: StoredImportRun): Promise<Book
     }
     const orderChanges = changes.filter(change => change.kind === 'reorder-chapter')
     if (orderChanges.length && run.target_novel_id) {
-      await q('SELECT id FROM novels WHERE id=$1 FOR UPDATE', [run.target_novel_id])
       const rows = (await q<Record<string, unknown>>('SELECT id,title,sort_order,content,source_url FROM chapters WHERE novel_id=$1 FOR UPDATE', [run.target_novel_id])).rows
       const affected = new Set(changes.filter(c => c.kind === 'reorder-chapter' || c.kind === 'create-chapter').map(c => c.chapterId))
       const changed = changes.some(change => {
@@ -2255,6 +2273,13 @@ export async function rollbackImport(db: Db, run: StoredImportRun): Promise<Book
           continue
         }
         const before = change.before
+        if (before.order !== change.after.order && (await q(
+          'SELECT id FROM chapters WHERE novel_id=$1 AND sort_order=$2 AND id<>$3 LIMIT 1 FOR UPDATE',
+          [change.novelId, before.order, change.chapterId],
+        )).rows.length) {
+          conflicts.push({ id: change.id, title: change.title, reason: '原章节序号已被占用，未恢复' })
+          continue
+        }
         await q('UPDATE chapters SET title=$1, content=$2, sort_order=$3, word_count=$4, source_url=$5 WHERE id=$6', [before.title, before.content, before.order, normalizeImportContent(before.content).length, before.sourceUrl || '', change.chapterId])
         rolledBack++
         continue

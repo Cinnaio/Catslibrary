@@ -310,30 +310,34 @@ export default function Bookshelf() {
     if (!current) return
     const entry = recent.find(item => item.novelId === novelId)
     try {
+        const requestedAt = Date.now()
         const state = await progressApi.remove(novelId)
         if (!current()) return
         loadRevision.current++
         setSyncing(false)
-        applyProgressState(novelId, state)
-        // 已删书的幂等删除可能没有墓碑；确认成功后也要清理本机记录。
-        if (!state.skipped && !state.progress) clearHistory(novelId)
-        if (!state.skipped && !state.progress) await listMotion.remove(novelId)
+        const local = applyProgressState(novelId, state)
+        // 已删书没有墓碑时，只清理请求发出前的记录。其他标签页仍可能继续阅读。
+        if (!state.skipped && !state.progress && !state.tombstone && local && local.timestamp <= requestedAt) clearHistory(novelId)
+        if (!state.skipped && !state.progress && !getNovelHistory(novelId)) await listMotion.remove(novelId)
         if (!current()) return
         listMotion.prepare()
         setRecent(previous => previous.flatMap(h => {
           const local = getNovelHistory(h.novelId)
           return local ? [local] : []
         }))
+        const retained = getNovelHistory(novelId)
         setFavorites(items => items.map(f => f.novelId !== novelId ? f : {
-          ...f, chapterId: state.progress?.chapterId || '',
-          chapterTitle: state.progress?.chapterId === f.chapterId ? f.chapterTitle : '',
-          progressUpdatedAt: state.progress?.updatedAt || 0,
+          ...f, chapterId: retained?.chapterId || '',
+          chapterTitle: retained?.chapterTitle || (retained?.chapterId === f.chapterId ? f.chapterTitle : ''),
+          progressUpdatedAt: retained?.timestamp || 0,
         }))
         const deletedAt = Number(state.tombstone?.updatedAt || state.tombstone?.deletedAt || 0)
-        if (!state.skipped && deletedAt && entry?.chapterId) {
+        if (retained) {
+          toast('阅读位置已更新，保留较新的记录', 'default')
+        } else if (!state.skipped && deletedAt && entry?.chapterId) {
           toast('阅读记录已删除', 'success', { action: { label: '撤销', onClick: () => { void restoreRecent(entry, deletedAt, current) } } })
         } else {
-          toast(state.skipped ? '阅读位置已更新，保留较新的记录' : '阅读记录已删除', state.skipped ? 'default' : 'success')
+          toast('阅读记录已删除', 'success')
         }
     } catch (err) {
       if (current()) toast('删除阅读记录失败：' + (err as Error).message, 'error')

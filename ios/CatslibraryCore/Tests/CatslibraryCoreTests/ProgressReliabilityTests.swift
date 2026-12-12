@@ -33,6 +33,38 @@ final class ProgressReliabilityTests: XCTestCase {
         XCTAssertThrowsError(try empty.validate(userID: "alice", novelID: "book", clientUpdatedAt: 100))
     }
 
+    func testSkippedDeletionRestoresNewerPositionAndPersistsAcrossActivation() async throws {
+        let suite = "ProgressReliability.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let receipt = try decode(#"{"success":true,"skipped":true,"acknowledged":{"userId":"alice","novelId":"book","clientUpdatedAt":200},"progress":{"novelId":"book","chapterId":"other","updatedAt":300,"scrollPercent":0.7},"tombstone":null}"#)
+        var uploads: [SaveProgressBody] = []
+        let outbox = ReaderProgressOutbox(localStore: ReaderLocalStore(defaults: defaults),
+            uploader: { body, _ in uploads.append(body) },
+            deleteWithResult: { id, timestamp, user in
+                try receipt.deletionResult(userID: user, novelID: id, clientUpdatedAt: timestamp)
+            })
+        outbox.activate(userID: "alice")
+        outbox.discard(novelID: "book", deletedAt: 200)
+        outbox.enqueue(body("book", time: 250))
+        await outbox.flush()
+        XCTAssertTrue(uploads.isEmpty)
+        XCTAssertEqual(outbox.pendingDeleteCount, 0)
+        outbox.deactivate()
+        outbox.activate(userID: "alice")
+        XCTAssertEqual(outbox.latestBody(for: "book")?.chapterId, "other")
+        XCTAssertEqual(outbox.latestBody(for: "book")?.scrollPercent, 0.7)
+        XCTAssertEqual(outbox.pendingCount, 0)
+    }
+
+    func testSkippedDeletionRequiresMatchingAuthoritativeState() throws {
+        let missing = try decode(#"{"success":true,"skipped":true,"progress":null,"tombstone":null}"#)
+        XCTAssertThrowsError(try missing.deletionResult(userID: "alice", novelID: "book", clientUpdatedAt: 200))
+        let deleted = try decode(#"{"success":true,"skipped":true,"progress":null,"tombstone":{"novelId":"book","deletedAt":300}}"#)
+        XCTAssertEqual(try deleted.deletionResult(userID: "alice", novelID: "book", clientUpdatedAt: 200), .deleted(300))
+        XCTAssertThrowsError(try deleted.deletionResult(userID: "alice", novelID: "other", clientUpdatedAt: 200))
+    }
+
     func testRejectedNovelDoesNotBlockHealthyNovelAndErrorSurvivesSuccess() async {
         let suite = "ProgressReliability.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
