@@ -6,7 +6,7 @@ import { useWritingPreparationState } from './writing-preparation-state'
 import { emptyWritingBrief } from './writing-brief'
 import DraftReview from './DraftReview'
 
-const api = vi.hoisted(() => ({ materials: vi.fn(), getDraftReview: vi.fn(), reviewDraft: vi.fn() }))
+const api = vi.hoisted(() => ({ materials: vi.fn(), getDraftReview: vi.fn(), reviewDraft: vi.fn(), getLiteraryReview: vi.fn(), reviewLiterary: vi.fn() }))
 vi.mock('@/lib/api', () => ({ aiApi: { writing: api } }))
 const materials = {
   revision: 'revision-1',
@@ -103,4 +103,23 @@ it('does not restore retired archive counters while retaining source previews', 
   fireEvent.click(screen.getByRole('button', { name: '预览本次上下文' }))
   expect(await screen.findByText('完整档案保留的旧伏笔')).toBeInTheDocument()
   expect(screen.queryByText(/本次关联 7 条 \/ 已存 120 条/)).not.toBeInTheDocument()
+})
+
+it('switches to literary review without paying until requested and sends a targeted preview', async () => {
+  const rewrite = vi.fn().mockResolvedValue(undefined)
+  const report = { draftRevision: 'r', inputHash: 'lit-test', updatedAt: 1, sources: [], findings: [
+    { category: 'voice', draftQuote: '您请坐。', description: '称呼忽然疏远。', direction: '保留旧称呼。', evidence: [] },
+  ] }
+  api.getLiteraryReview.mockResolvedValue({ report: null })
+  api.reviewLiterary.mockResolvedValue({ report })
+  render(<DraftReview draftId="lit" contentRevision="r" onRewriteFinding={rewrite} />)
+  fireEvent.click(screen.getByRole('button', { name: '文学审阅' }))
+  await waitFor(() => expect(api.getLiteraryReview).toHaveBeenCalledWith('lit'))
+  expect(api.reviewLiterary).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '开始文学审阅' }))
+  expect(await screen.findByText(/保留旧称呼/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '生成选段润色预览' }))
+  await waitFor(() => expect(rewrite).toHaveBeenCalledWith(report, 0, undefined))
+  fireEvent.click(screen.getByRole('button', { name: '事实核对' }))
+  await waitFor(() => expect(screen.queryByText(/保留旧称呼/)).not.toBeInTheDocument())
 })

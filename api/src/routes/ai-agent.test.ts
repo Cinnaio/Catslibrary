@@ -1744,6 +1744,46 @@ describe('novel-scoped creative agent', () => {
     finally { await t.db.query("UPDATE chapters SET content=$1 WHERE id='chapter'", [original]) }
     expect(await (await apply('continuity-edit-apply')).json()).toMatchObject({ result: before + fixed + after })
   })
+  it('keeps literary review separate and previews only the unique quoted span', async () => {
+    const before = '🌙她把手藏在身后。'
+    const quote = '她心里很紧张，非常紧张。'
+    const after = '门闩响了一声。'
+    const text = before + quote + after
+    await draft('draft', 'novel', text)
+    const revision = generationContentRevision(text)
+    const base = '/api/ai/writing/drafts/draft/'
+    const check = (path: string) => request(base + path, 'POST', { expectedRevision: revision })
+    const finding = { category: 'emotion', draftQuote: quote, description: '重复解释了情绪。', direction: '用一个手部动作承接。', evidence: [] }
+    fetchMock.mockResolvedValueOnce(completion(JSON.stringify({ findings: [finding] })))
+    const reply = await check('literary-review')
+    expect(reply.status).toBe(200)
+    const { report } = await reply.json() as { report: { inputHash: string } }
+    expect(report).toMatchObject({ findings: [finding], completeness: 'complete' })
+    expect(await (await request(base + 'review')).json()).toMatchObject({ report: null })
+    fetchMock.mockResolvedValueOnce(completion(JSON.stringify({ findings: [] })))
+    expect((await check('review')).status).toBe(200)
+    expect(await (await request(base + 'literary-review')).json()).toMatchObject({ report })
+    expect((await check('literary-review')).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const fixed = '手指绞住了衣角。'
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body))
+      expect(messages[1].content).toContain('LITERARY_ADVICE')
+      expect(messages[1].content).toContain(finding.direction)
+      return completion(fixed)
+    })
+    const queued = await request(base + 'rewrite', 'POST', { baseRevision: revision, clientRequestId: 'literary-test-rewrite',
+      reviewFinding: { inputHash: report.inputHash, index: 0 } })
+    expect(queued.status).toBe(202)
+    const { taskId, selectedText } = await queued.json() as { taskId: string; selectedText: string }
+    expect(selectedText).toBe(quote)
+    expect((await waitTask(taskId)).status).toBe('completed')
+    expect((await t.db.query("SELECT result FROM ai_generations WHERE id='draft'")).rows[0]).toMatchObject({ result: text })
+    const applied = await request(base + 'rewrite/' + taskId + '/apply', 'POST', { baseRevision: revision, operationId: 'literary-test-adopt' })
+    expect(await applied.json()).toMatchObject({ result: before + fixed + after })
+    expect(await (await request(base + 'literary-review')).json()).toMatchObject({ report: { stale: true } })
+    expect((await check('literary-review')).status).toBe(409)
+  })
   it('requires a direction for a draft continuity choice and adopts only the chosen quote', async () => {
     const session = await createAgentSession(t.db, 'admin', { novelId: 'novel', afterChapterId: 'chapter' })
     const writing = await createAiTask(t.db, { userId: 'admin', novelId: 'novel', kind: 'continue', params: JSON.stringify({

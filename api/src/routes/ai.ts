@@ -1395,14 +1395,14 @@ aiRoutes.get('/writing/analysis-references/:novelId', requireAdmin(), async c =>
 })
 
 /** Preview uses the exact same trusted snapshot builder as task submission. */
-aiRoutes.get('/writing/drafts/:id/review', requireAdmin(), async (c) => {
+aiRoutes.get('/writing/drafts/:id/:reviewKind{review|literary-review}', requireAdmin(), async (c) => {
   const db = getDb()
   const draft = await first<GenerationRow>(db, 'SELECT * FROM ai_generations WHERE id = $1 AND deleted_at = 0', [c.req.param('id')])
   if (!draft || !['continue', 'write_chapter'].includes(draft.kind)) return c.json({ error: '草稿不存在' }, 404)
-  return c.json(await getWritingReview(db, draft), 200, { 'Cache-Control': 'no-store' })
+  return c.json(await getWritingReview(db, draft, c.req.param('reviewKind') === 'literary-review'), 200, { 'Cache-Control': 'no-store' })
 })
 
-aiRoutes.post('/writing/drafts/:id/review', requireAdmin(), withAiResponseStream(async (c) => {
+aiRoutes.post('/writing/drafts/:id/:reviewKind{review|literary-review}', requireAdmin(), withAiResponseStream(async (c) => {
   const db = getDb()
   const draft = await first<GenerationRow>(db, "SELECT * FROM ai_generations WHERE id = $1 AND status = 'draft' AND deleted_at = 0", [c.req.param('id')])
   if (!draft || !['continue', 'write_chapter'].includes(draft.kind)) return c.json({ error: '可检查的草稿不存在' }, 404)
@@ -1434,6 +1434,7 @@ aiRoutes.post('/writing/drafts/:id/review', requireAdmin(), withAiResponseStream
       frozen?.analysisReferences?.length === 0 ? [] : undefined,
     )
     const report = await reviewWritingDraft(db, draft, snapshot, {
+      literary: c.req.param('reviewKind') === 'literary-review',
       userId: c.get('user').id,
       expectedRevision: String(body.expectedRevision || ''),
       ...(taskParams.agentContext ? {
@@ -1561,6 +1562,7 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
   const params = buildRewriteTaskParams(id, draft.result, validation.value)
   if (findingSelection?.reviewEvidence) params.reviewEvidence = findingSelection.reviewEvidence
   if (findingSelection?.reviewPlan) params.reviewPlan = findingSelection.reviewPlan
+  if (findingSelection?.literaryAdvice) params.literaryAdvice = findingSelection.literaryAdvice
   if (findingSelection?.reviewDraft) params.reviewDraft = findingSelection.reviewDraft
   let previousAgentContext: AgentWritingContext | undefined
   if (body.previousTaskId) {
@@ -1575,6 +1577,7 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
     params.previousTaskId = previous.id
     params.reviewEvidence ??= previousParams.reviewEvidence
     params.reviewPlan ??= previousParams.reviewPlan
+    params.literaryAdvice ??= previousParams.literaryAdvice
     params.reviewDraft ??= previousParams.reviewDraft
     previousAgentContext = previousParams.agentContext
   }

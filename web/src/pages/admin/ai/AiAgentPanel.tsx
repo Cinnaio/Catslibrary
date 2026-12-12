@@ -1078,6 +1078,7 @@ function AgentArtifactView({
                 onRewriteFinding={(review, index, choiceIndex) => onRewriteFinding(draft.id, draft.revision, review.inputHash, index, choiceIndex)}
                 onDiscussFinding={(finding) => onReviewFinding(
                   [`请读取草稿 ${draft.id}。质量检查指出：${finding.description}`, `对应原文：“${finding.draftQuote}”`,
+                    ...(finding.direction ? [`润色方向：${finding.direction}`] : []),
                     ...(finding.draftContinuity?.relatedQuotes.map(quote => `关联原句：“${quote}”`) || []),
                     finding.draftContinuity ? '请结合已确认计划核对这些位置，并列出需要一起调整的片段及可选方向，等我确认。'
                       : finding.continuity === 'check' ? '先核对原文与作者要求，说明依据和不确定的地方，暂时只查证。' : '请核对原文与作者要求。若问题确实存在，请只针对这一点提出改写建议。'].join('\n'),

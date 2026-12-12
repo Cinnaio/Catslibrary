@@ -489,6 +489,7 @@ private struct AgentDraftReviewContent: View {
     let model: AdminAIAgentConversationModel
     let draft: AIAgentArtifact.Draft
     let returnToConversation: () -> Void
+    @State private var literary = false
     @State private var report: AgentDraftReview?
     @State private var checking = false
     @State private var error: String?
@@ -498,9 +499,15 @@ private struct AgentDraftReviewContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            AgentPanelNotice("核对任务保存的作者要求和作品资料。检查会调用文本模型，完整结果可复用。")
+            Picker("审阅类型", selection: $literary) {
+                Text("事实核对").tag(false)
+                Text("文学审阅").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .disabled(checking || rewritingIndex != nil)
+            AgentPanelNotice(literary ? "单独审阅人物口吻、情绪、重复描写、景物和节奏。调用文本模型，润色预览由你决定是否采纳。" : "核对任务保存的作者要求和作品资料。检查会调用文本模型，完整结果可复用。")
             Button { Task { await load(run: true) } } label: {
-                HStack(spacing: 8) { Text(checking ? "正在检查…" : "检查草稿"); if checking { ProgressView() } }
+                HStack(spacing: 8) { Text(checking ? "正在检查…" : literary ? "开始文学审阅" : "检查草稿"); if checking { ProgressView() } }
             }
             .buttonStyle(AgentPanelButtonStyle()).disabled(checking || model.working || rewritingIndex != nil)
             if let error { AgentPanelNotice(error, isError: true) }
@@ -515,7 +522,7 @@ private struct AgentDraftReviewContent: View {
                 if stale { AgentPanelNotice("草稿或来源已变化，请重新检查。") }
                 if report.completeness == "partial" { AgentPanelNotice("检查结果不完整，下方仅显示通过校验的条目。") }
                 if report.findings.isEmpty && report.completeness != "partial" {
-                    Label("本次材料范围内未发现有依据的问题。", systemImage: "checkmark.circle")
+                    Label(literary ? "本次没有可定位的润色建议。" : "本次材料范围内未发现有依据的问题。", systemImage: "checkmark.circle")
                         .font(.subheadline).foregroundStyle(ReadingSpace.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -526,6 +533,9 @@ private struct AgentDraftReviewContent: View {
                         Text(verbatim: finding.description).lineSpacing(5).textSelection(.enabled)
                         if !finding.draftQuote.isEmpty {
                             AgentPlainPreview(title: "草稿原文", text: finding.draftQuote)
+                        }
+                        if let direction = finding.direction {
+                            AgentPlainPreview(title: "润色方向", text: direction)
                         }
                         if let chapter = finding.draftContinuity {
                             ForEach(chapter.relatedQuotes.indices, id: \.self) { quoteIndex in
@@ -557,7 +567,11 @@ private struct AgentDraftReviewContent: View {
             }
         }
         .padding(.top, 16)
-        .task { await load(run: false) }
+        .task(id: literary) {
+            report = nil
+            rewriteTaskID = nil
+            await load(run: false)
+        }
     }
 
     @ViewBuilder
@@ -571,7 +585,7 @@ private struct AgentDraftReviewContent: View {
                     .buttonStyle(AgentPanelButtonStyle()).disabled(model.working || checking || rewritingIndex != nil)
                 }
             } else if finding.continuity != "check" {
-                Button(rewritingIndex == index ? "正在提交…" : finding.continuity == "conflict" ? "为这一处生成修正" : "为这一段生成改写") {
+                Button(rewritingIndex == index ? "正在提交…" : literary ? "生成选段润色预览" : finding.continuity == "conflict" ? "为这一处生成修正" : "为这一段生成改写") {
                     Task { await rewrite(index: index, hash: hash) }
                 }
                 .buttonStyle(AgentPanelButtonStyle()).disabled(model.working || checking || rewritingIndex != nil)
@@ -580,6 +594,7 @@ private struct AgentDraftReviewContent: View {
         let shouldVerify = finding.continuity == "check" || finding.draftContinuity != nil
         Button(shouldVerify ? "带到对话中核对" : "带到对话中修改") {
             var lines = ["请读取草稿 \(draft.id)。质量检查指出：\(finding.description)", "对应原文：“\(finding.draftQuote)”"]
+            if let direction = finding.direction { lines.append("润色方向：" + direction) }
             if let chapter = finding.draftContinuity {
                 lines += chapter.relatedQuotes.map { "关联原句：“\($0)”" }
                 lines.append("请结合已确认计划核对这些位置，并列出需要一起调整的片段及可选方向，等我确认。")
@@ -617,7 +632,7 @@ private struct AgentDraftReviewContent: View {
         defer { if run { checking = false } }
         error = nil
         do {
-            let result = try await model.api.draftReview(draft, run: run)
+            let result = try await model.api.draftReview(draft, run: run, literary: literary)
             guard model.isCurrentAccount, !Task.isCancelled, version == requestVersion else { return }
             report = result
         } catch {

@@ -176,6 +176,35 @@ describe('writing history and quality workflow', () => {
     expect(parseReview(JSON.stringify({ findings: [analysisFinding] }), result, [{ id: 'report', title: '分析', text: '钥匙交给沈月', fingerprint: '' }]).findings)
       .toMatchObject([{ continuity: 'check', severity: 'info' }])
   })
+  it('invalidates old literary indexes when a partial review is replaced', async () => {
+    const row = await draft()
+    const opts = { userId: 'test', expectedRevision: generationContentRevision(row.result), literary: true }
+    const entry = { category: 'voice', draftQuote: '钥匙在林舟手里', description: '叙述略显生硬', direction: '写出动作', evidence: [] }
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [entry, entry] }) })
+    const old = await reviewWritingDraft(t.db, row, undefined, opts)
+    expect(old.completeness).toBe('partial')
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [{ ...entry, direction: '简化用词' }] }) })
+    const current = await reviewWritingDraft(t.db, row, undefined, opts)
+    expect(current.completeness).toBe('complete')
+    await expect(reviewRewriteSelection(t.db, row, { inputHash: old.inputHash, index: 0 })).rejects.toMatchObject({ status: 409 })
+    expect((await reviewRewriteSelection(t.db, row, { inputHash: current.inputHash, index: 0 })).selectedText).toBe(entry.draftQuote)
+  })
+  it('does not offer a one-click rewrite when the advice targets a different passage', () => {
+    const draft = '她将窗子推开。过了片刻，她再次推开窗子。'
+    const entry = { category: 'repetition', description: '动作重复', draftQuote: '她将窗子推开。', evidence: [] }
+    const findings = ['删去“再次推开窗子”几个字', '保留第一次，第二次改为向窗外看。'].map(direction => ({ ...entry, direction }))
+    expect(parseReview(JSON.stringify({ findings }), draft, [], false, true))
+      .toMatchObject({ findings: [], rejectedFindings: 2, completeness: 'partial' })
+  })
+  it('rejects ambiguous, overlapping and unsupported literary suggestions', () => {
+    const draft = '他等。她低头。她低头。'
+    const good = { category: 'pacing', description: '过渡仓促', direction: '略作停顿', evidence: [], draftQuote: '他等。' }
+    const findings = [{ ...good, evidence: undefined }, { ...good, draftQuote: '她低头。' }, { ...good, draftQuote: '他等。她低头。' },
+      { ...good, draftQuote: '她低头。她低头。', evidence: [{ sourceId: 'missing', quote: '原句' }] },
+      { ...good, draftQuote: '没有写过。' }, { ...good, category: 'consistency' }]
+    expect(parseReview(JSON.stringify({ findings }), draft, [], false, true))
+      .toMatchObject({ findings: [good], rejectedFindings: 5, completeness: 'partial' })
+  })
   it('uses the direct correction once and keeps linked draft changes available for discussion only', async () => {
     const handoff = '林舟递出了钥匙。'
     const opening = '林舟掏出钥匙开门。'

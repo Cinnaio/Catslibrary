@@ -2312,7 +2312,8 @@ export interface AiWritingReview {
   rejectedFindings?: number
   sources: Array<{ id: string; title: string; text: string }>
   findings: Array<{
-    category: 'consistency' | 'foreshadow' | 'relationship' | 'requirement'
+    category: 'consistency' | 'foreshadow' | 'relationship' | 'requirement' | 'voice' | 'emotion' | 'repetition' | 'setting' | 'pacing'
+    direction?: string
     severity: 'warning' | 'info'
     continuity?: 'conflict' | 'check' | 'draft'
     description: string
@@ -2653,6 +2654,12 @@ export const aiApi = {
   writing: {
     materials(data: Record<string, unknown>): Promise<AiWritingMaterials> {
       return request('POST', '/ai/writing/materials', data, true)
+    },
+    reviewLiterary(id: string, expectedRevision: string, onProgress?: AiProgressHandler): Promise<{ report: AiWritingReview }> {
+      return request('POST', `/ai/writing/drafts/${encodeURIComponent(id)}/literary-review`, { expectedRevision }, true, {}, 300_000, onProgress)
+    },
+    getLiteraryReview(id: string): Promise<{ report: AiWritingReview | null; attempt?: AiWritingReviewAttempt | null }> {
+      return request('GET', `/ai/writing/drafts/${encodeURIComponent(id)}/literary-review`, null, true)
     },
     reviewDraft(id: string, expectedRevision: string, onProgress?: AiProgressHandler): Promise<{ report: AiWritingReview }> {
       return request('POST', `/ai/writing/drafts/${encodeURIComponent(id)}/review`, { expectedRevision }, true, {}, 300_000, onProgress)

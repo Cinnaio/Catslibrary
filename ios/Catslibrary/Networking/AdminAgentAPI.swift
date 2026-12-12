@@ -187,8 +187,8 @@ struct AdminAgentAPI {
         return result.taskId
     }
 
-    func draftReview(_ draft: AIAgentArtifact.Draft, run: Bool = false) async throws -> AgentDraftReview? {
-        let path = "/api/ai/writing/drafts/" + ReaderMediaAPI.pathSegment(draft.id) + "/review"
+    func draftReview(_ draft: AIAgentArtifact.Draft, run: Bool = false, literary: Bool = false) async throws -> AgentDraftReview? {
+        let path = "/api/ai/writing/drafts/" + ReaderMediaAPI.pathSegment(draft.id) + (literary ? "/literary-review" : "/review")
         let value: AgentDraftReviewResponse = try await AdminAPI.parityRequest(
             run ? "POST" : "GET", path, body: run ? ["expectedRevision": draft.revision] : nil,
             token: token, timeout: run ? 150 : 30)
@@ -342,12 +342,18 @@ struct AgentDraftReview: Decodable {
         let draftQuote: String
         let evidence: [Evidence]
         let draftContinuity: DraftContinuity?
+        let direction: String?
 
         var label: String {
             if draftContinuity != nil { return "章内衔接" }
             if continuity == "conflict" { return "前文冲突 · 有原文可核对" }
             if continuity == "check" { return "一致性 · 待核对" }
             return switch category {
+            case "voice": "人物口吻"
+            case "emotion": "情绪表达"
+            case "repetition": "重复描写"
+            case "setting": "场景描写"
+            case "pacing": "叙事节奏"
             case "requirement": "作者要求"
             case "foreshadow": "伏笔提醒"
             case "relationship": "关系发展"
