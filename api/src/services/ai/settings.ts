@@ -3,7 +3,7 @@
  * 密钥走 .env / 安装向导（config.ts），这里只管「开不开、给谁用、给多少」。
  */
 import { ANALYSIS_OUTPUT_TOKENS } from '@shared/novel-analysis'
-import type { Db } from '../../db/pool'
+import type { Db, DbClient } from '../../db/pool'
 import { first, run } from '../../db/query'
 import type { AiReasoningMode } from '@shared/ai-text-progress'
 
@@ -254,7 +254,7 @@ const LIMITS = {
 const settingsCache = new WeakMap<object, { value: AiSettings; expiresAt: number }>()
 const SETTINGS_CACHE_TTL_MS = 5_000
 
-export async function getAiSettings(db: Db): Promise<AiSettings> {
+export async function getAiSettings(db: DbClient): Promise<AiSettings> {
   const hit = settingsCache.get(db)
   if (hit && Date.now() < hit.expiresAt) return hit.value
 

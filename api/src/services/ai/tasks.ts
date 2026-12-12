@@ -1,5 +1,7 @@
 import type { Db, DbClient } from '../../db/pool'
-import { all, first, run } from '../../db/query'
+import { AiError } from './client'
+import { getAiSettings } from './settings'
+import { all, first, run, withTx } from '../../db/query'
 import { newId } from '../auth'
 import { randomUUID } from 'node:crypto'
 import { publishAiTask } from './task-events'
@@ -58,7 +60,33 @@ function mapTask(row: AiTaskRow): AiTask {
   }
 }
 
-export async function createAiTask(db: DbClient, input: { userId: string; novelId?: string; kind: string; total?: number; batchId?: string; prompt?: string; params?: string }): Promise<AiTask> {
+type TaskInput = { userId: string; novelId?: string; kind: string; total?: number; batchId?: string; prompt?: string; params?: string }
+const writingKinds = ['continue', 'write_outline', 'write_chapter', 'rewrite_selection', 'chapter_edit']
+
+export async function createAiTask(db: DbClient, input: TaskInput): Promise<AiTask> {
+  if (!writingKinds.includes(input.kind)) return insertTask(db, input)
+  // Pool callers need a transaction. Scoped clients already own the surrounding transaction.
+  if ('connect' in db && typeof db.connect === 'function')
+    return withTx(db as Db, query => admitWritingTask({ query }, input))
+  return admitWritingTask(db, input)
+}
+
+async function admitWritingTask(tx: DbClient, input: TaskInput) {
+  // Keep the lock and count separate so the count sees the previous holder's commit.
+  await tx.query('SELECT pg_advisory_xact_lock(730128)')
+  const { maxConcurrentWritingTasks } = await getAiSettings(tx)
+  const active = await countActiveWritingTasks(tx)
+  if (active >= maxConcurrentWritingTasks)
+    throw new AiError('invalid', '已有 ' + active + ' 个创作任务在运行（上限 ' + maxConcurrentWritingTasks + '），请等待完成或取消后再试', 429)
+  return insertTask(tx, input)
+}
+
+/** Manual scene assembly creates and completes its record in the same transaction without a model call. */
+export function createSceneAssemblyTask(tx: DbClient, input: Pick<TaskInput, 'userId' | 'novelId' | 'params'>) {
+  return insertTask(tx, { ...input, kind: 'write_chapter', total: 1 })
+}
+
+async function insertTask(db: DbClient, input: TaskInput): Promise<AiTask> {
   const id = newId('aitask')
   const now = Date.now()
   await run(db, `INSERT INTO ai_tasks (id,user_id,novel_id,kind,status,current,total,step,prompt,batch_id,params,error,created_at,updated_at,finished_at,owner_id,lease_expires_at,owner_history)
@@ -226,12 +254,12 @@ export async function claimInterruptedCoverPromptTask(db: Db): Promise<AiTask | 
   return row ? mapTask(row) : undefined
 }
 
-/** 运行中（含排队）的创作任务数：路由据此做并发上限拦截。 */
+/** 创作任务并发配额包括已入队和正在运行的任务。 */
 export async function countActiveWritingTasks(db: DbClient): Promise<number> {
   const row = await first<{ total: number }>(
     db,
     `SELECT COUNT(*)::int AS total FROM ai_tasks
-     WHERE status IN ('queued','running') AND kind IN ('continue','write_outline','write_chapter','rewrite_selection','chapter_edit')`,
+     WHERE status IN ('queued','running') AND kind = ANY($1::text[])`, [writingKinds],
   )
   return Number(row?.total) || 0
 }

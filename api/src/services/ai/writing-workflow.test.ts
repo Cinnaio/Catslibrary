@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createTestDb, type TestDb } from '../../test/db'
 import { retrieveWritingHistory, writingMaterialRevision } from './writing-history'
 import { reviewWritingDraft, reviewSourcesCurrent, parseReview, getWritingReview, reviewRewriteSelection } from './writing-review'
+import { buildRewriteTaskParams, parseRewriteTaskParams } from './rewrite'
 import { AiError, chat } from './client'
 import { recordUsage } from './usage'
 import { generationContentRevision, type GenerationRow } from './generations'
@@ -141,6 +142,19 @@ describe('writing history and quality workflow', () => {
     await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [ambiguous])
     const duplicate = await reviewWritingDraft(t.db, ambiguousRow, snap, { userId: 'test', expectedRevision: generationContentRevision(ambiguous) })
     await expect(reviewRewriteSelection(t.db, ambiguousRow, { inputHash: duplicate.inputHash, index: 0 })).rejects.toThrow('无法唯一定位')
+  })
+  it('retains the fourth chapter citation through the rewrite task round trip', async () => {
+    const row = await draft()
+    const quotes = ['林舟', '钥匙', '交给沈月'].map(quote => ({ sourceId: 'chapter:c1', quote }))
+    const evidence = [...quotes, { sourceId: 'chapter:c5', quote: '最近进展' }]
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [
+      { ...findings[0], continuity: 'conflict', evidence },
+    ] }) })
+    const report = await reviewWritingDraft(t.db, row, snapshot, { userId: 'test', expectedRevision: generationContentRevision(row.result) })
+    const selection = await reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 0 })
+    const params = { ...buildRewriteTaskParams(row.id, row.result, { ...selection, baseRevision: generationContentRevision(row.result) }), reviewEvidence: selection.reviewEvidence }
+    const saved = parseRewriteTaskParams(JSON.parse(JSON.stringify(params)))
+    expect(saved?.reviewEvidence?.[3]).toMatchObject({ chapterId: 'c5', quote: '最近进展' })
   })
   it('distinguishes chapter contradictions from unproven suspicions and rewrites the quote alone', async () => {
     const before = '🗝️雨还在下。'

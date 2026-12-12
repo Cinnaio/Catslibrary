@@ -82,7 +82,7 @@ import { checkQuota, ReaderQuotaExceededError, recordUsage, startOfToday, summar
 import { usageAuditFields } from '../services/ai/upstream-usage'
 import { userAvatarUrl } from '../services/auth'
 import { optionalUser, requireAdmin, requireUser, type AuthEnv } from '../middlewares/auth'
-import { cancelAiTask, countActiveWritingTasks, createAiTask, deleteAiTask, getAiTask, listAiTasks, readAiTaskRequestTraffic, updateAiTask } from '../services/ai/tasks'
+import { cancelAiTask, createAiTask, deleteAiTask, getAiTask, listAiTasks, readAiTaskRequestTraffic, updateAiTask } from '../services/ai/tasks'
 import {
   adoptCoverCandidate,
   deleteCoverCandidate,
@@ -109,6 +109,11 @@ import { evaluateWritingPublishPolicy } from '../services/ai/writing-publish-pol
 import { restrictedContentResponse, resolveContentAccess } from '../services/content-access'
 
 export const aiRoutes = new Hono<AuthEnv>()
+
+aiRoutes.onError((error, c) => {
+  if (error instanceof AiError && error.status === 429) return c.json({ error: error.message, code: error.code }, 429)
+  throw error
+})
 
 aiRoutes.use('*', (c, next) => {
   const management = /\/ai\/(?:provider(?:-presets)?|settings|test|status|usage)(?:\/|$)/.test(c.req.path)
@@ -691,13 +696,6 @@ async function startWritingJob(
   if (contentPreferencesResult.error) return { ok: false, status: 422, error: contentPreferencesResult.error }
   const contentPreferences = contentPreferencesResult.preferences || { ...DEFAULT_WRITING_CONTENT_PREFERENCES }
   body = { ...body, contentPreferences }
-
-  // 并发上限（软限制，防误操作与上游限流）：运行中的创作任务过多时拒绝新任务
-  const settings = await getAiSettings(db)
-  const active = await countActiveWritingTasks(db)
-  if (active >= settings.maxConcurrentWritingTasks) {
-    return { ok: false, status: 429, error: `已有 ${active} 个创作任务在运行（上限 ${settings.maxConcurrentWritingTasks}），请等待完成或取消后再试` }
-  }
 
   let planningSnapshot: ContinuationSnapshotV1 | undefined
   let agentContext = storedAgentContext
@@ -1598,8 +1596,6 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
         return aiErrorResponse(c, err)
       }
       if (!isTextAiConfigured()) return c.json({ error: 'AI 文本服务未配置', code: 'disabled' }, 503)
-      if ((await countActiveWritingTasks(db)) >= (await getAiSettings(db)).maxConcurrentWritingTasks)
-        return c.json({ error: '已有过多创作任务在运行，请稍后重试' }, 429)
       const task = await createAiTask(db, {
         userId: c.get('user').id,
         novelId: draft.novel_id,
@@ -2086,13 +2082,13 @@ aiRoutes.post('/tasks/:id/retry', requireAdmin(), async (c) => {
         } catch {
           rewriteParams = undefined
         }
+        if (body.previousTaskId && !body.previousSuggestion && !body.focus)
+          return c.json({ error: '旧任务未记录局部范围，请回到原建议重新选择改动' }, 409)
         if (!rewriteParams) return c.json({ error: '任务参数损坏，无法重试' }, 422)
         const draft = await getGeneration(db, rewriteParams.draftId)
         if (!draft || draft.deleted_at || draft.status !== 'draft' || !['write_chapter', 'continue'].includes(draft.kind))
           return c.json({ error: '原草稿已发布、删除或不可编辑，无法重试改写' }, 409)
         if (!isTextAiConfigured()) return c.json({ error: 'AI 文本服务未配置', code: 'disabled' }, 503)
-        if ((await countActiveWritingTasks(db)) >= (await getAiSettings(db)).maxConcurrentWritingTasks)
-          return c.json({ error: '已有过多创作任务在运行，请稍后重试' }, 429)
         const task = await createAiTask(db, {
           userId: c.get('user').id,
           novelId: draft.novel_id,

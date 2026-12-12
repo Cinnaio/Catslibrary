@@ -5,7 +5,7 @@ import { all, first, withTx } from '../../db/query'
 import { newId } from '../auth'
 import { AiError } from './client'
 import { saveGeneration } from './generations'
-import { createAiTask, updateAiTask } from './tasks'
+import { createSceneAssemblyTask, updateAiTask } from './tasks'
 import { callEditorialModel, editorialJson } from './editorial-call'
 
 interface Session { id: string; user_id: string; novel_id: string; after_chapter_id: string; active_task_id: string }
@@ -72,7 +72,7 @@ async function writable(db: DbClient, session: Session, proposal?: { taskId: str
 async function sourceFor(db: DbClient, session: Session, kind: StudioEvidence['kind'], id: string, personal = false) {
   if (kind === 'chapter') {
     const row = await first<{ title: string; content: string }>(db, `SELECT c.title,c.content FROM chapters c
-      WHERE c.id=$1 AND c.novel_id=$2 AND (EXISTS(SELECT 1 FROM chapters a WHERE a.id=$3 AND a.novel_id=c.novel_id AND c.sort_order<=a.sort_order)
+      WHERE c.id=$1 AND c.novel_id=$2 AND (EXISTS(SELECT 1 FROM chapters a WHERE a.id=$3 AND a.novel_id=c.novel_id AND (c.sort_order,c.id)<=(a.sort_order,a.id))
       OR EXISTS(SELECT 1 FROM ai_agent_actions p WHERE p.session_id=$4 AND p.kind='publish_draft' AND p.status='completed' AND p.result->>'chapterId'=c.id))`,
     [id, session.novel_id, session.after_chapter_id, session.id])
     if (row) return { title: row.title, content: row.content, before: '', revision: digest(row.content) }
@@ -322,7 +322,7 @@ export async function assembleWritingScenes(db: Db, userId: string, sessionId: s
     }
     const content = material.join('\n\n')
     if (content.length > 80000) return invalid('本章内容过长，请分章合成')
-    const task = await createAiTask(scoped, { userId, novelId: session.novel_id, kind: 'write_chapter', total: 1, params: JSON.stringify({ sessionId, sceneAssembly: selections }) })
+    const task = await createSceneAssemblyTask(scoped, { userId, novelId: session.novel_id, params: JSON.stringify({ sessionId, sceneAssembly: selections }) })
     const draft = await saveGeneration(scoped, { novelId: session.novel_id, chapterId: '', kind: 'write_chapter', model: '', prompt: '', status: 'draft', createdBy: userId,
       paramsJson: JSON.stringify({ taskId: task.id, draftTitle: title, agentSessionId: sessionId, agentAfterChapterId: session.after_chapter_id, sceneAssembly: cards, ...(seam ? { sceneSeam: seam } : {}) }), result: content })
     await updateAiTask(scoped, task.id, { status: 'completed', current: 1, total: 1, step: '场景已合成草稿', result: draft.id }, { publish: false })

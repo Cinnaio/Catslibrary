@@ -30,6 +30,7 @@ export interface TextRewriteTaskParams extends RewriteSelectionInput {
   /** A previous, unadopted suggestion can be refined while retaining the original apply revision. */
   previousSuggestion?: string
   previousTaskId?: string
+  focus?: { text: string; prefix: string; suffix: string }
   agentContext?: AgentWritingContext
   reviewEvidence?: Array<{ chapterId: string; title: string; quote: string; fingerprint: string; sortOrder?: number }>
   reviewPlan?: Pick<AgentChapterPlan, 'constraints' | 'ending'> & Partial<Pick<AgentChapterPlan, 'goal' | 'beats' | 'characters'>>
@@ -123,7 +124,10 @@ export function parseRewriteTaskParams(value: unknown): RewriteTaskParams | unde
   })
   if (!validated.value) return undefined
   if (raw.previousSuggestion !== undefined && (typeof raw.previousSuggestion !== 'string' || Array.from(raw.previousSuggestion).length > MAX_RESULT_SCALARS)) return undefined
-  const reviewEvidence = Array.isArray(raw.reviewEvidence) && raw.reviewEvidence.length <= 3 ? raw.reviewEvidence.filter((item): item is NonNullable<RewriteTaskParams['reviewEvidence']>[number] =>
+  const focus = raw.focus as Partial<NonNullable<TextRewriteTaskParams['focus']>> | undefined
+  if (focus !== undefined && (typeof focus?.text !== 'string' || !focus.text.trim() ||
+    typeof focus.prefix !== 'string' || typeof focus.suffix !== 'string')) return undefined
+  const reviewEvidence = Array.isArray(raw.reviewEvidence) && raw.reviewEvidence.length <= 8 ? raw.reviewEvidence.filter((item): item is NonNullable<RewriteTaskParams['reviewEvidence']>[number] =>
     !!item && typeof item.chapterId === 'string' && typeof item.title === 'string' && typeof item.fingerprint === 'string' && typeof item.quote === 'string' && item.quote.length <= 500) : undefined
   if (raw.reviewEvidence !== undefined && (!reviewEvidence?.length || reviewEvidence.length !== (raw.reviewEvidence as unknown[]).length)) return undefined
   const plan = raw.reviewPlan as Partial<NonNullable<RewriteTaskParams['reviewPlan']>> | undefined
@@ -136,6 +140,7 @@ export function parseRewriteTaskParams(value: unknown): RewriteTaskParams | unde
     !reviewDraft.quotes.every(quote => typeof quote === 'string' && !!quote.trim() && quote.length <= 500 && baseContent.includes(quote)))) return undefined
   return { ...buildRewriteTaskParams(raw.draftId, raw.baseContent, validated.value), contextBefore: raw.contextBefore, contextAfter: raw.contextAfter,
     ...(typeof raw.previousSuggestion === 'string' ? { previousSuggestion: raw.previousSuggestion, previousTaskId: String(raw.previousTaskId || '') } : {}),
+    ...(focus ? { focus: { text: focus.text!, prefix: focus.prefix!, suffix: focus.suffix! }, previousTaskId: String(raw.previousTaskId || '') } : {}),
     ...(reviewEvidence?.length ? { reviewEvidence } : {}),
     ...(reviewPlan ? { reviewPlan } : {}),
     ...(reviewDraft ? { reviewDraft: { quotes: reviewDraft.quotes!, direction: reviewDraft.direction! } } : {}),
@@ -194,11 +199,12 @@ export function detectRewriteContinuation(suggestion: string, params: Pick<Rewri
   return undefined
 }
 
-export async function runRewriteTask(db: Db, opts: { taskId: string; userId: string; params: TextRewriteTaskParams & { draftId?: string }; focus?: { text: string; prefix: string; suffix: string }; generationType?: 'rewrite_selection' | 'chapter_edit'; ipAddress?: string; userAgent?: string }): Promise<RewriteSuggestionResult> {
+export async function runRewriteTask(db: Db, opts: { taskId: string; userId: string; params: TextRewriteTaskParams & { draftId?: string }; generationType?: 'rewrite_selection' | 'chapter_edit'; ipAddress?: string; userAgent?: string }): Promise<RewriteSuggestionResult> {
   if (!isTextAiConfigured()) throw new AiError('disabled', 'AI 文本服务未配置', 503)
   const provider = textProvider()
   const settings = await getAiSettings(db)
-  const { params: original, focus } = opts
+  const { params: original } = opts
+  const { focus } = original
   const params = focus ? { ...original, previousSuggestion: undefined, selectedText: focus.text,
     contextBefore: (original.contextBefore + focus.prefix).slice(-MAX_CONTEXT_UTF16),
     contextAfter: (focus.suffix + original.contextAfter).slice(0, MAX_CONTEXT_UTF16) } : original
@@ -270,6 +276,9 @@ export async function runRewriteTask(db: Db, opts: { taskId: string; userId: str
     const res = await chat({ onIncomplete: partialUsageRecorder(db, { userId: opts.userId, provider: providerLabel(provider.baseUrl), generationType: opts.generationType || 'rewrite_selection', ipAddress: opts.ipAddress, userAgent: opts.userAgent }), onDelta: progress.onDelta, onProgress: progress.onProgress, retryOnTimeout: false, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: settings.writingTemperature, maxTokens: settings.writingMaxTokens, timeoutMs: 600_000 })
     await progress.flush(true)
     if (!(await isAiTaskActive(db, opts.taskId))) throw new AiError('invalid', '任务已停止')
+    await recordUsage(db, { userId: opts.userId, model: res.model, provider: providerLabel(provider.baseUrl), promptTokens: res.promptTokens, completionTokens: res.completionTokens, ...usageAuditFields(res), costMillicents: res.cost * 100000, generationType: opts.generationType || 'rewrite_selection', ipAddress: opts.ipAddress, userAgent: opts.userAgent })
+    if (res.truncated || ['length', 'content_filter', 'max_tokens', 'safety', 'refusal'].includes(res.finishReason.toLowerCase()))
+      throw new AiError('truncated', '改写未完成，上游提前停止输出。原文已保留，请缩小选段或重试。', 422)
     const suggestion = res.text.trim()
     if (!suggestion) throw new AiError('invalid', 'AI 未返回有效改写建议')
     if (Array.from(suggestion).length > MAX_RESULT_SCALARS) throw new AiError('invalid', `改写建议超过 ${MAX_RESULT_SCALARS} 个 Unicode 标量`)
@@ -283,7 +292,6 @@ export async function runRewriteTask(db: Db, opts: { taskId: string; userId: str
     if (Array.from(merged).length > MAX_RESULT_SCALARS) throw new AiError('invalid', `合并建议超过 ${MAX_RESULT_SCALARS} 个 Unicode 标量`)
     const result: RewriteSuggestionResult = { version: 1, draftId: original.draftId || '', baseRevision: original.baseRevision, startUTF16: original.startUTF16, endUTF16: original.endUTF16, selectedText: original.selectedText, mode: original.mode, suggestion: merged,
       ...(focus ? { focusedChange: { before: focus.text, after: suggestion } } : {}) }
-    await recordUsage(db, { userId: opts.userId, model: res.model, provider: providerLabel(provider.baseUrl), promptTokens: res.promptTokens, completionTokens: res.completionTokens, ...usageAuditFields(res), costMillicents: res.cost * 100000, generationType: opts.generationType || 'rewrite_selection', ipAddress: opts.ipAddress, userAgent: opts.userAgent })
     if (original.reviewDraft && merged.trim() === original.selectedText.trim())
       throw new AiError('invalid', '本次未生成可采纳的局部修正，请核对计划或带到对话中讨论')
     await updateAiTask(db, opts.taskId, { status: 'completed', current: 1, total: 1, step: '改写建议已生成', result: JSON.stringify(result) })

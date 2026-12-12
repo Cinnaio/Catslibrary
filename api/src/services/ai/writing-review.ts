@@ -122,7 +122,7 @@ export async function reviewRewriteSelection(db: Db, draft: GenerationRow, input
   const wholeParagraph = !chapter && finding.continuity !== 'conflict' && Array.from(paragraph).length <= 6000
   const evidence = finding.continuity === 'conflict' ? finding.evidence
     .map(item => ({ source: report.sources.find(source => source.id === item.sourceId), quote: item.quote }))
-    .filter(item => !!item.source?.chapterId).slice(0, 3).map(({ source, quote }) => ({
+    .filter(item => !!item.source?.chapterId).map(({ source, quote }) => ({
       chapterId: source!.chapterId!, title: source!.title, sortOrder: source!.sortOrder, fingerprint: source!.fingerprint, quote,
     })) : []
   if (finding.continuity === 'conflict' && !evidence.length) throw new AiError('conflict', '缺少可核对的前文依据，请重新检查', 409)

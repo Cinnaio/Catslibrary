@@ -1927,6 +1927,21 @@ describe('novel-scoped creative agent', () => {
         expect((await request(path, 'POST', requestBody, otherToken)).status).toBe(404)
         expect(fetchMock).not.toHaveBeenCalled()
       }
+      if (!isChapter && round === 1) {
+        fetchMock.mockResolvedValueOnce(Response.json({
+          model: 'mock-agent', choices: [{ message: { content: '未完' }, finish_reason: 'length' }],
+          usage: { prompt_tokens: 100, completion_tokens: 2 },
+        }))
+        const partial = await request(path, 'POST', { ...requestBody, clientRequestId: 'focused-truncated' })
+        const failed = await waitTask(((await partial.json()) as { taskId: string }).taskId)
+        expect(failed.status).toBe('failed')
+        fetchMock.mockResolvedValueOnce(completion('重试只改第二句。'))
+        const retry = await request('/api/ai/tasks/' + failed.id + '/retry', 'POST', { operationId: 'retry-focused' })
+        expect(retry.status).toBe(202)
+        const retried = await waitTask(((await retry.json()) as { taskId: string }).taskId)
+        expect(retried.status).toBe('completed')
+        expect(JSON.parse(retried.result).suggestion).toBe(before.replace('第一处旧句', '第一处新版').replace('第二处旧句。', '重试只改第二句。'))
+      }
       const replacement = '第二处局部改写' + round + '。'
       fetchMock.mockResolvedValueOnce(completion(replacement))
       const response = await request(path, 'POST', requestBody)
@@ -1939,7 +1954,7 @@ describe('novel-scoped creative agent', () => {
       expect((artifact.rewrite ?? artifact.chapterEdit)?.after)
         .toBe(before.replace('第一处旧句', '第一处新版').replace('第二处旧句。', replacement))
     }
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(isChapter ? 2 : 4)
     expect((await first<{ content: string }>(t.db, "SELECT content FROM chapters WHERE id='chapter'"))?.content).toBe(before)
     expect((await first<{ result: string }>(t.db, "SELECT result FROM ai_generations WHERE id='draft'"))?.result).toBe(before)
     const kindToApply = isChapter ? 'apply_chapter_edit' : 'apply_rewrite'

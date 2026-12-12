@@ -73,14 +73,14 @@ async function loadProgress(db: Db, userId: string, novelId: string): Promise<Pr
 
 /** 取进度章往前（含）最多 candidateCount 章（管理端「参数调优」可配），只保留已有发布提要的版本。 */
 async function loadCatchupChapters(db: Db, novelId: string, chapterId: string, model: string, candidateCount: number): Promise<CatchupChapter[]> {
-  const progressChapter = await first<{ sort_order: number }>(db, 'SELECT sort_order FROM chapters WHERE id = $1', [chapterId])
+  const progressChapter = await first<{ sort_order: number }>(db, 'SELECT sort_order FROM chapters WHERE id = $1 AND novel_id = $2', [chapterId, novelId])
   if (!progressChapter) return []
   const candidates = await all<{ id: string; title: string; sort_order: number; content: string }>(
     db,
     `SELECT id, title, sort_order, content FROM chapters
-     WHERE novel_id = $1 AND sort_order <= $2
-     ORDER BY sort_order DESC LIMIT $3`,
-    [novelId, progressChapter.sort_order, candidateCount],
+     WHERE novel_id = $1 AND (sort_order, id) <= ($2, $3)
+     ORDER BY sort_order DESC, id DESC LIMIT $4`,
+    [novelId, progressChapter.sort_order, chapterId, candidateCount],
   )
   const withSummary: CatchupChapter[] = []
   // 缓存键带提示词指纹：管理员自定义过系统提示词时，旧的 summary 缓存不再命中

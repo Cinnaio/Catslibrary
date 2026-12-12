@@ -7,8 +7,7 @@ import { AiError, isTextAiConfigured } from '../services/ai/client'
 import { clientIpFromContext } from '../services/ai/audit-context'
 import { withProviderSnapshot } from '../services/ai/provider-snapshot'
 import { getProviderPreset } from '../services/ai/provider-presets'
-import { getAiSettings } from '../services/ai/settings'
-import { countActiveWritingTasks, createAiTask, updateAiTask } from '../services/ai/tasks'
+import { createAiTask, updateAiTask } from '../services/ai/tasks'
 import { getAgentSession, appendAgentEvent, requireAgentArtifact, trackAgentArtifact } from '../services/ai/agent-store'
 import { resolveAgentWritingContext } from '../services/ai/agent-writing'
 import { buildChapterEditParams, parseChapterEdit } from '../services/ai/chapter-edit'
@@ -59,8 +58,6 @@ chapterEditRoutes.post('/', async c => {
       wholeDraft: params.startUTF16 === 0 && params.endUTF16 === chapter.content.length,
     }, { ...rawWriting, sessionId: session.id }, previousContext)
     if (!isTextAiConfigured()) throw new AiError('disabled', 'AI 文本服务未配置', 503)
-    if ((await countActiveWritingTasks(db)) >= (await getAiSettings(db)).maxConcurrentWritingTasks)
-      throw new AiError('invalid', '已有过多创作任务在运行，请稍后重试', 429)
     const task = await withTx(db, async query => {
       // Deleting the conversation cannot orphan a newly generated suggestion.
       await query('SELECT id FROM ai_agent_sessions WHERE id=$1 FOR UPDATE', [session.id])

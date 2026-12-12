@@ -8,14 +8,12 @@ import { generationContentRevision } from './generations'
 import { scopedEditableChapter } from './agent-retrieval'
 import { buildRewriteTaskParams, parseRewriteSuggestion, parseRewriteTaskParams, validateRewriteSelection } from './rewrite'
 import { focusRewriteSelection } from './rewrite-selection'
-import { getAiSettings } from './settings'
-import { countActiveWritingTasks, createAiTask } from './tasks'
+import { createAiTask } from './tasks'
 
 export async function queueAgentFocusedRewrite(db: Db, userId: string, sessionId: string, taskId: string, body: Record<string, unknown>) {
   if (typeof body.instruction !== 'string' || !body.instruction.trim() || body.instruction.includes('\0') || Array.from(body.instruction.trim()).length > 2000)
     throw new AiError('invalid', '请填写 1–2000 字的局部调整要求', 422)
   const instruction = body.instruction.trim()
-  const settings = await getAiSettings(db)
   return withTx(db, async query => {
     const scoped = { query }
     if (!(await first(scoped, 'SELECT id FROM ai_agent_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE', [sessionId, userId])))
@@ -48,14 +46,12 @@ export async function queueAgentFocusedRewrite(db: Db, userId: string, sessionId
         reviewEvidence: old.reviewEvidence, reviewPlan: old.reviewPlan, reviewDraft: old.reviewDraft }, suggestion: suggestion.suggestion }
     })()
     const focus = focusRewriteSelection(params.selectedText, suggestion, body.selection, body.changeIndex)
-    if ((await countActiveWritingTasks(scoped)) >= settings.maxConcurrentWritingTasks)
-      throw new AiError('invalid', '已有过多创作任务在运行，请稍后重试', 429)
-    const scopedParams = { ...params, previousTaskId: taskId }
+    const scopedParams = { ...params, previousTaskId: taskId, focus }
     const task = await createAiTask(scoped, { userId, novelId: session.novelId, kind, total: 1,
       prompt: '从合并结果调整一处', params: JSON.stringify(scopedParams) })
     await trackAgentArtifact(scoped, sessionId, task.id)
     await appendAgentEvent(scoped, sessionId, 'user', '从所选结果只调整这一处。\n' + instruction, task.id)
     await appendAgentEvent(scoped, sessionId, 'activity', '正在根据所选结果调整一处改动', '', { artifactTaskId: task.id })
-    return { taskId: task.id, kind, params: scopedParams, focus } as const
+    return { taskId: task.id, kind, params: scopedParams } as const
   })
 }

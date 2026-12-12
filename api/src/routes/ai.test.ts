@@ -620,19 +620,16 @@ describe('AI API 端到端（pglite + fetch 桩）', () => {
     const novel = await req('/api/novels', json('POST', { title: '回顾测试书', author: '某作者' }, adminToken))
     const novelId = (await jsonOf<{ novel: { id: string } }>(novel)).novel.id
 
-    // 建 3 章并各自生成提要（published 缓存）
-    const ids: string[] = []
-    for (let i = 1; i <= 3; i++) {
-      const c = await req('/api/chapters', json('POST', { novelId, title: `第${i}章`, content: LONG_CONTENT }, adminToken))
-      const chId = (await jsonOf<{ chapter: { id: string } }>(c)).chapter.id
-      ids.push(chId)
+    // 同序号四章都有提要，进度在第三章，第四章不能进入回顾。
+    for (let i = 1; i <= 4; i++) {
+      const c = await req('/api/chapters', json('POST', { novelId, title: `第${i}章`, order: 1, content: LONG_CONTENT }, adminToken))
+      expect(c.status).toBe(201)
     }
+    const ids = (await t.db.query<{ id: string }>('SELECT id FROM chapters WHERE novel_id=$1 ORDER BY sort_order,id', [novelId])).rows.map(row => row.id)
     for (const chId of ids) {
       await req('/api/ai/recap', json('POST', { chapterId: chId }, readerToken))
     }
-    expect(fetchMock).toHaveBeenCalledTimes(3)
-
-    // 读者读到最后一行：进度落在最后一章
+    expect(fetchMock).toHaveBeenCalledTimes(4)
     await t.db.query('INSERT INTO reading_progress (id, user_id, novel_id, chapter_id, scroll_percent, updated_at, deleted_at) VALUES ($1,$2,$3,$4,0.5,$5,0)', [
       `prog_catchup_${novelId}`,
       readerId,
@@ -659,7 +656,7 @@ describe('AI API 端到端（pglite + fetch 桩）', () => {
     const data = await jsonOf<{ recap: string | null; cached: boolean; chapterIds?: string[] }>(res)
     expect(data.cached).toBe(false)
     expect(data.recap).toContain('回顾')
-    expect(data.chapterIds?.length).toBe(3)
+    expect(data.chapterIds).toEqual(ids.slice(0, 3))
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     // 二次请求命中缓存：不再调上游、不记账
@@ -760,7 +757,7 @@ describe('AI API 端到端（pglite + fetch 桩）', () => {
     const novelId = (await jsonOf<{ novel: { id: string } }>(novel)).novel.id
     const ids: string[] = []
     for (let i = 1; i <= 3; i++) {
-      const c = await req('/api/chapters', json('POST', { novelId, title: `第${i}章`, content: LONG_CONTENT }, adminToken))
+      const c = await req('/api/chapters', json('POST', { novelId, title: `第${i}章`, order: i, content: LONG_CONTENT }, adminToken))
       ids.push((await jsonOf<{ chapter: { id: string } }>(c)).chapter.id)
     }
     for (const chId of ids) await req('/api/ai/recap', json('POST', { chapterId: chId }, readerToken))
@@ -1366,7 +1363,7 @@ describe('AI API 端到端（pglite + fetch 桩）', () => {
         return new Response(
           JSON.stringify({
             model: 'test-model',
-            choices: [{ message: { content }, finish_reason: 'stop' }],
+            choices: [{ message: { content }, finish_reason: chatCalls === 3 ? 'length' : 'stop' }],
             usage: { prompt_tokens: 10, completion_tokens: 20 },
           }),
           {
@@ -1419,6 +1416,17 @@ describe('AI API 端到端（pglite + fetch 桩）', () => {
       const task = await jsonOf<{ task: { kind: string; result: string } }>(await req(`/api/ai/tasks/${rewriteTaskId}`, json('GET', undefined, adminToken)))
       expect(task.task.kind).toBe('rewrite_selection')
       expect(JSON.parse(task.task.result).suggestion).toBe('踏入雨巷。')
+
+      const path = '/api/ai/writing/drafts/' + draftId + '/rewrite'
+      const partial = await req(path, json('POST', { ...rewriteBody, clientRequestId: 'rewrite-partial' }, adminToken))
+      expect(partial.status).toBe(202)
+      const partialId = (await jsonOf<{ taskId: string }>(partial)).taskId
+      const failed = await waitForTask(partialId, adminToken)
+      expect(failed.status).toBe('failed')
+      expect(failed.error).toContain('改写未完成')
+      expect((await req(path + '/' + partialId + '/apply', json('POST', {
+        baseRevision: detail.item.contentRevision, operationId: 'rewrite-apply-partial',
+      }, adminToken))).status).toBe(409)
 
       const applyBody = { baseRevision: detail.item.contentRevision, operationId: 'rewrite-apply-1' }
       const applied = await req(`/api/ai/writing/drafts/${draftId}/rewrite/${rewriteTaskId}/apply`, json('POST', applyBody, adminToken))
@@ -1646,7 +1654,7 @@ describe('AI API 端到端（pglite + fetch 桩）', () => {
       const novelId = (await jsonOf<{ novel: { id: string } }>(novel)).novel.id
       const ids: string[] = []
       for (let i = 1; i <= 3; i++) {
-        const c = await req('/api/chapters', json('POST', { novelId, title: `第${i}章`, content: LONG_CONTENT }, adminToken))
+        const c = await req('/api/chapters', json('POST', { novelId, title: `第${i}章`, order: i, content: LONG_CONTENT }, adminToken))
         ids.push((await jsonOf<{ chapter: { id: string } }>(c)).chapter.id)
       }
       for (const chId of ids) await req('/api/ai/recap', json('POST', { chapterId: chId }, adminToken))
