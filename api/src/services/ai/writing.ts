@@ -14,6 +14,7 @@ import { saveGeneration, generationContentRevision, type Generation, type BatchD
 import { captureBookSnapshot } from './generation-book-snapshot'
 import { recordUsage } from './usage'
 import { usageAuditFields } from './upstream-usage'
+import { repeatedNarration } from './scene-beats'
 import { supportsStagedWriting, writeStagedChapter, type WritingStage } from './staged-writing'
 import { getAiSettings } from './settings'
 import { aiTaskRequestRecorder, createAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './tasks'
@@ -895,6 +896,7 @@ export async function generateWriting(db: Db, opts: {
     const firstLine = (firstLines[0] || '').trim()
     const titleNeedsReview = !!parsedTitle && !parsedTitle.title && firstLine.length >= 2 && firstLine.length <= 40
       && !/[。！？!?…，,：:；;]/.test(firstLine) && !!firstLines[1]?.trim()
+    const previous = opts.batchDrafts?.at(-1)?.text || opts.agentContext?.priorDraft?.text || opts.context || ''
     const generation = await withTx(db, async q => {
       const active = await q<{ status: string }>('SELECT status FROM ai_tasks WHERE id=$1 FOR UPDATE', [taskId])
       if (!['queued', 'running'].includes(active.rows[0]?.status || '')) throw new AiError('invalid', '任务已停止')
@@ -917,7 +919,8 @@ export async function generateWriting(db: Db, opts: {
         ...(isChapter ? { writingQuality: {
           version: 1, originalRevision: generationContentRevision(resultText), finishReason: res.finishReason || '',
           upstreamIncomplete: res.truncated === true, titleNeedsReview,
-          repeatedOpening: detectRepeatedOpening(resultText, opts.batchDrafts?.at(-1)?.text || opts.agentContext?.priorDraft?.text || opts.context || ''),
+          repeatedOpening: detectRepeatedOpening(resultText, previous),
+          repeatedPhrase: opts.agentContext && opts.kind === 'continue' ? repeatedNarration(resultText, previous) : undefined,
         } } : {}),
         // 章节边界仍可能存在歧义；保留截断前原文，避免误判后不可恢复地丢失正文。
         ...(parsedTitle?.truncation ? { chapterBoundaryTruncation: { ...parsedTitle.truncation, originalText: res.text } } : {}),

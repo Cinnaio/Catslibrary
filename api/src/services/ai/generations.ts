@@ -74,6 +74,7 @@ export function generationWritingQuality(kind: string, result: string, paramsJso
     editedSinceGeneration: typeof audit.originalRevision === 'string' && audit.originalRevision !== generationContentRevision(result),
     titleNeedsReview: audit.titleNeedsReview === true,
     repeatedOpening: audit.repeatedOpening === true,
+    repeatedPhrase: typeof audit.repeatedPhrase === 'string' ? audit.repeatedPhrase.slice(0, 80) : undefined,
     largeBoundaryTruncation: !!boundary && typeof boundary === 'object' && (boundary as Record<string, unknown>).large === true,
   })
 }

@@ -1,0 +1,26 @@
+// 只转换末尾独立的编排提示。明确的角色行为、对白和作者保存的计划保持原样。
+export function sceneBeats(beats: string) {
+  const match = /[，,；;。]\s*(?:本章)?(?:不再|不要|不必)(?:往下|继续|繼續|向后|向後)(?:安排|展开|展開|铺陈|鋪陳|推进剧情|推進劇情|续写|續寫)[。.]?\s*$/u.exec(beats)
+  if (!match) return beats
+  const scene = beats.slice(0, match.index)
+  if (!scene.trim() || /[“「『"‘]/u.test(scene.replace(/“[^“”]*”|「[^「」]*」|『[^『』]*』|"[^"]*"|‘[^‘’]*’/gu, ''))) return beats
+  return scene + '。\n【本章收束点，止于上述场景】'
+}
+
+// 只提示跨稿重复出现的完整叙述分句。保留口头禅、题诗和作者刻意的呼应。
+export function repeatedNarration(draft: string, prior: string) {
+  if (!prior) return
+  function clauses(text: string) {
+    return text.replace(/“[^“”]*”|「[^「」]*」|『[^『』]*』|"[^"]*"/gu, '\n')
+      .split(/[，,。．；;：:？！!?\n]/u).map(part => part.trim())
+      .filter(part => /^[\p{Script=Han}]{10,36}$/u.test(part) && !/下回|欲知|未[知晓曉].*如何/u.test(part))
+  }
+  const counts = new Map<string, number>()
+  for (const part of clauses(prior.slice(-12000))) counts.set(part, (counts.get(part) || 0) + 1)
+  for (const part of clauses(draft)) {
+    const count = counts.get(part)
+    if (!count) continue
+    if (count >= 2) return part
+    counts.set(part, count + 1)
+  }
+}

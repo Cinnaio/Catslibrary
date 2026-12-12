@@ -1,3 +1,4 @@
+import { sceneBeats } from './scene-beats'
 import { formatAnalysisReferences } from './analysis-reference'
 import { agentLengthInstruction, agentWritingMaterials, type AgentWritingContext, type AgentWritingLength } from './agent-writing'
 import { createMaterialBlock, materialSection, MATERIAL_PIPELINE_VERSION, type MaterialBlock } from './prompt-material'
@@ -67,6 +68,20 @@ export interface WritingPromptCompilation {
   operatorPromptRemoved?: OperatorPromptHit[]
 }
 
+// 从已入选的正式正文中取完整短句，避免把未采纳草稿或分析报告当成原作口吻。
+function voiceExamples(source: string, cast: string) {
+  const sentences = source.match(/[^。．！？!?\n]+[。．！？!?][”」』]?/gu) || []
+  const names = cast.split(/[，、；;\n]/u).map(part => part.trim().split(/[（(:：]/u)[0] || '')
+    .filter(name => name.length >= 2 && name.length <= 8)
+  const dialogue = /[“「『]|[道说說问問答][：:]/u
+  const samples = sentences.reverse().map(s => s.trim()).filter(s => s.length >= 12 && s.length <= 120 &&
+    !/[「“『]/u.test(s.replace(/“[^”]*”|「[^」]*」|『[^』]*』/gu, '')))
+  const speech = samples.find(s => dialogue.test(s) && names.some(name => s.includes(name))) ||
+    samples.find(s => dialogue.test(s))
+  const narration = samples.find(s => !dialogue.test(s) && !/[”」』]|下回|正是[：:]/u.test(s))
+  return [narration, speech].filter(Boolean).join('\n')
+}
+
 /** 组装创作五层计划；不访问 DB、不调用模型，方便路由与单测共用。 */
 export function buildWritingPromptPlan(opts: WritingPromptCompilerOptions): WritingPromptPlan {
   const facts: MaterialBlock[] = []
@@ -75,10 +90,12 @@ export function buildWritingPromptPlan(opts: WritingPromptCompilerOptions): Writ
   const chapterTask: MaterialBlock[] = []
   const title = createMaterialBlock({ id: 'novel-title', kind: 'metadata', text: opts.title, source: { field: 'title' }, required: true })
   if (title) facts.push(title)
+  const confirmed = opts.kind !== 'write_outline' ? opts.agentContext?.chapterPlan : undefined
+  const beats = confirmed && sceneBeats(confirmed.beats)
   const outline = createMaterialBlock({
     id: 'outline',
     kind: 'user_context',
-    text: opts.outline,
+    text: confirmed && opts.outline?.trim() === confirmed.beats.trim() ? beats : opts.outline,
     source: { field: 'outline' },
     maxChars: 12_000,
     required: false,
@@ -98,6 +115,14 @@ export function buildWritingPromptPlan(opts: WritingPromptCompilerOptions): Writ
     required: opts.kind === 'continue',
   })
   if (context) currentState.push(context)
+  if (opts.kind === 'continue' && opts.agentContext && context && opts.continuationSnapshot && opts.context?.trim() === opts.continuationSnapshot.context.trim()) {
+    const sample = createMaterialBlock({
+      id: 'original-voice', kind: 'published_context',
+      text: voiceExamples(context.text, opts.agentContext.chapterPlan?.characters || ''),
+      source: { field: 'context' }, asOf: context.asOf,
+    })
+    if (sample) style.push(sample)
+  }
   const anchor = opts.continuationSnapshot?.anchor
   if (opts.kind === 'continue' && opts.agentContext && anchor?.chapterId && !opts.batchDrafts?.length && !opts.agentContext.priorDraft) {
     const anchorEnding = createMaterialBlock({
@@ -175,7 +200,10 @@ export function buildWritingPromptPlan(opts: WritingPromptCompilerOptions): Writ
     if (brief) chapterTask.push(brief)
   }
   if (opts.agentContext) {
-    const { evidence, authors, prior, references, continuity } = agentWritingMaterials(opts.agentContext)
+    const { evidence, authors, prior, references, continuity } = agentWritingMaterials(
+      confirmed && beats && beats !== confirmed.beats
+        ? { ...opts.agentContext, chapterPlan: { ...confirmed, beats } } : opts.agentContext,
+    )
     facts.push(...evidence)
     currentState.push(...continuity)
     chapterTask.push(...authors, ...references)
@@ -258,6 +286,10 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
           '写正文前在心里核对最后发生的具体动作、时间与地点、人物和关键物件的最新状态；从该动作的下一步起笔。前文已经写过的抵达、对话、交接或结果，只在新行动确实需要时一笔带过。作者明确安排转场时交代过渡。单列的 continuation-anchor-ending 是起点章结尾；若本轮承接选定草稿或本批上一稿，则从那一稿的实际结尾推进。',
           ...(plan.kind === 'continue' ? ['接续点之后可以创作新事件，补充当前场景的环境、动作和感受。回叙既往时，以已有正文、正在承接的草稿或作者明确补充的前情为依据；原文只写部分人物经历了某件事时，不擅自把这段经历加给叙述者或其他具体人物。缺少依据的前情留白，或只写成视角人物当下的感受或明确的推测。'] : []),
           ...(plan.output.singleChapter ? ['写作时接续本章最新的人物位置、关键物件归属和知情范围。交出钥匙后再次用钥匙、离场后重新现身、得知秘密后据此行动时，核对中间的变化。若后一个动作必须依赖漏写的一步，交稿前顺手补齐过渡或调整动作，保留作者已明确的情节。可以跳过不影响理解的日常动作，不输出检查过程。'] : []),
+          ...(plan.output.singleChapter ? [
+            '把计划中的事件写成场景，把写作限制留在幕后。禁止、暂缓与收束要求只控制取舍，不能换个近义说法放进旁白。落在人物最后一个有意味的动作、话音或感知上，不再解释作者让情节停在哪里。保留作者指定的原句和作品固有的收尾体例。回末诗与旁白也要与刚完成的动作一致，分清已做的事和仍在等的结果。',
+            '从正式正文辨认叙述者惯看什么、怎样流露褒贬、何处留白。用当下场景里新的细节延续这种观察方式。人物面对不同身份的人，按原有称谓、避讳与利害选择说什么、咽下什么。情绪已从言行显出时，删去重复解释。对照前文，避免用同一套反应写不同的人，保留有意复现的口头禅和意象。样本不足时不臆造人物习惯，作者明确指定的写法优先。',
+          ] : []),
           '保持指定的叙述人称和人物视角。逐项核对焦点人物的知情渠道（亲见、亲闻、读到、可信转述或明确的推测）。口头转述、未读的信、他人内心和未核实传闻分别处理；不得把别人知道的事写成焦点人物已知，或给同一事实更换来源。',
           ...(opts.agentContext.continuityPoints?.length ? ['continuity-point-* 是经版本和逐字引文核对的续写要点。按引用原文核实说明，必要时保留不确定性；只把亲见、听到或读到的内容分别写成对应的知情方式。开场落实实际续写起点的动作与时间地点。承接选定草稿或本批上一稿时，以它的最新状态开场，正式原文要点用于核对前史。'] : []),
           ...(opts.agentContext.chapterPlan ? ['先逐项对齐已确认计划的目标、步骤、人物、收束点和约束；被撤销或明确禁止的行动即使还残留在旧讨论或其他字段里也不写。停在指定收束点；具体写法扩展不得越过尚未揭示、暂缓或留待后续的事项。'] : []),
@@ -296,6 +328,10 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
     materialSection('CURRENT_STATE', plan.currentState),
     materialSection('STYLE_AND_RELATIONSHIP', plan.style),
     materialSection('CHAPTER_TASK', plan.chapterTask),
+    plan.output.singleChapter && opts.agentContext
+      ? '落笔时将提纲转成现场。除作者指定原话，计划里关于不做什么、何处停笔的说明一律从叙述中隐去。用人物可见的细节收住，让读者自己体会没发生的事。计划只给出动作、未交代具体内容时，用间接叙述保留留白。例如写报了姓名即可，不能借用旁人的姓。' +
+        (plan.style.some(block => block.id === 'original-voice') ? 'original-voice 是原作选句，只参考行文节奏和话里分寸，不照搬原句，也不把别人的口气移给当前人物。' : '')
+      : '',
     plan.output.singleChapter
       ? '落笔前核对作者本轮指定的时间、地点、场景和本章目标。若指定场景与前文结尾不同，用一两句完成合理的时间或地点过渡，随后正文主要发生在指定场景；不要先续演原场景的整段对白再转场。既有事实和人物状态延续，场景按作者本轮要求安排。只输出完成这些要求的正文，不输出检查过程。'
       : '',

@@ -1,4 +1,4 @@
-export type WritingQualityCode = 'minimum_length' | 'short_chapter' | 'long_chapter' | 'output_limit' | 'upstream_incomplete' | 'chapter_boundary' | 'title_format' | 'repeated_opening' | 'writing_process'
+export type WritingQualityCode = 'minimum_length' | 'short_chapter' | 'long_chapter' | 'output_limit' | 'upstream_incomplete' | 'chapter_boundary' | 'title_format' | 'repeated_opening' | 'repeated_phrase' | 'writing_process'
 export interface WritingQualityWarning {
   code: WritingQualityCode
   source: 'current' | 'generation'
@@ -20,6 +20,7 @@ export interface WritingQualityInput {
   upstreamIncomplete?: boolean
   titleNeedsReview?: boolean
   repeatedOpening?: boolean
+  repeatedPhrase?: string
   largeBoundaryTruncation?: boolean
   editedSinceGeneration?: boolean
 }
@@ -47,6 +48,8 @@ export function assessWritingQuality(input: WritingQualityInput): WritingQuality
     warnings.push({ code: 'title_format', source: 'current', message: '正文首行可能残留标题，请核对标题与正文；系统保留了原文。' })
   if (!editedSinceGeneration && input.repeatedOpening)
     warnings.push({ code: 'repeated_opening', source: 'current', message: '开头与前章片段高度重复，请检查是否重复开场或回到了旧场景。' })
+  if (!editedSinceGeneration && !input.repeatedOpening && input.repeatedPhrase && input.text.includes(input.repeatedPhrase))
+    warnings.push({ code: 'repeated_phrase', source: 'current', message: '“' + input.repeatedPhrase + '”在本章和前文中合计出现至少三次。请检查是否有意复现。' })
   if (containsWritingProcess(input.text))
     warnings.push({ code: 'writing_process', source: 'current', message: '草稿疑似混入构思、写作说明或重复试写。已保留返回内容，请核对正文。' })
   return { warnings, bodyCharacters, targetWords, ...(input.minimumWords ? { minimumWords: input.minimumWords } : {}), finishReason, editedSinceGeneration }

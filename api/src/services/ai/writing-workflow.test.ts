@@ -190,6 +190,7 @@ describe('writing history and quality workflow', () => {
     vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [direct, discussion] }) })
     const report = await reviewWritingDraft(t.db, row, undefined, { userId: 'test', expectedRevision: generationContentRevision(result),
       authorRequest: { context: { sessionId: 'plan', brief: '', authorMessages: [], sources: [] }, instruction: '', outline: '' } })
+    expect(vi.mocked(chat).mock.calls.at(-1)?.[0].messages[0]?.content).toContain('回末诗、旁白')
     expect(report.findings.map(f => f.continuity)).toEqual(['draft', 'check'])
     expect(report.findings[1]?.draftContinuity?.relatedQuotes).toEqual([handoff, departure])
     const selection = await reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 0 })

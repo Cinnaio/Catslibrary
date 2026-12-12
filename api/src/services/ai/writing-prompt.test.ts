@@ -1,3 +1,5 @@
+import { generationContentRevision, generationWritingQuality } from './generations'
+import { repeatedNarration, sceneBeats } from './scene-beats'
 import { describe, expect, it } from 'vitest'
 import {
   assembleSystemSections,
@@ -31,6 +33,54 @@ const brief = {
 }
 
 describe('writing prompt compiler', () => {
+  it('flags a repeated narrative clause only across the handoff and clears stale warnings after editing', () => {
+    const phrase = '他攥紧了手里那只白瓷茶杯'
+    const previous = phrase + '。天已晚。' + phrase + '。'
+    const draft = '门开了。' + phrase + '。'
+    expect(repeatedNarration(draft, previous)).toBe(phrase)
+    expect(repeatedNarration(draft, phrase)).toBeUndefined()
+    expect(repeatedNarration(previous, phrase)).toBe(phrase)
+    expect(repeatedNarration('“' + phrase + '。”', previous)).toBeUndefined()
+    expect(repeatedNarration(previous, '全新的场景。')).toBeUndefined()
+    const params = JSON.stringify({ writingQuality: { originalRevision: generationContentRevision(draft), repeatedPhrase: phrase } })
+    expect(generationWritingQuality('continue', draft, params)?.warnings).toMatchObject([{ code: 'repeated_phrase' }])
+    expect(generationWritingQuality('continue', '修改后。', params)?.warnings).toEqual([])
+  })
+
+  it('separates a final direction while preserving dialogue and concrete actions', () => {
+    expect(sceneBeats('她站在窗前，不再往下安排。')).toBe('她站在窗前。\n【本章收束点，止于上述场景】')
+    expect(sceneBeats('见到渡船；本章不要继续展开')).toContain('本章收束点')
+    for (const text of ['她说：“明日开会，不再往下安排。”', '他立在门边，不再往下安排人手。', '他停住，不再往下安排。她走了。'])
+      expect(sceneBeats(text)).toBe(text)
+  })
+
+  it('selects published narration and relevant dialogue independently of the draft being continued', () => {
+    const speech = '青桐道：“这钱我替您垫上就是了。”'
+    const narration = '我一向只听说管账的会算账，今日才知道他也会赔钱。'
+    const context = narration + speech + '掌柜道：“先生先回去歇息罢。”'
+    const options = {
+      title: '旧账', kind: 'continue' as const, instruction: '写客人离店', context, writingSystemPrompt: '写作',
+      agentContext: { sessionId: 's', sources: [], authorMessages: [], brief: '',
+        priorDraft: { id: 'd', revision: 'rev', text: '掌柜说：“草稿里的对白不作口吻选句。”' },
+        chapterPlan: { version: 1 as const, revision: 1, updatedAt: 1, title: '旧账', goal: '离开', beats: '离开',
+          characters: '青桐（主角）', ending: '门前', constraints: '不换视角', targetWords: 800 } },
+      continuationSnapshot: { version: 2 as const, contextPolicyVersion: 2 as const, anchor: { chapterId: 'a', title: '旧账', sortOrder: 3 },
+        context, profiles: { style: '', relationship: '', plot: '' }, profileSources: {}, profileRevisions: {}, profileBaseRevisions: {}, excludedProfiles: [] },
+    }
+    const result = compileWritingPrompt(options)
+    expect(result.plan.style.find(item => item.id === 'original-voice')?.text).toBe(narration + '\n' + speech)
+    const beats = '离开，站到门前，不再往下安排。'
+    const chapterPlan = { ...options.agentContext.chapterPlan, beats }
+    const rendered = compileWritingPrompt({ ...options, outline: beats, agentContext: { ...options.agentContext, chapterPlan } })
+    expect(rendered.user).not.toContain('不再往下安排')
+    expect(rendered.user).toContain('站到门前')
+    expect(chapterPlan.beats).toBe(beats)
+    expect(result.user).toContain('草稿里的对白')
+    expect(result.system).toContain('把写作限制留在幕后')
+    for (const change of [{ context: '临时换入的内容，不能用作原文。' }, { agentContext: undefined }, { kind: 'write_outline' as const }])
+      expect(compileWritingPrompt({ ...options, ...change }).user).not.toContain('original-voice')
+  })
+
   it('isolates the frozen chapter ending and asks for exact continuity and knowledge sources', () => {
     const anchorEnding = '刚到天津，歇了一会，便带着未拆的信到了营门。'
     const opts = {
