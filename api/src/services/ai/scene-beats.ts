@@ -1,3 +1,9 @@
+// 仅提取独立的瞬间指令，复杂条件、对白和否定式保留原意，不裁剪模型原稿。
+export function finalMoment(ending?: string) {
+  const moment = /^(?:本章)?(?:停在|止于|写到|寫到)([^，,。！？；;：:“”「」『』"\n]{2,60}?)(?:的)?(?:那一刻|这一刻|一刻|瞬间|瞬間|那一瞬)[。.]?$/u.exec(ending?.trim() || '')?.[1]
+  return moment && !/[不未没沒别別勿禁]|之前|以前|之后|之後|以后|以後|为止|為止/u.test(moment) ? moment : undefined
+}
+
 // 只转换末尾独立的编排提示。明确的角色行为、对白和作者保存的计划保持原样。
 export function sceneBeats(beats: string) {
   const match = /[，,；;。]\s*(?:本章)?(?:不再|不要|不必)(?:往下|继续|繼續|向后|向後)(?:安排|展开|展開|铺陈|鋪陳|推进剧情|推進劇情|续写|續寫)[。.]?\s*$/u.exec(beats)

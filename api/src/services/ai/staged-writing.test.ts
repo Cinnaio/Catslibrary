@@ -34,7 +34,7 @@ it('returns unused planning tokens and accounts for a single verified join', asy
   const { call, work } = runWith({ ...reply(brief, 500), reasoningTokens: 350 }, reply(body, 1040, 'length'), reply(anchor + '叩了一声。', 55))
   const answer = await work
   expect(call.mock.calls.map(([stage, o]) => [stage, o.maxTokens, o.reasoningMode, o.maxAttempts])).toEqual([
-    ['plan', 1008, 'high', 1], ['body', 1040, 'disabled', 1], ['resume', 260, 'disabled', 1],
+    ['plan', 504, 'high', 1], ['body', 1040, 'disabled', 1], ['resume', 260, 'disabled', 1],
   ])
   expect(JSON.stringify(call.mock.calls[1]?.[1].messages)).toContain('信未拆')
   expect(answer.result).toMatchObject({ text: body + '叩了一声。', completionTokens: 1595, promptTokens: 36, reasoningTokens: 350, finishReason: 'stop' })
@@ -46,7 +46,7 @@ it('prioritizes the body for small budgets', async () => {
   await writeStagedChapter({ ...base, total: 300, call })
   expect(call.mock.calls.map(([stage, o]) => [stage, o.maxTokens])).toEqual([['body', 300]])
 })
-it.each([reply(body, 500), reply(brief, 1008, 'length')])('discards prose or partial plans without replaying them', async plan => {
+it.each([reply(body, 500), reply(brief, 504, 'length')])('discards prose or partial plans without replaying them', async plan => {
   const { call, work } = runWith(plan, reply(body, 500))
   expect((await work).stages[0]?.accepted).toBe(false)
   expect(call.mock.calls[1]?.[1].messages).toEqual(base.request.messages)
@@ -71,11 +71,28 @@ it('propagates a cancellation during recovery', async () => {
   await expect(work).rejects.toMatchObject({ code: 'cancelled' })
 })
 
-it('reserves the minimum useful recovery size only when the full body allowance remains', async () => {
-  const { call, work } = runWith(reply(brief, 568), reply(body, 976, 'length'), reply(anchor + '敲了一下。', 32))
-  expect((await work).recovery).toBe('joined')
-  expect(call.mock.calls.map(([, o]) => o.maxTokens)).toEqual([1008, 976, 256])
-  const tight = runWith(reply('', 1008, 'length'), reply(body, 792, 'length'))
-  expect((await tight.work).result.finishReason).toBe('length')
-  expect(tight.call.mock.calls.map(([, o]) => o.maxTokens)).toEqual([1008, 792])
+it('preserves both the body and one recovery even when planning uses its full cap', async () => {
+  const { call, work } = runWith(reply('', 504, 'length'), reply(body, 1040, 'length'), reply(anchor + '敲了一下。', 32))
+  const answer = await work
+  expect(answer.recovery).toBe('joined')
+  expect(answer.stages[0]?.accepted).toBe(false)
+  expect(call.mock.calls.map(([, o]) => o.maxTokens)).toEqual([504, 1040, 256])
+  expect(answer.result.completionTokens).toBeLessThanOrEqual(1800)
+})
+it('skips planning before cannibalizing the body or its recovery', () => {
+  expect(chapterBudget(1695, 800)).toEqual({ body: 1040, plan: 0 })
+  expect(chapterBudget(1696, 800)).toEqual({ body: 1040, plan: 400 })
+  expect(chapterBudget(1800, 0).body).toBe(1080)
+  expect(chapterBudget(300, 800)).toEqual({ body: 300, plan: 0 })
+})
+it('separates the opening context from the confirmed ending through recovery', async () => {
+  const chapterPlan = { version: 1 as const, revision: 1, updatedAt: 1, title: '候信', goal: '等候', characters: '我',
+    beats: '去门外', ending: '听见敲门声', constraints: '不开门', targetWords: 800 }
+  const answers = [reply(brief, 500), reply(body, 1040, 'length'), reply(anchor + '敲了一声。', 32)]
+  const call = vi.fn(async (_stage: WritingStage, _options: AiChatOptions) => answers.shift()!)
+  await writeStagedChapter({ ...base, agent: { ...base.agent, chapterPlan }, tail: '我拿着信。', call })
+  expect(JSON.parse(String(call.mock.calls[0]?.[1].messages.at(-1)?.content))).toMatchObject({
+    previousChapterTail: '我拿着信。', chapterEnding: chapterPlan.ending, constraints: chapterPlan.constraints })
+  expect(call.mock.calls[1]?.[1].messages.at(-1)?.content).toContain('指定瞬间')
+  expect(call.mock.calls[2]?.[1].messages.at(-1)?.content).toContain('只补全中断的句子')
 })

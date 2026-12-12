@@ -96,6 +96,14 @@ describe('writing prompt compiler', () => {
     expect(result.plan.currentState).toContainEqual(expect.objectContaining({ id: 'continuation-anchor-ending', kind: 'published_context', text: anchorEnding,
       source: { field: 'anchor_ending', chapterId: 'ch-67' } }))
     expect(result.user).toContain('信未拆。已取消客室等候。')
+    const withEnding = (ending: string) => compileWritingPrompt({ ...opts, agentContext: { ...opts.agentContext,
+      chapterPlan: { ...opts.agentContext.chapterPlan, ending } } }).user
+    expect(withEnding('停在小满迈进检票队伍的一刻。')).toContain('句意严格限定为"小满迈进检票队伍"')
+    for (const ending of ['停在他还没开门的那一刻', '停在她说“好”的一刻', '停在门外，别让他进去', '停在他推门之前的一刻'])
+      expect(withEnding(ending)).not.toContain('句意严格限定为')
+    expect(result.user).toContain('本章最后一刻（作者计划）"文杏农未到"')
+    expect(compileWritingPrompt({ ...opts, kind: 'write_outline' }).user).not.toContain('本章最后一刻')
+    expect(compileWritingPrompt({ ...opts, agentContext: { ...opts.agentContext, chapterPlan: undefined } }).user).not.toContain('本章最后一刻')
     expect(result.system).toContain('口头转述、未读的信')
     expect(result.system).toContain('被撤销或明确禁止的行动')
     expect(result.system).toContain('接续点之后可以创作新事件')

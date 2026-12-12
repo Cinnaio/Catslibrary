@@ -1,4 +1,4 @@
-import { sceneBeats } from './scene-beats'
+import { finalMoment, sceneBeats } from './scene-beats'
 import { formatAnalysisReferences } from './analysis-reference'
 import { agentLengthInstruction, agentWritingMaterials, type AgentWritingContext, type AgentWritingLength } from './agent-writing'
 import { createMaterialBlock, materialSection, MATERIAL_PIPELINE_VERSION, type MaterialBlock } from './prompt-material'
@@ -322,6 +322,8 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
   ]
     .filter(Boolean)
     .join(' ')
+  const ending = plan.output.singleChapter ? opts.agentContext?.chapterPlan?.ending?.trim() : undefined
+  const lastAction = finalMoment(ending)
   const user = [
     `CREATIVE_TASK_PIPELINE version=${MATERIAL_PIPELINE_VERSION}`,
     materialSection('WORK_FACTS', plan.facts),
@@ -336,6 +338,13 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
       ? '落笔前核对作者本轮指定的时间、地点、场景和本章目标。若指定场景与前文结尾不同，用一两句完成合理的时间或地点过渡，随后正文主要发生在指定场景；不要先续演原场景的整段对白再转场。既有事实和人物状态延续，场景按作者本轮要求安排。只输出完成这些要求的正文，不输出检查过程。'
       : '',
     output,
+    lastAction
+      ? '作者指定了最后一个动作。先在心里留出最后一句，单独成段，句意严格限定为' + JSON.stringify(lastAction) +
+        '。倒数第二段结束时该动作还没有发生。最后一行只写这个动作，保留原来的主语、动词、对象和位置，写完句号立即结束输出。除作者本轮更改外，不把它换成下一步，不补任何反应或余韵。'
+      : ending
+      ? '本章最后一刻（作者计划）' + JSON.stringify(ending) +
+        '。从这个瞬间倒推篇幅，把细节放在抵达它之前。第一次抵达就用当下动作或感知结束全文，下一步动作、旁人的后续反应和转场留给下章。若指定的是尚未发生的结果，就停在此前的现场，不复述限制。作者本轮明确改动优先。'
+      : '',
   ]
     .filter(Boolean)
     .join('\n\n')
