@@ -2116,6 +2116,7 @@ export interface AiSettings {
   writingReasoningMode?: AiReasoningMode
   storyMemoryReasoningMode?: AiReasoningMode
   writingStreamEnabled?: boolean
+  stagedChapterEnabled?: boolean
   storyMemoryStreamEnabled?: boolean
   titleMaxTokens: number
   reviewMaxTokens?: number

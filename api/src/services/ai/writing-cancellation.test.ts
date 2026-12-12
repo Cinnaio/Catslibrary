@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ chat: vi.fn() }))
 vi.mock('./client', async original => ({
   ...await original<typeof import('./client')>(),
-  chat: mocks.chat,
+  chat: mocks.chat, chatStream: mocks.chat,
   isTextAiConfigured: () => true,
   textProvider: () => ({ baseUrl: 'https://fixture.example', apiKey: 'test', model: 'fixture' }),
 }))

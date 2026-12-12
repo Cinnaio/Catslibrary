@@ -49,6 +49,7 @@ const PARAM_GROUPS = [
       'writingReasoningMode',
       'storyMemoryReasoningMode',
       'writingStreamEnabled',
+      'stagedChapterEnabled',
       'storyMemoryStreamEnabled',
       'titleMaxTokens',
       'reviewMaxTokens',
@@ -141,7 +142,7 @@ export default function AiParamsPanel(props: { settings: AiSettings | null; load
   }
 
   const draft = localSettings
-  function toggle(key: 'catchupEnabled' | 'writingStreamEnabled' | 'storyMemoryStreamEnabled' | 'storyMemoryAutoUpdate' | 'importAiReviewEnabled' | 'logIpAddress' | 'logUserAgent', label: string, hint: string) {
+  function toggle(key: 'stagedChapterEnabled' | 'catchupEnabled' | 'writingStreamEnabled' | 'storyMemoryStreamEnabled' | 'storyMemoryAutoUpdate' | 'importAiReviewEnabled' | 'logIpAddress' | 'logUserAgent', label: string, hint: string) {
     const id = `ai-param-${key}`
     return <label className={styles.toggleRow} htmlFor={id}>
       <span><span id={`${id}-label`} className={styles.toggleTitle}>{label}</span><span id={`${id}-hint`} className={styles.hint}>{hint}</span></span>
@@ -315,7 +316,9 @@ export default function AiParamsPanel(props: { settings: AiSettings | null; load
                   />
                 </FormField>
                 {reasoning("writingReasoningMode", "正文、推荐情节与大纲思考模式", "跟随供应商保持原行为；关闭、低强度和高强度适用于 DeepSeek 兼容模型。")}
-              </div>{toggle("writingStreamEnabled", "正文与大纲实时预览", "启用流式请求，显示思考阶段与部分正文。完整返回后才保存；供应商可能仍以非流式返回。")}
+              </div>
+              {draft.stagedChapterEnabled !== undefined && toggle("stagedChapterEnabled", "Agent 分阶段写作", "仅适用于 DeepSeek 官方 deepseek-flash。章节创作优先使用高强度构思和关闭思考的正文，覆盖上方思考模式。各阶段共用每章输出上限，预算紧张时跳过构思，长度截断时最多接写一次。各次请求分别计费。")}
+              {toggle("writingStreamEnabled", "正文与大纲实时预览", "启用流式请求，显示思考阶段与部分正文。完整返回后才保存；供应商可能仍以非流式返回。")}
             </ParameterSection>
             <ParameterSection title="文风与约束" description="为后续创作提供角色、文风和输出要求。">
               <FormField label="创作系统提示词" htmlFor="writing-prompt" hint="定义 AI 创作的角色、文风和输出约束">

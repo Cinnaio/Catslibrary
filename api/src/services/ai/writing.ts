@@ -14,6 +14,7 @@ import { saveGeneration, generationContentRevision, type Generation, type BatchD
 import { captureBookSnapshot } from './generation-book-snapshot'
 import { recordUsage } from './usage'
 import { usageAuditFields } from './upstream-usage'
+import { supportsStagedWriting, writeStagedChapter, type WritingStage } from './staged-writing'
 import { getAiSettings } from './settings'
 import { aiTaskRequestRecorder, createAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './tasks'
 import { compileWritingPrompt, WRITING_PROMPT_PIPELINE_VERSION } from './writing-prompt'
@@ -840,7 +841,6 @@ export async function generateWriting(db: Db, opts: {
   try {
     if (settings.writingStreamEnabled) await progress.start()
     const request: AiChatOptions = {
-      onIncomplete: partialUsageRecorder(db, usageContext),
       onRequestAttempt: usageContext.taskId ? aiTaskRequestRecorder(db, usageContext.taskId) : undefined,
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       temperature,
@@ -848,17 +848,46 @@ export async function generateWriting(db: Db, opts: {
       timeoutMs: 600000,
       reasoningMode: settings.writingReasoningMode,
     }
-    const res = settings.writingStreamEnabled
-      ? await chatStream({ ...request, onProgress: progress.onProgress }, progress.onDelta)
-      : await chat({ ...request, stream: false })
-    // 调用事实独立于任务是否接收产物；取消不能抹掉已经发生的上游用量。
-    await recordUsage(db, { ...usageContext, model: res.model, tokenUsageReported: res.tokenUsageReported, promptTokens: res.promptTokens, completionTokens: res.completionTokens, ...usageAuditFields(res), costMillicents: res.cost * 100000 })
+    const isChapter = opts.kind === 'continue' || opts.kind === 'write_chapter'
+    const useStages = usePipeline && isChapter && settings.stagedChapterEnabled && supportsStagedWriting(provider) && !!opts.agentContext
+    if (useStages) {
+      usageContext.taskId = taskId
+      request.onRequestAttempt = aiTaskRequestRecorder(db, taskId)
+    }
+    const call = async (stage: WritingStage, options: AiChatOptions) => {
+      const context = stage === 'body' ? usageContext : {
+        ...usageContext, usageId: newId('aiuse'), generationType: opts.kind + '_' + stage,
+      }
+      if (useStages) {
+        const step = { plan: '构思本章并核对衔接', body: '正在撰写正文', resume: '正在接续截断的正文' }[stage]
+        if (!await isAiTaskActive(db, taskId) || !await updateAiTask(db, taskId, { step }))
+          throw new AiError('cancelled', '任务已停止', 409)
+        const active = textProvider()
+        if (active.baseUrl !== provider.baseUrl || active.model !== provider.model || active.apiKey !== provider.apiKey)
+          throw new AiError('conflict', '写作供应商已切换，请重新生成', 409)
+      }
+      const audit = partialUsageRecorder(db, context)
+      const invocation = { ...options, onIncomplete: audit, onRequestAttempt: request.onRequestAttempt }
+      const answer = stage === 'body' && settings.writingStreamEnabled
+        ? await chatStream({ ...invocation, onProgress: progress.onProgress }, progress.onDelta)
+        : await chat({ ...invocation, stream: false })
+      // 各阶段独立幂等记账，停止任务也不能抹掉已发生的调用。
+      await audit(answer)
+      return answer
+    }
+    const staged = useStages && opts.agentContext
+      ? await writeStagedChapter({
+        request, total: request.maxTokens!, agent: opts.agentContext, call,
+        words: opts.agentContext.length?.words || opts.targetWords || 0,
+        instruction: opts.outline || opts.instruction,
+        tail: opts.batchDrafts?.at(-1)?.text || opts.agentContext.priorDraft?.text || opts.context || '',
+      }) : undefined
+    const res = staged?.result ?? await call('body', request)
     if (!(await isAiTaskActive(db, taskId))) throw new AiError('invalid', '任务已停止')
     // 续写/新写章节：解析 AI 输出的首行标题（提示词要求输出标题），标题存入 params_json.draftTitle
     // 供发布时自动填充；若 AI 漏输出了标题行，优先使用大纲中提取的章节标题作为兜底；
     // 正文剥掉标题行后落库，避免标题混入章节正文。
     const fallbackTitle = (opts.kind === 'continue' || opts.kind === 'write_chapter') && opts.outlineTitle ? cleanTitle(opts.outlineTitle) : ''
-    const isChapter = opts.kind === 'continue' || opts.kind === 'write_chapter'
     const parsedTitle = isChapter && !containsWritingProcess(res.text) ? parseContinuationTitle(res.text, fallbackTitle) : null
     const effectiveDraftTitle = parsedTitle?.title || fallbackTitle
     const resultText = parsedTitle?.title ? parsedTitle.body : res.text
@@ -882,7 +911,8 @@ export async function generateWriting(db: Db, opts: {
         ...(usePipeline ? { promptPipelineVersion: WRITING_PROMPT_PIPELINE_VERSION } : {}),
         temperature,
         maxTokens,
-        reasoningMode: settings.writingReasoningMode || 'inherit',
+        reasoningMode: staged ? 'disabled' : settings.writingReasoningMode || 'inherit',
+        ...(staged ? { writingStages: staged.stages, writingRecovery: staged.recovery } : {}),
         performance: { ...progress.metrics(), outputCharacters: res.text.length, resultCharacters: resultText.length, finishReason: res.finishReason || '', reasoningTokens: res.reasoningTokens ?? null, completionTokens: res.completionTokens, streamRequested: !!settings.writingStreamEnabled, streamed: !!res.streamed },
         ...(isChapter ? { writingQuality: {
           version: 1, originalRevision: generationContentRevision(resultText), finishReason: res.finishReason || '',

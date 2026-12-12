@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ chat: vi.fn(), chatStream: vi.fn() }))
+const mocks = vi.hoisted(() => ({ chat: vi.fn(), chatStream: vi.fn(), baseUrl: 'https://fixture.example' }))
 vi.mock('./client', async original => ({
   ...await original<typeof import('./client')>(), ...mocks,
   isTextAiConfigured: () => true,
-  textProvider: () => ({ baseUrl: 'https://fixture.example', apiKey: 'test', model: 'deepseek-flash' }),
+  textProvider: () => ({ baseUrl: mocks.baseUrl, apiKey: 'test', model: 'deepseek-flash' }),
 }))
 vi.mock('./settings', async original => {
   const real = await original<typeof import('./settings')>()
@@ -18,7 +18,7 @@ import { parseAiTextProgress } from '@shared/ai-text-progress'
 let t: TestDb
 beforeAll(async () => { t = await createTestDb(); await t.applyMigrations() })
 afterAll(async () => { await t.close() })
-beforeEach(() => { vi.clearAllMocks() })
+beforeEach(() => { vi.clearAllMocks(); mocks.baseUrl = 'https://fixture.example' })
 afterEach(() => { vi.restoreAllMocks() })
 const result = { text: '完整大纲', model: 'deepseek-flash', promptTokens: 30, completionTokens: 20, reasoningTokens: 2, cost: 0, streamed: true }
 it('streams a provisional preview, then saves one complete draft with latency metadata', async () => {
@@ -152,4 +152,22 @@ it.each([
     expect(JSON.stringify(warn.mock.calls)).not.toContain('雨夜来信')
     expect(JSON.stringify(warn.mock.calls)).not.toContain(body)
   } else expect(warn).not.toHaveBeenCalled()
+})
+
+it('records the paid plan but never starts the body after cancellation', async () => {
+  mocks.baseUrl = 'https://api.deepseek.com'
+  const task = await createAiTask(t.db, { userId: 'test', kind: 'continue' })
+  mocks.chat.mockImplementationOnce(async options => {
+    expect(options).toMatchObject({ reasoningMode: 'high', maxAttempts: 1, stream: false })
+    await cancelAiTask(t.db, task.id)
+    return { ...result, tokenUsageReported: true, finishReason: 'stop' }
+  })
+  await expect(generateWriting(t.db, {
+    taskId: task.id, userId: 'test', novelId: '', kind: 'continue', title: '书', instruction: '写一章', targetWords: 800,
+    agentContext: { sessionId: 'sample', brief: '', sources: [], authorMessages: [] },
+  })).rejects.toMatchObject({ code: 'cancelled' })
+  expect(mocks.chatStream).not.toHaveBeenCalled()
+  expect((await t.db.query('SELECT generation_type FROM ai_usage WHERE task_id=$1', [task.id])).rows)
+    .toEqual([{ generation_type: 'continue_plan' }])
+  expect((await t.db.query('SELECT id FROM ai_generations WHERE params_json LIKE $1', ['%' + task.id + '%'])).rows).toHaveLength(0)
 })

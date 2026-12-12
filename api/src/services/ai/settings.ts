@@ -65,6 +65,7 @@ export interface AiSettings {
   writingReasoningMode: AiReasoningMode
   storyMemoryReasoningMode: AiReasoningMode
   writingStreamEnabled: boolean
+  stagedChapterEnabled: boolean
   storyMemoryStreamEnabled: boolean
   /** 章节标题生成的最大输出 token */
   titleMaxTokens: number
@@ -179,6 +180,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   writingReasoningMode: 'inherit',
   storyMemoryReasoningMode: 'inherit',
   writingStreamEnabled: true,
+  stagedChapterEnabled: true,
   storyMemoryStreamEnabled: true,
   titleMaxTokens: 200,
   reviewMaxTokens: 8000,
@@ -331,6 +333,7 @@ export function normalizeAiSettings(raw: unknown): AiSettings {
     storyMemoryChapterMaxTokens: clampInt(obj.storyMemoryChapterMaxTokens, 16000, { min: 1000, max: 1000000 }),
     writingReasoningMode: clampEnum(obj.writingReasoningMode, 'inherit', ['inherit', 'disabled', 'low', 'high']) as AiReasoningMode,
     storyMemoryReasoningMode: clampEnum(obj.storyMemoryReasoningMode, 'inherit', ['inherit', 'disabled', 'low', 'high']) as AiReasoningMode,
+    stagedChapterEnabled: obj.stagedChapterEnabled !== false,
     writingStreamEnabled: obj.writingStreamEnabled === undefined ? true : !!obj.writingStreamEnabled,
     storyMemoryStreamEnabled: obj.storyMemoryStreamEnabled === undefined ? true : !!obj.storyMemoryStreamEnabled,
     titleMaxTokens: clampInt(obj.titleMaxTokens, DEFAULT_AI_SETTINGS.titleMaxTokens, LIMITS.titleMaxTokens),

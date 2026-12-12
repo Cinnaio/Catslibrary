@@ -105,6 +105,12 @@ describe('AI settings confirmation', () => {
     await screen.findByLabelText('最大输出 Token', { selector: '#recap-tokens' })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
+  it('saves the Agent chapter switch without changing general reasoning settings', async () => {
+    render(<AiParamsPanel settings={{ ...settings, stagedChapterEnabled: true }} loading={false} onReload={vi.fn()} group="writing" />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Agent 分阶段写作' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存所有参数' }))
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith({ stagedChapterEnabled: false }))
+  })
   it('saves independent graph controls and preserves archive settings', async () => {
     render(<AiParamsPanel settings={settings} loading={false} onReload={vi.fn()} />)
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'AI 创作' }))
