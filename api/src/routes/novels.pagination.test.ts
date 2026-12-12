@@ -103,3 +103,24 @@ describe('书库先筛选再分页', () => {
     expect((await list('locateNovelId=missing-id')).total).toBe(90)
   })
 })
+
+it('列表与详情保留作品展示字段和实时待更新数，管理端另含可见性版本', async () => {
+  const snapshot = [{ url: 'https://example.org/1', title: '一', order: 1, access: 'public' }]
+  await t.db.query(`UPDATE novels SET description='简介', source_url='https://example.org/book',
+    cover_url='/cover.png', chapter_count=3, remote_chapter_count=4, update_checked_at=80,
+    visibility_revision=7, content_rating_revision=6, source_chapter_snapshot=$1 WHERE id='visible-0'`, [JSON.stringify(snapshot)])
+  for (const admin of [true, false]) {
+    const page = await list('contentMode=safe', admin)
+    const item = page.novels.find(book => book.id === 'visible-0')
+    const response = await app.request('/api/novels/visible-0', admin ? { headers: { Authorization: 'Bearer ' + adminToken } } : undefined)
+    expect(response.status).toBe(200)
+    expect((await response.json() as { novel: unknown }).novel).toEqual(item)
+    expect(item).toMatchObject({
+      title: '你的故事0', author: '作者', description: '简介', categories: ['现代'], coverUrl: '/cover.png',
+      sourceUrl: 'https://example.org/book', visibility: 'public', contentRating: 'general', contentRatingRevision: 6,
+      chapterCount: 3, remoteChapterCount: 4, updateCheckedAt: 80, pendingChapterCount: 1, pendingPublicChapterCount: 1,
+    })
+    if (admin) expect(item).toHaveProperty('visibilityRevision', 7)
+    else expect(item).not.toHaveProperty('visibilityRevision')
+  }
+})

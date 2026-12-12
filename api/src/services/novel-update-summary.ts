@@ -22,22 +22,30 @@ export async function getPendingChapterCounts(db: DbClient, novelIds: string[]):
         COUNT(*) FILTER (WHERE item->>'access'='public')::integer AS public,
         COUNT(*) FILTER (WHERE item->>'access'='unknown')::integer AS unknown
       FROM jsonb_array_elements(COALESCE(n.source_chapter_snapshot, '[]'::jsonb)) item
+      -- 分开匹配链接与标题序号，让数据库可以分别按等值条件关联。
       WHERE NOT EXISTS (
-        SELECT 1 FROM chapters c WHERE c.novel_id=n.id AND (
-          c.source_url=item->>'url'
-          OR ((c.source_url='' OR item->>'url' LIKE '%#chapter-%') AND TRIM(c.title)=item->>'title' AND c.sort_order::text=item->>'order')
-        )
+        SELECT 1 FROM chapters c WHERE c.novel_id=n.id AND c.source_url=item->>'url'
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM chapters c WHERE c.novel_id=n.id AND c.source_url=''
+          AND TRIM(c.title)=item->>'title' AND c.sort_order::text=item->>'order'
+      )
+      -- 只有片段链接允许跨来源按标题和序号匹配，普通链接跳过这一轮查找。
+      AND (COALESCE(item->>'url','') NOT LIKE '%#chapter-%' OR NOT EXISTS (
+        SELECT 1 FROM chapters c WHERE c.novel_id=n.id
+          AND TRIM(c.title)=item->>'title' AND c.sort_order::text=item->>'order'
+      ))
       AND NOT EXISTS (
         SELECT 1 FROM scrape_chapter_identities i JOIN chapters c ON c.id=i.chapter_id AND c.novel_id=i.novel_id
         WHERE i.novel_id=n.id AND i.last_url=item->>'url'
       )
-      AND NOT EXISTS (
-        SELECT 1 FROM source_chapter_mappings m
-        JOIN source_sync_runs r ON r.id=m.sync_run_id AND r.novel_id=n.id AND r.status='applied'
-        JOIN chapters c ON c.id=m.local_chapter_id AND c.novel_id=n.id
-        WHERE m.source_url<>'' AND m.source_url=item->>'url'
-        GROUP BY m.sync_run_id,m.source_chapter_key
+      -- 批量求出完整映射，避免按每个目录项重复聚合。两侧键都排除 NULL。
+      AND (n.id,COALESCE(item->>'url','')) NOT IN (
+        SELECT r.novel_id,m.source_url FROM source_chapter_mappings m
+        JOIN source_sync_runs r ON r.id=m.sync_run_id AND r.status='applied'
+        JOIN chapters c ON c.id=m.local_chapter_id AND c.novel_id=r.novel_id
+        WHERE r.novel_id=ANY($1::text[]) AND m.source_url<>''
+        GROUP BY r.novel_id,m.source_url,m.sync_run_id,m.source_chapter_key
         HAVING COUNT(DISTINCT m.local_chapter_id)>=MAX(m.part_count)
       )
     ) counts WHERE n.id=ANY($1::text[])`,

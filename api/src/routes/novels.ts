@@ -11,7 +11,7 @@ import { getPendingChapterCounts } from '../services/novel-update-summary'
 import { Hono, type Context } from 'hono'
 import { getDb, type DbClient } from '../db/pool'
 import { all, first, run, withTx } from '../db/query'
-import { novelToRow, rowToNovel, safeJsonParse, toContentRating, type NovelRow } from '../db/mappers'
+import { NOVEL_DISPLAY_COLUMNS, novelToRow, rowToNovel, safeJsonParse, toContentRating, type NovelDisplayRow, type NovelRow } from '../db/mappers'
 import { prefillUnknownContentRatings, undoPrefilledContentRatings } from '../services/content-rating'
 import {
   applyContentRatingChange,
@@ -39,7 +39,7 @@ novelsRoutes.onError((error, c) => {
   console.error('[novels]', error)
   return c.json({ error: '服务器内部错误' }, 500)
 })
-function presentNovel(c: Context<AuthEnv>, row: NovelRow) {
+function presentNovel(c: Context<AuthEnv>, row: NovelDisplayRow) {
   return { ...rowToNovel(row)!, ...(isAdministrator(c.get('user')?.role) ? { visibilityRevision: row.visibility_revision || 0 } : {}) }
 }
 
@@ -262,8 +262,8 @@ novelsRoutes.get('/', optionalUser(), async (c) => {
   }
   const offset = (page - 1) * limit
 
-  const { rows } = await db.query<NovelRow>(
-    `SELECT * FROM novels ${where} ORDER BY ${sort} ${order}, id ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+  const { rows } = await db.query<NovelDisplayRow>(
+    `SELECT ${NOVEL_DISPLAY_COLUMNS} FROM novels ${where} ORDER BY ${sort} ${order}, id ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset],
   )
   const pendingCounts = await getPendingChapterCounts(db, rows.map(row => row.id))
@@ -340,7 +340,7 @@ novelsRoutes.get('/:id', optionalUser(), async (c) => {
   const db = getDb()
   const id = c.req.param('id')
   if (!id || id.includes('/')) return c.json({ error: 'Invalid novel ID' }, 400)
-  const row = await first<NovelRow>(db, `SELECT * FROM novels WHERE id = $1 AND ${visibleNovelSql(c, 'novels')}`, [id])
+  const row = await first<NovelDisplayRow>(db, `SELECT ${NOVEL_DISPLAY_COLUMNS} FROM novels WHERE id = $1 AND ${visibleNovelSql(c, 'novels')}`, [id])
   if (!row) return c.json({ error: 'Novel not found' }, 404)
   if (row.content_rating === 'restricted') {
     const access = await resolveContentAccess(c)

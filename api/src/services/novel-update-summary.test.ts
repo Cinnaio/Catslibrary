@@ -151,3 +151,26 @@ it('分页未完整解析时不保存看似完整的目录明细', async () => {
   expect((await store.loadJob(job.jobId))?.status).toBe('failed')
   expect(await counts('incomplete')).toMatchObject({ pendingChapterCount: null, pendingProtectedChapterCount: null })
 })
+
+it('批量计数隔离同名作品，空来源按标题序号补匹配，普通链接不误合并', async () => {
+  const entries: SourceChapterCandidate[] = [
+    { url: 'https://example.org/1', title: '一', order: 1, access: 'public' },
+    { url: 'https://example.org/2', title: '二', order: 2, access: 'protected' },
+    { url: 'https://example.org/3', title: '三', order: 3, access: 'unknown' },
+  ]
+  for (const id of ['batch-a', 'batch-b']) {
+    await novel(id)
+    await store.saveCheckResult(id, entries.length, entries)
+  }
+  await local('batch-a', ' 一 ', '', 1)
+  await local('batch-a', '二', 'https://other.example/2', 2)
+  await local('batch-a', '三', '', 4)
+  await local('batch-b', '不同标题', entries[1]!.url, 7)
+  const batch = await getPendingChapterCounts(t.db, ['batch-a', 'batch-b'])
+  expect(batch.get('batch-a')).toEqual({
+    pendingChapterCount: 2, pendingPublicChapterCount: 0, pendingProtectedChapterCount: 1, pendingUnknownChapterCount: 1,
+  })
+  expect(batch.get('batch-b')).toEqual({
+    pendingChapterCount: 2, pendingPublicChapterCount: 1, pendingProtectedChapterCount: 0, pendingUnknownChapterCount: 1,
+  })
+})

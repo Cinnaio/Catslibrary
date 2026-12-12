@@ -118,7 +118,16 @@ export function toContentRating(value: unknown): ContentRating {
   return value === 'general' || value === 'restricted' ? value : 'unknown'
 }
 
-export function rowToNovel(row: NovelRow | undefined | null): Novel | null {
+// 目录快照只参与数据库内的待更新计数，不随列表与详情传输到应用进程。
+const novelDisplayFields = [
+  'id', 'title', 'author', 'description', 'cover_url', 'categories', 'status', 'visibility', 'visibility_revision',
+  'content_rating', 'content_rating_revision', 'source_url', 'chapter_count', 'remote_chapter_count',
+  'update_checked_at', 'created_at', 'updated_at',
+] as const satisfies readonly (keyof NovelRow)[]
+export const NOVEL_DISPLAY_COLUMNS = novelDisplayFields.join(', ')
+export type NovelDisplayRow = Pick<NovelRow, typeof novelDisplayFields[number]>
+
+export function rowToNovel(row: NovelDisplayRow | undefined | null): Novel | null {
   if (!row) return null
   return {
     id: row.id,
