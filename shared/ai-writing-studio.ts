@@ -12,11 +12,14 @@ export const STUDIO_DEFINITIONS: Record<StudioKind, StudioDefinition> = {
       { key: 'turn', label: '转折', limit: 800 }, { key: 'ending', label: '收尾与下一场衔接', limit: 800 },
       { key: 'targetWords', label: '预计字数', limit: 5 }, { key: 'prose', label: '场景正文', limit: 12000 },
     ] },
-  voice: { label: '人物说话档案', description: '从原文对白整理表达习惯，可按交流对象分别保存。',
-    prompt: '请读取写作工坊，按我的要求查找并逐段核对原文对白，整理人物对不同对象的说话习惯。区分观察与推测，附逐字引文和来源版本，用 propose_writing_card 保存人物说话档案建议。', fields: [
+  voice: { label: '人物说话档案', description: '按交流对象记录口吻、动机、压力下的选择和人物变化。',
+    prompt: '请读取写作工坊，核对原文对白和行动，按交流对象整理口吻、动机与压力下的选择。记录变化时写清时间、诱因和前后做法，附变化前后两处章节原句。无依据的推测只在对话中讨论。用 propose_writing_card 保存建议。', fields: [
       { key: 'character', label: '人物', limit: 160, required: true }, { key: 'audience', label: '面对谁', limit: 240 },
       { key: 'diction', label: '用词与称呼', limit: 1000, required: true }, { key: 'rhythm', label: '句式与节奏', limit: 800 },
       { key: 'emotion', label: '情绪表达方式', limit: 1000 }, { key: 'boundaries', label: '不符合人物的说法', limit: 800 },
+      { key: 'motivation', label: '当下的愿望与顾虑', limit: 600 },
+      { key: 'behavior', label: '压力下的选择与例外', limit: 600 },
+      { key: 'growth', label: '人物变化（时间、诱因、前后做法）', limit: 1000 },
     ] },
   reading: { label: '模拟试读', description: '按指定阅读角度标注具体段落；反馈是模拟编辑意见。',
     prompt: '请先查阅我指定的草稿或场景，再从指定阅读角度模拟试读，关注疑问、信息密度、情绪中断、章末期待和场景衔接。每个发现独立保存为 reading 建议，附原文逐字引句与版本；说明这是模拟意见，不代表真实读者。', fields: [
@@ -29,9 +32,11 @@ export const STUDIO_DEFINITIONS: Record<StudioKind, StudioDefinition> = {
       { key: 'state', label: '认知状态', limit: 20, required: true, options: ['已知', '怀疑', '误信', '未知', '待定'] },
       { key: 'learnedAt', label: '如何、何时获知或形成误会', limit: 1000 }, { key: 'constraint', label: '后续揭示安排', limit: 1000 },
     ] },
-  relationship: { label: '关系推进计划', description: '安排关系变化所需的事件，也允许误解、反复与退步。',
-    prompt: '请读取写作工坊，结合原文关系和我的目标，安排关系推进所需的事件、未解矛盾与关联场景。当前状态与未来计划分开写，不把计划当成已发生事实；用 propose_writing_card 保存建议。', fields: [
+  relationship: { label: '关系推进计划', description: '记录双方的相处习惯和已发生的变化，另列未来计划。',
+    prompt: '请读取写作工坊，按原文整理双方各自的相处习惯，附章节原句。已发生的变化须附前后两处章节原句。另列未来推进事件、关联场景和未解矛盾，允许反复与退步。无依据的推测只在对话中讨论。用 propose_writing_card 保存建议。', fields: [
       { key: 'people', label: '涉及人物', limit: 240, required: true }, { key: 'current', label: '当前关系', limit: 1000, required: true },
+      { key: 'interaction', label: '相处习惯（谁先开口、谁让步、各自的避讳）', limit: 800 },
+      { key: 'change', label: '关系变化（时间、诱因、前后差异）', limit: 1000 },
       { key: 'target', label: '希望发生的变化', limit: 1000 }, { key: 'milestones', label: '推进事件与关联场景（逐行填写）', limit: 2400, required: true },
       { key: 'unresolved', label: '未解矛盾、反复与退步', limit: 1400 },
     ] },

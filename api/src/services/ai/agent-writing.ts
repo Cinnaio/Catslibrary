@@ -218,7 +218,7 @@ export function agentWritingMaterials(context: AgentWritingContext) {
   const authors = [
     ...(context.writingStudio?.cards.length ? [createMaterialBlock({
       id: 'writing-studio', kind: 'author_request', required: true,
-      text: '作者已采纳的写作资料，当前明确要求优先。场景与关系推进属于计划，人物口吻和知情表须结合原文，不能当成无误的既有剧情。场景正文按需查阅，锁定场景不得重写。仅在适用情境内沿用偏好；资料超限或过期的 omitted 项没有带入。\n' + JSON.stringify(context.writingStudio),
+      text: '作者已采纳的写作资料，当前明确要求优先。场景、target 和 milestones 是计划，不能提前兑现。人物口吻和知情表须结合原文。按当前交流对象选用 audience 和 interaction，不把对某人的习惯套给旁人。按场景时间使用 growth 和 change，变化前后别混用。让动机和顾虑体现在选择、动作和潜台词里，不照抄档案或把推测写成往事。场景正文按需查阅，锁定场景不得重写。仅在适用情境内沿用偏好；资料超限或过期的 omitted 项没有带入。\n' + JSON.stringify(context.writingStudio),
     })] : []),
     ...(context.chapterPlan ? [createMaterialBlock({
       id: 'confirmed-chapter-plan', kind: 'author_request', required: true,

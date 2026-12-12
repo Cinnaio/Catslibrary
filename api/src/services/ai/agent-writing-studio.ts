@@ -94,7 +94,8 @@ async function sourceFor(db: DbClient, session: Session, kind: StudioEvidence['k
   }
   throw new AiError('invalid', '来源不存在、已删除或不在当前可阅读范围', 404)
 }
-async function evidenceCurrent(db: DbClient, session: Session, card: StudioCardInput): Promise<boolean> {
+async function evidenceCurrent(db: DbClient, session: Session, card: StudioCardInput, proposal = false): Promise<boolean> {
+  const passages: { id: string; quote: string; start: number; end: number }[] = []
   for (const evidence of card.evidence) {
     if (card.kind === 'scene' && 'id' in card && evidence.kind === 'scene' && evidence.id === card.id) {
       const version = await first<{ card: StudioCard }>(db, 'SELECT card FROM ai_writing_card_versions WHERE card_id=$1 AND revision=$2', [evidence.id, Number(evidence.revision)])
@@ -106,6 +107,18 @@ async function evidenceCurrent(db: DbClient, session: Session, card: StudioCardI
     catch (error) { if (error instanceof AiError && error.status === 404) return false; throw error }
     if (source.revision !== evidence.revision || !source.content.includes(evidence.quote) ||
       (evidence.beforeQuote && !source.before.includes(evidence.beforeQuote))) return false
+    if (proposal && evidence.kind === 'chapter') {
+      const start = source.content.indexOf(evidence.quote)
+      passages.push({ id: evidence.id, quote: evidence.quote, start, end: start + evidence.quote.length })
+    }
+  }
+  if (proposal && (card.kind === 'voice' || card.kind === 'relationship')) {
+    const { motivation, behavior, growth, interaction, change } = card.values
+    if ((growth || change) && !passages.some(a => passages.some(b =>
+      a.quote !== b.quote && (a.id !== b.id || a.end <= b.start))))
+      return invalid('请附变化前后两处不同的章节原句，可来自同一章')
+    if ((motivation || behavior || interaction) && !passages.length)
+      return invalid('人物动机、行为和相处习惯建议须附章节原句')
   }
   return true
 }
@@ -183,12 +196,24 @@ export async function saveWritingCard(db: Db, userId: string, sessionId: string,
       if (old.kind !== input.kind) return invalid('不能更换卡片类别')
       if (old.locked) conflict('请先解锁场景，再编辑内容')
     }
+    if (old && (old.kind === 'voice' || old.kind === 'relationship')) {
+      // Older editors may omit optional fields. An explicit empty string still clears one.
+      const submitted = object(object(body.card).values)
+      for (const field of STUDIO_DEFINITIONS[old.kind].fields) {
+        if (!field.required && !(field.key in submitted) && old.values[field.key]) input.values[field.key] = old.values[field.key]!
+      }
+    }
     if (replaces) {
       const target = await cardFor(scoped, session, replaces.id)
       if (target.status !== 'active' || target.revision !== replaces.revision || target.kind !== input.kind || target.scope !== input.scope || target.locked) conflict('原卡片已变化、锁定或不属于同一类别，请重新读取')
+      if (target.kind === 'voice' || target.kind === 'relationship') {
+        const submitted = object(object(body.card).values)
+        if (STUDIO_DEFINITIONS[target.kind].fields.some(field => target.values[field.key] && !(field.key in submitted)))
+          return invalid('替换人物或关系卡片时请完整提交原有字段，清空请明确填写空字符串')
+      }
     }
     const evidenceCard = old ? { ...input, id: old.id } : input
-    if (!(await evidenceCurrent(scoped, session, evidenceCard))) conflict('引文或来源版本已变化，请重新查阅后保存')
+    if (!(await evidenceCurrent(scoped, session, evidenceCard, !!proposal))) conflict('引文或来源版本已变化，请重新查阅后保存')
     if (proposal && ['voice', 'knowledge', 'reading'].includes(input.kind) && !input.evidence.length) return invalid('这项建议必须附可核对的原文引句')
     if (input.kind === 'reading' && !input.evidence.some(e => e.kind === 'draft' || e.kind === 'scene' || e.kind === 'chapter')) return invalid('模拟试读须关联具体正文')
     if (proposal && input.kind === 'preference' && new Set(input.evidence.filter(e => e.kind === 'edit' && e.beforeQuote && e.beforeQuote !== e.quote).map(e => e.revision)).size < 2)

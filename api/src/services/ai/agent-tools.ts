@@ -52,7 +52,7 @@ export const AGENT_TOOLS: AiFunctionTool[] = [
   tool('read_writing_edits', '查阅本书当前作者已经采纳的改稿前后对照，仅作偏好学习证据。长文用 read_writing_source(kind=edit) 回读。至少两次独立修改才能提议长期偏好。', {
     offset: { type: 'integer', minimum: 0, maximum: 10000 },
   }, []),
-  tool('propose_writing_card', '按作者要求保存写作工坊建议，先 read_writing_studio 取得字段格式与版本。只创建 proposed，不直接生效。修改已有卡片须传 replaces；锁定场景不可修改。人物口吻、知情表、试读必须有真实引文，偏好至少有两次已采纳改动。', {
+  tool('propose_writing_card', '按作者要求保存写作工坊建议，先 read_writing_studio 取得字段格式与版本。只创建 proposed，不直接生效。修改已有卡片须传 replaces；锁定场景不可修改。人物口吻、知情表、试读必须有真实引文，动机、行为和相处习惯须引章节原文，growth、change 须引变化前后两处不同章节原句（可同章）。推测留在对话。偏好至少有两次已采纳改动。', {
     proposal: { type: 'string', maxLength: 28000, description: 'JSON {card:{kind:scene|voice|reading|knowledge|relationship|preference,title,scope:session|book|personal,position:0,values:{字段名:字符串},evidence:[{kind:chapter|draft|scene|edit,id,revision,quote,beforeQuote?}]},replaces?:{id,revision}}。字段见 read_writing_studio。scene/reading 为 session，其他为 book；只有 preference 可选 personal。' },
   }),
   tool('read_outline', '查阅本书多章大纲及实际草稿、发布进度。大纲是作者计划，不是已发生剧情。'),

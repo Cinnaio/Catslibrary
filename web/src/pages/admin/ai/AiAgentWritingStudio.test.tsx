@@ -59,5 +59,14 @@ it('prepares scene writing in the existing composer and only assembles after pre
   expect(api.assembleScenes).not.toHaveBeenCalled()
   api.assembleScenes.mockResolvedValue({ draftId: 'draft', taskId: 'task' })
   await user.click(screen.getByRole('button', { name: '确认合成草稿' }))
-  await waitFor(() => expect(api.assembleScenes).toHaveBeenCalledWith('session', '雨停之前', [{ id: 'scene', revision: 2 }]))
+  await waitFor(() => expect(api.assembleScenes).toHaveBeenCalledWith('session', '雨停之前', [{ id: 'scene', revision: 2 }], undefined))
+})
+it.each([
+  ['人物说话档案', ['当下的愿望与顾虑', '压力下的选择与例外', '人物变化（时间、诱因、前后做法）']],
+  ['关系推进计划', ['相处习惯（谁先开口、谁让步、各自的避讳）', '关系变化（时间、诱因、前后差异）']],
+] as const)('offers optional fields for %s', async (name, labels) => {
+  const { user } = await show()
+  await user.click(screen.getByRole('button', { name }))
+  await user.click(screen.getByRole('button', { name: '手动添加' }))
+  for (const label of labels) expect(screen.getByLabelText(label)).toBeEnabled()
 })

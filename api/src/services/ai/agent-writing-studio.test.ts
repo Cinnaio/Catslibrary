@@ -77,6 +77,42 @@ it('keeps model output proposed until explicit acceptance and freezes accepted m
   await saveWritingCard(t.db, 'author', session.id, { id: accepted.id, expectedRevision: accepted.revision, card: scene('后来改动') })
   expect(agentTaskParams(await getAiTask(t.db, turn.taskId)).writingStudio?.cards[0]?.title).toBe('争执')
 })
+it('keeps character growth out of writing until accepted and excludes it after source changes', async () => {
+  await t.db.query("UPDATE chapters SET content='她藏起了车票。听见妹妹哭，她把票递了过去。' WHERE id='anchor'")
+  const source = await readStudioSource(t.db, 'author', session.id, 'chapter', 'anchor')
+  const evidence = ['她藏起了车票。', '她把票递了过去。'].map(quote => ({ kind: 'chapter' as const, id: source.id, revision: source.revision, quote }))
+  const card = await proposal({ ...studioBlank('voice'), title: '姐姐', values: { character: '姐姐', audience: '妹妹', diction: '短句',
+    motivation: '想独自离开', behavior: '隐瞒行程', growth: '听见哭声后从藏票到递票' }, evidence })
+  const snapshot = async () => studioSnapshot((await readWritingStudio(t.db, 'author', session.id)).cards)
+  expect((await snapshot()).cards).toHaveLength(0)
+  await changeWritingCard(t.db, 'author', session.id, card.id, { operation: 'accept', expectedRevision: card.revision })
+  const materials = agentWritingMaterials({ writingStudio: await snapshot(), sessionId: session.id, sources: [], authorMessages: [], brief: '' })
+  const text = materials.authors.find(b => b.id === 'writing-studio')?.text
+  expect(text).toContain('听见哭声后从藏票到递票')
+  expect(text).toContain('按当前交流对象')
+  await t.db.query("UPDATE chapters SET content='她没带车票。' WHERE id='anchor'")
+  expect((await snapshot()).cards).toHaveLength(0)
+})
+it('rejects overlapping passages and ungrounded relationship habits while allowing future plans', async () => {
+  const source = await readStudioSource(t.db, 'author', session.id, 'chapter', 'anchor')
+  const evidence = ['别担心，我', '我会回来。'].map(quote => ({ kind: 'chapter' as const, id: source.id, revision: source.revision, quote }))
+  const turn = await beginAgentTurn(t.db, 'author', session.id, '整理关系', 'relationship_request')
+  const suggest = (values: Record<string, string>, quotes = evidence) => saveWritingCard(t.db, 'author', session.id,
+    { card: { ...studioBlank('relationship'), title: '和解', values: { people: '姐妹', current: '冷战', milestones: '道歉', ...values }, evidence: quotes } },
+    { taskId: turn.taskId, operationId: turn.taskId + '_card' })
+  await expect(suggest({ change: '已和解' })).rejects.toThrow('两处不同')
+  await expect(suggest({ interaction: '妹妹先开口' }, [])).rejects.toThrow('须附章节原句')
+  expect((await suggest({}, [])).status).toBe('proposed')
+})
+it('preserves profile fields omitted by older editors and supports explicit clearing', async () => {
+  const card = { ...studioBlank('voice'), title: '姐姐', values: { character: '姐姐', diction: '短句' } }
+  const save = (values: Record<string, string>, previous?: { id: string; revision: number }) =>
+    saveWritingCard(t.db, 'author', session.id, { card: { ...card, values: { ...card.values, ...values } }, id: previous?.id, expectedRevision: previous?.revision })
+  const original = await save({ growth: '不再隐瞒' })
+  const edited = await save({ diction: '直白' }, original)
+  expect(edited.values.growth).toBe('不再隐瞒')
+  expect((await save({ growth: '' }, edited)).values.growth).toBe('')
+})
 it('validates source quotes, marks changed evidence stale, and excludes later chapters', async () => {
   const source = await readStudioSource(t.db, 'author', session.id, 'chapter', 'anchor')
   const input = { ...studioBlank('voice'), title: '她的口吻', values: { character: '她', diction: '简短直接', rhythm: '', emotion: '', boundaries: '', audience: '' }, evidence: [{ kind: 'chapter' as const, id: source.id, revision: source.revision, quote: '别担心，我会回来。' }] }
