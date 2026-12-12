@@ -261,7 +261,7 @@ export async function listTaskGenerations(db: Db, taskId: string, novelId?: stri
      FROM ai_generations g
      LEFT JOIN novels n ON n.id = g.novel_id
      LEFT JOIN chapters c ON c.id = g.chapter_id
-     WHERE g.deleted_at = 0 AND position($1 in g.params_json) > 0 ${novelId ? 'AND g.novel_id = $2' : ''}
+     WHERE g.deleted_at = 0 AND g.generation_task_id = $1 ${novelId ? 'AND g.novel_id = $2' : ''}
      ORDER BY g.created_at ASC, g.id ASC`,
     novelId ? [taskId, novelId] : [taskId],
   )

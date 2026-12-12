@@ -33,6 +33,33 @@ function pgliteMigrationDb(pg: PGlite): Pick<Db, 'query' | 'connect'> {
 
 /** 走真实的 runMigrations 记账逻辑（migrations.test.ts 只裸执行 SQL，覆盖不到迁移器本身）。 */
 describe('迁移器 runMigrations', () => {
+  it('118 从历史参数提取顶层任务和回执，保留损坏或无关的原始记录', async () => {
+    const pg = new PGlite()
+    try {
+      await pg.exec(`CREATE TABLE ai_generations (id text PRIMARY KEY, novel_id text, created_by text,
+        kind text, created_at bigint, deleted_at bigint DEFAULT 0, params_json text, result text)`)
+      const values = [
+        '{"taskId": "same", "writingInputReceipt":{"version":1}}',
+        '{"taskId":"same","writingInputReceipt":{"version":"1"}}',
+        '{"taskId":',
+        '{"nested":{"taskId":"same"},"writingInputReceipt":{"version":1}}',
+        '{"taskId":123}', '早期参数',
+        String.raw`{"task\u0049d":"escaped"}`,
+      ]
+      for (const [index, raw] of values.entries())
+        await pg.query("INSERT INTO ai_generations(id,params_json,result) VALUES ($1,$2,'原文')", [String(index), raw])
+      await pg.exec(await readFile(path.join(MIGRATIONS_DIR, '118_generation_task_lookup.sql'), 'utf8'))
+      const { rows } = await pg.query('SELECT params_json,result,generation_task_id,has_writing_receipt FROM ai_generations ORDER BY id')
+      expect(rows).toEqual(values.map((params_json, index) => ({
+        params_json, result: '原文', generation_task_id: index < 2 ? 'same' : index === 6 ? 'escaped' : null,
+        has_writing_receipt: index === 0,
+      })))
+      await pg.exec("UPDATE ai_generations SET params_json='{}' WHERE id='0'")
+      expect((await pg.query("SELECT generation_task_id,has_writing_receipt FROM ai_generations WHERE id='0'")).rows)
+        .toEqual([{ generation_task_id: null, has_writing_receipt: false }])
+    } finally { await pg.close() }
+  })
+
   it('085 为每个账号和作品迁移最近一条实际设置，不改动历史会话', async () => {
     const pg = new PGlite()
     try {

@@ -18,17 +18,13 @@ export async function reviewAgentPlanInputs(db: DbClient, userId: string, sessio
     'SELECT id,title,sort_order,content,search_revision FROM chapters WHERE id=$1 AND novel_id=$2',
     [session.afterChapterId, session.novelId]) : undefined
   if (session.afterChapterId && !anchor) throw new AiError('conflict', '此对话的续写起点已删除，请重新选择起点', 409)
-  const previous = await all<{ task_id: string; params_json: string }>(db,
-    `SELECT a.task_id,g.params_json FROM ai_agent_artifacts a
-     JOIN ai_generations g ON position(a.task_id in g.params_json)>0
+  const previous = await first<{ params_json: string }>(db,
+    `SELECT g.params_json FROM ai_agent_artifacts a
+     JOIN ai_generations g ON a.task_id=g.generation_task_id
      WHERE a.session_id=$1 AND g.novel_id=$2 AND g.created_by=$3 AND g.deleted_at=0
-       AND g.kind IN ('continue','write_chapter') AND position('writingInputReceipt' in g.params_json)>0
-     ORDER BY g.created_at DESC,g.id DESC LIMIT 12`, [session.id, session.novelId, userId])
-  const receipt = previous.find(item => {
-    try { return JSON.parse(item.params_json).taskId === item.task_id && !!readWritingInputReceipt(item.params_json) }
-    catch { return false }
-  })
-  const input = receipt && readWritingInputReceipt(receipt.params_json)
+       AND g.kind IN ('continue','write_chapter') AND g.has_writing_receipt
+     ORDER BY g.created_at DESC,g.id DESC LIMIT 1`, [session.id, session.novelId, userId])
+  const input = previous && readWritingInputReceipt(previous.params_json)
   const inputChapters = Array.isArray(input?.chapters) ? input.chapters.filter(item => typeof item?.id === 'string') : []
   const inputMaterials = Array.isArray(input?.materials) ? input.materials.filter(item => typeof item?.label === 'string') : []
   const chapterIds = new Set(inputChapters.map(item => item.id))

@@ -8,6 +8,7 @@ import { executeAgentTool, validateAgentCall } from './agent-tools'
 import { createAiTask } from './tasks'
 import { chapterEvidence } from './agent-retrieval'
 import { reviewAgentPlanInputs } from './agent-plan-inputs'
+import { listTaskGenerations } from './generations'
 
 let t: TestDb
 const input = { title: '雨夜来信', goal: '让主角发现信件被换过', beats: '回家发现信件\n查验封口\n决定独自赴约', characters: '主角保持警惕，不立即和解', ending: '信背面有第二个地址', constraints: '第三人称，不提前揭露送信者', targetWords: 2300 }
@@ -21,6 +22,32 @@ beforeAll(async () => {
   await t.db.query("INSERT INTO novels(id,title,created_at,updated_at) VALUES('plan-book','雨夜',1,1)")
 })
 afterAll(async () => { await t?.close() })
+
+it('只读取当前会话最新有效回执，其他草稿引用同一任务不会挤掉历史记录', async () => {
+  const own = await session()
+  const other = await session()
+  const plan = await saveChapterPlan(t.db, 'plan-author', own.id, input, 0)
+  await t.db.query("INSERT INTO ai_agent_artifacts(task_id,session_id,created_at) VALUES ('task-a',$1,1),('task-ab',$2,1)", [own.id, other.id])
+  async function add(id: string, taskId: string, time: number, version = 1, user = 'plan-author') {
+    const params = { taskId, context: { taskId: 'task-a' }, writingInputReceipt: {
+      version, chapters: [{ id, title: id, fingerprint: 'old' }], materials: [],
+    } }
+    await t.db.query(`INSERT INTO ai_generations(id,novel_id,kind,params_json,created_by,created_at,result)
+      VALUES ($1,'plan-book','continue',$2,$3,$4,'正文')`, [id, JSON.stringify(params), user, time])
+  }
+  await add('earlier', 'task-a', 1)
+  await add('latest', 'task-a', 2)
+  for (let i = 0; i < 15; i++) await add('noise-' + i, 'task-ab', 3 + i)
+  await add('unsupported', 'task-a', 20, 2)
+  expect((await listTaskGenerations(t.db, 'task-a', own.novelId)).map(row => row.id)).toEqual(['earlier', 'latest', 'unsupported'])
+  await add('different-author', 'task-a', 21, 1, 'plan-other')
+  const changed = async () => (await reviewAgentPlanInputs(t.db, 'plan-author', own, plan, [])).preview.changedChapters.map(c => c.id)
+  expect(await changed()).toEqual(['latest'])
+  await t.db.query("UPDATE ai_generations SET deleted_at=22 WHERE id='latest'")
+  expect(await changed()).toEqual(['earlier'])
+  await t.db.query("UPDATE ai_generations SET deleted_at=0 WHERE id='latest'")
+  expect(await changed()).toEqual(['latest'])
+})
 
 it('validates chapter plan fields, sizes and the provider tool contract', () => {
   expect(parseChapterPlan(input)).toEqual(input)

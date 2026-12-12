@@ -53,7 +53,7 @@ export async function exportCreativeProject(db: Db, userId: string, novelId: str
       `SELECT b.id,b.name,b.plan,b.session_id FROM ai_agent_plan_branches b JOIN ai_agent_sessions s ON s.id=b.session_id
         WHERE s.user_id=$1 AND s.novel_id=$2 ORDER BY b.created_at,b.id`, [userId,novelId])
     const draftRows = await all<GenerationRow & { session_id: string | null }>(tx,
-      `SELECT g.*,s.id AS session_id FROM ai_generations g LEFT JOIN ai_agent_artifacts a ON a.task_id=g.params_json::jsonb->>'taskId'
+      `SELECT g.*,s.id AS session_id FROM ai_generations g LEFT JOIN ai_agent_artifacts a ON a.task_id=g.generation_task_id
        LEFT JOIN ai_agent_sessions s ON s.id=a.session_id AND s.user_id=$1 AND s.novel_id=$2
        WHERE g.created_by=$1 AND g.novel_id=$2 AND g.status='draft' AND g.deleted_at=0
        AND g.kind IN ('continue','write_chapter','write_outline') ORDER BY g.created_at,g.id`, [userId,novelId])
