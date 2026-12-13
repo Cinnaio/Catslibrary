@@ -1,7 +1,7 @@
 import { studioBlank, type StudioCard } from '@shared/ai-writing-studio'
 import { expect, it, vi } from 'vitest'
 import { AiError, type AiChatOptions, type AiChatResult } from './client'
-import { chapterBudget, supportsStagedWriting, writeStagedChapter, type WritingStage } from './staged-writing'
+import { chapterBudget, sceneLengths, supportsStagedWriting, writeStagedChapter, type WritingStage } from './staged-writing'
 import { normalizeAiSettings } from './settings'
 
 const brief = '1. 交接：信未拆\n2. 视角：第一人称\n3. 知情：未见收信人\n4. 结尾：门外等候'
@@ -157,4 +157,59 @@ it('keeps the final gesture out of the emotional setup when the author specifies
   const guidance = call.mock.calls[1]?.[1].messages.at(-1)?.content
   expect(guidance).toContain('最后一句才第一次写出"妹妹接过饭盒"')
   expect(guidance).not.toContain('响起敲门声')
+})
+
+it('normalizes relative scene weights without rounding drift', () => {
+  expect(sceneLengths('交接=2；遇阻=5；决定=1', 800, false)).toEqual([
+    { beat: '交接', count: 200 }, { beat: '遇阻', count: 500 }, { beat: '决定', count: 100 },
+  ])
+  for (const words of [301, 801, 3001, 29999]) {
+    const steps = sceneLengths('进门=1;找人=2;争论=7;让步=3;告别=2', words, false)!
+    expect(steps.reduce((n, step) => n + step.count, 0)).toBe(words)
+  }
+  expect(sceneLengths('开场=1；决定=2', 800, true)?.reduce((n, step) => n + step.count, 0)).toBe(880)
+  expect(sceneLengths('开场=1；决定=2', 0, false)).toBeUndefined()
+})
+it.each(['告别=1', '开场=0；告别=1', '开场=2；开场=3', '开场=2；不要写正文', '开场=1；告别=Infinity',
+  '出门=1；找人=2；看见=3；争吵=4；试探=3；尾声=1'])('drops invalid weights but preserves valid scene checks', async line => {
+  const call = vi.fn(async (stage: WritingStage, _options: AiChatOptions) =>
+    stage === 'plan' ? reply(scene + '\n10. 篇幅：' + line, 200) : reply(body, 500))
+  const result = await writeStagedChapter({ ...base, agent: { ...base.agent, chapterPlan }, call })
+  expect(result.stages[0]?.accepted).toBe(true)
+  const prompt = call.mock.calls[1]?.[1].messages.at(-1)?.content
+  expect(prompt).not.toContain('篇幅参考')
+  expect(prompt).not.toContain(line)
+  expect(prompt).toContain('响起敲门声')
+})
+it('keeps a minimum distinct from a target, uses actual task length and shares the existing budget', async () => {
+  const call = vi.fn(async (stage: WritingStage, _options: AiChatOptions) =>
+    stage === 'plan' ? reply(scene + '\n10. 篇幅：交接=1；敲门=3', 210) : reply(body, 500))
+  await writeStagedChapter({ ...base, words: 600, agent: { ...base.agent, chapterPlan, length: { kind: 'minimum', words: 600 } }, call })
+  expect(call).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(String(call.mock.calls[0]?.[1].messages[1]?.content)).length).toEqual({ kind: 'minimum', words: 600 })
+  const prompt = call.mock.calls[1]?.[1].messages.at(-1)?.content
+  expect(prompt).toContain('正文至少600字')
+  expect(prompt).toContain('交接约165字、敲门约495字')
+  expect(prompt).toContain('可超过参考分配')
+  expect(call.mock.calls[1]?.[1].maxTokens).toBeLessThanOrEqual(1800 - 210 - 256)
+})
+it('counts only nonblank body code points when resuming and never asks for a second full chapter', async () => {
+  const text = '标题：门外\n\n' + '甲 乙😀。'.repeat(190)
+  const { call, work } = runWith(reply(brief, 500), reply(text, 1040, 'length'), reply('不匹配', 32))
+  expect((await work).result.text).toBe(text)
+  expect(call.mock.calls[2]?.[1].messages.at(-1)?.content).toContain('距目标还差约40字')
+  const full = runWith(reply(brief, 500), reply(text + '字'.repeat(40), 1040, 'length'), reply('不匹配', 32))
+  await full.work
+  expect(full.call.mock.calls[2]?.[1].messages.at(-1)?.content).toContain('已达到篇幅要求')
+})
+
+it('applies weights with terminal punctuation before the specified last action', async () => {
+  const call = vi.fn(async (stage: WritingStage, _options: AiChatOptions) =>
+    stage === 'plan' ? reply(scene + '\n10. 篇幅：答问=2；试盖=4；接下=2。', 210) : reply(body, 500))
+  await writeStagedChapter({ ...base, agent: { ...base.agent, chapterPlan: { ...chapterPlan, ending: '停在妹妹接过饭盒的一刻。' } }, call })
+  expect(call.mock.calls[0]?.[1].messages[0]?.content).toContain('末句动作不列入篇幅')
+  const prompt = call.mock.calls[1]?.[1].messages.at(-1)?.content
+  expect(prompt).toContain('答问约200字、试盖约400字、末句前的铺垫约200字')
+  expect(prompt).not.toContain('接下约')
+  expect(prompt).toContain('以上篇幅全部用在末句动作之前')
 })
