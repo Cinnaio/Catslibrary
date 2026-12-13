@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { sceneContinuityHints } from './scene-continuity'
+import { detachedPartHint, validateContinuityCheck } from './rewrite-continuity'
 import { parseReview } from './writing-review'
 
 it.each([
@@ -39,4 +40,28 @@ it.each(['乔宁把白饭盒归还给乔安。', '乔安取回白饭盒。', '�
   const ending = '乔宁接过白饭盒'
   const before = '乔宁手里捧着白饭盒。'
   expect(sceneContinuityHints(before + reset + ending + '。', ending)).not.toContainEqual({ kind: '物件', before, after: ending + '。' })
+})
+
+it.each([
+  ['new_conflict', '拿起盖子', 'stop', '新矛盾'],
+  ['unclear', '拿起盖子', 'stop', '依据不足'],
+  ['pass', '来自选段外的原句', 'stop', '未完整'],
+  ['pass', '拿起盖子', 'length', '未完整'],
+  ['unknown', '拿起盖子', 'stop', '未完整'],
+])('rejects unverified repairs (%s, %s, %s)', (status, quote, finishReason, error) => {
+  const text = JSON.stringify({ status, quote, reason: '核对部件状态' })
+  expect(() => validateContinuityCheck({ text, finishReason, model: 'test', promptTokens: 1, completionTokens: 1, cost: 0 },
+    '她拿起盖子。')).toThrow(error)
+})
+
+it('checks a detached part only when the revision explicitly holds it separately', () => {
+  const before = '乔宁接过盖子，自己扣了一次，严丝合缝。她没立刻说话。'
+  const revision = '乔宁站在那儿，手里只拿着盖子，白饭盒仍在乔安手边。'
+  expect(detachedPartHint(before, revision)).toBe('盖子')
+  expect(detachedPartHint('他把后盖装好了。', '他只拿着后盖。')).toBe('后盖')
+  expect(detachedPartHint(before, '她站在那儿，像是在等什么。')).toBeUndefined()
+  expect(detachedPartHint(before, '她又掀开了它。' + revision)).toBeUndefined()
+  expect(detachedPartHint(before + '她又把它取了下来。', revision)).toBeUndefined()
+  expect(detachedPartHint('她接过盖子，没扣好。', revision)).toBeUndefined()
+  expect(detachedPartHint('她把盖子扣上了。次日早晨。', revision)).toBeUndefined()
 })

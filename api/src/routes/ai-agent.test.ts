@@ -1824,6 +1824,7 @@ describe('novel-scoped creative agent', () => {
       expect(content).not.toContain('补写妈妈归还钥匙')
       return completion(fixed)
     })
+    fetchMock.mockResolvedValueOnce(completion(JSON.stringify({ status: 'pass', quote: fixed, reason: '钥匙在妈妈手中' })))
     const queued = await queue('chapter-review-rewrite', 1)
     expect(queued.status).toBe(202)
     const { taskId, selectedText } = await queued.json() as { taskId: string; selectedText: string }
@@ -1834,6 +1835,14 @@ describe('novel-scoped creative agent', () => {
     expect(unchanged.status).toBe(202)
     const unchangedTask = await unchanged.json() as { taskId: string }
     expect(await waitTask(unchangedTask.taskId)).toMatchObject({ status: 'failed', error: expect.stringContaining('未生成可采纳') })
+    const calls = fetchMock.mock.calls.length
+    const unsafe = '小溪从口袋里掏出那把钥匙开门。'
+    fetchMock.mockResolvedValueOnce(completion(unsafe))
+    fetchMock.mockResolvedValueOnce(completion(JSON.stringify({ status: 'unresolved', quote: unsafe, reason: '钥匙仍在妈妈手里' })))
+    const rejected = await queue('chapter-review-unsafe', 1)
+    const rejectedTask = await rejected.json() as { taskId: string }
+    expect(await waitTask(rejectedTask.taskId)).toMatchObject({ status: 'failed', error: expect.stringContaining('钥匙仍在妈妈手里') })
+    expect(fetchMock.mock.calls.length).toBe(calls + 2)
     const apply = (operationId: string) => request(`/api/ai/writing/drafts/draft/rewrite/${taskId}/apply`, 'POST', { baseRevision: revision, operationId })
     await t.db.query("UPDATE ai_generations SET result=result || '开了灯。' WHERE id='draft'")
     expect((await apply('chapter-review-stale')).status).toBe(409)

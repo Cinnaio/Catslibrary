@@ -309,10 +309,18 @@ describe('writing history and quality workflow', () => {
     const task = await createAiTask(t.db, { userId: 'test', novelId: 'book', kind: 'rewrite_selection' })
     const text = '乔宁把手伸到一半，又停住了。'
     vi.mocked(chat).mockResolvedValueOnce({ ...response, text: copied ? text + ending : text })
+    if (!copied) vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ status: 'pass', quote: text, reason: '等待接收' }) })
     const preview = runRewriteTask(t.db, { taskId: task.id, userId: 'test', params })
     if (copied) await expect(preview).rejects.toThrow('提前重复')
     else await expect(preview).resolves.toMatchObject({ selectedText: before, suggestion: text, startUTF16: 0, endUTF16: before.length })
-    expect(vi.mocked(chat).mock.calls.at(-1)?.[0].messages[0]?.content).toContain('末句动作只在选段后发生一次')
+    expect(vi.mocked(chat).mock.calls[1]?.[0].messages[0]?.content).toContain('末句动作只在选段后发生一次')
+    expect(chat).toHaveBeenCalledTimes(copied ? 2 : 3)
+    if (!copied) {
+      const check = vi.mocked(chat).mock.calls[2]![0]
+      expect(check).toMatchObject({ maxAttempts: 1, maxTokens: 512, stream: false })
+      expect(JSON.parse(String(check.messages[1]?.content))).toMatchObject({ replacement: text, original: before, after: '\n' + ending })
+      expect(recordUsage).toHaveBeenLastCalledWith(t.db, expect.objectContaining({ generationType: 'writing_review', taskId: task.id }))
+    }
     expect((await draft()).result).toBe(result)
   })
   it('omits unverifiable findings, marks even an empty result partial, and accounts for invalid replies', async () => {

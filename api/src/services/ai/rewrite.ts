@@ -1,3 +1,4 @@
+import { continuityCheckMessages, detachedPartHint, validateContinuityCheck } from './rewrite-continuity'
 import { protectedFinalMoment } from './scene-beats'
 import { supportsStagedWriting } from './staged-writing'
 import { partialUsageRecorder } from './partial-usage'
@@ -317,6 +318,22 @@ export async function runRewriteTask(db: Db, opts: { taskId: string; userId: str
       throw new AiError('invalid', '建议提前重复了指定的末句动作，原稿已保留，请重新核对')
     if ((original.reviewDraft || original.literaryAdvice) && merged.trim() === original.selectedText.trim())
       throw new AiError('invalid', '本次未生成可采纳的局部修正，请核对计划或带到对话中讨论')
+    if (original.reviewDraft) {
+      const part = detachedPartHint(original.contextBefore, merged)
+      if (part) throw new AiError('invalid', '请核对“' + part + '”是否已取下。前文写到装好，改稿却单独拿着，原稿已保留。', 422)
+      if (!(await updateAiTask(db, opts.taskId, { step: '正在核验修复后的场景衔接' }))) throw new AiError('invalid', '任务已停止')
+      const audit = partialUsageRecorder(db, { userId: opts.userId, taskId: opts.taskId, provider: providerLabel(provider.baseUrl),
+        generationType: 'writing_review', ipAddress: opts.ipAddress, userAgent: opts.userAgent })
+      const check = await chat({
+        messages: continuityCheckMessages(original, merged),
+        ...(supportsStagedWriting(provider) ? { reasoningMode: 'disabled' as const, responseFormat: { type: 'json_object' as const } } : {}),
+        stream: false, returnIncompleteResult: true, temperature: 0, maxTokens: Math.min(512, settings.reviewMaxTokens),
+        timeoutMs: 60_000, maxAttempts: 1, retryOnTimeout: false, onIncomplete: audit,
+      })
+      await audit(check)
+      if (!(await isAiTaskActive(db, opts.taskId))) throw new AiError('invalid', '任务已停止')
+      validateContinuityCheck(check, merged)
+    }
     await updateAiTask(db, opts.taskId, { status: 'completed', current: 1, total: 1, step: '改写建议已生成', result: JSON.stringify(result) })
     return result
   } finally {
