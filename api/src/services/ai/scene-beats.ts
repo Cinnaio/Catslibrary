@@ -1,3 +1,22 @@
+import type { AgentWritingContext } from './agent-writing'
+
+// Keep full profiles in the studio material. Only echo short, complete changes
+// near the final directions, so clipping cannot reverse a condition or negation.
+export function sceneChanges(context?: AgentWritingContext) {
+  if (!context?.chapterPlan || !context.writingStudio) return []
+  const changes: { person: string; audience?: string; change: string }[] = []
+  for (const card of context.writingStudio.cards) {
+    if (card.status !== 'active' || card.stale) continue
+    const { character, audience, people, growth, change } = card.values
+    if (card.kind === 'voice' && character && growth && growth.length <= 240)
+      changes.push({ person: character, audience, change: growth })
+    if (card.kind === 'relationship' && people && change && change.length <= 240)
+      changes.push({ person: people, change })
+    if (changes.length === 2) break
+  }
+  return changes
+}
+
 // 仅提取独立的瞬间指令，复杂条件、对白和否定式保留原意，不裁剪模型原稿。
 export function finalMoment(ending?: string) {
   const moment = /^(?:本章)?(?:停在|止于|写到|寫到)([^，,。！？；;：:“”「」『』"\n]{2,60}?)(?:的)?(?:那一刻|这一刻|一刻|瞬间|瞬間|那一瞬)[。.]?$/u.exec(ending?.trim() || '')?.[1]

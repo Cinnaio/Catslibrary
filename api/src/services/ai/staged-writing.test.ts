@@ -1,3 +1,4 @@
+import { studioBlank, type StudioCard } from '@shared/ai-writing-studio'
 import { expect, it, vi } from 'vitest'
 import { AiError, type AiChatOptions, type AiChatResult } from './client'
 import { chapterBudget, supportsStagedWriting, writeStagedChapter, type WritingStage } from './staged-writing'
@@ -85,14 +86,42 @@ it('skips planning before cannibalizing the body or its recovery', () => {
   expect(chapterBudget(1800, 0).body).toBe(1080)
   expect(chapterBudget(300, 800)).toEqual({ body: 300, plan: 0 })
 })
+const chapterPlan = { version: 1 as const, revision: 1, updatedAt: 1, title: '候信', goal: '等候', characters: '我',
+  beats: '去门外', ending: '听见敲门声', constraints: '不开门', targetWords: 800 }
+const scene = ['1. 交接：信未拆', '2. 视角：第一人称', '3. 知情：不知来人', '4. 事件：等信', '5. 行动：我先叫住她',
+  '6. 情绪：紧张到释然', '7. 结尾：响起敲门声', '8. 留白：打开房门'].join('\n')
 it('separates the opening context from the confirmed ending through recovery', async () => {
-  const chapterPlan = { version: 1 as const, revision: 1, updatedAt: 1, title: '候信', goal: '等候', characters: '我',
-    beats: '去门外', ending: '听见敲门声', constraints: '不开门', targetWords: 800 }
-  const answers = [reply(brief, 500), reply(body, 1040, 'length'), reply(anchor + '敲了一声。', 32)]
+  const answers = [reply(scene, 500), reply(body, 1040, 'length'), reply(anchor + '敲了一声。', 32)]
   const call = vi.fn(async (_stage: WritingStage, _options: AiChatOptions) => answers.shift()!)
   await writeStagedChapter({ ...base, agent: { ...base.agent, chapterPlan }, tail: '我拿着信。', call })
   expect(JSON.parse(String(call.mock.calls[0]?.[1].messages.at(-1)?.content))).toMatchObject({
     previousChapterTail: '我拿着信。', chapterEnding: chapterPlan.ending, constraints: chapterPlan.constraints })
   expect(call.mock.calls[1]?.[1].messages.at(-1)?.content).toContain('指定瞬间')
   expect(call.mock.calls[2]?.[1].messages.at(-1)?.content).toContain('只补全中断的句子')
+})
+
+it('uses accepted changes and separates future events from the current scene within the same call budget', async () => {
+  const card: StudioCard = { ...studioBlank('voice'), id: 'v', title: '我', status: 'active', revision: 1,
+    locked: false, origin: 'author', createdAt: 1, updatedAt: 1, values: { character: '我', audience: '妹妹', growth: '主动开口' } }
+  const agent = { ...base.agent, chapterPlan, writingStudio: { cards: [card, { ...card, stale: true },
+    { ...card, status: 'proposed' as const }], omitted: [] } }
+  const call = vi.fn(async (stage: WritingStage, _options: AiChatOptions) => stage === 'plan' ? reply(scene, 160) : reply(body, 800))
+  const answer = await writeStagedChapter({ ...base, agent, call })
+  expect(answer.stages.map(s => s.accepted)).toEqual([true, true])
+  expect(call.mock.calls.map(([stage, o]) => [stage, o.reasoningMode])).toEqual([['plan', 'disabled'], ['body', 'disabled']])
+  expect(JSON.parse(String(call.mock.calls[0]?.[1].messages[1]?.content))).toMatchObject({
+    changes: [{ person: '我', audience: '妹妹', change: '主动开口' }], characters: '我', goal: '等候' })
+  const guidance = call.mock.calls[1]?.[1].messages.at(-1)?.content
+  expect(guidance).toContain('先后顺序："我先叫住她"')
+  expect(guidance).toContain('整章不写："打开房门"')
+  expect(guidance).not.toContain('"留白":')
+  expect(answer.result.text).toBe(body)
+})
+it.each([brief, scene.replace('5. 行动', '5. 事件'), scene.replace('6. 情绪', '7. 情绪'), scene + '\n额外说明',
+  scene.replace('我先叫住她', '')])('drops malformed scene plans without losing the original prompt', async invalid => {
+  const call = vi.fn(async (stage: WritingStage, _options: AiChatOptions) => stage === 'plan' ? reply(invalid, 200) : reply(body, 500))
+  const result = await writeStagedChapter({ ...base, total: 3000, agent: { ...base.agent, chapterPlan }, call })
+  expect(result.stages[0]?.accepted).toBe(false)
+  expect(call.mock.calls[0]?.[1].reasoningMode).toBe('high')
+  expect(call.mock.calls[1]?.[1].messages).toEqual(base.request.messages)
 })

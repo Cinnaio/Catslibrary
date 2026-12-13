@@ -1,4 +1,4 @@
-import { finalMoment, sceneBeats } from './scene-beats'
+import { finalMoment, sceneBeats, sceneChanges } from './scene-beats'
 import { formatAnalysisReferences } from './analysis-reference'
 import { agentLengthInstruction, agentWritingMaterials, type AgentWritingContext, type AgentWritingLength } from './agent-writing'
 import { createMaterialBlock, materialSection, MATERIAL_PIPELINE_VERSION, type MaterialBlock } from './prompt-material'
@@ -66,23 +66,6 @@ export interface WritingPromptCompilation {
   systemSections?: WritingSystemSection[]
   /** 运营提示词中被编译期改写删掉的条款；为空表示未改动。 */
   operatorPromptRemoved?: OperatorPromptHit[]
-}
-
-// Keep full profiles in the studio material. Only echo short, complete changes
-// near the final directions, so clipping cannot reverse a condition or negation.
-function sceneChanges(context?: AgentWritingContext) {
-  if (!context?.chapterPlan || !context.writingStudio) return []
-  const changes: { person: string; audience?: string; change: string }[] = []
-  for (const card of context.writingStudio.cards) {
-    if (card.status !== 'active' || card.stale) continue
-    const { character, audience, people, growth, change } = card.values
-    if (card.kind === 'voice' && character && growth && growth.length <= 240)
-      changes.push({ person: character, audience, change: growth })
-    if (card.kind === 'relationship' && people && change && change.length <= 240)
-      changes.push({ person: people, change })
-    if (changes.length === 2) break
-  }
-  return changes
 }
 
 // 从已入选的正式正文中取完整短句，避免把未采纳草稿或分析报告当成原作口吻。

@@ -317,7 +317,7 @@ export default function AiParamsPanel(props: { settings: AiSettings | null; load
                 </FormField>
                 {reasoning("writingReasoningMode", "正文、推荐情节与大纲思考模式", "跟随供应商保持原行为；关闭、低强度和高强度适用于 DeepSeek 兼容模型。")}
               </div>
-              {draft.stagedChapterEnabled !== undefined && toggle("stagedChapterEnabled", "Agent 分阶段写作", "仅适用于 DeepSeek 官方 deepseek-flash。章节创作优先使用高强度构思和关闭思考的正文，覆盖上方思考模式。各阶段共用每章输出上限，预算紧张时跳过构思，长度截断时最多接写一次。各次请求分别计费。")}
+              {draft.stagedChapterEnabled !== undefined && toggle("stagedChapterEnabled", "Agent 分阶段写作", "仅适用于 DeepSeek 官方 deepseek-flash。确认章节计划后先安排场景。构思默认使用高强度思考，已确认计划且构思额度不足 1,000 Token 时直接输出规划。正文与接写关闭思考，覆盖上方思考模式。各阶段共用每章输出上限，预算紧张时跳过构思，长度截断时最多接写一次。各次请求分别计费。")}
               {toggle("writingStreamEnabled", "正文与大纲实时预览", "启用流式请求，显示思考阶段与部分正文。完整返回后才保存；供应商可能仍以非流式返回。")}
             </ParameterSection>
             <ParameterSection title="文风与约束" description="为后续创作提供角色、文风和输出要求。">
