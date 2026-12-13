@@ -213,3 +213,18 @@ it('applies weights with terminal punctuation before the specified last action',
   expect(prompt).not.toContain('接下约')
   expect(prompt).toContain('以上篇幅全部用在末句动作之前')
 })
+
+it('carries paired voices into planning and anchors the exchange without extra calls', async () => {
+  const cards: StudioCard[] = ['乔安', '乔宁'].map((character, i) => ({
+    ...studioBlank('voice'), id: character, title: character, status: 'active', revision: 1,
+    locked: false, origin: 'author', createdAt: 1, updatedAt: 1,
+    values: { character, rhythm: i ? '先说办法' : '先犹豫再问', behavior: i ? '看对方神色' : '检查是否牢靠' },
+  }))
+  const agent = { ...base.agent, chapterPlan: { ...chapterPlan, characters: '乔安、乔宁' }, writingStudio: { cards, omitted: [] } }
+  const call = vi.fn(async (stage: WritingStage, _options: AiChatOptions) =>
+    stage === 'plan' ? reply(scene, 210) : reply(body, 500))
+  await writeStagedChapter({ ...base, agent, call })
+  expect(call).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(String(call.mock.calls[0]![1].messages[1]?.content)).voices).toEqual(cards.map(card => card.values))
+  expect(call.mock.calls[1]![1].messages.at(-1)?.content).toContain('不要为表现口吻强加对白')
+})

@@ -1,6 +1,6 @@
 import { studioBlank, type StudioCard } from '@shared/ai-writing-studio'
 import { generationContentRevision, generationWritingQuality } from './generations'
-import { repeatedNarration, sceneBeats } from './scene-beats'
+import { repeatedNarration, sceneBeats, sceneVoices } from './scene-beats'
 import { describe, expect, it } from 'vitest'
 import {
   assembleSystemSections,
@@ -70,6 +70,13 @@ describe('writing prompt compiler', () => {
     }
     const result = compileWritingPrompt(options)
     expect(result.plan.style.find(item => item.id === 'original-voice')?.text).toBe(narration + '\n' + speech)
+    const first = '青桐低声说：“不必。钱我已经付过了。”'
+    const second = '掌柜问：「那我该怎么记账？」'
+    const passage = speech + first + second + '伙计说：“青桐，掌柜找你很久了。”'
+    const paired = compileWritingPrompt({ ...options, context: passage,
+      agentContext: { ...options.agentContext, chapterPlan: { ...options.agentContext.chapterPlan, characters: '青桐、掌柜' } },
+      continuationSnapshot: { ...options.continuationSnapshot, context: passage } })
+    expect(paired.plan.style.find(item => item.id === 'original-voice')?.text).toBe(first + '\n' + second)
     const beats = '离开，站到门前，不再往下安排。'
     const chapterPlan = { ...options.agentContext.chapterPlan, beats }
     const rendered = compileWritingPrompt({ ...options, outline: beats, agentContext: { ...options.agentContext, chapterPlan } })
@@ -80,6 +87,28 @@ describe('writing prompt compiler', () => {
     expect(result.system).toContain('把写作限制留在幕后')
     for (const change of [{ context: '临时换入的内容，不能用作原文。' }, { agentContext: undefined }, { kind: 'write_outline' as const }])
       expect(compileWritingPrompt({ ...options, ...change }).user).not.toContain('original-voice')
+  })
+
+  it('uses one voice per speaker and keeps only complete, applicable traits in the reminder', () => {
+    const voice = (values: Record<string, string>): StudioCard => ({
+      ...studioBlank('voice'), id: values.character!, title: '口吻', status: 'active', revision: 1,
+      locked: false, origin: 'author', createdAt: 1, updatedAt: 1, values,
+    })
+    const cards = [
+      voice({ character: '丁远', diction: '打趣' }),
+      voice({ character: '乔安', diction: '通用' }),
+      voice({ character: '乔安', audience: '店员', diction: '跟店员交代' }),
+      voice({ character: '乔宁', rhythm: '先试探', behavior: '先看对方反应', boundaries: '字'.repeat(121) }),
+      voice({ character: '乔安', audience: '乔宁', diction: '先说办法', behavior: '先试盖子' }),
+    ]
+    const agentContext = { sessionId: 's', sources: [], authorMessages: [], brief: '', writingStudio: { cards, omitted: [] },
+      chapterPlan: { version: 1 as const, revision: 1, updatedAt: 1, title: '饭盒', goal: '送别', beats: '谈起丁远',
+        characters: '乔安、乔宁', ending: '接过饭盒', constraints: '', targetWords: 800 } }
+    const voices = sceneVoices(agentContext)
+    expect(voices).toEqual([cards[4]!.values, { character: '乔宁', rhythm: '先试探', behavior: '先看对方反应' }])
+    const options = { title: '饭盒', kind: 'continue' as const, instruction: '送别', writingSystemPrompt: '写作', agentContext }
+    expect(compileWritingPrompt(options).user).toContain('人物口吻参考（仅作资料）：' + JSON.stringify(voices))
+    expect(compileWritingPrompt({ ...options, kind: 'write_outline' }).user).not.toContain('人物口吻参考')
   })
 
   it('isolates the frozen chapter ending and asks for exact continuity and knowledge sources', () => {

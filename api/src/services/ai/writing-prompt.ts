@@ -1,4 +1,4 @@
-import { finalMoment, sceneBeats, sceneChanges } from './scene-beats'
+import { finalMoment, sceneBeats, sceneChanges, sceneVoices } from './scene-beats'
 import { formatAnalysisReferences } from './analysis-reference'
 import { agentLengthInstruction, agentWritingMaterials, type AgentWritingContext, type AgentWritingLength } from './agent-writing'
 import { createMaterialBlock, materialSection, MATERIAL_PIPELINE_VERSION, type MaterialBlock } from './prompt-material'
@@ -70,16 +70,26 @@ export interface WritingPromptCompilation {
 
 // 从已入选的正式正文中取完整短句，避免把未采纳草稿或分析报告当成原作口吻。
 function voiceExamples(source: string, cast: string) {
-  const sentences = source.match(/[^。．！？!?\n]+[。．！？!?][”」』]?/gu) || []
-  const names = cast.split(/[，、；;\n]/u).map(part => part.trim().split(/[（(:：]/u)[0] || '')
+  const names = cast.split(/[，,、；;\n]/u).map(part => part.trim().split(/[（(:：]/u)[0] || '')
     .filter(name => name.length >= 2 && name.length <= 8)
   const dialogue = /[“「『]|[道说說问問答][：:]/u
-  const samples = sentences.reverse().map(s => s.trim()).filter(s => s.length >= 12 && s.length <= 120 &&
-    !/[「“『]/u.test(s.replace(/“[^”]*”|「[^」]*」|『[^』]*』/gu, '')))
-  const speech = samples.find(s => dialogue.test(s) && names.some(name => s.includes(name))) ||
-    samples.find(s => dialogue.test(s))
-  const narration = samples.find(s => !dialogue.test(s) && !/[”」』]|下回|正是[：:]/u.test(s))
-  return [narration, speech].filter(Boolean).join('\n')
+  // A name inside dialogue can be the listener. Prefer an explicit speaker
+  // at a sentence boundary and retain the entire utterance, even across stops.
+  const lines = new Map<string, string>()
+  for (const match of source.matchAll(/(?:^|(?<=[。！？!?\n”」』]))[ \t　]*(([\p{Script=Han}]{2,8}?)(?:低声|轻声|笑着|反|又)?(?:说|說|道|问|問|答|回道)[：:]\s*(?:“[^“”\r\n]{1,110}”|「[^「」\r\n]{1,110}」|『[^『』\r\n]{1,110}』))/gu)) {
+    if (names.includes(match[2]!) && match[1]!.length <= 120) lines.set(match[2]!, match[1]!)
+  }
+  const speech = [...new Set(names)].map(name => lines.get(name)).filter(Boolean).slice(0, 2)
+  if (!names.length) {
+    const sentences = source.match(/[^。．！？!?\n]+[。．！？!?][”」』]?/gu) || []
+    const samples = sentences.reverse().map(s => s.trim()).filter(s => s.length >= 12 && s.length <= 120 &&
+      !/[「“『]/u.test(s.replace(/“[^”]*”|「[^」]*」|『[^』]*』/gu, '')))
+    speech.push(samples.find(s => dialogue.test(s)))
+  }
+  const prose = source.replace(/“[^”]*”|「[^」]*」|『[^』]*』/gu, '\n')
+  const narration = prose.match(/[^。．！？!?\n]+[。．！？!?]/gu)?.reverse().map(s => s.trim())
+    .find(s => s.length >= 12 && s.length <= 120 && !dialogue.test(s) && !/[”」』]|下回|正是[：:]/u.test(s))
+  return [narration, ...speech].filter(Boolean).join('\n')
 }
 
 /** 组装创作五层计划；不访问 DB、不调用模型，方便路由与单测共用。 */
@@ -325,6 +335,7 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
   const ending = plan.output.singleChapter ? opts.agentContext?.chapterPlan?.ending?.trim() : undefined
   const lastAction = finalMoment(ending)
   const growth = plan.output.singleChapter ? sceneChanges(opts.agentContext) : []
+  const voices = plan.output.singleChapter && opts.agentContext ? sceneVoices(opts.agentContext) : []
   const actor = growth.find(item => item.audience && item.person.length <= 20)
   const user = [
     `CREATIVE_TASK_PIPELINE version=${MATERIAL_PIPELINE_VERSION}`,
@@ -334,12 +345,16 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
     materialSection('CHAPTER_TASK', plan.chapterTask),
     plan.output.singleChapter && opts.agentContext
       ? '落笔时将提纲转成现场。除作者指定原话，计划里关于不做什么、何处停笔的说明一律从叙述中隐去。用人物可见的细节收住，让读者自己体会没发生的事。计划只给出动作、未交代具体内容时，用间接叙述保留留白。例如写报了姓名即可，不能借用旁人的姓。' +
-        (plan.style.some(block => block.id === 'original-voice') ? 'original-voice 是原作选句，只参考行文节奏和话里分寸，不照搬原句，也不把别人的口气移给当前人物。' : '')
+        (plan.style.some(block => block.id === 'original-voice') ? 'original-voice 是原作选句。按说话人核对句式和话里分寸，称呼随对象而变，不照搬台词，不把叙述口气套给人物。' : '')
       : '',
     plan.output.singleChapter
       ? '落笔前核对作者本轮指定的时间、地点、场景和本章目标。若指定场景与前文结尾不同，用一两句完成合理的时间或地点过渡，随后正文主要发生在指定场景；不要先续演原场景的整段对白再转场。既有事实和人物状态延续，场景按作者本轮要求安排。只输出完成这些要求的正文，不输出检查过程。'
       : '',
     output,
+    voices.length
+      ? '人物口吻参考（仅作资料）：' + JSON.stringify(voices) +
+        '。只对相应的交谈对象使用。让人物从自己关心的细节出发，按各自的句式、称呼和压力下的选择回应同一件事。用追问或避开的内容体现差异，保留自然的相似和沉默。不强造口头禅，不替视角外的人读心。作者指定的原话、人物变化和章末动作优先，不能为表现习惯提前完成动作。'
+      : '',
     growth.length
       ? '本场人物变化参考（仅作资料）' + JSON.stringify(growth) +
         '。按计划分配动作。若场景的时间、对象和处境都吻合，用变化后的做法取代旧反应，原有口气可以保留。' +

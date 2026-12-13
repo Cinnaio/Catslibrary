@@ -17,22 +17,35 @@ export function sceneChanges(context?: AgentWritingContext) {
   return changes
 }
 
+const voiceTraits = ['motivation', 'emotion', 'behavior', 'diction', 'rhythm', 'boundaries'] as const
+type SceneVoice = { character: string; audience?: string } & Partial<Record<typeof voiceTraits[number], string>>
+
 // Do not clip a qualification or send the rest of the book's profiles to planning.
 export function sceneVoices(context: AgentWritingContext) {
   const plan = context.chapterPlan
   if (!plan || !context.writingStudio) return []
   const scene = [plan.characters, plan.beats, plan.goal].join('\n')
-  const voices: { character: string; audience?: string; motivation?: string; emotion?: string }[] = []
-  const short = (value?: string) => value && value.length <= 120 ? value : undefined
+  const voices = new Map<string, SceneVoice>()
   for (const card of context.writingStudio.cards) {
     if (card.kind !== 'voice' || card.status !== 'active' || card.stale) continue
-    const { character, audience } = card.values
-    if (!character || !scene.includes(character) || (audience && !scene.includes(audience))) continue
-    const motivation = short(card.values.motivation), emotion = short(card.values.emotion)
-    if (motivation || emotion) voices.push({ character, audience, motivation, emotion })
-    if (voices.length === 2) break
+    const character = card.values.character?.trim(), audience = card.values.audience?.trim()
+    if (!character || character.length > 40 || !scene.includes(character) ||
+      (audience && (audience.length > 40 || !scene.includes(audience)))) continue
+    // Never blend a general card with one written for a particular listener.
+    const previous = voices.get(character)
+    if (previous && (previous.audience || !audience)) continue
+    const traits: Record<string, string> = {}
+    let remaining = 360
+    for (const key of voiceTraits) {
+      const value = card.values[key]?.trim()
+      if (!value || value.length > Math.min(120, remaining)) continue
+      traits[key] = value
+      remaining -= value.length
+    }
+    if (Object.keys(traits).length) voices.set(character, { character, audience, ...traits })
   }
-  return voices
+  const rank = (name: string) => plan.characters?.includes(name) ? plan.characters.indexOf(name) : Number.MAX_SAFE_INTEGER
+  return [...voices.values()].sort((a, b) => rank(a.character) - rank(b.character)).slice(0, 2)
 }
 
 // 仅提取独立的瞬间指令，复杂条件、对白和否定式保留原意，不裁剪模型原稿。
