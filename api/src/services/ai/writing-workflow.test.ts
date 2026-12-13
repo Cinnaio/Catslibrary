@@ -176,6 +176,44 @@ describe('writing history and quality workflow', () => {
     expect(parseReview(JSON.stringify({ findings: [analysisFinding] }), result, [{ id: 'report', title: '分析', text: '钥匙交给沈月', fingerprint: '' }]).findings)
       .toMatchObject([{ continuity: 'check', severity: 'info' }])
   })
+  it('checks cross-chapter reactions against the frozen chapter range and targets only the new draft', async () => {
+    const first = '她张了张嘴，最终什么也没说。', second = '话到了嘴边，又被她咽了回去。'
+    const result = '她嘴唇动了动，到底没说出别的。'
+    await t.db.query("UPDATE chapters SET content=$1 WHERE id='c1'", [first])
+    await t.db.query("UPDATE chapters SET content=$1 WHERE id='c5'", [second])
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [result])
+    const row = await draft()
+    const evidence = [{ sourceId: 'chapter:c5', quote: second }, { sourceId: 'chapter:c1', quote: first }]
+    const entry = { category: 'repetition', draftQuote: result, description: '前两章反复用沉默收场', direction: '用人物选择回应', evidence }
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [entry] }) })
+    const opts = { userId: 'test', expectedRevision: generationContentRevision(result), literary: true }
+    const review = await reviewWritingDraft(t.db, row, snapshot, opts)
+    const input = JSON.parse(String(vi.mocked(chat).mock.calls[0]?.[0].messages[1]?.content))
+    expect(input.repetitionHints).toEqual([{ pattern: '欲言又止', draftQuote: result, evidence }])
+    expect(input.sources.map((s: { id: string }) => s.id)).toEqual(['chapter:c5', 'chapter:c1'])
+    expect(review.findings).toMatchObject([entry])
+    expect(await reviewWritingDraft(t.db, row, snapshot, opts)).toEqual(review)
+    expect(chat).toHaveBeenCalledTimes(1)
+    const selection = await reviewRewriteSelection(t.db, row, { inputHash: review.inputHash, index: 0 })
+    expect(selection.selectedText).toBe(result)
+    expect(selection.reviewEvidence?.map(e => e.quote)).toEqual([second, first])
+    expect((await draft()).result).toBe(result)
+    await t.db.query("UPDATE chapters SET content='已修订' WHERE id='c1'")
+    await expect(reviewRewriteSelection(t.db, row, { inputHash: review.inputHash, index: 0 })).rejects.toMatchObject({ status: 409 })
+  })
+  it('requires two distinct verified narration sources only for cross-chapter repetition', () => {
+    const draft = '他又摇了摇头。'
+    const source = { id: 'a', chapterId: 'c1', title: '第一章', text: '他摇头。', fingerprint: '' }
+    const sources = [source, { ...source, id: 'b' }, { ...source, id: 'dialogue', chapterId: 'c2', text: '“他摇头。”' },
+      { ...source, id: 'report', chapterId: undefined }]
+    const entry = { category: 'repetition', draftQuote: draft, direction: '调整动作', description: '前文已用过这种反应' }
+    const invalid = [[], ['a'], ['a', 'b'], ['a', 'dialogue'], ['a', 'report']].map(ids => ({
+      ...entry, evidence: ids.map(sourceId => ({ sourceId, quote: source.text })),
+    }))
+    const local = { ...entry, description: '本段连续摇头', evidence: [] }
+    expect(parseReview(JSON.stringify({ findings: [...invalid, local] }), draft, sources, false, true))
+      .toMatchObject({ findings: [local], rejectedFindings: invalid.length })
+  })
   it('invalidates old literary indexes when a partial review is replaced', async () => {
     const row = await draft()
     const opts = { userId: 'test', expectedRevision: generationContentRevision(row.result), literary: true }
