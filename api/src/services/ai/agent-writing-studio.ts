@@ -1,3 +1,4 @@
+import type { AgentChapterPlan } from '@shared/ai-agent'
 import { createHash } from 'node:crypto'
 import { STUDIO_KINDS, STUDIO_DEFINITIONS, studioScope, type StudioCard, type StudioCardInput, type StudioEvidence, type StudioSnapshot, type StudioKind, type StudioSeamEdit, type StudioSeamPreview } from '@shared/ai-writing-studio'
 import type { Db, DbClient } from '../../db/pool'
@@ -143,17 +144,50 @@ export async function readWritingEdits(db: DbClient, userId: string, sessionId: 
   return { edits: rows.slice(0, 6).map(row => ({ id: row.id, title: row.title, revision: digest([row.before_text, row.after_text]),
     before: row.before_text.slice(0, 2500), after: row.after_text.slice(0, 2500), truncated: Math.max(row.before_text.length, row.after_text.length) > 2500 })), hasMore: rows.length > 6 }
 }
-export function studioSnapshot(cards: StudioCard[]): StudioSnapshot {
+// Only a confirmed cast can narrow the book-wide profiles. Free-form names and
+// pronouns are ambiguous, so retain the previous snapshot when no name matches.
+function chapterProfiles(cards: StudioCard[], plan?: AgentChapterPlan, request = '') {
+  if (!plan?.characters?.trim()) return
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase()
+  const names = (value = '') => normalize(value).split(/[、,;/&\n]/u)
+    .flatMap(part => part.split(/[():]/u)).map(s => s.trim()).filter(Boolean)
+    .flatMap(part => /^(.{2,})[与和及](.{2,})$/u.exec(part)?.slice(1) ?? [part])
+  const cast = normalize(plan.characters)
+  const mentioned = [cast, plan.beats, plan.goal, plan.ending, plan.constraints, request].map(normalize)
+  const profiles = cards.filter(c => !c.stale && c.status === 'active' && (c.kind === 'voice' || c.kind === 'relationship'))
+  const subjects = (card: StudioCard) => names(card.kind === 'voice' ? card.values.character : card.values.people)
+  const specific = (name: string) => name.length >= 2 && !/^(?:自己|对方|主角|配角|众人|其他人|所有人|旁人|陌生人|路人|家人|父母|朋友|同事|通用)$/.test(name)
+  if (!profiles.some(card => subjects(card).some(name => specific(name) && cast.includes(name)))) return
+  const known = new Set(profiles.filter(card => card.kind === 'voice').flatMap(subjects).filter(specific))
+  const absent = (name: string) => specific(name) && !mentioned.some(field => field.includes(name))
+  return (card: StudioCard) => {
+    if (card.kind !== 'voice' && card.kind !== 'relationship') return false
+    if (request.includes(card.id) || (card.title && request.includes(card.title))) return false
+    const people = subjects(card)
+    if (people.length && people.every(absent)) return true
+    if (card.kind === 'relationship' && people.length > 1 && people.every(name => known.has(name)))
+      return people.some(absent)
+    // A label such as “对陌生人” can apply even without a matching cast entry.
+    const audience = names(card.values.audience)
+    return card.kind === 'voice' && audience.length > 0 && audience.every(name => known.has(name) && absent(name))
+  }
+}
+
+export function studioSnapshot(cards: StudioCard[], plan?: AgentChapterPlan, request = ''): StudioSnapshot {
+  const skip = chapterProfiles(cards, plan, request)
+  let outsideCast = 0
   const chosen: StudioCard[] = [], omitted: string[] = []
   let size = 0
   for (const original of cards.filter(c => c.status === 'active' && c.kind !== 'reading').sort((a,b) => Number(a.scope === 'personal') - Number(b.scope === 'personal') || a.position - b.position || a.id.localeCompare(b.id))) {
     if (original.stale) { omitted.push(original.title + '（来源已变化）'); continue }
+    if (skip?.(original)) { outsideCast++; continue }
     // Scene prose is read on demand. Plans are not prior story facts.
     const card = original.kind === 'scene' ? { ...original, values: { ...original.values, prose: '' } } : original
     const length = JSON.stringify(card).length
     if (size + length > 24000) { omitted.push(card.title + '（超出本轮资料容量）'); continue }
     size += length; chosen.push(card)
   }
+  if (outsideCast) omitted.push('本章未匹配的人物或关系资料 ' + outsideCast + ' 项')
   return { cards: chosen, omitted }
 }
 export async function readWritingStudio(db: DbClient, userId: string, sessionId: string) {

@@ -289,7 +289,7 @@ export async function beginAgentTurn(
       throw new AiError('conflict', '写作依据已更新，请重新查看后再确认写作', 409)
     if (selection?.scope === 'session') await query('UPDATE ai_agent_sessions SET writing_reference_ids=$1::jsonb WHERE id=$2', [JSON.stringify(selection.ids), sessionId])
     const writingStudio = recoveryFromTaskId ? agentTaskParams(recoveryParams).writingStudio
-      : studioSnapshot((await readWritingStudio(scoped, userId, sessionId)).cards)
+      : studioSnapshot((await readWritingStudio(scoped, userId, sessionId)).cards, chapterPlan, content)
     const referenceMetadata = writingReferences.map(({ id, title, revision }) => ({ id, title, revision }))
     const task = await createAiTask(scoped, {
       userId,

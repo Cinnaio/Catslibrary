@@ -1,3 +1,4 @@
+import { saveChapterPlan } from './agent-chapter-plan'
 import { beforeAll, beforeEach, afterAll, expect, it, vi } from 'vitest'
 import { studioBlank, type StudioCardInput } from '@shared/ai-writing-studio'
 import { createTestDb, type TestDb } from '../../test/db'
@@ -76,6 +77,31 @@ it('keeps model output proposed until explicit acceptance and freezes accepted m
   await t.db.query("UPDATE ai_tasks SET status='completed' WHERE id=$1", [turn.taskId])
   await saveWritingCard(t.db, 'author', session.id, { id: accepted.id, expectedRevision: accepted.revision, card: scene('后来改动') })
   expect(agentTaskParams(await getAiTask(t.db, turn.taskId)).writingStudio?.cards[0]?.title).toBe('争执')
+})
+it('freezes the confirmed cast before the size cap and keeps explicit references and general cards', async () => {
+  const plan = await saveChapterPlan(t.db, 'author', session.id, { title: '候车', goal: '送别', beats: '小满收好车票',
+    characters: '林禾、林小满、旅客', ending: '检票', constraints: '', targetWords: 800 }, 0)
+  const save = (card: StudioCardInput) => saveWritingCard(t.db, 'author', session.id, { card })
+  const voice = (character: string, audience = '') => save({ ...studioBlank('voice'), title: character + audience + '的口吻',
+    values: { character, audience, diction: '简短' } })
+  const stranger = await voice('林禾', '陌生人')
+  const sister = await voice('林禾', '林小满')
+  const absent = await voice('沈阿姨')
+  const wrongPair = await voice('林禾', '沈阿姨')
+  const explicit = await voice('周老师')
+  const pair = await save({ ...studioBlank('relationship'), title: '旧识', values: { people: '林禾与沈阿姨', current: '旧友', milestones: '重逢' } })
+  const knowledge = await save({ ...studioBlank('knowledge'), title: '外人不知', values: { character: '沈阿姨', state: '未知', information: '地点' } })
+  const cards = [absent, wrongPair, pair, stranger, sister, explicit, knowledge]
+  expect(studioSnapshot(cards).cards).toHaveLength(7)
+  expect(studioSnapshot(cards, { ...plan, characters: '两位亲人' }).cards).toHaveLength(7)
+  expect(studioSnapshot(cards, plan, '沈阿姨也来').cards).toHaveLength(6)
+  const large = Array.from({ length: 30 }, (_, index) => ({ ...absent, id: String(index), values: { ...absent.values, diction: '字'.repeat(980) } }))
+  expect(studioSnapshot([...large, sister], plan).cards.map(c => c.id)).toEqual([sister.id])
+  const turn = await beginAgentTurn(t.db, 'author', session.id, '也请参考周老师的口吻', 'cast_selection', undefined, '', undefined, plan.revision)
+  const snapshot = agentTaskParams(await getAiTask(t.db, turn.taskId)).writingStudio!
+  expect(snapshot.cards.map(c => c.id).sort()).toEqual([stranger.id, sister.id, knowledge.id, explicit.id].sort())
+  expect(snapshot.omitted).toEqual(['本章未匹配的人物或关系资料 3 项'])
+  expect((await readWritingStudio(t.db, 'author', session.id)).cards).toHaveLength(7)
 })
 it('keeps character growth out of writing until accepted and excludes it after source changes', async () => {
   await t.db.query("UPDATE chapters SET content='她藏起了车票。听见妹妹哭，她把票递了过去。' WHERE id='anchor'")

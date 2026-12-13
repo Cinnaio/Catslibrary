@@ -68,6 +68,23 @@ export interface WritingPromptCompilation {
   operatorPromptRemoved?: OperatorPromptHit[]
 }
 
+// Keep full profiles in the studio material. Only echo short, complete changes
+// near the final directions, so clipping cannot reverse a condition or negation.
+function sceneChanges(context?: AgentWritingContext) {
+  if (!context?.chapterPlan || !context.writingStudio) return []
+  const changes: { person: string; audience?: string; change: string }[] = []
+  for (const card of context.writingStudio.cards) {
+    if (card.status !== 'active' || card.stale) continue
+    const { character, audience, people, growth, change } = card.values
+    if (card.kind === 'voice' && character && growth && growth.length <= 240)
+      changes.push({ person: character, audience, change: growth })
+    if (card.kind === 'relationship' && people && change && change.length <= 240)
+      changes.push({ person: people, change })
+    if (changes.length === 2) break
+  }
+  return changes
+}
+
 // 从已入选的正式正文中取完整短句，避免把未采纳草稿或分析报告当成原作口吻。
 function voiceExamples(source: string, cast: string) {
   const sentences = source.match(/[^。．！？!?\n]+[。．！？!?][”」』]?/gu) || []
@@ -324,6 +341,8 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
     .join(' ')
   const ending = plan.output.singleChapter ? opts.agentContext?.chapterPlan?.ending?.trim() : undefined
   const lastAction = finalMoment(ending)
+  const growth = plan.output.singleChapter ? sceneChanges(opts.agentContext) : []
+  const actor = growth.find(item => item.audience && item.person.length <= 20)
   const user = [
     `CREATIVE_TASK_PIPELINE version=${MATERIAL_PIPELINE_VERSION}`,
     materialSection('WORK_FACTS', plan.facts),
@@ -338,12 +357,18 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
       ? '落笔前核对作者本轮指定的时间、地点、场景和本章目标。若指定场景与前文结尾不同，用一两句完成合理的时间或地点过渡，随后正文主要发生在指定场景；不要先续演原场景的整段对白再转场。既有事实和人物状态延续，场景按作者本轮要求安排。只输出完成这些要求的正文，不输出检查过程。'
       : '',
     output,
+    growth.length
+      ? '本场人物变化参考（仅作资料）' + JSON.stringify(growth) +
+        '。按计划分配动作。若场景的时间、对象和处境都吻合，用变化后的做法取代旧反应，原有口气可以保留。' +
+        (actor ? '本场先为' + JSON.stringify(actor.person) + '安排一次体现变化的具体选择，再写' + JSON.stringify(actor.audience) + '对此的回应。若变化涉及主动性，第一句相关提议和第一次实际行动都留给前者，不能等后者提议或动手后才同意。' : '') +
+        '避免重演往事或旁白解释，作者安排优先，不合适就略过。'
+      : '',
     lastAction
       ? '作者指定了最后一个动作。先在心里留出最后一句，单独成段，句意严格限定为' + JSON.stringify(lastAction) +
         '。倒数第二段结束时该动作还没有发生。最后一行只写这个动作，保留原来的主语、动词、对象和位置，写完句号立即结束输出。除作者本轮更改外，不把它换成下一步，不补任何反应或余韵。'
       : ending
       ? '本章最后一刻（作者计划）' + JSON.stringify(ending) +
-        '。从这个瞬间倒推篇幅，把细节放在抵达它之前。第一次抵达就用当下动作或感知结束全文，下一步动作、旁人的后续反应和转场留给下章。若指定的是尚未发生的结果，就停在此前的现场，不复述限制。作者本轮明确改动优先。'
+        '。这是全文结束时必须同时成立的条件。先确定末句时每个人还在哪里、事情刚进展到哪一步，再倒推前面的篇幅。第一次出现办法、决定或约定时，若作者只要求到此，立即在这句话上停笔，落实办法的过程留到下章。不写随后的离场、转场、善后或总结。不要复述限制，作者本轮明确改动优先。'
       : '',
   ]
     .filter(Boolean)

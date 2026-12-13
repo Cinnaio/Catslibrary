@@ -1,3 +1,4 @@
+import { studioBlank, type StudioCard } from '@shared/ai-writing-studio'
 import { generationContentRevision, generationWritingQuality } from './generations'
 import { repeatedNarration, sceneBeats } from './scene-beats'
 import { describe, expect, it } from 'vitest'
@@ -96,8 +97,22 @@ describe('writing prompt compiler', () => {
     expect(result.plan.currentState).toContainEqual(expect.objectContaining({ id: 'continuation-anchor-ending', kind: 'published_context', text: anchorEnding,
       source: { field: 'anchor_ending', chapterId: 'ch-67' } }))
     expect(result.user).toContain('信未拆。已取消客室等候。')
+    const profile: StudioCard = { ...studioBlank('voice'), id: 'voice', title: '我', status: 'active', revision: 1,
+      locked: false, origin: 'author', createdAt: 1, updatedAt: 1, values: { character: '我', diction: '直白', growth: '如今愿意先开口' } }
+    const withProfile = (card: StudioCard) => compileWritingPrompt({ ...opts,
+      agentContext: { ...opts.agentContext, writingStudio: { cards: [card], omitted: [] } } }).user
+    expect(withProfile(profile)).toContain('变化后的做法取代旧反应')
+    expect(withProfile({ ...profile, values: { ...profile.values, audience: '妹妹' } })).toContain('先为"我"安排一次体现变化的具体选择，再写"妹妹"')
+    expect(withProfile(profile)).not.toContain('第一句相关提议')
+    expect(withProfile(profile)).toContain('"change":"如今愿意先开口"')
+    expect(withProfile({ ...profile, values: { character: '我', growth: '字'.repeat(241) } })).not.toContain('本场人物变化参考')
+    expect(withProfile({ ...profile, stale: true })).not.toContain('本场人物变化参考')
+    expect(withProfile({ ...profile, kind: 'relationship', values: { people: '甲、乙', change: '开始主动' } })).toContain('变化后的做法取代旧反应')
+    expect(withProfile({ ...profile, values: { diction: '简短' } })).not.toContain('变化后的做法取代旧反应')
+    expect(result.user).not.toContain('变化后的做法取代旧反应')
     const withEnding = (ending: string) => compileWritingPrompt({ ...opts, agentContext: { ...opts.agentContext,
       chapterPlan: { ...opts.agentContext.chapterPlan, ending } } }).user
+    expect(withEnding('有了办法，陈冬还在店里。')).toContain('全文结束时必须同时成立')
     expect(withEnding('停在小满迈进检票队伍的一刻。')).toContain('句意严格限定为"小满迈进检票队伍"')
     for (const ending of ['停在他还没开门的那一刻', '停在她说“好”的一刻', '停在门外，别让他进去', '停在他推门之前的一刻'])
       expect(withEnding(ending)).not.toContain('句意严格限定为')
