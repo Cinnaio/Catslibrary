@@ -17,6 +17,24 @@ export function sceneChanges(context?: AgentWritingContext) {
   return changes
 }
 
+// Do not clip a qualification or send the rest of the book's profiles to planning.
+export function sceneVoices(context: AgentWritingContext) {
+  const plan = context.chapterPlan
+  if (!plan || !context.writingStudio) return []
+  const scene = [plan.characters, plan.beats, plan.goal].join('\n')
+  const voices: { character: string; audience?: string; motivation?: string; emotion?: string }[] = []
+  const short = (value?: string) => value && value.length <= 120 ? value : undefined
+  for (const card of context.writingStudio.cards) {
+    if (card.kind !== 'voice' || card.status !== 'active' || card.stale) continue
+    const { character, audience } = card.values
+    if (!character || !scene.includes(character) || (audience && !scene.includes(audience))) continue
+    const motivation = short(card.values.motivation), emotion = short(card.values.emotion)
+    if (motivation || emotion) voices.push({ character, audience, motivation, emotion })
+    if (voices.length === 2) break
+  }
+  return voices
+}
+
 // 仅提取独立的瞬间指令，复杂条件、对白和否定式保留原意，不裁剪模型原稿。
 export function finalMoment(ending?: string) {
   const moment = /^(?:本章)?(?:停在|止于|写到|寫到)([^，,。！？；;：:“”「」『』"\n]{2,60}?)(?:的)?(?:那一刻|这一刻|一刻|瞬间|瞬間|那一瞬)[。.]?$/u.exec(ending?.trim() || '')?.[1]

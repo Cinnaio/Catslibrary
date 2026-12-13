@@ -119,6 +119,8 @@ describe('writing prompt compiler', () => {
     expect(result.user).toContain('本章最后一刻（作者计划）"文杏农未到"')
     expect(compileWritingPrompt({ ...opts, kind: 'write_outline' }).user).not.toContain('本章最后一刻')
     expect(compileWritingPrompt({ ...opts, agentContext: { ...opts.agentContext, chapterPlan: undefined } }).user).not.toContain('本章最后一刻')
+    expect(result.system).toContain('保留作者要求的直白表达')
+    expect(compileWritingPrompt({ ...opts, kind: 'write_outline' }).system).not.toContain('保留作者要求的直白表达')
     expect(result.system).toContain('口头转述、未读的信')
     expect(result.system).toContain('被撤销或明确禁止的行动')
     expect(result.system).toContain('接续点之后可以创作新事件')
