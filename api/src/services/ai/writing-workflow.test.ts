@@ -220,12 +220,36 @@ describe('writing history and quality workflow', () => {
     const report = await reviewWritingDraft(t.db, row, undefined, { userId: 'test', expectedRevision: generationContentRevision(result),
       authorRequest: { context: { sessionId: 'plan', brief: '', authorMessages: [], sources: [] }, instruction: '', outline: '' } })
     expect(vi.mocked(chat).mock.calls.at(-1)?.[0].messages[0]?.content).toContain('回末诗、旁白')
+    const input = JSON.parse(String(vi.mocked(chat).mock.calls.at(-1)?.[0].messages[1]?.content))
+    expect(input.sceneHints).toEqual(expect.arrayContaining([
+      { kind: '物件', before: handoff, after: opening },
+      { kind: '位置', before: departure, after: appearance },
+    ]))
     expect(report.findings.map(f => f.continuity)).toEqual(['draft', 'check'])
     expect(report.findings[1]?.draftContinuity?.relatedQuotes).toEqual([handoff, departure])
     const selection = await reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 0 })
     expect(selection).toMatchObject({ selectedText: opening, reviewDraft: { quotes: [opening, handoff], direction: '补一句同伴归还钥匙' } })
     await expect(reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 1, choiceIndex: 0 })).rejects.toMatchObject({ status: 422 })
     expect(parseReview(JSON.stringify({ findings: [direct] }), result + handoff, [], true)).toMatchObject({ rejectedFindings: 1, findings: [] })
+  })
+  it('keeps paired quotes but blocks rewriting the explicitly required last handoff', async () => {
+    const before = '乔宁站在那儿，白饭盒抱在手里。'
+    const ending = '乔宁接过白饭盒。'
+    const result = before + '\n' + ending
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [result])
+    const row = await draft()
+    const finding = { category: 'consistency', severity: 'warning', description: '删掉末句', draftQuote: ending, evidence: [],
+      draftContinuity: { relatedQuotes: [before], choices: [{ direction: '删掉末句', targetQuote: ending }] } }
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [finding] }) })
+    const report = await reviewWritingDraft(t.db, row, undefined, { userId: 'test', expectedRevision: generationContentRevision(result),
+      authorRequest: { context: { sessionId: 'plan', brief: '', authorMessages: [], sources: [],
+        chapterPlan: { title: '饭盒', version: 1, revision: 1, updatedAt: 1, goal: '送别', characters: '乔宁', beats: '递饭盒',
+          ending: '停在乔宁接过白饭盒的一刻。', constraints: '', targetWords: 800 } }, instruction: '', outline: '' } })
+    expect(report.findings[0]).toMatchObject({ continuity: 'check', draftQuote: ending,
+      draftContinuity: { relatedQuotes: [before], choices: [] } })
+    expect(report.findings[0]?.description).not.toContain('删掉末句')
+    await expect(reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 0 })).rejects.toMatchObject({ status: 422 })
+    expect((await draft()).result).toBe(result)
   })
   it('omits unverifiable findings, marks even an empty result partial, and accounts for invalid replies', async () => {
     const row = await draft()

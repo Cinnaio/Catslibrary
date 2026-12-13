@@ -1,0 +1,72 @@
+// These excerpts are search hints for the reviewer, never evidence on their own.
+const clock = /(?:[0-2]?\d[:：][0-5]\d|[零〇一二两三四五六七八九十\d]{1,3}[点時时點](?=[钟半整过一二三四五六七八九十零\d]|[，。！？\s]|$)|(?:早上|上午|下午|晚上|明早|今晚|凌晨|中午)[一二两三四五六七八九十\d]{1,3}[点时])/u
+const away = /离开|離開|走出|出了门|出去了|离场|门合上|转身走了/u
+const place = /坐在|站在|留在|仍在|还在|仍坐|还坐|还站|回来|折返|进门|进来/u
+const handling = /递给|递出|递还|归还|还给|接过|交给|取走|拿走|拿回|拿起|掏出|放下|放在|搁在|收进|塞进|抱在|手里|手中|攥着|提着|拆开|撕开|封好|未拆|打开|锁上|解开/u
+const gives = /递给|递出|交给|递还|归还|还给/u
+const receives = /接过|接住|收下/u
+const transfer = /递给|递出|接过|交给|取走|拿回|拆开|撕开|未拆/u
+const transition = /次日|翌日|第二天|隔天|数日后|多年后|与此同时|回忆起|回想起|小时候|那一年|^第.{1,8}[章回]|^[*＊—-]{3}/u
+
+function terms(text: string) {
+  return new Set(Array.from(text.matchAll(/(?=([\p{Script=Han}]{2}))/gu), m => m[1]!))
+}
+
+export function sceneContinuityHints(draft: string) {
+  type Kind = '物件' | '位置' | '时间'
+  type Span = { text: string; terms: Set<string> }
+  const pairs: Record<Kind, [string, string][]> = { 物件: [], 位置: [], 时间: [] }
+  const recent: Span[] = []
+  for (const match of draft.matchAll(/[^。？！；\r\n]+[。？！；]?[”」』]?/gu)) {
+    const text = match[0].trim()
+    if (!text) continue
+    if (transition.test(text)) recent.length = 0
+    if (recent.length >= 40) recent.shift()
+    const current = { text, terms: text.length <= 120 && handling.test(text) ? terms(text) : new Set<string>() }
+    if (text.length <= 120) {
+      const isTime = clock.test(text), isPlace = place.test(text), isObject = current.terms.size > 0
+      if (isTime || isPlace || isObject) {
+        let best: Span | undefined, score = 0
+        let location = false, time = false, isTransferClosed = false
+        for (let i = recent.length - 1; i >= 0; i--) {
+          const prior = recent[i]!
+          if (prior.text === text || prior.text.length > 120) continue
+          if (isTime && !time && clock.test(prior.text)) {
+            pairs.时间.push([prior.text, text])
+            time = true
+          }
+          if (isPlace && !location && away.test(prior.text)) {
+            pairs.位置.push([prior.text, text])
+            location = true
+          }
+          if (!isObject || !prior.terms.size) continue
+          // Offering and accepting are two halves of one transfer. A return
+          // between two receipts also breaks the apparent duplicate.
+          if (receives.test(text) && gives.test(prior.text)) {
+            isTransferClosed = true
+            continue
+          }
+          if (isTransferClosed) continue
+          let shared = 0
+          for (const word of current.terms) if (prior.terms.has(word)) shared++
+          if (shared > score) { best = prior; score = shared }
+        }
+        if (best && (score >= 2 || transfer.test(text) || transfer.test(best.text))) pairs.物件.push([best.text, text])
+      }
+    }
+    recent.push(current)
+    for (const list of Object.values(pairs)) if (list.length > 4) list.shift()
+  }
+  // Keep room for each type and prioritize final handoffs without repeating the whole draft.
+  const hints: { kind: Kind; before: string; after: string }[] = []
+  let size = 0
+  for (let n = 1; n <= 4; n++) {
+    for (const kind of ['物件', '位置', '时间'] as const) {
+      const pair = pairs[kind].at(-n)
+      if (!pair || size + pair[0].length + pair[1].length > 900) continue
+      hints.push({ kind, before: pair[0], after: pair[1] })
+      size += pair[0].length + pair[1].length
+    }
+  }
+  return hints
+}

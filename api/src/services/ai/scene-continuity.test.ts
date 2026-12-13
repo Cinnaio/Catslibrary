@@ -1,0 +1,30 @@
+import { expect, it } from 'vitest'
+import { sceneContinuityHints } from './scene-continuity'
+import { parseReview } from './writing-review'
+
+it.each([
+  ['物件', '乔宁站在那儿，白饭盒抱在手里，忽然说：', '乔宁接过白饭盒。'],
+  ['物件', '她当面拆开了那封信。', '她第一次拆开那封信。'],
+  ['时间', '晚上七点整，钟响了。', '她要赶今晚六点五十发车的那趟车。'],
+  ['时间', '车站大钟显示19:10。', '她要赶18：50的车。'],
+  ['位置', '林舟离开了厨房。', '林舟仍坐在厨房里。'],
+])('suggests ordered %s excerpts without creating a finding', (kind, before, after) => {
+  const draft = [before, '风吹过树梢。', after].join('\n')
+  expect(sceneContinuityHints(draft)).toContainEqual({ kind, before, after })
+  expect(parseReview('{"findings":[]}', draft, [], true).findings).toEqual([])
+})
+it('limits scene hints, respects time jumps and never stitches or invents quotes', () => {
+  expect(sceneContinuityHints('她离开院子。次日清晨，她又坐在院子里。')).toEqual([])
+  expect(sceneContinuityHints('她离开院子。' + '风停了。'.repeat(40) + '她仍坐在院子里。')).toEqual([])
+  const draft = Array.from({ length: 100 }, (_, n) => '林舟离开院子。她坐在门口。她递给他第' + n + '封信。她接过第' + n + '封信。').join('')
+  const hints = sceneContinuityHints(draft)
+  expect(hints.length).toBeLessThanOrEqual(12)
+  expect(hints.some(h => h.after.includes('99封信'))).toBe(true)
+  expect(hints.every(h => draft.includes(h.before) && draft.includes(h.after))).toBe(true)
+  expect(hints.reduce((total, h) => total + h.before.length + h.after.length, 0)).toBeLessThanOrEqual(900)
+})
+
+it('does not flag the other side of a handoff as a repeated receipt', () => {
+  const draft = '乔宁接过白饭盒，试过盖子，又把白饭盒递还给乔安。乔安重新递给她。乔宁双手接过白饭盒。'
+  expect(sceneContinuityHints(draft).some(h => h.after === '乔宁双手接过白饭盒。')).toBe(false)
+})
