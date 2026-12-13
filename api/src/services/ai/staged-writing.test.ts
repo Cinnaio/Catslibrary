@@ -98,6 +98,7 @@ it('separates the opening context from the confirmed ending through recovery', a
     previousChapterTail: '我拿着信。', chapterEnding: chapterPlan.ending, constraints: chapterPlan.constraints })
   expect(call.mock.calls[1]?.[1].messages.at(-1)?.content).toContain('指定瞬间')
   expect(call.mock.calls[2]?.[1].messages.at(-1)?.content).toContain('只补全中断的句子')
+  expect(call.mock.calls[2]?.[1].messages.at(-1)?.content).toContain('不回放已写过的尝试')
 })
 
 it('uses accepted changes and separates future events from the current scene within the same call budget', async () => {
@@ -115,6 +116,8 @@ it('uses accepted changes and separates future events from the current scene wit
   expect(guidance).toContain('节奏参考："紧张到释然"')
   expect(guidance).toContain('潜台词仅供把握分寸，不是已知事实："借还伞道歉"')
   expect(guidance).toContain('先后顺序："我先叫住她"')
+  expect(String(guidance).indexOf('本场已发生的变化')).toBeGreaterThan(String(guidance).indexOf('先后顺序：'))
+  expect(String(guidance).lastIndexOf(chapterPlan.ending)).toBeGreaterThan(String(guidance).indexOf('本场已发生的变化'))
   expect(guidance).toContain('整章不写："打开房门"')
   expect(guidance).not.toContain('"留白":')
   expect(answer.result.text).toBe(body)
@@ -227,4 +230,38 @@ it('carries paired voices into planning and anchors the exchange without extra c
   expect(call).toHaveBeenCalledTimes(2)
   expect(JSON.parse(String(call.mock.calls[0]![1].messages[1]?.content)).voices).toEqual(cards.map(card => card.values))
   expect(call.mock.calls[1]![1].messages.at(-1)?.content).toContain('不要为表现口吻强加对白')
+})
+
+it.each(['*', '＊'])('keeps a single emphasis %s inside the chapter length budget', mark => {
+  const steps = sceneLengths('遇阻=2；改变主意=5' + mark + '；回应=1。', 800, false)
+  expect(steps).toEqual([
+    { beat: '遇阻', count: 200 }, { beat: '改变主意', count: 500, focus: true }, { beat: '回应', count: 100 },
+  ])
+  expect(sceneLengths('遇阻=2*；回应=1＊', 600, false)).toEqual(sceneLengths('遇阻=2；回应=1', 600, false))
+})
+
+it('connects the focus to a choice without extending the chapter or replaying the ending', async () => {
+  const call = vi.fn(async (stage: WritingStage, _options: AiChatOptions) =>
+    stage === 'plan' ? reply(scene + '\n10. 篇幅：试探=2；换盒=5*；接过=1', 210) : reply(body, 500))
+  const agent = { ...base.agent, chapterPlan: { ...chapterPlan, ending: '停在妹妹接过饭盒的一刻。' } }
+  await writeStagedChapter({ ...base, agent, call })
+  expect(call).toHaveBeenCalledTimes(2)
+  const guidance = call.mock.calls[1]?.[1].messages.at(-1)?.content
+  expect(guidance).toContain('换盒约500字（细写人物取舍）')
+  expect(guidance).toContain('保留作者指定的反复和留白')
+  expect(guidance).not.toContain('接过约')
+  expect(guidance).not.toContain('5*')
+  expect(guidance).toContain('最后一句才第一次写出"妹妹接过饭盒"，写完即停。')
+})
+
+it('keeps a deliberate pause in the author brief ahead of generic pacing advice', async () => {
+  const pace = '收信前放慢，敲门声有意重复三次。'
+  const call = vi.fn(async (stage: WritingStage, _options: AiChatOptions) =>
+    stage === 'plan' ? reply(scene + '\n10. 篇幅：开口=2*；等候=3', 210) : reply(body, 500))
+  await writeStagedChapter({ ...base, pace, agent: { ...base.agent, chapterPlan }, call })
+  expect(JSON.parse(String(call.mock.calls[0]![1].messages[1]?.content)).pace).toBe(pace)
+  const guidance = String(call.mock.calls[1]![1].messages.at(-1)?.content)
+  expect(guidance).toContain(pace)
+  expect(guidance).not.toContain('细写人物取舍')
+  expect(guidance.indexOf(pace)).toBeLessThan(guidance.lastIndexOf(chapterPlan.ending))
 })

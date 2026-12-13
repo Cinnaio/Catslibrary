@@ -880,7 +880,7 @@ export async function generateWriting(db: Db, opts: {
       ? await writeStagedChapter({
         request, total: request.maxTokens!, agent: opts.agentContext, call,
         words: opts.agentContext.length?.words || opts.targetWords || 0,
-        instruction: opts.outline || opts.instruction,
+        instruction: opts.outline || opts.instruction, pace: opts.writingBrief?.pace,
         tail: opts.batchDrafts?.at(-1)?.text || opts.agentContext.priorDraft?.text || opts.context || '',
       }) : undefined
     const res = staged?.result ?? await call('body', request)
