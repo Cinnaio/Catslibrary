@@ -28,3 +28,15 @@ it('does not flag the other side of a handoff as a repeated receipt', () => {
   const draft = '乔宁接过白饭盒，试过盖子，又把白饭盒递还给乔安。乔安重新递给她。乔宁双手接过白饭盒。'
   expect(sceneContinuityHints(draft).some(h => h.after === '乔宁双手接过白饭盒。')).toBe(false)
 })
+
+it.each(['乔宁站在那儿，手里捧着白饭盒。', '乔宁把白饭盒搁在旅行袋旁边。', '乔宁把白饭盒夹在胳膊下。'])(
+  'prioritizes the named recipient and whole object before a planned receipt: %s', before => {
+    const ending = '乔宁接过白饭盒'
+    const draft = before + '乔安拿起白饭盒。乔宁接过蓝饭盒。乔安递给她钥匙。' + ending + '。'
+    expect(sceneContinuityHints(draft, ending)[0]).toEqual({ kind: '物件', before, after: ending + '。' })
+  })
+it.each(['乔宁把白饭盒归还给乔安。', '乔安取回白饭盒。', '次日清晨，厨房里又冒起白汽。'])('respects a state reset before the ending: %s', reset => {
+  const ending = '乔宁接过白饭盒'
+  const before = '乔宁手里捧着白饭盒。'
+  expect(sceneContinuityHints(before + reset + ending + '。', ending)).not.toContainEqual({ kind: '物件', before, after: ending + '。' })
+})

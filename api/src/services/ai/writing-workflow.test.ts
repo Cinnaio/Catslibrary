@@ -2,7 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createTestDb, type TestDb } from '../../test/db'
 import { retrieveWritingHistory, writingMaterialRevision } from './writing-history'
 import { reviewWritingDraft, reviewSourcesCurrent, parseReview, getWritingReview, reviewRewriteSelection } from './writing-review'
-import { buildRewriteTaskParams, parseRewriteTaskParams } from './rewrite'
+import { buildRewriteTaskParams, parseRewriteTaskParams, runRewriteTask } from './rewrite'
+import { createAiTask } from './tasks'
 import { AiError, chat } from './client'
 import { recordUsage } from './usage'
 import { generationContentRevision, type GenerationRow } from './generations'
@@ -14,6 +15,7 @@ import { editAnalysis } from './novel-analysis-store'
 vi.mock('./client', async (original) => ({
   ...(await original<typeof import('./client')>()),
   chat: vi.fn(),
+  isTextAiConfigured: () => true,
   textProvider: () => ({ baseUrl: 'https://test.example/v1' }),
 }))
 vi.mock('./usage', () => ({ recordUsage: vi.fn() }))
@@ -287,6 +289,30 @@ describe('writing history and quality workflow', () => {
       draftContinuity: { relatedQuotes: [before], choices: [] } })
     expect(report.findings[0]?.description).not.toContain('删掉末句')
     await expect(reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 0 })).rejects.toMatchObject({ status: 422 })
+    expect((await draft()).result).toBe(result)
+  })
+  it.each([true, false])('previews only the prior action and rejects a copied ending (copied=%s)', async copied => {
+    const before = '乔宁手里捧着白饭盒。'
+    const ending = '乔宁接过白饭盒。'
+    const result = before + '\n' + ending
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [result])
+    const row = await draft()
+    const finding = { category: 'consistency', severity: 'warning', description: '提前拿到了饭盒', draftQuote: ending, evidence: [],
+      draftContinuity: { relatedQuotes: [before], choices: [{ direction: '改为等姐姐递来', targetQuote: before }] } }
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [finding] }) })
+    const report = await reviewWritingDraft(t.db, row, undefined, { userId: 'test', expectedRevision: generationContentRevision(result),
+      authorRequest: { context: { sessionId: 'plan', brief: '', authorMessages: [], sources: [],
+        chapterPlan: { title: '饭盒', version: 1, revision: 1, updatedAt: 1, goal: '送别', characters: '乔宁', beats: '递饭盒',
+          ending: '停在乔宁接过白饭盒的一刻。', constraints: '', targetWords: 800 } }, instruction: '', outline: '' } })
+    const selection = await reviewRewriteSelection(t.db, row, { inputHash: report.inputHash, index: 0 })
+    const params = buildRewriteTaskParams(row.id, result, { ...selection, baseRevision: generationContentRevision(result) })
+    const task = await createAiTask(t.db, { userId: 'test', novelId: 'book', kind: 'rewrite_selection' })
+    const text = '乔宁把手伸到一半，又停住了。'
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: copied ? text + ending : text })
+    const preview = runRewriteTask(t.db, { taskId: task.id, userId: 'test', params })
+    if (copied) await expect(preview).rejects.toThrow('提前重复')
+    else await expect(preview).resolves.toMatchObject({ selectedText: before, suggestion: text, startUTF16: 0, endUTF16: before.length })
+    expect(vi.mocked(chat).mock.calls.at(-1)?.[0].messages[0]?.content).toContain('末句动作只在选段后发生一次')
     expect((await draft()).result).toBe(result)
   })
   it('omits unverifiable findings, marks even an empty result partial, and accounts for invalid replies', async () => {
