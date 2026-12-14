@@ -55,6 +55,21 @@ describe('writing prompt compiler', () => {
       expect(sceneBeats(text)).toBe(text)
   })
 
+  it('only cues repeated reactions from matching published context for agent prose', () => {
+    const context = '她张了张嘴，最终什么也没说。话到了嘴边，又被她咽了回去。她嘴唇动了动，到底没说出别的。'
+    const options = {
+      title: '旧账', kind: 'continue' as const, instruction: '写客人离店', context, writingSystemPrompt: '写作',
+      agentContext: { sessionId: 's', sources: [], authorMessages: [], brief: '' },
+      continuationSnapshot: { version: 2 as const, contextPolicyVersion: 2 as const, anchor: { chapterId: 'a', title: '旧账', sortOrder: 3 },
+        context, profiles: { style: '', relationship: '', plot: '' }, profileSources: {}, profileRevisions: {}, profileBaseRevisions: {}, excludedProfiles: [] },
+    }
+    const cue = '前文多次写到“欲言又止”'
+    expect(compileWritingPrompt(options).user).toContain(cue)
+    for (const change of [{ context: context + '追加内容' }, { agentContext: undefined }, { kind: 'write_outline' as const }]) {
+      expect(compileWritingPrompt({ ...options, ...change }).user).not.toContain(cue)
+    }
+  })
+
   it('selects published narration and relevant dialogue independently of the draft being continued', () => {
     const speech = '青桐道：“这钱我替您垫上就是了。”'
     const narration = '我一向只听说管账的会算账，今日才知道他也会赔钱。'

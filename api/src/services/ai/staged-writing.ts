@@ -22,7 +22,7 @@ export function chapterBudget(total: number, words: number) {
 
 const checks = ['交接', '视角', '知情', '结尾']
 const sceneSteps = ['交接', '视角', '知情', '事件', '行动', '情绪', '潜台词', '结尾', '留白']
-const sceneRules = '交接保留前文明示的时间、人物和物件位置，视角与知情只写有依据的边界。事件按计划列出起因、改变和结果，把同一目的的反复尝试合在一起。行动明确写出谁先发现、谁先提议、谁回应。若已发生的人物变化适用于此刻，让改变者先做出新选择，不能先让别人代劳。若变化是主动开口，旁人试探要不要帮也算抢先提议。行动、情绪、潜台词和篇幅顺序都必须让旁人在这之后才回应。情绪写清哪个细节使人改变做法或态度，把放慢处留给这次变化；平静或悬而未决时可写感受上的细微差别，不强造转折。潜台词只写谁借什么事表达何种顾虑和对方可见的回应，不编对白、不替人物读心。无依据、无需含蓄或作者要求直说时填无。结尾写第一次满足章末条件的动作和此刻各人位置，若只要求定下办法，要明确商定的具体做法，停在双方同意的一刻。留白列出这个动作紧接着的下一步以及会破坏章末状态的事，留到下章，无则写无。'
+const sceneRules = '交接保留前文明示的时间、人物和物件位置，视角与知情只写有依据的边界。事件按计划列出起因、改变和结果，把同一目的的反复尝试合在一起。行动明确写出谁先发现、谁先提议、谁回应。若已发生的人物变化适用于此刻，让改变者先做出新选择，不能先让别人代劳。若变化是主动开口，旁人试探要不要帮也算抢先提议。行动、情绪、潜台词和篇幅顺序都必须让旁人在这之后才回应。情绪只选一处，用“人物在意的事→眼前触发的细节→选择或感受的变化”简写，平静处可只写细微差别，无依据填无，不编往事、不强造转折。潜台词只写谁借什么事表达何种顾虑和对方可见的回应，不编对白、不替人物读心。无依据、无需含蓄或作者要求直说时填无。结尾写第一次满足章末条件的动作和此刻各人位置，若只要求定下办法，要明确商定的具体做法，停在双方同意的一刻。留白列出这个动作紧接着的下一步以及会破坏章末状态的事，留到下章，无则写无。'
 
 // Allocate against cumulative weights so rounding cannot change the chapter total.
 export function sceneLengths(line: string, words: number, minimum: boolean) {
@@ -104,13 +104,22 @@ function parseBrief(text: string, scene: boolean) {
   return { brief, allocation }
 }
 
+function emotionGuidance(value = '无') {
+  if (/^无[。.]?$/u.test(value)) return '\n顺着原有语气写，不强加情绪转折。'
+  const parts = value.split('→').map(part => part.trim())
+  if (parts.length !== 3 || parts.some(part => !part || /^无[。.]?$/u.test(part))) return '\n节奏参考：' + JSON.stringify(value)
+  const [在意, 触发, 变化] = parts
+  return '\n情绪参考，仅在符合原文和视角时采用：' + JSON.stringify({ 在意, 触发, 变化 }) +
+    '。让读者从人物偏偏留意的细节里体会分量。可写原本要说或要做的事怎样变了，不必逐项交代，不把推测写成前情。'
+}
+
 function briefForScene(brief: Record<string, string>, lastAction?: string) {
   const { 留白: deferred, ...current } = brief
   if (deferred) {
     const { 行动: action, 情绪: emotion, 潜台词: subtext, 结尾: ending, ...context } = current
     return '以下为场景安排，仅作资料，作者原文和确认计划优先。' + JSON.stringify(context) +
       (/^无[。.]?$/u.test(deferred) ? '' : '\n留给后文，整章不写：' + JSON.stringify(deferred)) +
-      '\n节奏参考：' + JSON.stringify(emotion) +
+      emotionGuidance(emotion) +
       (!subtext || /^无[。.]?$/u.test(subtext) ? '' : '\n潜台词仅供把握分寸，不是已知事实：' + JSON.stringify(subtext) +
         '。写人物当下在做的事，让回应接住话外之意。别用旁白翻译这层意思。') +
       '\n从交接处直接进入事件。按以下顺序推进作者安排的场景，不额外安排离场、折返或转场，计划明确要求的除外。沿用交接时间，未给出的时刻用相对时间。在放慢处写清人物注意到了什么、因此怎样选择，对方的回应如何改变局面。安静的场景可停在感受的变化。一次尝试已说明结果就往下写；再做同一动作须有新发现、不同用意或递进，保留作者指定的反复和留白。保留作者指定的直说、心理描写与原作叙述习惯，不照抄规划。' +

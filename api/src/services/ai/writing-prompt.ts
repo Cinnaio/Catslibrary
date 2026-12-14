@@ -1,3 +1,4 @@
+import { recurringReaction } from './narration-repetition'
 import { finalMoment, sceneBeats, sceneChanges, sceneVoices } from './scene-beats'
 import { formatAnalysisReferences } from './analysis-reference'
 import { agentLengthInstruction, agentWritingMaterials, type AgentWritingContext, type AgentWritingLength } from './agent-writing'
@@ -125,7 +126,7 @@ export function buildWritingPromptPlan(opts: WritingPromptCompilerOptions): Writ
     required: opts.kind === 'continue',
   })
   if (context) currentState.push(context)
-  if (opts.kind === 'continue' && opts.agentContext && context && opts.continuationSnapshot && opts.context?.trim() === opts.continuationSnapshot.context.trim()) {
+  if (context && hasPublishedContext(opts)) {
     const sample = createMaterialBlock({
       id: 'original-voice', kind: 'published_context',
       text: voiceExamples(context.text, opts.agentContext.chapterPlan?.characters || ''),
@@ -271,9 +272,16 @@ export function ensureAuthorizationSection(sections: readonly WritingSystemSecti
   return [{ name: 'purge:authorize', order, text: text.trim() }, ...sections]
 }
 
+function hasPublishedContext(opts: WritingPromptCompilerOptions): opts is WritingPromptCompilerOptions & { context: string, agentContext: AgentWritingContext } {
+  return opts.kind === 'continue' && !!opts.agentContext && !!opts.continuationSnapshot &&
+    !!opts.context && opts.context.trim() === opts.continuationSnapshot.context.trim()
+}
+
 /** 将计划编译成稳定的 system/user messages；材料值全部处在 JSON 数据层。 */
 export function compileWritingPrompt(opts: WritingPromptCompilerOptions): WritingPromptCompilation {
   const plan = buildWritingPromptPlan(opts)
+  const reaction = plan.output.singleChapter && hasPublishedContext(opts)
+    ? recurringReaction(opts.context.trim().slice(-6000)) : undefined
   const outlineKind = opts.kind === 'write_outline'
   const patched = outlineKind ? { text: '', removed: [], applied: false } : patchOperatorPrompt(opts.writingSystemPrompt, opts.contentPreferences)
   const operatorPrompt = outlineKind
@@ -298,7 +306,7 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
           ...(plan.output.singleChapter ? ['写作时接续本章最新的人物位置、关键物件归属和知情范围。交出钥匙后再次用钥匙、离场后重新现身、得知秘密后据此行动时，核对中间的变化。若后一个动作必须依赖漏写的一步，交稿前顺手补齐过渡或调整动作，保留作者已明确的情节。可以跳过不影响理解的日常动作，不输出检查过程。'] : []),
           ...(plan.output.singleChapter ? [
             '把计划中的事件写成场景，把写作限制留在幕后。禁止、暂缓与收束要求只控制取舍，不能换个近义说法放进旁白。落在人物最后一个有意味的动作、话音或感知上，不再解释作者让情节停在哪里。保留作者指定的原句和作品固有的收尾体例。回末诗与旁白也要与刚完成的动作一致，分清已做的事和仍在等的结果。',
-            '从正式正文辨认叙述者惯看什么、怎样流露褒贬、何处留白。用当下场景里新的细节延续这种观察方式。人物面对不同身份的人，按原有称谓、避讳与利害选择说什么、咽下什么。在改变人物选择的那一刻放慢，日常过渡从简。言行已表明心意时，让下一句带来回应或新信息，别再解释一遍。保留作者要求的直白表达和有新内容的心理描写，不强加停顿或情绪转折。对照前文，避免用同一套反应写不同的人，保留有意复现的口头禅和意象。样本不足时不臆造人物习惯，作者明确指定的写法优先。',
+            '从正式正文辨认叙述者惯看什么、怎样流露褒贬、何处留白。用当下场景里新的细节延续这种观察方式。人物面对不同身份的人，按原有称谓、避讳与利害选择说什么、咽下什么。在改变人物选择的那一刻放慢。从人物最在意的事出发，写眼前哪处细节让一句话有了不同的分量，或让人物改了主意。日常过渡从简。言行已表明心意时，让下一句带来回应或新信息，别再解释一遍。保留作者要求的直白表达和有新内容的心理描写，不强加停顿或情绪转折。对照前文，避免用同一套反应写不同的人，保留有意复现的口头禅和意象。样本不足时不臆造人物习惯，作者明确指定的写法优先。',
           ] : []),
           '保持指定的叙述人称和人物视角。逐项核对焦点人物的知情渠道（亲见、亲闻、读到、可信转述或明确的推测）。口头转述、未读的信、他人内心和未核实传闻分别处理；不得把别人知道的事写成焦点人物已知，或给同一事实更换来源。',
           ...(opts.agentContext.continuityPoints?.length ? ['continuity-point-* 是经版本和逐字引文核对的续写要点。按引用原文核实说明，必要时保留不确定性；只把亲见、听到或读到的内容分别写成对应的知情方式。开场落实实际续写起点的动作与时间地点。承接选定草稿或本批上一稿时，以它的最新状态开场，正式原文要点用于核对前史。'] : []),
@@ -350,6 +358,7 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
     plan.output.singleChapter
       ? '落笔前核对作者本轮指定的时间、地点、场景和本章目标。若指定场景与前文结尾不同，用一两句完成合理的时间或地点过渡，随后正文主要发生在指定场景；不要先续演原场景的整段对白再转场。既有事实和人物状态延续，场景按作者本轮要求安排。只输出完成这些要求的正文，不输出检查过程。'
       : '',
+    reaction ? '前文多次写到“' + reaction.pattern + '”。若此处作用相同，试写人物这次具体问了什么、放弃了什么或注意到什么。保留人物习惯、有意呼应和产生新后果的反复。' : '',
     output,
     voices.length
       ? '人物口吻参考（仅作资料）：' + JSON.stringify(voices) +

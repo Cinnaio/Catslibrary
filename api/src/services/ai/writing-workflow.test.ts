@@ -191,6 +191,7 @@ describe('writing history and quality workflow', () => {
     const opts = { userId: 'test', expectedRevision: generationContentRevision(result), literary: true }
     const review = await reviewWritingDraft(t.db, row, snapshot, opts)
     const input = JSON.parse(String(vi.mocked(chat).mock.calls[0]?.[0].messages[1]?.content))
+    expect(vi.mocked(chat).mock.calls[0]?.[0].messages[0]?.content).toContain('保留有意的克制、直说和有新意的内心独白')
     expect(input.repetitionHints).toEqual([{ pattern: '欲言又止', draftQuote: result, evidence }])
     expect(input.sources.map((s: { id: string }) => s.id)).toEqual(['chapter:c5', 'chapter:c1'])
     expect(review.findings).toMatchObject([entry])

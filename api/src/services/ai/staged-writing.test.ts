@@ -101,6 +101,19 @@ it('separates the opening context from the confirmed ending through recovery', a
   expect(call.mock.calls[2]?.[1].messages.at(-1)?.content).toContain('不回放已写过的尝试')
 })
 
+it.each([
+  ['怕她走→她收起伞→我改口留饭', '情绪参考，仅在符合原文和视角时采用：{"在意":"怕她走","触发":"她收起伞","变化":"我改口留饭"}'],
+  ['怕她走→ →改口', '节奏参考："怕她走→ →改口"'],
+  ['无。', '顺着原有语气写，不强加情绪转折'],
+])('handles the emotional beat %s without another call', async (beat, instruction) => {
+  const call = vi.fn(async (stage: WritingStage, _options: AiChatOptions) =>
+    stage === 'plan' ? reply(scene.replace('紧张到释然', beat), 200) : reply(body, 500))
+  await writeStagedChapter({ ...base, agent: { ...base.agent, chapterPlan }, call })
+  expect(call.mock.calls.map(([stage]) => stage)).toEqual(['plan', 'body'])
+  expect(call.mock.calls[0]?.[1].messages[0]?.content).toContain('人物在意的事→眼前触发的细节→选择或感受的变化')
+  expect(call.mock.calls[1]?.[1].messages.at(-1)?.content).toContain(instruction)
+})
+
 it('uses accepted changes and separates future events from the current scene within the same call budget', async () => {
   const card: StudioCard = { ...studioBlank('voice'), id: 'v', title: '我', status: 'active', revision: 1,
     locked: false, origin: 'author', createdAt: 1, updatedAt: 1, values: { character: '我', audience: '妹妹', growth: '主动开口' } }
