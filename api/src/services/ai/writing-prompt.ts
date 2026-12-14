@@ -1,3 +1,4 @@
+import { chapterStyle, type ChapterStyle } from './writing-style'
 import { recurringReaction } from './narration-repetition'
 import { finalMoment, sceneBeats, sceneChanges, sceneVoices } from './scene-beats'
 import { formatAnalysisReferences } from './analysis-reference'
@@ -46,6 +47,7 @@ export interface WritingPromptCompilerOptions {
   profileOrigins?: Record<string, 'automatic' | 'manual' | 'legacy'>
   continuationSnapshot?: ContinuationSnapshotV1
   contentPreferences?: WritingContentPreferencesV1
+  adaptStyle?: boolean
   writingSystemPrompt: string
 }
 
@@ -63,6 +65,7 @@ export interface WritingPromptCompilation {
   system: string
   user: string
   plan: WritingPromptPlan
+  chapterStyle?: ChapterStyle
   /** 系统层装配后的段清单，供审计与回归断言；文本已含在 system 中。 */
   systemSections?: WritingSystemSection[]
   /** 运营提示词中被编译期改写删掉的条款；为空表示未改动。 */
@@ -280,7 +283,15 @@ function hasPublishedContext(opts: WritingPromptCompilerOptions): opts is Writin
 /** 将计划编译成稳定的 system/user messages；材料值全部处在 JSON 数据层。 */
 export function compileWritingPrompt(opts: WritingPromptCompilerOptions): WritingPromptCompilation {
   const plan = buildWritingPromptPlan(opts)
-  const reaction = plan.output.singleChapter && hasPublishedContext(opts)
+  const style = chapterStyle(opts)
+  if (style?.profile) {
+    const block = createMaterialBlock({
+      id: 'chapter-style', kind: 'automatic_profile', text: JSON.stringify(style.profile),
+      source: { field: 'continuationSnapshot', chapterId: style.profile.anchor, revision: String(style.profile.version) },
+    })
+    if (block) plan.style.push(block)
+  }
+  const reaction = !style && plan.output.singleChapter && hasPublishedContext(opts)
     ? recurringReaction(opts.context.trim().slice(-6000)) : undefined
   const outlineKind = opts.kind === 'write_outline'
   const patched = outlineKind ? { text: '', removed: [], applied: false } : patchOperatorPrompt(opts.writingSystemPrompt, opts.contentPreferences)
@@ -304,7 +315,9 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
           '写正文前在心里核对最后发生的具体动作、时间与地点、人物和关键物件的最新状态；从该动作的下一步起笔。前文已经写过的抵达、对话、交接或结果，只在新行动确实需要时一笔带过。作者明确安排转场时交代过渡。单列的 continuation-anchor-ending 是起点章结尾；若本轮承接选定草稿或本批上一稿，则从那一稿的实际结尾推进。',
           ...(plan.kind === 'continue' ? ['接续点之后可以创作新事件，补充当前场景的环境、动作和感受。回叙既往时，以已有正文、正在承接的草稿或作者明确补充的前情为依据；原文只写部分人物经历了某件事时，不擅自把这段经历加给叙述者或其他具体人物。缺少依据的前情留白，或只写成视角人物当下的感受或明确的推测。'] : []),
           ...(plan.output.singleChapter ? ['写作时接续本章最新的人物位置、关键物件归属和知情范围。交出钥匙后再次用钥匙、离场后重新现身、得知秘密后据此行动时，核对中间的变化。若后一个动作必须依赖漏写的一步，交稿前顺手补齐过渡或调整动作，保留作者已明确的情节。可以跳过不影响理解的日常动作，不输出检查过程。'] : []),
-          ...(plan.output.singleChapter ? [
+          ...(plan.output.singleChapter ? style ? [
+            '遵守剧情边界，不把写作限制写进旁白。保留作者要求的直白表达、议论、回忆或留白，作者指定原句照录。',
+          ] : [
             '把计划中的事件写成场景，把写作限制留在幕后。禁止、暂缓与收束要求只控制取舍，不能换个近义说法放进旁白。落在人物最后一个有意味的动作、话音或感知上，不再解释作者让情节停在哪里。保留作者指定的原句和作品固有的收尾体例。回末诗与旁白也要与刚完成的动作一致，分清已做的事和仍在等的结果。',
             '从正式正文辨认叙述者惯看什么、怎样流露褒贬、何处留白。用当下场景里新的细节延续这种观察方式。人物面对不同身份的人，按原有称谓、避讳与利害选择说什么、咽下什么。在改变人物选择的那一刻放慢。从人物最在意的事出发，写眼前哪处细节让一句话有了不同的分量，或让人物改了主意。日常过渡从简。言行已表明心意时，让下一句带来回应或新信息，别再解释一遍。保留作者要求的直白表达和有新内容的心理描写，不强加停顿或情绪转折。对照前文，避免用同一套反应写不同的人，保留有意复现的口头禅和意象。样本不足时不臆造人物习惯，作者明确指定的写法优先。',
           ] : []),
@@ -314,6 +327,8 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
           '已确认的作品长期约定用于补充本次写法；与本次明确要求或本次会话约定冲突时，按本次要求执行。长期约定不能改变已有正文事实。',
           ...(opts.agentContext.priorDraft ? ['本次承接作者选定的未发布草稿，从该稿实际结尾和人物状态继续；前面的正式章节仍用于核对原作事实和文风。按作者最新要求处理草稿中需要更正的细节，避免重演已写场景。'] : []),
         ] : []),
+        ...(style ? [style.guidance] : []),
+        ...(style?.profile ? ['chapter-style 的 samples 是各章尾部样本的段数、段长中位数、含引号段数与末段节选，observations 是报告观点。只作参考，不按数字分段，不套用末句。'] : []),
         ...(plan.kind === 'continue'
           ? ['续写默认以起点前的正式正文（continuation-context）为文风样本。沿用原文的叙述人称与视角、用词与句式、段落节奏、对白比重和人物说话方式，用新句子推进情节。结尾片段不足以判断某项特征时，结合附带的其他正式正文。文风分析（novel-style-analysis）中的续写要点用来补充样本，本批草稿用于接续情节，文风以正式正文为准。作者明确指定的写法优先，其余沿用原文。']
           : []),
@@ -352,23 +367,23 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
     materialSection('STYLE_AND_RELATIONSHIP', plan.style),
     materialSection('CHAPTER_TASK', plan.chapterTask),
     plan.output.singleChapter && opts.agentContext
-      ? '落笔时将提纲转成现场。除作者指定原话，计划里关于不做什么、何处停笔的说明一律从叙述中隐去。用人物可见的细节收住，让读者自己体会没发生的事。计划只给出动作、未交代具体内容时，用间接叙述保留留白。例如写报了姓名即可，不能借用旁人的姓。' +
+      ? (style ? '未揭示的内容保持未知，不能替人物补编。' : '落笔时将提纲转成现场。除作者指定原话，计划里关于不做什么、何处停笔的说明一律从叙述中隐去。用人物可见的细节收住，让读者自己体会没发生的事。计划只给出动作、未交代具体内容时，用间接叙述保留留白。例如写报了姓名即可，不能借用旁人的姓。') +
         (plan.style.some(block => block.id === 'original-voice') ? 'original-voice 是原作选句。按说话人核对句式和话里分寸，称呼随对象而变，不照搬台词，不把叙述口气套给人物。' : '')
       : '',
-    plan.output.singleChapter
+    plan.output.singleChapter && !style
       ? '落笔前核对作者本轮指定的时间、地点、场景和本章目标。若指定场景与前文结尾不同，用一两句完成合理的时间或地点过渡，随后正文主要发生在指定场景；不要先续演原场景的整段对白再转场。既有事实和人物状态延续，场景按作者本轮要求安排。只输出完成这些要求的正文，不输出检查过程。'
       : '',
     reaction ? '前文多次写到“' + reaction.pattern + '”。若此处作用相同，试写人物这次具体问了什么、放弃了什么或注意到什么。保留人物习惯、有意呼应和产生新后果的反复。' : '',
     output,
     voices.length
       ? '人物口吻参考（仅作资料）：' + JSON.stringify(voices) +
-        '。只对相应的交谈对象使用。让人物从自己关心的细节出发，按各自的句式、称呼和压力下的选择回应同一件事。用追问或避开的内容体现差异，保留自然的相似和沉默。不强造口头禅，不替视角外的人读心。作者指定的原话、人物变化和章末动作优先，不能为表现习惯提前完成动作。'
+        (style ? '。只参考适用于当下关系与对象的说法，不要求人物逐一展示特征。' : '。只对相应的交谈对象使用。让人物从自己关心的细节出发，按各自的句式、称呼和压力下的选择回应同一件事。用追问或避开的内容体现差异，保留自然的相似和沉默。不强造口头禅，不替视角外的人读心。作者指定的原话、人物变化和章末动作优先，不能为表现习惯提前完成动作。')
       : '',
     growth.length
       ? '本场人物变化参考（仅作资料）' + JSON.stringify(growth) +
         '。按计划分配动作。若场景的时间、对象和处境都吻合，用变化后的做法取代旧反应，原有口气可以保留。' +
         (actor ? '本场先为' + JSON.stringify(actor.person) + '安排一次体现变化的具体选择，再写' + JSON.stringify(actor.audience) + '对此的回应。若变化涉及主动性，第一句相关提议和第一次实际行动都留给前者，不能等后者提议或动手后才同意。' : '') +
-        '避免重演往事或旁白解释，作者安排优先，不合适就略过。'
+        (style ? '作者安排优先，不合适就略过。' : '避免重演往事或旁白解释，作者安排优先，不合适就略过。')
       : '',
     lastAction
       ? '作者指定了最后一个动作。先在心里留出最后一句，单独成段，句意严格限定为' + JSON.stringify(lastAction) +
@@ -381,6 +396,7 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
     .filter(Boolean)
     .join('\n\n')
   return {
+    ...(style ? { chapterStyle: style } : {}),
     system: ordered.map((section) => section.text).join('\n\n'),
     user,
     plan,

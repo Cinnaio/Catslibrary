@@ -102,3 +102,15 @@ it.each(['/style-profile', '/style-profile/book', '/plot-state', '/relationship-
   expect((await app.request(`/api/ai/writing${path}`, { method: 'POST' })).status).toBe(401)
   expect(generateWriting).not.toHaveBeenCalled()
 })
+
+it('普通作品预览文风档案，受限作品保持旧材料与默认要求', async () => {
+  await t.db.query("UPDATE chapters SET content=$1 WHERE id='c1'", ['起笔。\n一。\n二。\n三。'])
+  for (const rating of ['general', 'restricted']) {
+    await t.db.query("UPDATE novels SET content_rating=$1 WHERE id='book'", [rating])
+    const response = await app.request('/api/ai/writing/materials', json({ novelId: 'book', afterChapterId: 'c1' }))
+    expect(response.status).toBe(200)
+    const plan = JSON.stringify((await response.json() as any).plan)
+    expect(plan.includes('chapter-style')).toBe(rating === 'general')
+    expect(plan.includes('有悬念的章节段落')).toBe(rating === 'restricted')
+  }
+})

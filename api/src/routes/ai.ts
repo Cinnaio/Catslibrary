@@ -670,6 +670,10 @@ async function buildContinuationSnapshot(
   }
 }
 
+function defaultContinuation(adaptStyle: boolean) {
+  return adaptStyle ? '接续前文，沿用原作的表达和收尾习惯。' : '自然推进剧情，完成一个有悬念的章节段落'
+}
+
 async function startWritingJob(
   db: ReturnType<typeof getDb>,
   user: { id: string },
@@ -756,7 +760,7 @@ async function startWritingJob(
   }
 
   if (!novelId) return { ok: false, status: 400, error: 'novelId 必填' }
-  const novel = await first<{ title: string }>(db, 'SELECT title FROM novels WHERE id = $1', [novelId])
+  const novel = await first<{ title: string; content_rating: string }>(db, 'SELECT title,content_rating FROM novels WHERE id = $1', [novelId])
   if (!novel) return { ok: false, status: 404, error: '小说不存在' }
 
   if (kind === 'write_chapter') {
@@ -795,7 +799,9 @@ async function startWritingJob(
 
   // continue：串行多章，任务完结状态由 generateContinuationChapters 自己收尾（completed/cancelled）
   const count = Math.max(1, Math.min(20, Math.trunc(Number(body.chapterCount) || 1)))
-  const finalInstruction = String(body.instruction || title || '自然推进剧情，完成一个有悬念的章节段落').trim()
+  const adaptStyle = promptPipelineVersion === WRITING_PROMPT_PIPELINE_VERSION && novel.content_rating === 'general' &&
+    contentPreferences.adultContentMode === 'off' && internalSnapshot?.contentPreferences?.adultContentMode !== 'explicit'
+  const finalInstruction = String(body.instruction || title || defaultContinuation(adaptStyle)).trim()
   let snapshot = internalSnapshot
   if (!snapshot) {
     try {
@@ -1452,13 +1458,14 @@ aiRoutes.post('/writing/materials', requireAdmin(), async (c) => {
   const db = getDb()
   const body = await c.req.json().catch(() => ({}))
   const novelId = String(body.novelId || '').trim()
-  const novel = await first<{ title: string }>(db, 'SELECT title FROM novels WHERE id = $1', [novelId])
+  const novel = await first<{ title: string; content_rating: string }>(db, 'SELECT title,content_rating FROM novels WHERE id = $1', [novelId])
   if (!novel) return c.json({ error: '小说不存在' }, 404)
   const brief = validateWritingBrief(body.writingBrief, Math.max(1, Math.min(20, Math.trunc(Number(body.chapterCount) || 1))))
   if (brief.error) return c.json({ error: brief.error }, 422)
   const preferences = validateWritingContentPreferences(body.contentPreferences)
   if (preferences.error) return c.json({ error: preferences.error }, 422)
   try {
+    const adaptStyle = novel.content_rating === 'general' && preferences.preferences?.adultContentMode === 'off'
     const instruction = String(body.instruction || '').trim()
     const outline = String(body.outline || '').trim()
     const snapshot = await buildContinuationSnapshot(
@@ -1467,15 +1474,16 @@ aiRoutes.post('/writing/materials', requireAdmin(), async (c) => {
       String(body.afterChapterId || '').trim() || undefined,
       preferences.preferences,
       brief.brief,
-      instruction || String(body.title || '').trim() || '自然推进剧情，完成一个有悬念的章节段落',
+      instruction || String(body.title || '').trim() || defaultContinuation(adaptStyle),
       parseAnalysisReferenceSelections(body.analysisReferences),
     )
     if (!snapshot) return c.json({ error: '此书暂无已发布章节' }, 422)
     const settings = await getAiSettings(db)
     const compiled = compileWritingPrompt({
+      adaptStyle,
       kind: 'continue',
       title: novel.title,
-      instruction: instruction || String(body.title || '').trim() || '自然推进剧情，完成一个有悬念的章节段落',
+      instruction: instruction || String(body.title || '').trim() || defaultContinuation(adaptStyle),
       outline,
       context: snapshot.context,
       writingBrief: brief.brief,

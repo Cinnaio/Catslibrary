@@ -171,3 +171,10 @@ it('records the paid plan but never starts the body after cancellation', async (
     .toEqual([{ generation_type: 'continue_plan' }])
   expect((await t.db.query('SELECT id FROM ai_generations WHERE params_json LIKE $1', ['%' + task.id + '%'])).rows).toHaveLength(0)
 })
+
+it.each(['general', 'restricted', 'unknown'])('selects prose guidance from the server rating %s', async rating => {
+  await t.db.query('INSERT INTO novels (id,title,content_rating,created_at,updated_at) VALUES ($1,$1,$1,1,1)', [rating])
+  mocks.chatStream.mockResolvedValueOnce({ ...result, text: '标题：故乡\n\n桥上站着个人。' })
+  await generateWriting(t.db, { userId: 'test', novelId: rating, kind: 'write_chapter', title: '书', instruction: '写故乡' })
+  expect(mocks.chatStream.mock.calls[0]![0].messages[0].content.includes('新作以作者')).toBe(rating === 'general')
+})

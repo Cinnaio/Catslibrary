@@ -278,3 +278,17 @@ it('keeps a deliberate pause in the author brief ahead of generic pacing advice'
   expect(guidance).not.toContain('细写人物取舍')
   expect(guidance.indexOf(pace)).toBeLessThan(guidance.lastIndexOf(chapterPlan.ending))
 })
+
+it('passes the writing instruction alongside confirmed beats and keeps pacing optional', async () => {
+  const style = { mode: '续写' as const, guidance: '按原作写法' }
+  const call = vi.fn(async (stage: WritingStage, _: AiChatOptions) =>
+    stage === 'plan' ? reply(scene + '\n10. 篇幅：等待=2；犹豫=4*', 200) : reply(body, 500))
+  await writeStagedChapter({ ...base, agent: { ...base.agent, chapterPlan }, style, instruction: '保留长段议论', call })
+  const material = JSON.parse(String(call.mock.calls[0]![1].messages[1]?.content))
+  expect(material).toMatchObject({ task: '保留长段议论', style })
+  const prompts = JSON.stringify(call.mock.calls)
+  expect(prompts).not.toMatch(/两三个短段|同一轮问答|细写人物取舍|眼前触发的细节|在放慢处写清/)
+  expect(prompts).toContain('篇幅参考')
+  expect(prompts).toContain('留到后文')
+  expect(call).toHaveBeenCalledTimes(2)
+})

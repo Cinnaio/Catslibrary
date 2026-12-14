@@ -401,3 +401,11 @@ describe('writing prompt compiler', () => {
     expect(compiled.system).not.toContain('成人场景是本章的主体情节')
   })
 })
+
+it.each(['default', 'fictional_nonconsent'] as const)('keeps the entire protected %s compilation unchanged', consentRuleTier => {
+  const contentPreferences = { version: 1 as const, adultContentMode: 'explicit' as const, adultCharactersConfirmed: true,
+    intimacyWeight: 'high' as const, consentRuleTier }
+  const opts = { title: '书', instruction: '续写', kind: 'continue' as const, writingSystemPrompt: '写作',
+    agentContext: { sessionId: 's', sources: [], authorMessages: [], brief: '' }, contentPreferences }
+  expect(compileWritingPrompt({ ...opts, adaptStyle: true })).toEqual(compileWritingPrompt(opts))
+})

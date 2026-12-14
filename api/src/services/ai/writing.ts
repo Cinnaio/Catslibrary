@@ -468,15 +468,16 @@ export function buildContinuationChapterInstruction(opts: {
   hasPriorContext?: boolean
   instruction?: string
   targetWords?: number
+  adaptStyle?: boolean
   lengthInOutput?: boolean
 }): string {
   const { chapterIndex, totalCount, chapterOutline, nextChapterOutline, hasPriorContext, instruction, targetWords } = opts
   const priorContextConstraint = hasPriorContext && chapterIndex === 0
-    ? '创作要求（前序承接）：沿用前文已发布章节的最新人物状态与既有事实，严禁时间线倒带、严禁推翻前文已发生状态。默认接续前文结尾；作者本次要求或本章大纲明确指定新的地点、时间或场景时，优先按该要求安排合理转场或时间过渡，并进入指定场景，不要因默认承接规则滞留原地点。不重复已经发生的事件。'
+    ? opts.adaptStyle ? '承接最新事实与人物状态，不把已发生的事件再演一遍。' : '创作要求（前序承接）：沿用前文已发布章节的最新人物状态与既有事实，严禁时间线倒带、严禁推翻前文已发生状态。默认接续前文结尾；作者本次要求或本章大纲明确指定新的地点、时间或场景时，优先按该要求安排合理转场或时间过渡，并进入指定场景，不要因默认承接规则滞留原地点。不重复已经发生的事件。'
     : ''
-  const continuationConstraint = chapterIndex > 0
-    ? '创作要求（多章承接）：上一章已推进本方向的开局或前文剧情。本章承接上一章草稿的最新事实与人物状态继续推进，严禁重复已经发生的事件、人物出场或相同对话。默认接续上一章结尾；作者本章要求或本章大纲指定新地点、时间或场景时，优先合理转场进入指定场景，不要求留在上一章地点。【状态冲突裁决】：若上一章草稿实际结尾已提前推进了本章大纲的某些前置事件，以最新草稿的实际现状为事实基准顺延推进新情节；严禁时光倒流回旧起点，严禁将已发生的事件通过闪回或回忆重复描写。'
-    : ''
+  const continuationConstraint = chapterIndex <= 0 ? '' : opts.adaptStyle
+    ? '创作要求（多章承接）：从上一稿的实际状态接续，已完成的步骤不重新发生。按作者要求转场。允许有叙事作用的回忆、插叙或视角转换，不改变当前事实。'
+    : '创作要求（多章承接）：上一章已推进本方向的开局或前文剧情。本章承接上一章草稿的最新事实与人物状态继续推进，严禁重复已经发生的事件、人物出场或相同对话。默认接续上一章结尾；作者本章要求或本章大纲指定新地点、时间或场景时，优先合理转场进入指定场景，不要求留在上一章地点。【状态冲突裁决】：若上一章草稿实际结尾已提前推进了本章大纲的某些前置事件，以最新草稿的实际现状为事实基准顺延推进新情节；严禁时光倒流回旧起点，严禁将已发生的事件通过闪回或回忆重复描写。'
 
   const boundaryNotice = nextChapterOutline && nextChapterOutline.trim()
     ? `本章严格截止边界（下一章起笔点）：下一章大纲将从以下事件起笔：『${nextChapterOutline.trim()}』。本章描写一旦触及该事件或完成本章核心情节，必须立即在当前自然收尾或留白处停笔，严禁提前展开下一章的内容！`
@@ -492,7 +493,7 @@ export function buildContinuationChapterInstruction(opts: {
     : (instruction || '')
 
   const words = Math.max(300, Math.min(30000, Math.trunc(Number(targetWords) || 0)))
-  const countNotice = opts.lengthInOutput ? '' : `这是续写的第 ${chapterIndex + 1} 章，共 ${totalCount} 章。目标字数为本章正文约 ${words} 字（不计标题和空白，包含标点）。篇幅统一以此处目标值为准，其他描述中的字数不另立目标。请围绕这个篇幅安排情节与自然结尾，避免额外铺陈造成明显超长。`
+  const countNotice = opts.lengthInOutput || (opts.adaptStyle && targetWords) ? '' : `这是续写的第 ${chapterIndex + 1} 章，共 ${totalCount} 章。目标字数为本章正文约 ${words} 字（不计标题和空白，包含标点）。篇幅统一以此处目标值为准，其他描述中的字数不另立目标。请围绕这个篇幅安排情节与自然结尾，避免额外铺陈造成明显超长。`
 
   return [taskContent, boundaryNotice, priorContextConstraint, continuationConstraint, countNotice].filter(Boolean).join('\n\n')
 }
@@ -733,6 +734,7 @@ export async function generateWriting(db: Db, opts: {
   batchId?: string
   batchIndex?: number
   batchCount?: number
+  chapterTask?: Parameters<typeof buildContinuationChapterInstruction>[0]
   ipAddress?: string
   userAgent?: string
   taskId?: string
@@ -767,6 +769,11 @@ export async function generateWriting(db: Db, opts: {
   const settings = await getAiSettings(db)
   const analysisReferences = opts.continuationSnapshot?.analysisReferences || []
   const usePipeline = promptPipelineVersion === WRITING_PROMPT_PIPELINE_VERSION
+  // Only ordinary books opt in. Unknown ratings and protected snapshots retain the previous messages.
+  const adaptStyle = usePipeline && opts.kind !== 'write_outline' && contentPreferences.adultContentMode === 'off' &&
+    opts.continuationSnapshot?.contentPreferences?.adultContentMode !== 'explicit' &&
+    (!opts.novelId || (await first<{ content_rating: string }>(db, 'SELECT content_rating FROM novels WHERE id=$1', [opts.novelId]))?.content_rating === 'general')
+  const instruction = opts.chapterTask ? buildContinuationChapterInstruction({ ...opts.chapterTask, adaptStyle }) : opts.instruction
   let system = ''
   let user = ''
   let compilation: WritingPromptCompilation | undefined
@@ -776,7 +783,7 @@ export async function generateWriting(db: Db, opts: {
     const compiled = compileWritingPrompt({
       kind: opts.kind,
       title: opts.title,
-      instruction: opts.instruction,
+      instruction, adaptStyle,
       outline: opts.outline,
       context: opts.context,
       targetWords: opts.targetWords,
@@ -815,7 +822,7 @@ export async function generateWriting(db: Db, opts: {
       `作品：《${opts.title || '未命名作品'}》`,
       briefParts.structured,
       briefParts.goal,
-      opts.instruction ? `补充创作要求：${opts.instruction}` : '',
+      instruction ? `补充创作要求：${instruction}` : '',
       opts.outline ? `大纲：\n${cleanWritingText(opts.outline)}` : '',
       formatAnalysisReferences(analysisReferences),
       opts.context ? `已有剧情上下文：\n${cleanWritingText(opts.context)}` : '',
@@ -880,7 +887,8 @@ export async function generateWriting(db: Db, opts: {
       ? await writeStagedChapter({
         request, total: request.maxTokens!, agent: opts.agentContext, call,
         words: opts.agentContext.length?.words || opts.targetWords || 0,
-        instruction: opts.outline || opts.instruction, pace: opts.writingBrief?.pace,
+        style: compilation?.chapterStyle,
+        instruction: adaptStyle ? [instruction, opts.outline].filter(Boolean).join('\n') : opts.outline || instruction, pace: opts.writingBrief?.pace,
         tail: opts.batchDrafts?.at(-1)?.text || opts.agentContext.priorDraft?.text || opts.context || '',
       }) : undefined
     const res = staged?.result ?? await call('body', request)
@@ -1029,7 +1037,7 @@ export async function generateContinuationChapters(db: Db, opts: {
     const chapterOutline = hasPerChapterOutline ? outlineByChapter[index] : ''
     const outlineTitle = hasPerChapterOutline ? extractOutlineChapterTitle(outlineByChapter[index] || '') : ''
     const nextChapterOutline = hasPerChapterOutline && index + 1 < count ? outlineByChapter[index + 1] : undefined
-    const instruction = buildContinuationChapterInstruction({
+    const chapterTask = {
       chapterIndex: index,
       totalCount: count,
       chapterOutline,
@@ -1038,12 +1046,12 @@ export async function generateContinuationChapters(db: Db, opts: {
       instruction: opts.instruction,
       targetWords: opts.targetWords,
       lengthInOutput: usePipeline && !!opts.agentContext?.length,
-    })
+    }
     const result = await generateWriting(db, {
       ...opts,
       kind: 'continue',
       title: opts.title,
-      instruction,
+      chapterTask,
       outline: hasPerChapterOutline ? '' : opts.outline,
       outlineTitle,
       context: usePipeline ? opts.context : context,

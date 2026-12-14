@@ -1,0 +1,96 @@
+import type { WritingAnalysisReference } from '@shared/novel-analysis'
+import type { ContinuationSnapshotV1 } from './writing'
+import type { WritingPromptCompilerOptions } from './writing-prompt'
+import { limitMaterialText } from './prompt-material'
+
+export interface ChapterStyle {
+  mode: '续写' | '新作' | '已有作品新章'
+  guidance: string
+  profile?: StyleProfile
+}
+
+export function chapterStyle(opts: WritingPromptCompilerOptions): ChapterStyle | undefined {
+  if (!opts.adaptStyle || opts.kind === 'write_outline' || opts.contentPreferences?.adultContentMode === 'explicit' ||
+    opts.continuationSnapshot?.contentPreferences?.adultContentMode === 'explicit') return
+  const snapshot = opts.continuationSnapshot
+  const published = !!snapshot?.context.trim() && opts.context?.trim() === snapshot.context.trim()
+  const mode = opts.kind === 'continue' ? '续写' : published ? '已有作品新章' : '新作'
+  const guidance = mode === '新作'
+    ? '新作以作者本轮要求、设定和指定样稿为准。未指定的叙述口气、详略和收尾按作品需要决定。'
+    : '按本章人物和情境选用原文写法，保留原作的叙述距离、详略、情感表达和收尾习惯。样本不足的部分保持开放。'
+  const profile = published && snapshot ? buildStyleProfile(snapshot) : undefined
+  return { mode, guidance, ...(profile ? { profile } : {}) }
+}
+
+export function planningTask(instruction: string) {
+  return limitMaterialText(instruction, 1200, 'both')
+}
+
+interface StyleProfile {
+  version: 1
+  anchor: string
+  samples: ReturnType<typeof chapterSamples>
+  observations: ReturnType<typeof reportObservations>
+}
+
+// Only split the exact header sequence produced by loadContinuationContext.
+// A header repeated in prose or a cut-off first header makes attribution ambiguous.
+function chapterSamples(snapshot: ContinuationSnapshotV1) {
+  const chapters = snapshot.contextChapters || []
+  const context = snapshot.context
+  if (!chapters.length || chapters.length > 3 || chapters.at(-1)?.id !== snapshot.anchor.chapterId) return []
+  const headers = [...context.matchAll(/(?:^|\n\n)【([^\n]*)】\n/gu)]
+  if (headers.length !== chapters.length || headers[0]?.index !== 0 ||
+    headers.some((match, i) => match[1] !== chapters[i]?.title)) return []
+  return chapters.flatMap(({ id, revision }, i) => {
+    const header = headers[i]!
+    const text = context.slice(header.index! + header[0].length, headers[i + 1]?.index)
+    // Chapter tails can start in the middle of a paragraph.
+    const paragraphs = text.split(/\n+/u).slice(1).map(s => s.trim()).filter(Boolean)
+    if (paragraphs.length < 3) return []
+    const lengths = paragraphs.map(p => Array.from(p.replace(/\s/gu, '')).length).sort((a, b) => a - b)
+    const quoted = paragraphs.filter(p => /“[^”]+”|「[^」]+」|『[^』]+』/u.test(p))
+    const end = paragraphs.at(-1)!
+    return [{
+      chapterId: id, revision, paragraphs: paragraphs.length,
+      medianLength: Math.round((lengths[Math.floor((lengths.length - 1) / 2)]! + lengths[Math.floor(lengths.length / 2)]!) / 2),
+      quotedParagraphs: quoted.length,
+      ending: Array.from(end).slice(-64).join(''),
+    }]
+  })
+}
+
+// Interpretations stay tied to the selected report revision, separate from observed text.
+const dimensions = [
+  ['叙述', /视角|人称|叙述|旁白|议论/u],
+  ['语言', /用词|措辞|修辞|句式|句法|长句|短句/u],
+  ['情感', /情感|情绪|抒情|心理|独白|留白/u],
+  ['人物', /对白|对话|口吻|称呼|人物关系|语气/u],
+  ['结构', /情节|开篇|章末|结尾|转场|插叙|节奏|分段|详略/u],
+] as const
+
+function reportObservations(reports: WritingAnalysisReference[]) {
+  const points: { reportId: string; revision: number; chapterId: string; part: number; aspect: string; note: string }[] = []
+  for (const report of reports) {
+    if (report.kind !== 'style' || report.review?.quoteIssues || report.review?.factIssues) continue
+    const sources = new Map(report.sources.map(source => [source.id, source]))
+    for (const line of report.content.split(/\r?\n/u)) {
+      const refs = [...line.matchAll(/\[\[(S\d+)\]\]/gu)]
+      if (refs.length !== 1 || line.length > 140) continue
+      const aspect = dimensions.find(([, pattern]) => pattern.test(line))?.[0]
+      if (!aspect || points.filter(p => p.aspect === aspect).length >= 2) continue
+      const source = sources.get(refs[0]![1]!)
+      if (!source || points.some(p => p.chapterId === source.chapterId && p.aspect === aspect)) continue
+      points.push({ reportId: report.id, revision: report.revision, chapterId: source.chapterId, part: source.part, aspect, note: line.trim() })
+      if (points.length === 5) return points
+    }
+  }
+  return points
+}
+
+export function buildStyleProfile(snapshot: ContinuationSnapshotV1): StyleProfile | undefined {
+  const samples = chapterSamples(snapshot)
+  const observations = reportObservations(snapshot.analysisReferences || [])
+  if (!samples.length && !observations.length) return
+  return { version: 1, anchor: snapshot.anchor.chapterId, samples, observations }
+}
