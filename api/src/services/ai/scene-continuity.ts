@@ -1,7 +1,9 @@
+import { createSceneState, type StateLink } from './scene-state'
+
 // These excerpts are search hints for the reviewer, never evidence on their own.
 const clock = /(?:[0-2]?\d[:：][0-5]\d|[零〇一二两三四五六七八九十\d]{1,3}[点時时點](?=[钟半整过一二三四五六七八九十零\d]|[，。！？\s]|$)|(?:早上|上午|下午|晚上|明早|今晚|凌晨|中午)[一二两三四五六七八九十\d]{1,3}[点时])/u
 const away = /离开|離開|走出|出了门|出去了|离场|门合上|转身走了/u
-const place = /坐在|站在|留在|仍在|还在|仍坐|还坐|还站|回来|折返|进门|进来/u
+const place = /转回来|坐在|站在|留在|仍在|还在|仍坐|还坐|还站|回来|折返|进门|进来/u
 const handling = /捧着|握着|抱着|夹在|放到|搁到|接住|收下|递给|递出|递还|归还|还给|接过|交给|取走|取回|拿走|拿回|拿起|掏出|放下|放在|搁在|收进|塞进|抱在|手里|手中|攥着|提着|拆开|撕开|封好|未拆|打开|锁上|解开/u
 const gives = /递给|递出|交给|递还|归还|还给/u
 const receives = /接过|接住|收下/u
@@ -12,7 +14,9 @@ function terms(text: string) {
   return new Set(Array.from(text.matchAll(/(?=([\p{Script=Han}]{2}))/gu), m => m[1]!))
 }
 
-export function sceneContinuityHints(draft: string, ending?: string) {
+export function sceneContinuityHints(draft: string, ending?: string, cast?: string) {
+  const state = createSceneState(cast)
+  const history = new Map<StateLink['kind'], StateLink>()
   const receipt = ending && /^([\p{Script=Han}]{2,6})(?:接过|接住|收下)([\p{Script=Han}]{2,16})$/u.exec(ending)
   const receiptAt = receipt ? draft.lastIndexOf(receipt[0]) : -1
   type Kind = '物件' | '位置' | '时间'
@@ -22,8 +26,17 @@ export function sceneContinuityHints(draft: string, ending?: string) {
   for (const match of draft.matchAll(/[^。？！；\r\n]+[。？！；]?[”」』]?/gu)) {
     const text = match[0].trim()
     if (!text) continue
-    if (transition.test(text)) recent.length = 0
+    // A passing memory breaks nearby comparisons but should not erase present-day placements.
+    const boundary = transition.test(text)
+    if (boundary) recent.length = 0
+    if (/^(?:次日|翌日|第二天|隔天|数日后|多年后|那一年|小时候|第.{1,8}[章回]|[*＊—-]{3})/u.test(text)) state.reset()
     if (recent.length >= 40) recent.shift()
+    if (!boundary) {
+      for (const link of state.observe(text)) {
+        if (recent.some(span => span.text === link.before)) continue
+        history.set(link.kind, link)
+      }
+    }
     const current = { text, terms: text.length <= 120 && handling.test(text) ? terms(text) : new Set<string>() }
     if (text.length <= 120) {
       const isTime = clock.test(text), isPlace = place.test(text), isObject = current.terms.size > 0
@@ -40,7 +53,7 @@ export function sceneContinuityHints(draft: string, ending?: string) {
             pairs.时间.push([prior.text, text])
             time = true
           }
-          if (isPlace && !location && away.test(prior.text)) {
+          if (isPlace && !location && (away.test(prior.text) || (/门在[他她]身后合上/u.test(prior.text) && /转回来|折返/u.test(text)))) {
             pairs.位置.push([prior.text, text])
             location = true
           }
@@ -71,6 +84,15 @@ export function sceneContinuityHints(draft: string, ending?: string) {
   let size = 0
   for (let n = 1; n <= 4; n++) {
     for (const kind of ['物件', '位置', '时间'] as const) {
+      // Leave the newest short-range checks first and share their existing budget.
+      if (n === 2 && kind !== '时间') {
+        const link = history.get(kind)
+        if (link && size + link.before.length + link.after.length <= 900) {
+          hints.push(link)
+          size += link.before.length + link.after.length
+        }
+      }
+      if (hints.filter(h => h.kind === kind).length >= 4) continue
       const pair = pairs[kind].at(-n)
       if (!pair || size + pair[0].length + pair[1].length > 900) continue
       hints.push({ kind, before: pair[0], after: pair[1] })
