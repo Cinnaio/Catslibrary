@@ -109,6 +109,14 @@ struct HomeView: View {
         !catalogQuery[0].isEmpty || selectedCategory != nil || !selectedStatus.isEmpty
     }
 
+    private var filterSummary: String {
+        var parts = [String]()
+        if let selectedCategory { parts.append(selectedCategory) }
+        if !selectedStatus.isEmpty { parts.append(selectedStatus == "completed" ? "已完结" : "连载中") }
+        if selectedSort != "updated_at" { parts.append(selectedSort == "title" ? "书名 A–Z" : "章节最多") }
+        return parts.joined(separator: " · ")
+    }
+
     private var visibleNovels: [Novel] {
         let scope = contentScope
         guard catalogScope?.account == scope.account else { return [] }
@@ -403,15 +411,36 @@ struct HomeView: View {
                 .padding(.bottom, 18)
         }
 
-        HStack(spacing: 8) {
-            sectionHeader(catalogTitle, trailing: contentScope.canDisplay(catalogScope) && displayedQuery == catalogQuery
-                ? "\(totalNovelCount) 本" : nil)
-            if isSearchOpen {
-                categoryMenu
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                sectionHeader(catalogTitle, trailing: contentScope.canDisplay(catalogScope) && displayedQuery == catalogQuery
+                    ? "\(totalNovelCount) 本" : nil)
+                if isSearchOpen {
+                    categoryMenu
+                }
+            }
+            if !filterSummary.isEmpty {
+                AppAdaptiveRow(spacing: 8) {
+                    Text(filterSummary)
+                        .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        selectedCategory = nil
+                        selectedStatus = ""
+                        selectedSort = "updated_at"
+                    } label: {
+                        Label("重置", systemImage: "xmark.circle")
+                            .font(.subheadline).foregroundStyle(AppTheme.primary)
+                            .frame(minHeight: AppLayout.minimumTouchTarget)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("重置筛选和排序")
+                    .accessibilityIdentifier("discovery.filters.reset")
+                }
+                .readingSpaceEntrance()
             }
         }
         .padding(.bottom, 16)
-
         catalogContent
     }
 
@@ -431,6 +460,14 @@ struct HomeView: View {
                 }
                 .padding(.bottom, 24)
                 .transition(.opacity)
+            }
+            if !isFilteringCatalog, selectedSort == "updated_at",
+               displayedQuery == catalogQuery, catalogScope == contentScope,
+               let pick = DiscoveryOpening.pick(from: novels, excluding: recentReading?.item.novelId) {
+                DiscoveryOpening(novel: pick) { navigationPath.append(.novel(pick)) }
+                    .id([pick.id, String(pick.updatedAt), contentScope.revision.uuidString])
+                    .padding(.bottom, 20)
+                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -734,6 +771,7 @@ struct HomeView: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("筛选与排序")
+        .accessibilityValue(filterSummary)
     }
 
     private func setCategory(_ category: String?) {

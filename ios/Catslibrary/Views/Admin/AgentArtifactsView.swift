@@ -225,6 +225,7 @@ struct AgentArtifactDetail: View {
 }
 
 private struct AgentArtifactContent: View {
+    @State private var showsFullPreview = false
     let model: AdminAIAgentConversationModel
     let artifact: AIAgentArtifact
     let returnToConversation: () -> Void
@@ -245,8 +246,22 @@ private struct AgentArtifactContent: View {
                     .buttonStyle(AgentPanelButtonStyle()).disabled(model.working)
             }
             if let progress = task.progress, !progress.preview.isEmpty, task.status != "completed" {
-                DisclosureGroup(task.isRunning ? "生成中的预览" : "未完成的预览") {
-                    Text(verbatim: progress.preview).font(.callout).textSelection(.enabled).lineSpacing(5).padding(.top, 12)
+                if task.isRunning {
+                    AgentPanelSection("生成中的预览") {
+                        let preview = progress.preview
+                        let shortened = !showsFullPreview && preview.count > 240
+                        Text(verbatim: shortened ? String(preview.prefix(240)) + "…" : preview)
+                            .font(serifFont(.body)).lineSpacing(7)
+                            .foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
+                        if preview.count > 240 {
+                            Button(showsFullPreview ? "收起预览" : "展开完整预览") { showsFullPreview.toggle() }
+                                .buttonStyle(ReaderPanelInlineButtonStyle())
+                        }
+                    }
+                } else {
+                    DisclosureGroup("未完成的预览") {
+                        Text(verbatim: progress.preview).font(.callout).textSelection(.enabled).lineSpacing(5).padding(.top, 12)
+                    }
                 }
             }
             if let change = artifact.focusedChange {
@@ -486,6 +501,7 @@ private struct AgentDraftResultView: View {
 }
 
 private struct AgentDraftReviewContent: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let model: AdminAIAgentConversationModel
     let draft: AIAgentArtifact.Draft
     let returnToConversation: () -> Void
@@ -499,11 +515,13 @@ private struct AgentDraftReviewContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Picker("审阅类型", selection: $literary) {
-                Text("事实核对").tag(false)
-                Text("文学审阅").tag(true)
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    reviewType.pickerStyle(.menu).frame(minHeight: AppLayout.minimumTouchTarget)
+                } else {
+                    reviewType.pickerStyle(.segmented)
+                }
             }
-            .pickerStyle(.segmented)
             .disabled(checking || rewritingIndex != nil)
             AgentPanelNotice(literary ? "单独审阅人物口吻、情绪、重复描写、景物和节奏。调用文本模型，润色预览由你决定是否采纳。" : "核对任务保存的作者要求和作品资料。检查会调用文本模型，完整结果可复用。")
             Button { Task { await load(run: true) } } label: {
@@ -537,14 +555,13 @@ private struct AgentDraftReviewContent: View {
                         if let direction = finding.direction {
                             AgentPlainPreview(title: "润色方向", text: direction)
                         }
-                        if let chapter = finding.draftContinuity {
-                            ForEach(chapter.relatedQuotes.indices, id: \.self) { quoteIndex in
-                                AgentPlainPreview(title: "关联原句", text: chapter.relatedQuotes[quoteIndex])
-                            }
-                        }
-                        if !finding.evidence.isEmpty {
+                        let quotes = finding.draftContinuity?.relatedQuotes ?? []
+                        if !quotes.isEmpty || !finding.evidence.isEmpty {
                             DisclosureGroup {
                                 VStack(alignment: .leading, spacing: 16) {
+                                    ForEach(quotes.indices, id: \.self) { quoteIndex in
+                                        AgentPlainPreview(title: "关联原句", text: quotes[quoteIndex])
+                                    }
                                     ForEach(finding.evidence.indices, id: \.self) { evidenceIndex in
                                         let evidence = finding.evidence[evidenceIndex]
                                         let title = report.sources.first(where: { $0.id == evidence.sourceId })?.title ?? "引用依据"
@@ -553,7 +570,8 @@ private struct AgentDraftReviewContent: View {
                                 }
                                 .padding(.top, 12)
                             } label: {
-                                Text("引用依据 · \(finding.evidence.count)").font(.subheadline).frame(minHeight: 44)
+                                Text("原句与依据 · \(quotes.count + finding.evidence.count)")
+                                    .font(.subheadline).frame(minHeight: AppLayout.minimumTouchTarget)
                             }
                         }
                         if !stale && !finding.draftQuote.isEmpty {
@@ -571,6 +589,13 @@ private struct AgentDraftReviewContent: View {
             report = nil
             rewriteTaskID = nil
             await load(run: false)
+        }
+    }
+
+    private var reviewType: some View {
+        Picker("审阅类型", selection: $literary) {
+            Text("事实核对").tag(false)
+            Text("文学审阅").tag(true)
         }
     }
 

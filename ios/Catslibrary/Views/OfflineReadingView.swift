@@ -505,14 +505,14 @@ struct OfflineReadingView: View {
 
     private func chapterRow(_ chapter: ChapterMeta) -> some View {
         HStack(spacing: 10) {
-            Text("\(chapter.order)")
+            Text(chapter.directoryNumber)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(minWidth: chapterNumberWidth, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(chapter.title)
+                Text(chapter.directoryTitle)
                     .font(serifFont(.body, .medium))
                     .foregroundStyle(ReadingSpace.ink)
                     .appTextLineLimit(2)
@@ -528,6 +528,6 @@ struct OfflineReadingView: View {
                 .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("第 \(chapter.order) 章，\(chapter.title)，离线可读")
+        .accessibilityLabel("第 \(chapter.order) 章，\(chapter.directoryTitle)，离线可读")
     }
 }

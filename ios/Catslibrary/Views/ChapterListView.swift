@@ -239,12 +239,13 @@ struct ChapterListView: View {
             onSelect(chapter.order)
         } label: {
             HStack(spacing: 14) {
-                Text(chapter.order, format: .number.grouping(.never))
+                Text(chapter.directoryNumber)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(ReadingSpace.profileMuted)
+                    .accessibilityLabel("第 \(chapter.order) 章")
                     .frame(minWidth: 28, alignment: .trailing)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(chapter.title)
+                    Text(chapter.directoryTitle)
                         .font(serifFont(.body, .medium))
                         .foregroundStyle(isCurrent ? AppTheme.primaryDeep : ReadingSpace.ink)
                         .appTextLineLimit(2)

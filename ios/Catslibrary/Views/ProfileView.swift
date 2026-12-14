@@ -6,7 +6,7 @@ private enum ProfileSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .reading: return "阅读"
-        case .collection: return "收藏"
+        case .collection: return "摘录"
         case .account: return "账户"
         }
     }
@@ -16,6 +16,7 @@ enum ProfileRoute: Hashable {
     case companion, account, contentMode, readingStats, messages
     case bookmarks, thoughts, widgets, offline, storage, privacy, about, admin
     case reader(ReaderLaunch)
+    case savedChapter(novelID: String, chapterID: String)
 }
 
 struct ProfileView: View {
@@ -107,6 +108,8 @@ struct ProfileView: View {
         case .messages: MessageCenterView()
         case .bookmarks: ReaderBookmarksView().profileDestinationNavigation()
         case .thoughts: MyThoughtsView().profileDestinationNavigation()
+        case .savedChapter(let novelID, let chapterID):
+            SavedChapterDestination(novelID: novelID, chapterID: chapterID).profileDestinationNavigation()
         case .widgets: LibraryWidgetsHelpView().profileDestinationNavigation()
         case .offline: OfflineReadingView().profileDestinationNavigation()
         case .storage: StorageManagerView().profileDestinationNavigation()
@@ -204,7 +207,8 @@ struct ProfileView: View {
                     ProfileReadingOverview(isAtRoot: navigationPath.isEmpty, openBookshelf: openBookshelf)
                     readingShortcuts
                 case .collection:
-                    collections
+                    ProfileExcerpts()
+                        .id(RecentReadingPresentation.scope)
                 case .account:
                     preferences
                     general
@@ -326,25 +330,6 @@ struct ProfileView: View {
                 }
             }
             offlineLink
-        }
-    }
-
-    private var collections: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("折起的一角")
-                .font(serifFont(.title3, .medium))
-                .foregroundStyle(ReadingSpace.ink)
-                .accessibilityAddTraits(.isHeader)
-            Text("喜欢的段落，和当时的心情。")
-                .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
-            NavigationLink(value: ProfileRoute.bookmarks) {
-                profileRow("我的书签", symbol: "bookmark")
-            }
-            .accessibilityIdentifier("profile.bookmarks")
-            NavigationLink(value: ProfileRoute.thoughts) {
-                profileRow("我的想法", symbol: "text.bubble")
-            }
-            .accessibilityIdentifier("profile.thoughts")
         }
     }
 

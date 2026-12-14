@@ -30,6 +30,25 @@ enum ReadingSpace {
     }
 }
 
+/// 作为主要阅读内容的原句，与评论中的次级引文分开排版。
+struct ReadingSpacePassage: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(serifFont(.body, .medium))
+            .foregroundStyle(ReadingSpace.ink)
+            .lineSpacing(6)
+            .appTextLineLimit(4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 14)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(AppTheme.primary.opacity(0.65)).frame(width: 2)
+            }
+            .accessibilityLabel("原文，\(text)")
+    }
+}
+
 /// 摘录沿纸面左缘标记，供想法列表和段评来源共用。
 struct ReadingSpaceQuote: View {
     let text: String

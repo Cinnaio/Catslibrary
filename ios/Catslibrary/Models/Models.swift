@@ -101,6 +101,31 @@ struct ChapterMeta: Codable, Identifiable, Hashable {
     let sourceUrl: String
     let createdAt: Int64
     var contentRevision: Int? = nil
+
+    var directoryNumber: String { (1...9).contains(order) ? "0\(order)" : String(order) }
+
+    /// 只有目录另排章序时使用。书内检索、正文及导出仍使用原始标题。
+    var directoryTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard order > 0, trimmed.first == "第", let end = trimmed.firstIndex(of: "章") else { return title }
+        let number = trimmed[trimmed.index(after: trimmed.startIndex)..<end]
+            .trimmingCharacters(in: .whitespaces)
+            .folding(options: .widthInsensitive, locale: nil)
+        if let decimal = Int(number) {
+            guard decimal == order, number.allSatisfy(\.isNumber) else { return title }
+        } else {
+            guard !number.isEmpty, Self.spelledNumber.string(from: NSNumber(value: order)) == number else { return title }
+        }
+        let rest = trimmed[trimmed.index(after: end)...].drop(while: { $0.isWhitespace || ":：".contains($0) })
+        return rest.isEmpty ? title : String(rest)
+    }
+
+    private static let spelledNumber: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.numberStyle = .spellOut
+        return formatter
+    }()
 }
 
 struct ChapterFull: Codable {

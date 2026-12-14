@@ -128,8 +128,20 @@ struct AgentChapterPlanSheet: View {
             if editing {
                 editor
             } else {
-                planActions
                 if let plan = model.chapterPlan {
+                    if model.supportsPlanInputs, let basis, basis.revision == plan.revision {
+                        if let anchor = basis.anchor {
+                            NavigationLink {
+                                SavedChapterDestination(novelID: model.session.novelId, chapterID: anchor.id)
+                            } label: {
+                                HStack {
+                                    AgentPanelFact(title: "续写起点", value: "\(anchor.title) · 正文第 \(anchor.revision) 版")
+                                    Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
+                                }
+                                .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                            }
+                        } else { AgentPanelFact(title: "续写起点", value: "从本书开篇写起") }
+                    }
                     if plan.handoffStale == true { AgentPanelNotice("交接所用的正文或大纲已更新。请核对并重新保存本章计划。") }
                     if let threads = plan.storyThreads, !threads.isEmpty {
                         AgentPanelNotice("本章已带入：" + threads.map { $0.thread.title }.joined(separator: "、") + "。调整安排后需重新保存本章选择。")
@@ -149,6 +161,7 @@ struct AgentChapterPlanSheet: View {
                         .disabled(busy || !model.canChangeChapterPlan || plan.handoffStale == true
                                   || (model.supportsPlanInputs && basis?.revision != plan.revision))
                 }
+                planActions
             }
         }
     }
@@ -158,12 +171,12 @@ struct AgentChapterPlanSheet: View {
         if let basis, basis.revision == model.chapterPlan?.revision {
             ForEach(basis.changedChapters) { chapter in
                 if chapter.missing {
-                    AgentPanelNotice("上份草稿依据的「(chapter.title)」已移除。")
+                    AgentPanelNotice("上份草稿依据的「\(chapter.title)」已移除。")
                 } else {
                     NavigationLink {
                         SavedChapterDestination(novelID: model.session.novelId, chapterID: chapter.id)
                     } label: {
-                        Label("上份草稿依据的「(chapter.title)」正文已更新", systemImage: "book")
+                        Label("上份草稿依据的「\(chapter.title)」正文已更新", systemImage: "book")
                             .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
                     }
                     if let comparison = chapter.comparison {
@@ -177,15 +190,6 @@ struct AgentChapterPlanSheet: View {
             }
             DisclosureGroup("本次写作依据") {
                 VStack(alignment: .leading, spacing: 12) {
-                    AgentPanelFact(title: "章节计划", value: "第 (basis.revision) 版")
-                    if let anchor = basis.anchor {
-                        NavigationLink {
-                            SavedChapterDestination(novelID: model.session.novelId, chapterID: anchor.id)
-                        } label: {
-                            AgentPanelFact(title: "续写起点", value: "(anchor.title) · 正文第 (anchor.revision) 版")
-                                .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
-                        }
-                    } else { AgentPanelFact(title: "续写起点", value: "从本书开篇写起") }
                     if !basis.brief.isEmpty { AgentPanelFact(title: "创作约定", value: basis.brief) }
                     AgentPanelFact(title: "已确认的作者约定", value: materialNames(basis.agreements, empty: "暂无"))
                     AgentPanelFact(title: "本次选用的写作参考", value: materialNames(basis.references, empty: "未选择"))
@@ -207,7 +211,7 @@ struct AgentChapterPlanSheet: View {
     }
 
     private func materialNames(_ items: [AIAgentPlanInputs.Material], empty: String) -> String {
-        items.isEmpty ? empty : items.map { "($0.title)（第 ($0.revision) 版）" }.joined(separator: "、")
+        items.isEmpty ? empty : items.map { "\($0.title)（第 \($0.revision) 版）" }.joined(separator: "、")
     }
 
     private func readBasis(_ request: BasisRequest) async {

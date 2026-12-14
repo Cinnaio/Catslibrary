@@ -90,7 +90,7 @@ struct SourceRankingPreview: View {
                     .padding(.bottom, 4)
             }
             ForEach(response.entries) { entry in
-                Button { open(entry) } label: { SourceRankingRow(entry: entry) }
+                Button { open(entry) } label: { SourceRankingRow(entry: entry, featured: entry.rank == 1) }
                     .buttonStyle(ScaleButtonStyle(pressedScale: 0.985))
             }
         }
@@ -311,25 +311,29 @@ struct SourceRankingsView: View {
 struct SourceRankingRow: View {
     let entry: SourceRankingEntry
     var showsRank = true
+    var featured = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let collectionStatus = entry.novelId == nil ? "未收录" : (showsRank ? "" : "已收录")
+        let prominent = featured && dynamicTypeSize < .xxxLarge
+        let coverSize = prominent ? CGSize(width: 52, height: 74) : CGSize(width: 34, height: 48)
         HStack(alignment: .center, spacing: 10) {
             if showsRank {
                 Text("\(entry.rank)")
-                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .font((prominent ? Font.title2 : Font.footnote).weight(.semibold).monospacedDigit())
                     .foregroundStyle(entry.rank <= 3 ? AppTheme.primary : ReadingSpace.profileMuted)
                     .frame(minWidth: 24, alignment: .leading)
                     .accessibilityLabel("第 \(entry.rank) 名")
             }
             if let novelID = entry.novelId {
-                NovelCoverView(novelID: novelID, updatedAt: entry.updatedAt ?? 0, size: CGSize(width: 34, height: 48))
+                NovelCoverView(novelID: novelID, updatedAt: entry.updatedAt ?? 0, size: coverSize)
             } else {
-                SourceRankingCover(entry: entry, size: CGSize(width: 34, height: 48))
+                SourceRankingCover(entry: entry, size: coverSize)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.title)
-                    .font(serifFont(.subheadline, .medium))
+                    .font(serifFont(prominent ? .headline : .subheadline, .medium))
                     .foregroundStyle(ReadingSpace.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if !entry.author.isEmpty || !collectionStatus.isEmpty {

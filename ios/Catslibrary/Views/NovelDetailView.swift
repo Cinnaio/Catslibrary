@@ -487,7 +487,7 @@ struct NovelDetailView: View {
                 selectionIndicator(for: chapter)
                     .highPriorityGesture(selectionGesture(for: chapter))
             } else {
-                Text(chapter.order, format: .number.grouping(.never))
+                Text(chapter.directoryNumber)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(isCurrent ? AppTheme.primaryDeep : ReadingSpace.profileMuted)
                     .fixedSize(horizontal: true, vertical: false)
@@ -496,7 +496,7 @@ struct NovelDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(chapter.title)
+                Text(selectionMode ? chapter.title : chapter.directoryTitle)
                     .font(serifFont(.body, .medium))
                     .appTextLineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -676,15 +676,26 @@ struct BookshelfView: View {
     private func favoriteCover(_ favorite: FavoriteItem) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             bookCover(novelID: favorite.novelId, updatedAt: favorite.novelUpdatedAt)
+                .overlay(alignment: .topTrailing) {
+                    if favorite.pinned == true {
+                        Image(systemName: "pin.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(ReadingSpace.ink)
+                            .padding(7)
+                            .background(ReadingSpace.profilePaper, in: Circle())
+                            .padding(8)
+                            .accessibilityLabel("已置顶")
+                    }
+                }
             Text(favorite.title)
                 .font(serifFont(.headline, .semibold))
                 .foregroundStyle(ReadingSpace.ink).appTextLineLimit(2)
             Text(favorite.author)
                 .font(.caption).foregroundStyle(AppTheme.textSecondary).appTextLineLimit(1)
-            if favorite.pinned == true { Label("已置顶", systemImage: "pin.fill").font(.caption2).foregroundStyle(AppTheme.primary) }
             if let note = favorite.note, !note.isEmpty { Text(note).font(.caption).foregroundStyle(ReadingSpace.profileMuted).appTextLineLimit(2) }
             Text(favoriteProgress(favorite))
-                .font(.caption).foregroundStyle(AppTheme.primary)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(favorite.asLaunch == nil ? ReadingSpace.profileMuted : AppTheme.primary)
                 .appTextLineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -715,9 +726,9 @@ struct BookshelfView: View {
     }
 
     private func favoriteProgress(_ favorite: FavoriteItem) -> String {
-        guard favorite.asLaunch != nil else { return "尚未开始" }
-        guard let percent = favorite.scrollPercent else { return "接着读" }
-        return "接着读 · \(Self.percentText(percent))"
+        guard let order = favorite.asLaunch?.chapterOrder else { return "尚未开始" }
+        guard let percent = favorite.scrollPercent, percent.isFinite else { return "第 \(order) 章" }
+        return "第 \(order) 章 · 本章 \(Self.percentText(percent))"
     }
 
     private func favoriteRow(_ favorite: FavoriteItem) -> some View {
@@ -749,13 +760,12 @@ struct BookshelfView: View {
                         .foregroundStyle(AppTheme.textSecondary)
                         .appTextLineLimit(1)
                 }
-                if let percent = favorite.scrollPercent, percent > 0 {
-                    Text(Self.percentText(percent))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .accessibilityLabel("阅读进度")
-                        .accessibilityValue("百分之 \(Self.percentValue(percent))")
+                if favorite.pinned == true {
+                    Label("已置顶", systemImage: "pin.fill").font(.caption).foregroundStyle(AppTheme.primary)
                 }
+                Text(favoriteProgress(favorite))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(favorite.asLaunch == nil ? ReadingSpace.profileMuted : AppTheme.primary)
             }
             Spacer()
         }
