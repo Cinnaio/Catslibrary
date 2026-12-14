@@ -1,3 +1,4 @@
+import { draftRepetitionWarning } from './draft-repetition'
 import { chapterEventWarnings } from './chapter-events'
 import { recordWritingEdit } from './writing-edit-samples'
 /**
@@ -79,6 +80,8 @@ export function generationWritingQuality(kind: string, result: string, paramsJso
     largeBoundaryTruncation: !!boundary && typeof boundary === 'object' && (boundary as Record<string, unknown>).large === true,
   })
   quality.warnings.push(...chapterEventWarnings(result, params.agentChapterPlan))
+  const repetition = draftRepetitionWarning(result)
+  if (repetition) quality.warnings.push(repetition)
   return quality
 }
 

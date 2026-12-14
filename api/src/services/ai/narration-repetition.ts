@@ -22,15 +22,21 @@ export function isNarrationExcerpt(text: string, quote: string) {
   return true
 }
 
-function reactions(text: string) {
-  const hits = new Map<string, string>()
+function* reactionLines(text: string) {
   // Exclude dialogue, including multi-sentence catchphrases, without joining prose across it.
   for (const [line] of text.matchAll(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|[^“”「」『』"。！？；\r\n]+[。！？；]?/gu)) {
     const quote = line.trim()
     if (quote.length < 5 || quote.length > 140 || /^[“「『"]/u.test(quote)) continue
     for (const [pattern, expression] of patterns) {
-      if (!hits.has(pattern) && expression.test(quote)) hits.set(pattern, quote)
+      if (expression.test(quote)) yield { pattern, quote }
     }
+  }
+}
+
+function reactions(text: string) {
+  const hits = new Map<string, string>()
+  for (const { pattern, quote } of reactionLines(text)) {
+    if (!hits.has(pattern)) hits.set(pattern, quote)
     if (hits.size === patterns.length) break
   }
   for (const [pattern, quote] of hits) if (!isNarrationExcerpt(text, quote)) hits.delete(pattern)
@@ -56,4 +62,17 @@ export function repetitionHints(draft: string, sources: { id: string; chapterId?
     if (hints.length === 3) break
   }
   return hints
+}
+
+// One recurring gesture can be intentional. Require three occurrences and
+// at least two phrasings before pointing out a possible repeated reaction.
+export function recurringReaction(text: string) {
+  const seen = new Map<string, { count: number; first: string; other?: string }>()
+  for (const { pattern, quote } of reactionLines(text)) {
+    const hit = seen.get(pattern) ?? { count: 0, first: quote, other: undefined }
+    hit.count++
+    if (quote !== hit.first) hit.other = quote
+    if (hit.count >= 3 && hit.other) return { pattern, first: hit.first, other: hit.other }
+    seen.set(pattern, hit)
+  }
 }
