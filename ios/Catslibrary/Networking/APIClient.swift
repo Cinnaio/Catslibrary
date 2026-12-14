@@ -21,6 +21,16 @@ enum APIError: LocalizedError, Equatable {
 
 struct ErrorEnvelope: Decodable { let error: String? }
 
+private struct SearchLimitEnvelope: Decodable {
+    let code: String?
+    let retryAfter: Int?
+}
+
+struct SourceSearchCooldown: LocalizedError {
+    let until: Date
+    var errorDescription: String? { "书源暂时受限，请稍后重试" }
+}
+
 /// 忽略响应体的空类型：任何合法 JSON 都能解码成功。
 struct EmptyResponse: Decodable {}
 
@@ -434,6 +444,11 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
         }
         guard (200..<300).contains(http.statusCode) else {
             let message = (try? decoder.decode(ErrorEnvelope.self, from: data))?.error
+            if http.statusCode == 429, path.hasPrefix("/api/novels/source-search?"),
+               let envelope = try? decoder.decode(SearchLimitEnvelope.self, from: data),
+               envelope.code == "source_cooldown", let seconds = envelope.retryAfter, seconds > 0 {
+                throw SourceSearchCooldown(until: Date().addingTimeInterval(TimeInterval(seconds)))
+            }
             if let requestToken, AccountPolicy.shouldInvalidateSession(
                 method: method, path: path, statusCode: http.statusCode, errorMessage: message
             ) {

@@ -62,6 +62,7 @@ export default function JobCard({ job, onCancel, onRetry, onRetryFailed, onDismi
             {terminal && <span>成功 {job.successCount} 章</span>}
             {job.failedCount > 0 && <span className={styles.danger}>失败 {job.failedCount} 章</span>}
           </div>
+          {!terminal && job.total > 0 && job.step?.startsWith('书源暂时受限') && <p className={styles.hint}>{job.step}</p>}
           {(job.total > 0 || job.progress > 0) && <Progress
             value={pct} className={styles.taskProgress}
             data-failed={job.status === 'failed'} data-cancelled={job.status === 'cancelled'}

@@ -1,3 +1,4 @@
+import { SourceCooldownError, SourceSessionError, SourceSuspendedError } from '../services/scraper/source-errors'
 import { saveBatchFollowups } from '../services/novel-followup-batch'
 import { getFollowupTrace } from '../services/followup-trace'
 /**
@@ -306,6 +307,12 @@ scrapeRoutes.post('/', async (c) => {
     try {
       return c.json(await adapter.search(query, String(body.searchType || ''), Number(body.page) || 1, { db, fetchHtml: deps.fetchHtml }))
     } catch (err) {
+      if (err instanceof SourceCooldownError) {
+        const payload = err.response()
+        c.header('Retry-After', String(payload.retryAfter))
+        return c.json(payload, 429)
+      }
+      if (err instanceof SourceSessionError) return c.json({ error: err instanceof SourceSuspendedError ? '书源持续受限，请联系管理员检查' : '书源授权不可用，请联系管理员检查' }, 503)
       return c.json({ error: `搜索失败: ${(err as Error).message}` }, 502)
     }
   }

@@ -30,7 +30,7 @@ interface DiscoveryPanelProps {
   onBatchScrape: () => void
   onPage: (page: number) => void
   onClearBatch: () => void
-  onRetry: () => void
+  onRetry?: () => void
 }
 
 export default function DiscoveryPanel({

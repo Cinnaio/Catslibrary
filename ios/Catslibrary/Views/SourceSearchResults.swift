@@ -64,6 +64,7 @@ struct SourceSearchResults: View {
         var hasMore = false
         var isLoading = false
         var error: String?
+        var retryAt: Date?
     }
 
     private var selectedSources: [SourceSearchOptions.Source] {
@@ -187,6 +188,16 @@ struct SourceSearchResults: View {
             Group {
                 if result.isLoading {
                     AppLoadingState(result.page == 0 ? "正在搜索…" : "正在加载更多…", placement: .inline)
+                } else if let retryAt = result.retryAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let seconds = Int(ceil(retryAt.timeIntervalSince(context.date)))
+                        if seconds > 0 {
+                            ReaderPanelNote("书源暂时受限，\(seconds) 秒后可重试")
+                        } else {
+                            Button("重新搜索") { loadNext(source.id, run: run) }
+                                .frame(minHeight: AppLayout.minimumTouchTarget)
+                        }
+                    }
                 } else if let error = result.error {
                     LoadErrorNotice(message: error, isLoading: false) { loadNext(source.id, run: run) }
                 } else {
@@ -262,6 +273,7 @@ struct SourceSearchResults: View {
     private func apply(_ result: Result<Page, Error>, source: String, page: Int) {
         guard var section = sections[source] else { return }
         section.isLoading = false
+        section.retryAt = nil
         switch result {
         case .success(let response):
             var seen = Set(section.entries.compactMap { $0.novelId ?? $0.sourceUrl })
@@ -273,6 +285,7 @@ struct SourceSearchResults: View {
             section.hasMore = response.hasMore
             section.error = nil
         case .failure(let error):
+            section.retryAt = (error as? SourceSearchCooldown)?.until
             section.error = AppCopy.friendlyError(error)
         }
         withAnimation(reduceMotion ? nil : AppMotion.state) {

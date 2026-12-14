@@ -1,3 +1,4 @@
+import { SourceCooldownError, SourceSessionError, SourceSuspendedError } from '../services/scraper/source-errors'
 import { isAdministrator } from '@shared/roles'
 import { exportFileName, exportNovels, parseExportIds } from '../services/novel-export'
 import { CREATIVE_PROJECT_EXTENSION, CREATIVE_PROJECT_MAX_BYTES } from '@shared/creative-project'
@@ -141,7 +142,13 @@ novelsRoutes.get('/source-search', requireUser(), async (c) => {
     const result = await searchDiscoverySource(getDb(), { sourceId, query, type, page, userId: c.get('user').id }, access)
     if (!result) return c.json({ error: '该书源当前不可用' }, 404, headers)
     return c.json(result, 200, headers)
-  } catch {
+  } catch (err) {
+    if (err instanceof SourceCooldownError) {
+      const payload = err.response()
+      c.header('Retry-After', String(payload.retryAfter))
+      return c.json(payload, 429, headers)
+    }
+    if (err instanceof SourceSessionError) return c.json({ error: err instanceof SourceSuspendedError ? '书源持续受限，请联系管理员检查' : '书源授权不可用，请联系管理员检查' }, 503, headers)
     return c.json({ error: '暂时无法搜索该书源，请稍后重试' }, 502, headers)
   }
 })

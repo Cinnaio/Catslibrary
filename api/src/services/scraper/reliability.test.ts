@@ -1,3 +1,4 @@
+import { SourceCooldownError } from './source-errors'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { createTestDb, type TestDb } from '../../test/db'
 import { PgScrapeStore, type JobData } from './store'
@@ -186,4 +187,41 @@ it('已提交批次的成功数不会被迟到的进度或失败快照回退', a
   await store.saveJob({ ...j, status: 'failed', chapterCount: 0 }, true)
   expect((await store.loadJob(j.id))?.chapterCount).toBe(1)
   expect((await store.getJobSummary(j.id)).successCount).toBe(1)
+})
+
+it('书源冷却后继续同章，已保存章节不重复写入', async () => {
+  const j = await job()
+  const d = deps()
+  const fetch = d.fetchHtml
+  let blocked = false
+  d.fetchHtml = async (url, opts) => {
+    if (!blocked && url.endsWith('/2')) {
+      blocked = true
+      throw new SourceCooldownError(Date.now() + 50)
+    }
+    return fetch(url, opts)
+  }
+  await runScrapeJob(j.id, d)
+  expect(blocked).toBe(true)
+  expect((await store.loadJob(j.id))?.status).toBe('completed')
+  expect(await chapterCount()).toBe(2)
+  expect((await store.getJobSummary(j.id)).failedCount).toBe(0)
+})
+
+it('冷却期间取消不恢复、不覆盖终态', async () => {
+  const j = await job()
+  const d = deps()
+  const fetch = d.fetchHtml
+  const progress = store.updateJobProgress.bind(store)
+  vi.spyOn(store, 'updateJobProgress').mockImplementation(async (id, patch) => {
+    if (patch.step.includes('自动重试')) await store.cancelJob(id)
+    return progress(id, patch)
+  })
+  d.fetchHtml = async (url, opts) => {
+    if (url !== sourceUrl) throw new SourceCooldownError(Date.now() + 30000)
+    return fetch(url, opts)
+  }
+  await runScrapeJob(j.id, d)
+  expect((await store.loadJob(j.id))?.status).toBe('cancelled')
+  expect(await chapterCount()).toBe(0)
 })

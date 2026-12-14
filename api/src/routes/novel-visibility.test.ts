@@ -1,3 +1,4 @@
+import { SourceCooldownError } from '../services/scraper/source-errors'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { app } from '../app'
 import { setDbForTests } from '../db/pool'
@@ -72,6 +73,7 @@ describe('书籍可见范围与分级独立', () => {
         id: 'po18', name: '测试书源', hosts: ['search-fixture.example'],
         presets: { 'search-fixture.example': { name: '测试书源', encoding: 'utf-8', meta: { description: '.intro' } } },
         async search(query, type, page) {
+          if (query === 'cooldown') throw new SourceCooldownError(Date.now() + 30000)
           requests.push({ query, type, page })
           return { site: '测试书源', total: 4, totalPages: 2, novels: ['public', 'secret', 'secret-r18', 'new'].map(book) }
         },
@@ -93,6 +95,10 @@ describe('书籍可见范围与分级独立', () => {
       expect((await app.request(query)).status).toBe(401)
       expect((await app.request(query + '&page=0', { headers: admin })).status).toBe(400)
       expect((await app.request(`${sourcePath}?source=unlisted&q=book`, { headers: admin })).status).toBe(404)
+      const limited = await app.request(`${sourcePath}?source=po18&q=cooldown`, { headers: admin })
+      expect(limited.status).toBe(429)
+      expect(limited.headers.get('Retry-After')).toBe('30')
+      expect(await limited.json()).toMatchObject({ code: 'source_cooldown', retryAfter: 30 })
       const safe = await app.request(query + '&contentMode=safe', { headers: other })
       expect(await safe.json()).toEqual({ entries: [expect.objectContaining({ novelId: 'public' })], hasMore: true })
       const adult = await app.request(query + '&contentMode=adult&page=2', { headers: admin })

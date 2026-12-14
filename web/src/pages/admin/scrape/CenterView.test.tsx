@@ -23,6 +23,7 @@ vi.mock('./utils', async () => {
 })
 
 import CenterView from './CenterView'
+import { SearchCooldown } from './utils'
 vi.mock('@/lib/api', async (importOriginal) => {
   const api = await importOriginal<typeof import('@/lib/api')>()
   return { ...api, scrapeApi: { ...api.scrapeApi, sourceCapabilities: mocks.sourceCapabilities, detectMeta: mocks.detectMeta } }
@@ -73,6 +74,19 @@ describe('CenterView 榜单入口', () => {
     mocks.confirm.mockResolvedValue(false)
     mocks.scrapePost.mockResolvedValue(emptyDiscovery())
     mocks.sourceCapabilities.mockResolvedValue({ sources: [SOURCE] })
+  })
+
+  it('搜索冷却期间显示倒计时，到期允许重试且不自动发请求', async () => {
+    renderCenter()
+    await userEvent.click(await screen.findByRole('tab', { name: '作品搜索' }))
+    const input = await screen.findByPlaceholderText('输入书名或作者')
+    fireEvent.change(input, { target: { value: '示例' } })
+    mocks.scrapePost.mockRejectedValueOnce(new SearchCooldown(Date.now() + 900))
+    fireEvent.click(screen.getByRole('button', { name: '搜索作品' }))
+    expect(await screen.findByText(/书源暂时受限/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+    expect(await screen.findByText('等待结束，可以重新搜索', {}, { timeout: 2500 })).toBeTruthy()
+    expect(mocks.scrapePost).toHaveBeenCalledTimes(1)
   })
 
   it('选中 示例热门榜·月时提交 kind=popular 与 type=monthly', async () => {

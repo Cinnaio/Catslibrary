@@ -1,3 +1,4 @@
+import { SourceCooldownError } from './source-errors'
 import type { SourceChapterCandidate } from '../novel-update-summary'
 /**
  * 爬虫引擎 —— 由 Novel-KV _scrape-engine.js 平移。
@@ -535,6 +536,26 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     let completedCount = savedCount
     let consecutiveFailures = 0
 
+    // 同一任务的并发 worker 共用等待和进度心跳，避免把冷却计为章节失败。
+    let waiting: Promise<void> | undefined
+    let resumeAt = 0
+    async function waitForSource() {
+      await flushBatch()
+      await store.appendJobLog(jobId, 'warn', '书源暂时受限，等待自动重试')
+      while (!cancelled) {
+        await flushBatch()
+        if (cancelled) return
+        const left = resumeAt - Date.now()
+        const alive = await store.updateJobProgress(jobId, {
+          step: left > 0 ? `书源暂时受限，约 ${Math.ceil(left / 1000)} 秒后自动重试` : '正在恢复抓取…',
+          current: completedCount, chapterCount: count, progress: displayTotal ? completedCount / displayTotal : 0,
+        })
+        if (!alive) { cancelled = true; return }
+        if (left <= 0) return
+        await sleep(Math.min(5000, left))
+      }
+    }
+
     async function chapterWorker(): Promise<void> {
       while (queue.length > 0 && !cancelled) {
         {
@@ -572,6 +593,14 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
             break
           } catch (ferr) {
             lastErr = ferr as Error
+            if (ferr instanceof SourceCooldownError) {
+              resumeAt = Math.max(resumeAt, ferr.until)
+              waiting ??= waitForSource().finally(() => { waiting = undefined })
+              await waiting
+              if (cancelled) return
+              attempt--
+              continue
+            }
             if (ferr instanceof SourceSessionError) {
               cancelled = true
               abortReason = ferr

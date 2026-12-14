@@ -9,6 +9,10 @@ import { DEFAULT_COVER_PATH } from '@shared/covers'
 // ---------- helpers ----------
 
 /** scrapeApi 未覆盖的发现、榜单和辅助动作走此 POST。 */
+export class SearchCooldown extends Error {
+  constructor(readonly until: number) { super('书源暂时受限') }
+}
+
 export async function scrapePost(body: Record<string, unknown>, signal?: AbortSignal): Promise<any> {
   const operationId = typeof body.operationId === 'string' ? body.operationId : ''
   const res = await fetch(url('/scrape'), {
@@ -19,6 +23,9 @@ export async function scrapePost(body: Record<string, unknown>, signal?: AbortSi
     signal,
   })
   const data = await res.json().catch(() => ({}))
+  if (res.status === 429 && data?.code === 'source_cooldown' && Number.isSafeInteger(data.retryAfter) && data.retryAfter > 0) {
+    throw new SearchCooldown(Date.now() + data.retryAfter * 1000)
+  }
   if (!res.ok) throw new Error((data as { error?: string }).error || `HTTP ${res.status}`)
   return data
 }

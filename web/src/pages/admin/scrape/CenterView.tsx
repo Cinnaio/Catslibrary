@@ -12,7 +12,7 @@ import { Spinner } from '@/components/ui/spinner'
 import JobQueue from './center/JobQueue'
 import styles from './workbench.module.css'
 import type { CheckItem, DetectedMeta, DiscoverNovel, BatchEntry, BatchState } from './types'
-import { scrapePost, parseCategories } from './utils'
+import { scrapePost, parseCategories, SearchCooldown } from './utils'
 import SourceAccountPanel from './SourceAccountPanel'
 import SourceRelayPanel from './SourceRelayPanel'
 import DiscoveryPanel from './center/DiscoveryPanel'
@@ -75,6 +75,17 @@ export default function CenterView() {
   const [novels, setNovels] = useState<DiscoverNovel[]>([])
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [discoveryError, setDiscoveryError] = useState('')
+  const [retryAt, setRetryAt] = useState(0)
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    if (!retryAt) return
+    const timer = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
+      setSeconds(remaining)
+      if (!remaining) window.clearInterval(timer)
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [retryAt])
   const [discoveryInfo, setDiscoveryInfo] = useState('')
   const [discoveryLoading, setDiscoveryLoading] = useState(false)
   const [totalPages, setTotalPages] = useState(1)
@@ -189,6 +200,7 @@ export default function CenterView() {
     setStarted(false)
     setCurrentScrapeNovelId('')
     setIntakeLoading(true)
+    setRetryAt(0)
     setDiscoveryError('')
     setActiveCandidate({ item: { title: '正在分析…', author: '', url: value }, loading: true, error: '', meta: null })
     try {
@@ -216,6 +228,7 @@ export default function CenterView() {
 
   async function renderDiscoverResults(body: Record<string, unknown>, emptyMessage: string) {
     setDiscoveryLoading(true)
+    setRetryAt(0)
     setDiscoveryError('')
     setDiscoveryInfo('')
     setNovels([])
@@ -232,7 +245,10 @@ export default function CenterView() {
       setDiscoveryInfo(`找到 ${data.total || result.length} 本 · ${data.site || '源站结果'}`)
       if (body.action === 'discover') setTotalPages(data.totalPages || 1)
     } catch (err) {
-      setDiscoveryError('请求失败：' + (err as Error).message)
+      if (err instanceof SearchCooldown) {
+        setRetryAt(err.until)
+        setSeconds(Math.max(0, Math.ceil((err.until - Date.now()) / 1000)))
+      } else setDiscoveryError('请求失败：' + (err as Error).message)
     } finally {
       setDiscoveryLoading(false)
     }
@@ -585,7 +601,7 @@ export default function CenterView() {
                 novels={novels}
                 selected={selected}
                 loading={discoveryLoading}
-                error={discoveryError}
+                error={retryAt ? seconds ? `书源暂时受限，${seconds} 秒后可重试` : '等待结束，可以重新搜索' : discoveryError}
                 info={discoveryInfo}
                 page={page}
                 totalPages={totalPages}
@@ -600,7 +616,7 @@ export default function CenterView() {
                 onBatchScrape={() => void batchScrapeDiscovered()}
                 onPage={(nextPage) => void goPage(nextPage)}
                 onClearBatch={() => setBatch(null)}
-                onRetry={submitIntake}
+                onRetry={retryAt && seconds ? undefined : submitIntake}
               />
             </div>
         </div>}
