@@ -193,16 +193,18 @@ it('书源冷却后继续同章，已保存章节不重复写入', async () => {
   const j = await job()
   const d = deps()
   const fetch = d.fetchHtml
+  const append = vi.spyOn(store, 'appendJobLog')
   let blocked = false
   d.fetchHtml = async (url, opts) => {
     if (!blocked && url.endsWith('/2')) {
       blocked = true
-      throw new SourceCooldownError(Date.now() + 50)
+      throw new SourceCooldownError(Date.now() + 50, '上游空响应')
     }
     return fetch(url, opts)
   }
   await runScrapeJob(j.id, d)
   expect(blocked).toBe(true)
+  expect(append).toHaveBeenCalledWith(j.id, 'warn', expect.stringContaining('上游空响应'))
   expect((await store.loadJob(j.id))?.status).toBe('completed')
   expect(await chapterCount()).toBe(2)
   expect((await store.getJobSummary(j.id)).failedCount).toBe(0)

@@ -539,15 +539,15 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
     // 同一任务的并发 worker 共用等待和进度心跳，避免把冷却计为章节失败。
     let waiting: Promise<void> | undefined
     let resumeAt = 0
-    async function waitForSource() {
+    async function waitForSource(message: string) {
       await flushBatch()
-      await store.appendJobLog(jobId, 'warn', '书源暂时受限，等待自动重试')
+      await store.appendJobLog(jobId, 'warn', `${message}，等待自动重试`)
       while (!cancelled) {
         await flushBatch()
         if (cancelled) return
         const left = resumeAt - Date.now()
         const alive = await store.updateJobProgress(jobId, {
-          step: left > 0 ? `书源暂时受限，约 ${Math.ceil(left / 1000)} 秒后自动重试` : '正在恢复抓取…',
+          step: left > 0 ? `${message}，约 ${Math.ceil(left / 1000)} 秒后自动重试` : '正在恢复抓取…',
           current: completedCount, chapterCount: count, progress: displayTotal ? completedCount / displayTotal : 0,
         })
         if (!alive) { cancelled = true; return }
@@ -595,7 +595,7 @@ export async function runScrapeJob(jobId: string, deps: ScrapeDeps): Promise<voi
             lastErr = ferr as Error
             if (ferr instanceof SourceCooldownError) {
               resumeAt = Math.max(resumeAt, ferr.until)
-              waiting ??= waitForSource().finally(() => { waiting = undefined })
+              waiting ??= waitForSource(ferr.message).finally(() => { waiting = undefined })
               await waiting
               if (cancelled) return
               attempt--

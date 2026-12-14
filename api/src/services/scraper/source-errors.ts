@@ -2,8 +2,8 @@ export class SourceSessionError extends Error {}
 export class SourceSuspendedError extends SourceSessionError {}
 
 export class SourceCooldownError extends Error {
-  constructor(readonly until: number) {
-    super('书源暂时受限')
+  constructor(readonly until: number, readonly reason = '') {
+    super(reason ? `书源暂时受限（${reason}）` : '书源暂时受限')
   }
 
   response() {
