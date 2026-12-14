@@ -1,6 +1,14 @@
 # 发布与版本管理
 
-## API 1.26.0 / Web 1.25.0 / iOS 1.12.0 Agent 局部改稿与写作依据（2026-12-09，源码候选）
+## API 1.26.0 / Web 1.25.0 / iOS 1.12.0（58）发布记录（2026-12-14）
+
+- 交付源码为 `9c05031a89b42bcbf3925d13208c16e2a30b8e8f`，含阅读与创作界面更新 `4c5ae055`。两个工作流均使用该提交。
+- [生产部署 #131](https://github.com/Cinnaio/Catslibrary/actions/runs/49208671742) 成功，保留线上书源。服务器清单确认 API 1.26.0、Web 1.25.0，启动日志确认执行 `118_generation_task_lookup.sql`。复核时服务 active/running，自动重启 0 次。公网就绪接口返回 `ready=true`，健康和就绪接口的版本、源码均匹配。首页、入口脚本 `/assets/index-DTO0OLxH.js` 和书目接口均返回 200。
+- [iOS fast #122](https://github.com/Cinnaio/Catslibrary/actions/runs/49208662315) 成功。核心库 147 项测试全部通过。已下载并校验 [未签名 IPA 归档](https://github.com/Cinnaio/Catslibrary/actions/runs/49208662315/artifacts/16715618711)。主应用与小组件均为 1.12.0（58），最低 iOS 26.0，SDK 为 iphoneos27.1。归档与 IPA 完整，包内可执行文件、隐私清单及网络配置检查通过。
+- 归档 SHA-256 与 GitHub 一致，为 `87e522afec5cc43b3f523a883a8ec050bd10cdeb1ac4e85632393bd3f4dbe7a0`。IPA SHA-256 为 `aa0153850338f19ab1f3440d3c79e4a727ecd1d6b8542f20fefedef4841c5881`。
+- fast 关闭 Swift 优化，供功能验收。未运行 App 测试目标中的 `ReadingPresentationTests`，真机交互与性能待验收。阅读器滚动恢复和段落进度的两项既有静态检查仍未通过。
+
+### 阅读与创作、Agent 局部改稿和写作依据的开发记录（以下状态截至各次提交）
 
 - 2026-12-14 基于 `4c5ae055` 准备 iOS 1.12.0（58）fast 构建，App 和 Widget 同步递增。API 1.26.0 与 Web 1.25.0 版本和锁文件一致，生产部署保留线上书源，启动时执行迁移 118。构建、部署和验收结果另记。
 
