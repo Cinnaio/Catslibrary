@@ -1,3 +1,4 @@
+import { chapterEventWarnings } from './chapter-events'
 import { recordWritingEdit } from './writing-edit-samples'
 /**
  * AI 生成产物存取 —— ai_generations 既是审核队列也是缓存：
@@ -65,7 +66,7 @@ export function generationWritingQuality(kind: string, result: string, paramsJso
   const raw = params.writingQuality
   const audit = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const boundary = params.chapterBoundaryTruncation
-  return assessWritingQuality({
+  const quality = assessWritingQuality({
     text: result,
     targetWords: typeof params.targetWords === 'number' ? params.targetWords : 0,
     minimumWords: typeof params.minimumWords === 'number' ? params.minimumWords : undefined,
@@ -77,6 +78,8 @@ export function generationWritingQuality(kind: string, result: string, paramsJso
     repeatedPhrase: typeof audit.repeatedPhrase === 'string' ? audit.repeatedPhrase.slice(0, 80) : undefined,
     largeBoundaryTruncation: !!boundary && typeof boundary === 'object' && (boundary as Record<string, unknown>).large === true,
   })
+  quality.warnings.push(...chapterEventWarnings(result, params.agentChapterPlan))
+  return quality
 }
 
 export function rowToGeneration(row: GenerationRow): Generation {

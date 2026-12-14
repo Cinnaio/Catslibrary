@@ -1,4 +1,4 @@
-export type WritingQualityCode = 'minimum_length' | 'short_chapter' | 'long_chapter' | 'output_limit' | 'upstream_incomplete' | 'chapter_boundary' | 'title_format' | 'repeated_opening' | 'repeated_phrase' | 'writing_process'
+export type WritingQualityCode = 'minimum_length' | 'short_chapter' | 'long_chapter' | 'output_limit' | 'upstream_incomplete' | 'chapter_boundary' | 'title_format' | 'repeated_opening' | 'repeated_phrase' | 'writing_process' | 'event_unconfirmed' | 'ending_overrun'
 export interface WritingQualityWarning {
   code: WritingQualityCode
   source: 'current' | 'generation'
