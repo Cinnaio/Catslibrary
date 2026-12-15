@@ -260,11 +260,15 @@ export async function runRewriteTask(db: Db, opts: { taskId: string; userId: str
     text: '修正该处时保留这版已确认的情节、约束与收束点。审稿意见里与它冲突的写法不采用。\n' + JSON.stringify(params.reviewPlan) }]) : ''
   const draftReview = params.reviewDraft ? materialSection('DRAFT_CONTINUITY', [{ id: 'draft-review', kind: 'user_context',
     text: JSON.stringify(params.reviewDraft) }]) : ''
+  const recordedPlan = style?.plan && !reviewPlan && !params.agentContext?.chapterPlan
+    ? materialSection('DRAFT_PLAN_REFERENCE', [{ id: 'draft-plan', kind: 'user_context',
+      text: '写章时的计划，只供核对剧情。不得把未写到的计划补进选段。以本次要求和当前原稿为准。\n' + JSON.stringify(style.plan) }]) : ''
   const examples = materialSection('STYLE_EXAMPLES', scenes.map(scene => ({
     id: scene.id, kind: 'published_context', text: scene.text, source: { chapterId: scene.chapterId, revision: scene.fingerprint },
   })))
   const user = (agentMaterials ? [
     materialSection('DRAFT_FOR_REWRITE', [
+      ...(style && params.previousSuggestion ? [{ id: 'original-selection', kind: 'user_context' as const, text: params.selectedText }] : []),
       { id: params.previousSuggestion ? 'previous-suggestion' : 'selected-text', kind: 'user_context', text: params.previousSuggestion || params.selectedText },
       ...(params.contextBefore ? [{ id: 'before-selection', kind: 'user_context' as const, text: params.contextBefore }] : []),
       ...(params.contextAfter ? [{ id: 'after-selection', kind: 'user_context' as const, text: params.contextAfter }] : []),
@@ -290,7 +294,7 @@ export async function runRewriteTask(db: Db, opts: { taskId: string; userId: str
     `【待改写选段】（${selectedCount} 字，只输出它的改写版，字数应与它相当）：\n${params.selectedText}`,
     params.contextBefore ? `【选段之前的内容｜仅供衔接，绝对不要输出或改写】：\n${params.contextBefore}` : '',
     params.contextAfter ? `【选段之后的内容｜仅供衔接，绝对不要输出、改写或续写】：\n${params.contextAfter}` : '',
-  ]).concat(examples, style && !params.literaryAdvice ? preserveStyle : '').filter(Boolean).join('\n\n')
+  ]).concat(recordedPlan, examples, style && params.previousSuggestion ? '上次建议只供修改，未经采纳的新增情节不能作为原稿事实。' : '', style && !params.literaryAdvice ? preserveStyle : '').filter(Boolean).join('\n\n')
   const started = await updateAiTask(db, opts.taskId, { status: 'running', step: 'AI 正在生成改写建议', prompt: user })
   if (!started) throw new AiError('invalid', '任务已停止')
   const stopHeartbeat = startAiTaskHeartbeat(db, opts.taskId)

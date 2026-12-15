@@ -521,6 +521,35 @@ describe('original style in literary review and selection polish', () => {
     const report = await reviewWritingDraft(t.db, await draft(), frozen, opts)
     expect(report.sources.map(source => source.id)).toEqual(['task-instruction'])
   })
+  it('keeps the original report of a completed event beside an unaccepted rewrite and the frozen plan', async () => {
+    const { frozen, opts } = await prepare()
+    const original = '“昨儿我就跟你娘说你回来了。”'
+    const previousSuggestion = '“我说瞧见个背影，走路还瘸。”'
+    const plan = { goal: '报信', characters: '母亲、邻居', beats: '邻居已明确告诉母亲', constraints: '不添旧伤', ending: '问晚饭' }
+    await t.db.query("UPDATE ai_generations SET result=$1,params_json=$2 WHERE id='d1'", [original, JSON.stringify({
+      promptPipelineVersion: 2, contentPreferences: { adultContentMode: 'off' }, continuationSnapshot: frozen,
+      agentChapterPlan: { ...plan, extra: '不要传递的字段' },
+    })])
+    const row = await draft()
+    const baseRevision = generationContentRevision(original)
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: '{"findings":[]}' })
+    await reviewWritingDraft(t.db, row, frozen, { ...opts, expectedRevision: baseRevision })
+    const review = vi.mocked(chat).mock.calls[0]![0].messages
+    expect(JSON.parse(String(review[1]?.content)).draftPlan).toEqual(plan)
+    expect(review[0]?.content).toContain('未明说动机不算缺陷')
+    const params = buildRewriteTaskParams(row.id, original, { mode: 'polish', instruction: '保留报信结果', selectedText: original,
+      startUTF16: 0, endUTF16: original.length, baseRevision })
+    const task = await createAiTask(t.db, { userId: 'test', novelId: 'book', kind: 'rewrite_selection' })
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: original })
+    await runRewriteTask(t.db, { taskId: task.id, userId: 'test', params: { ...params, previousSuggestion,
+      agentContext: { sessionId: 's', sources: [], authorMessages: [], brief: '' } } })
+    const prompt = String(vi.mocked(chat).mock.calls[1]![0].messages[1]?.content)
+    for (const text of [original, previousSuggestion, plan.beats, '不能把已办成的事弱化为试探', '未经采纳的新增情节不能作为原稿事实'])
+      expect(prompt).toContain(text)
+    expect(prompt).not.toContain('不要传递的字段')
+    expect((await draft()).result).toBe(original)
+    expect(chat).toHaveBeenCalledTimes(2)
+  })
   it('omits outdated samples on manual polish', async () => {
     const { row, opts } = await prepare()
     const params = buildRewriteTaskParams(row.id, row.result, { mode: 'polish', instruction: '', selectedText: row.result,
@@ -552,5 +581,6 @@ describe('original style in literary review and selection polish', () => {
     const request = vi.mocked(chat).mock.calls[0]![0]
     expect(request.messages[0]?.content).toContain('保留有意的克制')
     expect(request.messages[1]?.content).not.toContain('sceneMatches')
+    expect(request.messages[0]?.content).not.toContain('未明说动机不算缺陷')
   })
 })

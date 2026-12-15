@@ -19,6 +19,8 @@ export function chapterStyle(opts: WritingPromptCompilerOptions): ChapterStyle |
   let guidance = mode === '新作'
     ? '新作以作者本轮要求、设定和指定样稿为准。未指定的叙述口气、详略和收尾按作品需要决定。'
     : '按本章人物和情境选用原文写法，保留原作的叙述距离、详略、情感表达和收尾习惯。样本不足的部分保持开放。'
+  guidance += '从人物此刻知道什么、想办成什么、面对谁出发，写他如何理解眼前这句话或这件事、接着怎样选。人物可以各有打算，也可以坦率配合。动机按本书习惯直说、借言行显出或留白，不强添心结。'
+  if (mode !== '新作') guidance += '分清当下反应与既往事实。没有依据时不为解释反应补造旧事、身份或关系。核对作者指定的结果是否真的发生，意图、试探和猜测不能代替已经完成的事。'
   const profile = published && snapshot ? buildStyleProfile(snapshot) : undefined
   if (profile?.baseline) guidance += '以作者最新指定的写法和有意变化为先。baseline 中早期和近期样本按相似场景取用，编辑器记录只说明保存途径。AI 发布章用于接续剧情，不把反复出现的写法当成原作者习惯。来源未知时不推断作者。差异可能来自情境或文风演变，不强行纠正。'
   return { mode, guidance, ...(profile ? { profile } : {}) }

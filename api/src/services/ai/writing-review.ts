@@ -439,10 +439,10 @@ export async function reviewWritingDraft(
       sources.push({ id: 'baseline:' + example.chapterId, chapterId: example.chapterId, sortOrder: example.sortOrder,
         title: example.title, text: example.excerpt, fingerprint: example.fingerprint })
   }
-  const styleData = style ? { sceneMatches, styleProfile: snapshot ? buildStyleProfile({ ...snapshot, styleBaseline: baseline }) : undefined } : undefined
+  const styleData = style ? { sceneMatches, draftPlan: request?.context.chapterPlan ? undefined : style.plan, styleProfile: snapshot ? buildStyleProfile({ ...snapshot, styleBaseline: baseline }) : undefined } : undefined
   sources.push(...authorSources)
   if (!literary && !sources.length && !request) throw new AiError('invalid', '没有可核对的已发布正文或有效小说分析，请先准备故事材料', 422)
-  const inputHash = (literary ? 'lit-' : '') + hash(JSON.stringify({ version: style ? 13 : literary ? 11 : request ? 12 : 4, ...styleData, draftRevision, sources, ...(draft.association_revision ? { associationRevision: draft.association_revision } : {}) }))
+  const inputHash = (literary ? 'lit-' : '') + hash(JSON.stringify({ version: style ? 14 : literary ? 11 : request ? 12 : 4, ...styleData, draftRevision, sources, ...(draft.association_revision ? { associationRevision: draft.association_revision } : {}) }))
   const previous = await first<{ status: string; report_json: string }>(
     db,
     'SELECT status, report_json FROM ai_writing_reviews WHERE draft_id = $1 AND input_hash = $2',

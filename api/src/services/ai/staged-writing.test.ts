@@ -293,6 +293,23 @@ it('passes the writing instruction alongside confirmed beats and keeps pacing op
   expect(call).toHaveBeenCalledTimes(2)
 })
 
+it('carries a situational motive separately from established facts without requiring a plan', async () => {
+  const style = { mode: '续写' as const, guidance: '沿用直叙' }
+  const instruction = '乔安提议五点叫妹妹，妹妹已定闹钟，不安排妹妹改口。'
+  const action = '乔安想帮忙，问车次'
+  const call = vi.fn(async (stage: WritingStage, _: AiChatOptions) => stage === 'plan'
+    ? reply('交接：妹妹已买票\n视角：乔安\n知情：尚不知车次\n行动：' + action + '\n结尾：闹钟拨到四点五十', 120)
+    : reply('标题：早车\n\n乔安把闹钟拨到四点五十。', 40))
+  await writeStagedChapter({ ...base, style, instruction, tail: '车票我买好了。', call })
+  const plan = call.mock.calls[0]![1].messages
+  expect(plan[0]?.content).toContain('依据不足只记行动')
+  expect(JSON.parse(String(plan[1]?.content))).toMatchObject({ task: instruction, previousChapterTail: '车票我买好了。' })
+  const guidance = String(call.mock.calls[1]![1].messages.at(-1)?.content)
+  expect(guidance).toContain(JSON.stringify({ 人物参考: { 行动: action } }).slice(1, -1))
+  expect(guidance).toContain('不能据此补写前史')
+  expect(call).toHaveBeenCalledTimes(2)
+})
+
 it('keeps planning and prose instructions identical when supplying only style evidence', async () => {
   const run = async (text?: string) => {
     const call = vi.fn(async (stage: WritingStage, _: AiChatOptions) => stage === 'plan' ? reply(scene, 200) : reply(body, 500))
