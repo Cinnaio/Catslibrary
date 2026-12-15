@@ -103,14 +103,30 @@ it.each(['/style-profile', '/style-profile/book', '/plot-state', '/relationship-
   expect(generateWriting).not.toHaveBeenCalled()
 })
 
-it('普通作品预览文风档案，受限作品保持旧材料与默认要求', async () => {
+it('普通和受限作品都可预览文风资料，保留各自的默认要求', async () => {
   await t.db.query("UPDATE chapters SET content=$1 WHERE id='c1'", ['起笔。\n一。\n二。\n三。'])
   for (const rating of ['general', 'restricted']) {
     await t.db.query("UPDATE novels SET content_rating=$1 WHERE id='book'", [rating])
     const response = await app.request('/api/ai/writing/materials', json({ novelId: 'book', afterChapterId: 'c1' }))
     expect(response.status).toBe(200)
     const plan = JSON.stringify((await response.json() as any).plan)
-    expect(plan.includes('chapter-style')).toBe(rating === 'general')
+    expect(plan).toContain('chapter-style')
     expect(plan.includes('有悬念的章节段落')).toBe(rating === 'restricted')
   }
+})
+
+it('冻结受限作品逐章取材，预览后原文变化时拒绝提交', async () => {
+  await t.db.query("UPDATE novels SET content_rating='restricted' WHERE id='book'")
+  await t.db.query("UPDATE chapters SET content='林舟和沈月重逢。' WHERE id='c1'")
+  const input = { novelId: 'book', afterChapterId: 'c2', instruction: '林舟与沈月重逢' }
+  const preview = await app.request('/api/ai/writing/materials', json(input))
+  const materials = await preview.json() as any
+  expect(materials.plan.style).toContainEqual(expect.objectContaining({ id: 'scene-sample-c1',
+    text: expect.stringContaining('原文所在材料') }))
+  const body = { ...input, materialRevision: materials.revision }
+  expect((await app.request('/api/ai/writing/continue', json(body))).status).toBe(202)
+  expect(vi.mocked(generateContinuationChapters).mock.calls[0]?.[1].continuationSnapshot?.sceneReferences?.[0]?.[0]?.text)
+    .toBe('林舟和沈月重逢。')
+  await t.db.query("UPDATE chapters SET content='沈月独自离开。' WHERE id='c1'")
+  expect((await app.request('/api/ai/writing/continue', json(body))).status).toBe(409)
 })

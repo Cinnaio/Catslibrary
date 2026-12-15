@@ -1,4 +1,4 @@
-import { chapterStyle, type ChapterStyle } from './writing-style'
+import { buildStyleProfile, chapterStyle, type ChapterStyle } from './writing-style'
 import { recurringReaction } from './narration-repetition'
 import { finalMoment, sceneBeats, sceneChanges, sceneVoices } from './scene-beats'
 import { formatAnalysisReferences } from './analysis-reference'
@@ -48,6 +48,7 @@ export interface WritingPromptCompilerOptions {
   continuationSnapshot?: ContinuationSnapshotV1
   contentPreferences?: WritingContentPreferencesV1
   adaptStyle?: boolean
+  referenceOnly?: boolean
   writingSystemPrompt: string
 }
 
@@ -66,6 +67,7 @@ export interface WritingPromptCompilation {
   user: string
   plan: WritingPromptPlan
   chapterStyle?: ChapterStyle
+  planningReferences?: MaterialBlock[]
   /** 系统层装配后的段清单，供审计与回归断言；文本已含在 system 中。 */
   systemSections?: WritingSystemSection[]
   /** 运营提示词中被编译期改写删掉的条款；为空表示未改动。 */
@@ -284,12 +286,39 @@ function hasPublishedContext(opts: WritingPromptCompilerOptions): opts is Writin
 export function compileWritingPrompt(opts: WritingPromptCompilerOptions): WritingPromptCompilation {
   const plan = buildWritingPromptPlan(opts)
   const style = chapterStyle(opts)
-  if (style?.profile) {
-    const block = createMaterialBlock({
-      id: 'chapter-style', kind: 'automatic_profile', text: JSON.stringify(style.profile),
-      source: { field: 'continuationSnapshot', chapterId: style.profile.anchor, revision: String(style.profile.version) },
-    })
-    if (block) plan.style.push(block)
+  // Reference-only requests never set chapterStyle. Preserve the entire system
+  // prompt and all staged writing rules, adding only data from the frozen book.
+  const snapshot = opts.continuationSnapshot
+  const references: MaterialBlock[] = []
+  const referenceOnly = opts.referenceOnly || opts.contentPreferences?.adultContentMode === 'explicit' ||
+    snapshot?.contentPreferences?.adultContentMode === 'explicit'
+  if (plan.output.singleChapter && (style || referenceOnly) && snapshot?.version === 2 &&
+    snapshot.context.trim() && opts.context?.trim() === snapshot.context.trim()) {
+    const profile = style?.profile ?? buildStyleProfile(snapshot)
+    if (profile) {
+      const block = createMaterialBlock({
+        id: 'chapter-style', kind: 'automatic_profile', text: JSON.stringify(profile),
+        source: { field: 'continuationSnapshot', chapterId: profile.anchor, revision: String(profile.version) },
+      })
+      if (block) {
+        plan.style.push(block)
+        if (!style) references.push(block)
+      }
+    }
+    for (const sample of snapshot.sceneReferences?.[(opts.batchIndex || 1) - 1] || []) {
+      const existing = [...plan.facts, ...plan.currentState].find(block =>
+        block.kind === 'published_context' && block.text.includes(sample.text))
+      const source = { field: 'scene_reference', chapterId: sample.chapterId, revision: sample.fingerprint }
+      const block = createMaterialBlock({
+        id: 'scene-sample-' + sample.chapterId, kind: 'published_context', source,
+        text: JSON.stringify({ 旧章写法参考: sample.title, 命中词: sample.matches, 原文位置: [sample.start, sample.end],
+          ...(existing ? { 原文所在材料: existing.id, 开头: Array.from(sample.text).slice(0, 24).join('') } : { 原文: sample.text }) }),
+      })
+      if (block) {
+        plan.style.push(block)
+        references.push({ ...block, text: sample.text })
+      }
+    }
   }
   const reaction = !style && plan.output.singleChapter && hasPublishedContext(opts)
     ? recurringReaction(opts.context.trim().slice(-6000)) : undefined
@@ -397,6 +426,7 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
     .join('\n\n')
   return {
     ...(style ? { chapterStyle: style } : {}),
+    ...(references.length ? { planningReferences: references } : {}),
     system: ordered.map((section) => section.text).join('\n\n'),
     user,
     plan,

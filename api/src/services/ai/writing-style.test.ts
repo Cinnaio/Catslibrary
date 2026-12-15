@@ -55,3 +55,20 @@ it('keeps traceable report interpretations separate, including a contrary exampl
   expect(profile.observations).toMatchObject([{ chapterId: 'a', revision: 3, aspect: '人物' }, { chapterId: 'b', part: 1 }])
   expect(buildStyleProfile({ ...snapshot, analysisReferences: [{ ...report, kind: 'plot' }] })?.observations).toEqual([])
 })
+
+it.each(['default', 'fictional_nonconsent'] as const)('only adds reference data for %s without overriding the original rules', consentRuleTier => {
+  const contentPreferences = { version: 1 as const, adultContentMode: 'explicit' as const, adultCharactersConfirmed: true,
+    intimacyWeight: 'high' as const, consentRuleTier }
+  const scene = { chapterId: 'x', title: '往事', text: '故人重逢。', start: 0, end: 5, fingerprint: 'rev', matches: ['重逢'] }
+  const opts = { ...options, contentPreferences }
+  const before = compileWritingPrompt({ ...opts, continuationSnapshot: { ...snapshot, contextChapters: [] } })
+  const next = compileWritingPrompt({ ...opts, continuationSnapshot: { ...snapshot, sceneReferences: [[scene], []] } })
+  expect(next.system).toBe(before.system)
+  expect(next.operatorPromptRemoved).toEqual(before.operatorPromptRemoved)
+  expect(next.plan.chapterTask).toEqual(before.plan.chapterTask)
+  expect(next.chapterStyle).toBeUndefined()
+  expect(next.planningReferences?.map(b => b.id)).toEqual(['chapter-style', 'scene-sample-x'])
+  expect(next.user).toContain('故人重逢。')
+  expect(compileWritingPrompt({ ...opts, batchIndex: 2, continuationSnapshot: { ...snapshot, sceneReferences: [[scene], []] } }).user).not.toContain('故人重逢。')
+  expect(compileWritingPrompt({ ...opts, context: '临时文本' }).planningReferences).toBeUndefined()
+})

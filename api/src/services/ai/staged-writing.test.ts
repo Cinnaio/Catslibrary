@@ -292,3 +292,16 @@ it('passes the writing instruction alongside confirmed beats and keeps pacing op
   expect(prompts).toContain('留到后文')
   expect(call).toHaveBeenCalledTimes(2)
 })
+
+it('keeps planning and prose instructions identical when supplying only style evidence', async () => {
+  const run = async (text?: string) => {
+    const call = vi.fn(async (stage: WritingStage, _: AiChatOptions) => stage === 'plan' ? reply(scene, 200) : reply(body, 500))
+    await writeStagedChapter({ ...base, agent: { ...base.agent, chapterPlan }, call,
+      references: text ? [{ id: 'sample', kind: 'published_context', text }] : undefined })
+    return call.mock.calls.map(([, opts]) => opts.messages)
+  }
+  const old = await run(), current = await run('故人重逢。')
+  expect(current[0]![0]).toEqual(old[0]![0])
+  expect(JSON.parse(String(current[0]![1]?.content)).文风参考资料[0].text).toBe('故人重逢。')
+  expect(current[1]).toEqual(old[1])
+})

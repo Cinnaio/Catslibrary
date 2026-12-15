@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestDb, type TestDb } from '../../test/db'
+import { studioBlank, type StudioCard } from '@shared/ai-writing-studio'
+import { retrieveSceneReferences } from './writing-scene-references'
 import { retrieveWritingHistory, writingMaterialRevision } from './writing-history'
 import { reviewWritingDraft, reviewSourcesCurrent, parseReview, getWritingReview, reviewRewriteSelection } from './writing-review'
 import { buildRewriteTaskParams, parseRewriteTaskParams, runRewriteTask } from './rewrite'
@@ -424,5 +426,45 @@ describe('writing history and quality workflow', () => {
     expect((await t.db.query("SELECT * FROM ai_writing_reviews WHERE status = 'completed'")).rows).toHaveLength(0)
     await reviewWritingDraft(t.db, row, snapshot, opts)
     expect(chat).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('scene references', () => {
+  const cast = { ...brief, characters: ['林舟', '沈月'] }
+  const read = (outlines: string[]) => retrieveSceneReferences(t.db, 'book', snapshot.anchor,
+    { count: outlines.length, outlines }, cast)
+  it('finds the relevant window later in a chapter and preserves each chapter goal and cutoff', async () => {
+    const text = '林舟在门口等。' + '等。'.repeat(600) + '婚后，沈月和林舟为这事吵了起来。'
+    await t.db.query("UPDATE chapters SET content=$1 WHERE id='c1'", [text])
+    await t.db.query("UPDATE chapters SET content='婚后，沈月和林舟为这事吵了起来。林舟说：“不能走。”' WHERE id IN ('c6','other')")
+    await t.db.query("UPDATE chapters SET content='林舟向沈月道歉。' WHERE id='c5'")
+    const result = await read(['婚后争执', '和解'])
+    expect(result?.map(group => group.map(p => p.chapterId))).toEqual([['c1'], ['c5']])
+    const sample = result![0]![0]!
+    expect(sample.start).toBeGreaterThan(0)
+    expect(sample.text).toBe(text.slice(sample.start, sample.end))
+    expect(sample.text.length).toBeLessThanOrEqual(420)
+    expect(sample.matches).toEqual(['林舟', '沈月', '吵了', '婚后'])
+    expect(await read(['不要争吵，改为审讯'])).toBeUndefined()
+  })
+  it('prefers the named pair in plain instructions over a newer unrelated reunion', async () => {
+    await t.db.query("UPDATE chapters SET content='林舟和别人重逢。' WHERE id='c5'")
+    const references = await retrieveSceneReferences(t.db, 'book', snapshot.anchor,
+      { count: 1, outlines: [] }, undefined, '写林舟与沈月重逢')
+    expect(references?.[0]?.map(s => s.chapterId)).toEqual(['c1'])
+    expect(references?.[0]?.[0]?.matches).toEqual(['林舟', '沈月', '重逢'])
+  })
+  it('uses current relationship, never a planned milestone or stale card', async () => {
+    await t.db.query("UPDATE chapters SET content='林舟与沈月婚后争吵。' WHERE id='c1'")
+    await t.db.query("UPDATE chapters SET content='林舟与沈月初见便争吵。' WHERE id='c5'")
+    const card: StudioCard = { ...studioBlank('relationship'), id: 'r', title: '关系', status: 'active', revision: 1,
+      locked: false, origin: 'author', createdAt: 1, updatedAt: 1,
+      values: { people: '林舟、沈月', current: '已是夫妻', target: '离婚', milestones: '分手' } }
+    const select = (stale: boolean) => retrieveSceneReferences(t.db, 'book', snapshot.anchor, {
+      count: 1, outlines: ['一次争执'], agent: { sessionId: 's', sources: [], authorMessages: [], brief: '',
+        writingStudio: { cards: [{ ...card, stale }], omitted: [] } },
+    }, cast)
+    expect((await select(false))?.[0]?.map(s => s.chapterId)).toEqual(['c1'])
+    expect((await select(true))?.[0]?.map(s => s.chapterId)).toEqual(['c5', 'c1'])
   })
 })

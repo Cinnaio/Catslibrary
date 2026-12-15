@@ -10,7 +10,7 @@ export interface ChapterStyle {
 }
 
 export function chapterStyle(opts: WritingPromptCompilerOptions): ChapterStyle | undefined {
-  if (!opts.adaptStyle || opts.kind === 'write_outline' || opts.contentPreferences?.adultContentMode === 'explicit' ||
+  if (opts.referenceOnly || !opts.adaptStyle || opts.kind === 'write_outline' || opts.contentPreferences?.adultContentMode === 'explicit' ||
     opts.continuationSnapshot?.contentPreferences?.adultContentMode === 'explicit') return
   const snapshot = opts.continuationSnapshot
   const published = !!snapshot?.context.trim() && opts.context?.trim() === snapshot.context.trim()

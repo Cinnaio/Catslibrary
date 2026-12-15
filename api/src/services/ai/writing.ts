@@ -175,6 +175,7 @@ export interface ContinuationSnapshotV1 {
   contentPreferences?: WritingContentPreferencesV1
   excludedProfiles: Array<{ kind: 'style' | 'relationship' | 'plot'; reason: string }>
   historicalPassages?: HistoryPassage[]
+  sceneReferences?: import('./writing-scene-references').SceneReference[][]
   memorySelection?: {
     revision: string; retrievedFacts: number; totalFacts: number
     selectionVersion?: number; omittedFacts?: number; projectedSupersededFacts?: number; materialCharacters?: number; overBudget?: boolean
@@ -770,9 +771,10 @@ export async function generateWriting(db: Db, opts: {
   const analysisReferences = opts.continuationSnapshot?.analysisReferences || []
   const usePipeline = promptPipelineVersion === WRITING_PROMPT_PIPELINE_VERSION
   // Only ordinary books opt in. Unknown ratings and protected snapshots retain the previous messages.
+  const rating = usePipeline && opts.kind !== 'write_outline' && opts.novelId
+    ? (await first<{ content_rating: string }>(db, 'SELECT content_rating FROM novels WHERE id=$1', [opts.novelId]))?.content_rating : undefined
   const adaptStyle = usePipeline && opts.kind !== 'write_outline' && contentPreferences.adultContentMode === 'off' &&
-    opts.continuationSnapshot?.contentPreferences?.adultContentMode !== 'explicit' &&
-    (!opts.novelId || (await first<{ content_rating: string }>(db, 'SELECT content_rating FROM novels WHERE id=$1', [opts.novelId]))?.content_rating === 'general')
+    opts.continuationSnapshot?.contentPreferences?.adultContentMode !== 'explicit' && (!opts.novelId || rating === 'general')
   const instruction = opts.chapterTask ? buildContinuationChapterInstruction({ ...opts.chapterTask, adaptStyle }) : opts.instruction
   let system = ''
   let user = ''
@@ -783,7 +785,7 @@ export async function generateWriting(db: Db, opts: {
     const compiled = compileWritingPrompt({
       kind: opts.kind,
       title: opts.title,
-      instruction, adaptStyle,
+      instruction, adaptStyle, referenceOnly: rating === 'restricted',
       outline: opts.outline,
       context: opts.context,
       targetWords: opts.targetWords,
@@ -887,7 +889,7 @@ export async function generateWriting(db: Db, opts: {
       ? await writeStagedChapter({
         request, total: request.maxTokens!, agent: opts.agentContext, call,
         words: opts.agentContext.length?.words || opts.targetWords || 0,
-        style: compilation?.chapterStyle,
+        style: compilation?.chapterStyle, references: compilation?.planningReferences,
         instruction: adaptStyle ? [instruction, opts.outline].filter(Boolean).join('\n') : opts.outline || instruction, pace: opts.writingBrief?.pace,
         tail: opts.batchDrafts?.at(-1)?.text || opts.agentContext.priorDraft?.text || opts.context || '',
       }) : undefined

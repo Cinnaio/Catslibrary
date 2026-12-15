@@ -1,3 +1,4 @@
+import type { MaterialBlock } from './prompt-material'
 import { planningTask, type ChapterStyle } from './writing-style'
 import { finalMoment, sceneBeats, sceneChanges, sceneVoices } from './scene-beats'
 import { containsWritingProcess, detectRepeatedOpening } from '@shared/ai-writing-quality'
@@ -60,13 +61,14 @@ function resumeLength(text: string, words: number, minimum: boolean) {
     '字。只写剩余情节，优先完整收束，不为补字越过章末。'
 }
 
-function planningMessages(agent: AgentWritingContext, instruction: string, tail: string, words: number, pace?: string, style?: ChapterStyle): AiChatOptions['messages'] {
+function planningMessages(agent: AgentWritingContext, instruction: string, tail: string, words: number, pace?: string, style?: ChapterStyle, references?: MaterialBlock[]): AiChatOptions['messages'] {
   const plan = agent.chapterPlan
   const moment = finalMoment(plan?.ending)
   const allocate = plan && words >= 300
   const voices = sceneVoices(agent)
   const fields = allocate ? [...sceneSteps, '篇幅'] : plan ? sceneSteps : checks
   const material = {
+    ...(references?.length ? { 文风参考资料: references } : {}),
     ...(style ? { style, task: planningTask(instruction) } : {}),
     ...(pace ? { pace } : {}),
     ...(allocate ? { length: { kind: agent.length?.kind || 'target', words } } : {}),
@@ -152,7 +154,7 @@ function blocked(result: AiChatResult) {
 
 export async function writeStagedChapter(input: {
   request: AiChatOptions; total: number; words: number; agent: AgentWritingContext
-  instruction: string; tail: string; pace?: string; style?: ChapterStyle; call: StageCall
+  instruction: string; tail: string; pace?: string; style?: ChapterStyle; references?: MaterialBlock[]; call: StageCall
 }) {
   const { request, total, words, agent, call, style } = input
   const pace = input.pace?.trim()
@@ -176,7 +178,7 @@ export async function writeStagedChapter(input: {
 
   if (budget.plan) {
     const { result, usage } = await run('plan', budget.plan, {
-      messages: planningMessages(agent, input.instruction, input.tail, words, pace, style), temperature: 0.3, stream: false, timeoutMs: 120000,
+      messages: planningMessages(agent, input.instruction, input.tail, words, pace, style, input.references), temperature: 0.3, stream: false, timeoutMs: 120000,
     })
     if (blocked(result) || !remaining || !['stop', 'length', 'max_tokens'].includes(result.finishReason))
       throw new AiError('invalid', '章前构思未正常完成或用量无法确认，已停止生成正文', 422)
