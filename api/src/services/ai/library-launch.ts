@@ -53,6 +53,7 @@ function parse(body: Record<string, unknown>): Input {
   return { title, author, description, brief, picks }
 }
 function destinations(input: Input, selected: NotebookEntry[]) {
+  const warnings = new Set(materialReviews(selected).values())
   let brief = input.brief
   const items: LaunchPreview['items'] = []
   let references = 0,
@@ -66,9 +67,10 @@ function destinations(input: Input, selected: NotebookEntry[]) {
       budget += title.length + guide.length + content.length + '项目参考'.length
       if (++references > AGENT_REFERENCE_LIMIT || budget > AGENT_REFERENCE_BUDGET)
         invalid('请精简长期参考，最多 ' + AGENT_REFERENCE_LIMIT + ' 张、合计 ' + AGENT_REFERENCE_BUDGET + ' 字')
-      items.push({ destination: '长期写作参考', title, content, revision, usage: guide })
+      items.push({ destination: '长期写作参考', title, content, revision, usage: [data.source?.label, guide].filter(Boolean).join('\n') })
     } else if (kind === '临时试写') {
       if (++drafts > 10) invalid('最多选择 10 篇试写')
+      if (Array.from(content).length > 12000) warnings.add(`《${title}》将完整保留为草稿。局部改写采纳后的全文上限为 12000 字，可先精简或分篇。`)
       items.push({ destination: '未发布草稿', title, content, revision, usage: '' })
     } else {
       const label = kind + ' · ' + title
@@ -90,7 +92,7 @@ function destinations(input: Input, selected: NotebookEntry[]) {
       }
     }
   }
-  return { brief, items, warnings: [...new Set(materialReviews(selected).values())] }
+  return { brief, items, warnings: [...warnings] }
 }
 
 export async function launchLibrary(db: Db, access: Access, id: string, raw: unknown) {

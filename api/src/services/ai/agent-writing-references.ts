@@ -140,6 +140,19 @@ export async function changeWritingReference(db: DbClient, userId: string, id: s
   }
   return mapReference(row)
 }
+// Keep the original text on recovery, but do not grant a new turn access to a stale source or a disabled project link.
+export async function recoverWritingReferences(db: DbClient, userId: string, novelId: string, refs: AgentWritingReferenceSnapshot[]) {
+  const projects = refs.filter((ref) => ref.id.startsWith('lref_'))
+  const links = projects.length ? await projectReferences(db, userId, novelId, projects.map((ref) => ref.id)) : []
+  const valid = await currentSourceIds(db, userId, novelId, refs)
+  if (
+    projects.some((ref) => !links.some((link) => link.id === ref.id && link.revision === ref.revision)) ||
+    refs.some((ref) => ref.source && !valid.has(ref.id))
+  )
+    throw new AiError('conflict', '原章或项目参考已变化或不可用，请重新选择后发送新消息', 409)
+  return refs
+}
+
 /** Resolved inside turn admission and copied into task params; later edits never rewrite a task. */
 export async function snapshotWritingReferences(
   db: DbClient,

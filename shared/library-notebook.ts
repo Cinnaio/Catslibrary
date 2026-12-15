@@ -9,7 +9,7 @@ export type NotebookData = {
   avoid: string
   scope: string
   expiresAt: number
-  source?: { novelId: string; chapterId: string; revision: string; label: string }
+  source?: { novelId: string; chapterId: string; revision: string; label: string; offset?: number; endOffset?: number }
 }
 export type NotebookEntry = {
   id: string

@@ -85,8 +85,8 @@ export function outputChecks(
     chapterPlan?: { constraints: string }
   },
 ) {
-  const refs = context?.writingReferences
-  if (!refs?.length) return
+  const refs = context?.writingReferences ?? []
+  if (!refs.length && !context?.writingStudio?.cards.some((card) => card.kind === 'knowledge')) return
   const checks = [
     ...referenceWarnings(refs, bookWritingConstraints(context?.brief || '', context?.agreements, context?.chapterPlan)),
     ...referenceChecks(text, refs, context?.writingStudio).concerns,

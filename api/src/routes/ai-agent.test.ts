@@ -1,5 +1,5 @@
 import { manageIndex, runLibraryIndexBatch } from '../services/ai/library-index'
-import { referenceWarnings, referenceChecks } from '../services/ai/agent-reference-review'
+import { outputChecks, referenceWarnings, referenceChecks } from '../services/ai/agent-reference-review'
 import { agentWritingMaterials,resolveAgentWritingContext } from '../services/ai/agent-writing'
 import { withProviderSnapshot } from '../services/ai/provider-snapshot'
 import { studioBlank, type StudioCard } from '@shared/ai-writing-studio'
@@ -764,6 +764,24 @@ describe('cross-book references', () => {
     expect(reference.content).toBe(prose)
     return { session, post, preview, save, reference }
   }
+  it('blocks recovery of stale chapter excerpts without changing the interrupted receipt', async () => {
+    const { session, reference } = await start()
+    const turn = await beginAgentTurn(t.db, 'admin', session.id, '核对手法', 'recover-source', undefined, '', { ids: [reference.id], scope: 'turn' })
+    await updateAiTask(t.db, turn.taskId, { status: 'failed', error: '模拟中断' })
+    const receipt = await getAiTask(t.db, turn.taskId)
+    await t.db.query("UPDATE chapters SET content='改稿' WHERE id='sample-six-chapter'")
+    try {
+      const path = `/api/ai/agent/sessions/${session.id}/tasks/${turn.taskId}/resume`
+      const response = await request(path, 'POST', { confirmModelCall: true })
+      expect(response.status).toBe(409)
+      expect(await response.text()).toContain('重新选择')
+      expect(await all(t.db, 'SELECT id FROM ai_tasks')).toEqual([{ id: turn.taskId }])
+      expect((await getAiTask(t.db, turn.taskId))?.params).toBe(receipt?.params)
+      expect(fetchMock).not.toHaveBeenCalled()
+    } finally {
+      await t.db.query("UPDATE chapters SET content=$1 WHERE id='sample-six-chapter'", [prose])
+    }
+  })
   it('binds real passages, validates book defaults and invalidates edited external sources', async () => {
     const { session, post, preview, save, reference } = await start()
     expect((await post(preview, otherToken)).status).toBe(404)
@@ -796,7 +814,11 @@ describe('cross-book references', () => {
     expect(referenceWarnings([reference], '第三人称').join('')).toContain('冲突')
     expect(referenceWarnings([reference, { ...reference, source: { ...reference.source!, keep: '第三人称' } }], '').join('')).toContain('重合')
     const studio = { cards: [{ kind: 'knowledge', values: { character: '闻笙', information: '白瓷碗', state: '未知' } }], omitted: [] } as any
+    expect(outputChecks(prose, { brief: '', writingStudio: studio })?.join('')).toContain('知情记录')
+    expect(outputChecks('闻笙走了。', { brief: '', writingStudio: studio })).toBeUndefined()
     expect(referenceChecks(prose, [reference], studio).concerns.join('')).toMatch(/连续 28 字.*排除词.*知情记录/)
+    studio.cards[0].values.state = '已知'
+    expect(outputChecks(prose, { brief: '', writingStudio: studio })).toBeUndefined()
     await t.db.query("UPDATE chapters SET content='已经改稿' WHERE id='sample-six-chapter'")
     expect((await post(save)).status).toBe(409)
     const library = (await (await request('/api/ai/agent/writing-references')).json()) as any
@@ -903,6 +925,20 @@ describe('cross-book references', () => {
     const restore = await prepareAgentAction(t.db, session, 'restore_chapter', action.id)
     await confirmAgentAction(t.db, session, restore.id, internalApi())
     expect((await scopedEditableChapter(t.db, session, 'chapter')).content).toBe(content)
+  })
+  it('reports character knowledge on a generated draft without any writing references', async () => {
+    const session = await createAgentSession(t.db, 'admin', { novelId: 'novel', afterChapterId: 'chapter' })
+    const blank = studioBlank('knowledge')
+    const card = { ...blank, title: '归期', values: { ...blank.values, character: '迟墨', information: '周五复航', state: '怀疑' } }
+    const saved = await request('/api/ai/agent/sessions/' + session.id + '/writing-studio/cards', 'POST', { card })
+    expect(saved.status).toBe(200)
+    const turn = await beginAgentTurn(t.db, 'admin', session.id, '写港口等船', 'knowledge-only')
+    fetchMock.mockResolvedValueOnce(completion('标题：问津\n\n迟墨听说周五复航。' + '风从窗口吹进来，打翻了墨水瓶。'.repeat(70)))
+    const result = await executeAgentTool(t.db, session, 'generate_draft', { instruction: '写港口等船' }, 'knowledge-gen', internalApi(), 'admin', turn.taskId)
+    const task = await waitTask(String(result.taskId))
+    expect(task.status, task.error).toBe('completed')
+    const artifact = await readAgentArtifact(t.db, session, task.id)
+    expect(artifact.referenceWarnings?.join('')).toContain('迟墨的知情记录为「怀疑」')
   })
   it('keeps reference checks on the exact generated version and out of future prompts', async () => {
     const { session, reference } = await start()
@@ -3161,6 +3197,143 @@ describe('library chat', () => {
     expect((await request(path + '/messages', 'POST', { content: '再试', requestId: 'no-library' })).status).toBe(409)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+  it('carries an author decision through all seven stages without importing outside facts or publishing', async () => {
+    const path = await create()
+    const ask = async (requestId: string, content: string, answer: string, selection: object[] = []) => {
+      fetchMock.mockResolvedValueOnce(completion(answer))
+      const receipt = await request(path + '/messages', 'POST', { content, requestId, selection, useLibrary: !!selection.length })
+      expect(receipt.status).toBe(202)
+      expect((await waitTask(((await receipt.json()) as { taskId: string }).taskId)).status).toBe('completed')
+      const { turns } = (await (await request(path)).json()) as any
+      return turns.at(-1)
+    }
+    expect((await ask('free-chat', '先聊聊两人重逢', '可以从犹豫写起。')).sources).toEqual([])
+    await manageIndex(t.db, 'start')
+    const query = '驿卒折起青铜路引'
+    const original = '暮色漫过荒原。'.repeat(200) + query + '，把告别的话咽了回去。'
+    const title = '听潮修表铺'
+    try {
+      await t.db.query("INSERT INTO novels(id,title,created_at,updated_at) VALUES('flow-source','关山',1,1)")
+      await t.db.query("INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES('flow-scene','flow-source','日暮',$1,1,1)", [original])
+      await runLibraryIndexBatch(t.db)
+      const search = await request('/api/ai/agent/library/search', 'POST', { query, facet: 'exact' })
+      const [hit] = ((await search.json()) as any).hits
+      expect(hit.offset).toBeGreaterThan(0)
+      const pin = { chapterId: hit.chapterId, revision: hit.revision, offset: hit.offset }
+      const reading = await ask('pick-source', '这里如何停顿？', '先写动作，省去对白。', [{ novelId: hit.novelId, ordinal: 0, pin }])
+      const [source] = reading.sources
+      expect(source.excerpt).toContain(query)
+      const notebook = path + '/notebook'
+      const { id: workspaceId } = (await (await request(notebook, 'POST', { action: 'attach', title })).json()) as { id: string }
+      const save = async (kind: string, content: string, extra = {}) => {
+        const response = await request(notebook, 'POST', {
+          action: 'save',
+          workspaceId,
+          revision: 0,
+          usage: '项目',
+          data: { kind, title: kind, state: '已确定', content, ...extra },
+        })
+        expect(response.status).toBe(200)
+        return (await response.json()) as { id: string; revision: number }
+      }
+      const keep = '用停顿代替解释'
+      const ref = await save('参考', keep, { scope: '重逢时', avoid: '古代官职', evidence: source.id, source: { offset: 1, endOffset: 2, label: '伪造' } })
+      const { entries } = (await (await request(notebook)).json()) as import('@shared/library-notebook').Notebook
+      const saved = entries.find((e) => e.id === ref.id)!.data.source!
+      expect(saved).toMatchObject({ ...pin, endOffset: source.endOffset, label: expect.stringContaining(`位置 ${hit.offset + 1}–${source.endOffset}`) })
+      expect(JSON.stringify(saved)).not.toContain(query)
+      const fact = await save('人物', '阿遥修钟表。')
+      const sample = await ask('trial-scene', '试写一句修表铺的开门声。', '铃响时，阿遥还捏着游丝。')
+      const trial = await save('临时试写', sample.answer, { state: '待讨论' })
+      const launch = (action: string, data: object) => request(path + '/launch', 'POST', { action, workspaceId, ...data })
+      const preview = (await (await launch('preview', { title, author: '禾禾', picks: [ref, fact, trial] })).json()) as any
+      expect(preview.items[0].usage).toContain(saved.label)
+      expect(preview.brief).toContain('阿遥修钟表')
+      expect(preview.brief).not.toContain(keep)
+      expect(await first(t.db, 'SELECT id FROM novels WHERE title=$1', [title])).toBeFalsy()
+      const { session } = (await (await launch('confirm', { token: preview.token })).json()) as { session: AgentSession }
+      const drafts = () =>
+        all<{ id: string; result: string; status: string }>(t.db, 'SELECT id,result,status FROM ai_generations WHERE novel_id=$1 ORDER BY created_at', [
+          session.novelId,
+        ])
+      const [prior] = await drafts()
+      expect(prior).toMatchObject({ result: sample.answer, status: 'draft' })
+      const turn = await beginAgentTurn(t.db, 'admin', session.id, '接上试写', 'flow-write')
+      const context = await resolveAgentWritingContext(
+        t.db,
+        { userId: 'admin', novelId: session.novelId },
+        { sessionId: session.id, authorTaskId: turn.taskId },
+      )
+      expect(context?.writingReferences).toMatchObject([{ content: keep, usage: expect.stringContaining('古代官职') }])
+      expect(context?.sources).toEqual([])
+      expect(JSON.stringify(context)).not.toContain(query)
+      const quote = '她抬头看了一眼。'
+      fetchMock.mockResolvedValueOnce(completion('标题：齿轮\n\n窗外起了雾。' + quote + '他摘下了帽子，袖口带着雨。'.repeat(80)))
+      const generated = await executeAgentTool(
+        t.db,
+        session,
+        'generate_draft',
+        {
+          instruction: '写重逢',
+          priorDraftId: prior!.id,
+          priorDraftRevision: generationContentRevision(prior!.result),
+        },
+        'flow-generate',
+        internalApi(),
+        'admin',
+        turn.taskId,
+      )
+      const task = await waitTask(String(generated.taskId))
+      expect(task.status, task.error).toBe('completed')
+      const prompt = String(fetchMock.mock.calls.at(-1)?.[1]?.body)
+      expect(prompt).toContain(sample.answer)
+      expect(prompt).toContain(keep)
+      expect(prompt).not.toContain(query)
+      await finishAgentReply(t.db, session.id, turn.taskId, '续写已保存。', 0)
+      const draft = (await drafts())[1]!
+      const target = { kind: 'draft' as const, id: draft.id, revision: generationContentRevision(draft.result), quote }
+      const selection = { scope: 'passage' as const, ids: [], target }
+      const review = await beginAgentTurn(t.db, 'admin', session.id, '只审这一句', 'flow-review', undefined, '', { ...selection, reviewOnly: true })
+      fetchMock.mockResolvedValueOnce(completion('可写手里的动作。'))
+      await runAgentTurn(t.db, session, review.taskId, 'admin', internalApi())
+      expect((await getAiTask(t.db, review.taskId))?.status).toBe('completed')
+      expect((await drafts())[1]).toEqual(draft)
+      const blank = studioBlank('knowledge')
+      const card = { ...blank, title: '阿遥的知情', values: { ...blank.values, character: '阿遥', information: '钥匙在柜底', state: '未知' } }
+      expect((await request('/api/ai/agent/sessions/' + session.id + '/writing-studio/cards', 'POST', { card })).status).toBe(200)
+      const edit = await beginAgentTurn(t.db, 'admin', session.id, '改这一句', 'flow-edit', undefined, '', selection)
+      const replacement = '阿遥收起镊子，仍不知道钥匙在柜底。'
+      fetchMock.mockResolvedValueOnce(completion(replacement))
+      const change = await executeAgentTool(
+        t.db,
+        session,
+        'rewrite_draft',
+        {
+          draftId: draft.id,
+          baseRevision: target.revision,
+          selectedText: quote,
+          instruction: '补动作',
+        },
+        'flow-rewrite',
+        internalApi(),
+        'admin',
+        edit.taskId,
+      )
+      const suggestion = await waitTask(String(change.taskId))
+      expect(suggestion.status, suggestion.error).toBe('completed')
+      expect((await readAgentArtifact(t.db, session, suggestion.id)).referenceWarnings?.join('')).toContain('知情记录')
+      const action = await prepareAgentAction(t.db, session, 'apply_rewrite', suggestion.id)
+      expect((await drafts())[1]).toEqual(draft)
+      await finishAgentReply(t.db, session.id, edit.taskId, '请核对改动。', 0)
+      expect((await confirmAgentAction(t.db, session, action.id, internalApi())).status).toBe('completed')
+      expect(await drafts()).toEqual([prior, { ...draft, result: draft.result.replace(quote, replacement) }])
+      expect(await all(t.db, 'SELECT id FROM chapters WHERE novel_id=$1', [session.novelId])).toEqual([])
+      expect(await first(t.db, "SELECT content FROM chapters WHERE id='flow-scene'")).toEqual({ content: original })
+    } finally {
+      await manageIndex(t.db, 'clear', undefined, true)
+      await t.db.query("DELETE FROM novels WHERE id='flow-source' OR title=$1", [title])
+    }
+  })
   it('launches a project from a fixed preview, rolls back failures and reopens across conversations', async () => {
     const path = await create()
     const url = path + '/notebook'
@@ -3179,6 +3352,10 @@ describe('library chat', () => {
     const catalog = await (await launch('list')).json() as any
     expect(catalog.options).toHaveLength(3)
     expect(catalog.options.find((o: any) => o.id === draft.id).versions).toEqual([2, 1])
+    const long = await save('临时试写', '浪'.repeat(12001), '待讨论')
+    const longPreview = await (await launch('preview', { title: '海边', author: '乔', picks: [long] })).json() as any
+    expect(longPreview.warnings.join('')).toContain('12000')
+    expect(longPreview.items[0].content).toHaveLength(12001)
     const input = { title: '渡船初稿', author: '阿乔', description: '河岸', picks: [fact, { ...later, version: 1 }, ref] }
     expect((await launch('preview', { ...input, picks: [rejected] })).status).toBe(409)
     const expired = await (await launch('preview', input)).json() as any
@@ -3250,7 +3427,10 @@ describe('library chat', () => {
     const turn = await beginAgentTurn(t.db, 'admin', fresh.id, '接着写', 'launch-writing', undefined, '', selection)
     const task = await t.db.query('SELECT params FROM ai_tasks WHERE id=$1', [turn.taskId])
     expect(JSON.parse((task.rows[0] as { params: string }).params).writingReferences).toMatchObject([{ content: '短句留白' }])
+    await updateAiTask(t.db, turn.taskId, { status: 'failed', error: '中断' })
     await t.db.query('DELETE FROM ai_library_uses WHERE note_id=$1', [ref.id])
+    const retry = `/api/ai/agent/sessions/${fresh.id}/tasks/${turn.taskId}/resume`
+    expect((await request(retry, 'POST', { confirmModelCall: true })).status).toBe(409)
     expect(await (await request(book)).json()).toMatchObject({ writingReferences: [], projectReferences: [] })
     expect(await (await request('/api/ai/agent/sessions/' + fresh.id)).json()).toMatchObject({ writingReferences: [], projectReferences: [] })
     expect((await launch('preview', { ...input, title: ' 渡 船 初 稿 ' }, next)).status).toBe(409)

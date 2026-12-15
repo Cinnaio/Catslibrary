@@ -15,7 +15,7 @@ import { agentTaskParams } from './agent-recovery'
 import { handoffPlanCurrent, snapshotChapterPlan } from './agent-chapter-plan'
 import { reviewAgentPlanInputs } from './agent-plan-inputs'
 import type { AgentChapterPlan } from '@shared/ai-agent'
-import { referenceSelection, snapshotWritingReferences } from './agent-writing-references'
+import { recoverWritingReferences, referenceSelection, snapshotWritingReferences } from './agent-writing-references'
 
 interface SessionRow {
   chapter_plan: AgentChapterPlan | null
@@ -289,9 +289,11 @@ export async function beginAgentTurn(
     )
     if (Number(running?.count) >= 2) throw new AiError('conflict', '已有两个创作对话在处理，请等待完成', 429)
     const recoveryParams = recoveryFromTaskId ? await first<{ params: string }>(scoped, 'SELECT params FROM ai_tasks WHERE id=$1', [recoveryFromTaskId]) : undefined
-    const writingReferences = recoveryFromTaskId ? agentTaskParams(recoveryParams).writingReferences || []
+    const recovery = agentTaskParams(recoveryParams)
+    const writingReferences = recoveryFromTaskId
+      ? await recoverWritingReferences(scoped, userId, session.novel_id, recovery.writingReferences || [])
       : await snapshotWritingReferences(scoped, userId, selection?.ids ?? session.writing_reference_ids ?? [], !!selection, true, session.novel_id)
-    const referenceScope = recoveryFromTaskId ? agentTaskParams(recoveryParams).referenceSelection : selection
+    const referenceScope = recoveryFromTaskId ? recovery.referenceSelection : selection
     if (referenceScope?.target) {
       if (chapterPlan || planningOnly) throw new AiError('invalid', '章节或选段仅用于指定正文，请切换范围后再规划新章', 422)
       await checkTarget(scoped, userId, { id: session.id, novelId: session.novel_id, afterChapterId: session.after_chapter_id }, referenceScope.target)
@@ -318,7 +320,7 @@ export async function beginAgentTurn(
     }
     if (selection?.scope === 'session' || selection?.scope === 'book')
       await query('UPDATE ai_agent_sessions SET writing_reference_ids=$1::jsonb WHERE id=$2', [JSON.stringify(selection.ids), sessionId])
-    const writingStudio = recoveryFromTaskId ? agentTaskParams(recoveryParams).writingStudio
+    const writingStudio = recoveryFromTaskId ? recovery.writingStudio
       : studioSnapshot((await readWritingStudio(scoped, userId, sessionId)).cards, chapterPlan, content)
     const referenceMetadata = writingReferences.map(({ id, title, revision }) => ({ id, title, revision }))
     const task = await createAiTask(scoped, {

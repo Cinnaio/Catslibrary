@@ -4,6 +4,19 @@ import { it, expect, vi } from 'vitest'
 import LibraryChat from './LibraryChat'
 import LibraryNotebook from './LibraryNotebook'
 const request = vi.hoisted(() => vi.fn())
+it('distinguishes evidence ranges from one chapter and lists a repeated passage once', async () => {
+  const source = { id: 'a', book: '潮声', title: '归来', chapterId: 'c', offset: 0, endOffset: 4, excerpt: '雾散了。' }
+  const second = { ...source, id: 'b', offset: 900, endOffset: 904, excerpt: '船到了。' }
+  request.mockReset().mockResolvedValue({ workspaceId: 'w', workspaces: [{ id: 'w', title: '渡口' }], entries: [] })
+  const view = render(<LibraryNotebook session="s" disabled={false} clips={[]} sources={[source, second, source]} refresh={() => {}} />)
+  fireEvent.click(screen.getByText('创作项目与参考库'))
+  fireEvent.click(await screen.findByText('新建参考卡'))
+  const options = (screen.getByLabelText('原章依据') as HTMLSelectElement).options
+  expect(Array.from(options, (option) => option.value)).toEqual(['', 'a', 'b'])
+  expect(options[1]?.text).toContain('位置 1–4 · 雾散了。')
+  expect(options[2]?.text).toContain('位置 901–904 · 船到了。')
+  view.unmount()
+})
 it('shows conflicts and lets the author park a fact without deleting it', async () => {
   const data = { kind: '世界观', state: '已确定', title: '灯号', content: '两下开船' }
   const page = { workspaceId: 'w', workspaces: [{ id: 'w', title: '渡口' }], entries: [{ id: 'n', revision: 2, data, review: '灯号有两种说法' }] }

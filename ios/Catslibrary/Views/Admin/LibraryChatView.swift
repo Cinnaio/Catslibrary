@@ -45,6 +45,7 @@ private struct LibraryTurn: Decodable, Identifiable {
     struct Source: Decodable, Identifiable {
         let id, book, title, excerpt, novelId: String
         let chapterId: String?
+        let offset, endOffset: Int?
         let number: Int
     }
     struct Input: Decodable {
@@ -178,7 +179,12 @@ struct LibraryChatView: View {
         var seen = Set<String>()
         return turns.flatMap { $0.sources }.compactMap { source in
             guard source.chapterId != nil, seen.insert(source.id).inserted else { return nil }
-            return LibraryWorkspace(id: source.id, title: "《" + source.book + "》" + source.title)
+            var label = "《" + source.book + "》" + source.title
+            if let start = source.offset, let end = source.endOffset {
+                label += " · 位置 \(start + 1)–\(end)"
+            }
+            label += " · " + String(source.excerpt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20))
+            return LibraryWorkspace(id: source.id, title: label)
         }
     }
 

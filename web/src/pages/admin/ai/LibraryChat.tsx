@@ -14,7 +14,17 @@ const api = <T,>(path: string, method = 'GET', body: unknown = null) => request<
 type Session = { id: string; title: string; workspaceId?: string | null }
 type Book = Session & { author: string }
 type Ref = { novelId: string; ordinal: number; pin?: LibraryPin }
-type Source = { id: string; book: string; title: string; chapterId?: string; novelId: string; excerpt: string; number: number }
+type Source = {
+  id: string
+  book: string
+  title: string
+  chapterId?: string
+  offset?: number
+  endOffset?: number
+  novelId: string
+  excerpt: string
+  number: number
+}
 type Turn = {
   cursor: string
   taskId: string

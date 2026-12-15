@@ -16,7 +16,7 @@ type Props = {
   trigger?: string
   reviewed?: () => void
   clips: string[]
-  sources: { id: string; book: string; title: string; chapterId?: string }[]
+  sources: { id: string; book: string; title: string; chapterId?: string; offset?: number; endOffset?: number; excerpt?: string }[]
 }
 const blank: NotebookData = { kind: '人物', state: '待讨论', title: '', content: '', scope: '', avoid: '', expiresAt: 0 }
 export default function LibraryNotebook({ session, disabled, refresh, clips, sources, trigger, reviewed }: Props) {
@@ -36,6 +36,7 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
   const path = '/ai/agent/library/sessions/' + session + '/notebook'
   const current = page?.workspaces.find((w) => w.id === page.workspaceId)
   const reference = draft?.kind === '参考'
+  const chapterSources = new Map(sources.filter((s) => s.chapterId).map((s) => [s.id, s]))
   const choices = ['停用', '对话', ...(current ? ['项目'] : [])]
   function begin(entry?: NotebookEntry, ref = false, point?: DiscussionPoint) {
     review(point)
@@ -360,13 +361,13 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
                       <div className={styles.row}>
                         <select aria-label="原章依据" value={evidence} onChange={(e) => link(e.target.value)}>
                           <option value="">{item?.data.source?.label || '手写参考，未绑定原章'}</option>
-                          {sources
-                            .filter((s) => s.chapterId)
-                            .map((s, i) => (
-                              <option key={i} value={s.id}>
-                                重新核对 · 《{s.book}》{s.title}
-                              </option>
-                            ))}
+                          {Array.from(chapterSources.values(), (s) => (
+                            <option key={s.id} value={s.id}>
+                              重新核对 · 《{s.book}》{s.title}
+                              {s.offset != null && s.endOffset != null && ` · 位置 ${s.offset + 1}–${s.endOffset}`}
+                              {s.excerpt && ' · ' + Array.from(s.excerpt.trim()).slice(0, 20).join('')}
+                            </option>
+                          ))}
                         </select>
                         <select aria-label="参考期限" value={days} onChange={(e) => expire(e.target.value)}>
                           <option value="">{item?.data.expiresAt ? '保留至 ' + new Date(item.data.expiresAt).toLocaleString() : '长期'}</option>

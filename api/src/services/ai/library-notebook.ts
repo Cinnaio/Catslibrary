@@ -37,7 +37,7 @@ export async function checkWorkspace(db: DbClient, user: string, id: unknown) {
 
 // Never trust a client-supplied title, revision, or quote. Compare saved fingerprints to live chapters in one batch.
 async function currentSources(db: DbClient, access: Access, ids: string[]) {
-  const map = new Map<string, Source & { restricted: boolean; epoch: number }>()
+  const map = new Map<string, Source & { restricted: boolean; epoch: number; length: number }>()
   if (!ids.length) return map
   const rows = await all<{
     id: string
@@ -64,6 +64,7 @@ async function currentSources(db: DbClient, access: Access, ids: string[]) {
       label: '《' + row.book + '》 · ' + row.title,
       restricted: row.restricted,
       epoch: row.epoch,
+      length: row.content.length,
     })
   }
   return map
@@ -240,9 +241,10 @@ async function parseData(db: DbClient, access: Access, session: string, b: Input
     expiresAt = b.days ? Date.now() + b.days * 86400000 : 0
   }
   if (ref && b.evidence) {
-    const hit = await first<{ chapter: string; revision: string; novel: string }>(
+    const hit = await first<{ chapter: string; revision: string; novel: string; start_pos: string | null; end_pos: string | null }>(
       db,
-      `SELECT s->>'chapterId' chapter,s->>'revision' revision,s->>'novelId' novel
+      `SELECT s->>'chapterId' chapter,s->>'revision' revision,s->>'novelId' novel,
+        s->>'offset' start_pos,s->>'endOffset' end_pos
       FROM ai_library_turns t CROSS JOIN LATERAL jsonb_array_elements(t.sources) s
       WHERE t.session_id=$1 AND s->>'id'=$2 AND s->>'kind'='chapter' AND ($3 OR NOT t.restricted) LIMIT 1`,
       [session, field(b.evidence, 160, true), access.restricted],
@@ -251,6 +253,21 @@ async function parseData(db: DbClient, access: Access, session: string, b: Input
     const current = (await currentSources(db, access, [hit.chapter])).get(hit.chapter)
     if (!current || current.novelId !== hit.novel || current.revision !== hit.revision) conflict('来源已变化或不可用，请重新查阅')
     source = { novelId: hit.novel, chapterId: hit.chapter, revision: hit.revision, label: current.label }
+    if (hit.start_pos !== null || hit.end_pos !== null) {
+      const offset = Number(hit.start_pos)
+      const endOffset = Number(hit.end_pos)
+      if (
+        !hit.start_pos ||
+        !hit.end_pos ||
+        !Number.isSafeInteger(offset) ||
+        !Number.isSafeInteger(endOffset) ||
+        offset < 0 ||
+        endOffset <= offset ||
+        endOffset > current.length
+      )
+        conflict('来源位置无效，请重新查阅')
+      source = { ...source, offset, endOffset, label: `${current.label} · 位置 ${offset + 1}–${endOffset}` }
+    }
   }
   return { kind, state, title, content, avoid, scope, expiresAt, source }
 }

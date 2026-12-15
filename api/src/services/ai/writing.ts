@@ -909,6 +909,7 @@ export async function generateWriting(db: Db, opts: {
     const titleNeedsReview = !!parsedTitle && !parsedTitle.title && firstLine.length >= 2 && firstLine.length <= 40
       && !/[。！？!?…，,：:；;]/.test(firstLine) && !!firstLines[1]?.trim()
     const previous = opts.batchDrafts?.at(-1)?.text || opts.agentContext?.priorDraft?.text || opts.context || ''
+    const referenceIssues = outputChecks(resultText, opts.agentContext)
     const generation = await withTx(db, async q => {
       const active = await q<{ status: string }>('SELECT status FROM ai_tasks WHERE id=$1 FOR UPDATE', [taskId])
       if (!['queued', 'running'].includes(active.rows[0]?.status || '')) throw new AiError('invalid', '任务已停止')
@@ -949,8 +950,8 @@ export async function generateWriting(db: Db, opts: {
         ...(opts.agentContext?.priorDraft ? { agentPriorDraft: { id: opts.agentContext.priorDraft.id, revision: opts.agentContext.priorDraft.revision } } : {}),
         ...(compilation && opts.agentContext ? { writingInputReceipt: writingInputReceipt(compilation, res.model, opts.agentContext,
           opts.continuationSnapshot?.context.trim() === opts.context?.trim() ? opts.continuationSnapshot?.contextChapters || [] : []) } : {}),
-        ...(opts.agentContext?.writingReferences?.length ? { referenceCheck: {
-          revision: generationContentRevision(resultText), warnings: outputChecks(resultText, opts.agentContext),
+        ...(referenceIssues ? { referenceCheck: {
+          revision: generationContentRevision(resultText), warnings: referenceIssues,
         } } : {}),
         ...(effectiveDraftTitle ? { draftTitle: effectiveDraftTitle } : {}),
         ...(opts.batchId ? { batchId: opts.batchId, batchIndex: opts.batchIndex || 1, batchCount: opts.batchCount || 1 } : {}),
