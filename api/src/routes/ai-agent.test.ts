@@ -2291,6 +2291,76 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('keeps project memory across conversations, protects revisions and separates accounts', async () => {
+    const path = await create(),
+      url = path + '/notebook'
+    const attach = (await (await request(url, 'POST', { action: 'attach', title: '渡口' })).json()) as any
+    const workspaceId = attach.id
+    expect(workspaceId).toBeTruthy()
+    expect((await request(root, 'POST', { workspaceId }, otherToken)).status).toBe(404)
+    const data = { kind: '人物', title: '阿乔', content: '青梅竹马', state: '备选' }
+    const save = { action: 'save', workspaceId, revision: 0, data }
+    const note = (await (await request(url, 'POST', save)).json()) as any
+    expect(note.revision).toBe(1)
+    const update = { ...save, ...note, data: { ...data, state: '已否决' } }
+    expect((await request(url, 'POST', update)).status).toBe(200)
+    expect((await request(url, 'POST', update)).status).toBe(409)
+    const trial = { ...save, data: { ...data, kind: '临时试写', content: '雨落在船头' } }
+    const v = (await (await request(url, 'POST', trial)).json()) as any
+    expect((await request(url, 'POST', { ...trial, ...v, data: { ...trial.data, content: '雾起了' } })).status).toBe(200)
+    const next = root + '/' + ((await (await request(root, 'POST', { workspaceId })).json()) as any).id
+    expect((await request(path, 'DELETE')).status).toBe(200)
+    const history = await (await request(next + '/notebook', 'POST', { action: 'history', workspaceId, id: v.id })).json()
+    expect(history).toMatchObject({
+      versions: [
+        { revision: 2, data: { content: '雾起了' } },
+        { revision: 1, data: { content: '雨落在船头' } },
+      ],
+    })
+    const task = (await (await request(next + '/messages', 'POST', { requestId: 'next-workspace', content: '继续聊' })).json()) as any
+    expect((await waitTask(task.taskId)).status).toBe('completed')
+    const prompt = String(fetchMock.mock.calls.at(-1)?.[1]?.body)
+    expect(prompt).toContain('青梅竹马')
+    expect(prompt).toContain('已否决')
+    expect(prompt).toContain('雾起了')
+    expect(prompt).not.toContain('雨落在船头')
+    const other = await create()
+    expect((await request(other + '/notebook', 'POST', { action: 'history', id: v.id })).status).toBe(404)
+    expect(await (await request(other + '/notebook')).json()).toMatchObject({ entries: [] })
+  })
+  it('reuses references by opt-in and stops replaying dependent replies after chapter changes', async () => {
+    const path = await create()
+    async function ask(base: string, requestId: string, selection: any[] = []) {
+      const task = (await (await request(base + '/messages', 'POST', { requestId, content: '聊一聊', selection })).json()) as any
+      expect((await waitTask(task.taskId)).status).toBe('completed')
+      return String(fetchMock.mock.calls.at(-1)?.[1]?.body)
+    }
+    await ask(path, 'find-evidence', [{ novelId: 'novel', ordinal: 1 }])
+    const source = ((await (await request(path)).json()) as any).turns[0].sources[0]
+    const data = { kind: '参考', state: '已确定', title: '船夫', content: '不肯低头', avoid: '借钱', scope: '离别', evidence: source.id }
+    const ref = (await (await request(path + '/notebook', 'POST', { action: 'save', data, revision: 0, usage: '对话' })).json()) as any
+    expect(ref.revision).toBe(1)
+    const other = await create()
+    expect(await ask(other, 'before-use')).not.toContain('不肯低头')
+    expect((await request(other + '/notebook', 'POST', { action: 'use', ...ref, previous: '停用', usage: '对话' })).status).toBe(200)
+    expect((await request(other + '/notebook', 'POST', { action: 'use', ...ref, previous: '停用', usage: '停用' })).status).toBe(409)
+    const access = vi.spyOn(await import('../services/content-access'), 'resolveContentAccess')
+    await t.db.query("UPDATE novels SET content_rating='restricted' WHERE id=$1", [source.novelId])
+    access.mockResolvedValueOnce({ canViewRestricted: false, reason: 'not_unlocked' })
+    expect(await (await request(other + '/notebook')).json()).toMatchObject({
+      entries: [{ warning: '来源已移除或无权查看', data: { source: { label: '不可用的原章' } } }],
+    })
+    access.mockRestore()
+    await t.db.query("UPDATE novels SET content_rating='unknown' WHERE id=$1", [source.novelId])
+    fetchMock.mockResolvedValueOnce(completion('过往参考回复'))
+    expect(await ask(other, 'after-use')).toContain('不肯低头')
+    await t.db.query("UPDATE chapters SET content=content||'改' WHERE id=$1", [source.chapterId])
+    expect(await (await request(other + '/notebook')).json()).toMatchObject({ entries: [{ warning: '原章已变更，请重新核对' }] })
+    const prompt = await ask(other, 'after-edit')
+    expect(prompt).not.toContain('不肯低头')
+    expect(prompt).not.toContain('过往参考回复')
+    expect((await request(path + '/notebook', 'POST', { action: 'save', data, ...ref })).status).toBe(409)
+  })
   it('creates an admin book only from the confirmed revision and replays its writing session', async () => {
     const path = (await create()) + '/project'
     const draft = { title: '潮声未至', author: '林', characters: '阿乔怕水', world: '山城', plot: '第一次登船', preferences: '' }

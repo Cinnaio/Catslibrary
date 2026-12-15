@@ -9,6 +9,7 @@ import { AiError, isTextAiConfigured } from '../services/ai/client'
 import { clientIpFromContext } from '../services/ai/audit-context'
 import { cancelAiTask } from '../services/ai/tasks'
 import { parsePlan, visibleLibraryTurn, beginLibrary, ownLibrary, replyLibrary, runningLibraryTask } from '../services/ai/library-chat'
+import { workspaces, checkWorkspace, notebook, mutateNotebook } from '../services/ai/library-notebook'
 import { changeLibraryProject } from '../services/ai/library-project'
 import { findBooks, parseSelection } from '../services/ai/library-reading'
 
@@ -21,13 +22,27 @@ routes.get('/books', async (c) => {
   return c.json({ books: books.map(({ id, title, author }) => ({ id, title, author })) })
 })
 routes.get('/sessions', async (c) => {
-  const sessions = await all(getDb(), 'SELECT id,title FROM ai_library_sessions WHERE user_id=$1 ORDER BY updated_at DESC,id', [c.get('user').id])
-  return c.json({ sessions })
+  const sessions = await all(getDb(), 'SELECT id,title,workspace_id AS "workspaceId" FROM ai_library_sessions WHERE user_id=$1 ORDER BY updated_at DESC,id', [
+    c.get('user').id,
+  ])
+  return c.json({ sessions, workspaces: await workspaces(getDb(), c.get('user').id) })
 })
 routes.post('/sessions', async (c) => {
   const id = newId('library')
-  await run(getDb(), 'INSERT INTO ai_library_sessions(id,user_id,updated_at) VALUES($1,$2,$3)', [id, c.get('user').id, Date.now()])
-  return c.json({ id, title: '' }, 201)
+  const body = await c.req.json().catch(() => null)
+  const user = c.get('user').id
+  const workspaceId = body?.workspaceId ? await checkWorkspace(getDb(), user, body.workspaceId) : null
+  await run(getDb(), 'INSERT INTO ai_library_sessions(id,user_id,updated_at,workspace_id) VALUES($1,$2,$3,$4)', [id, user, Date.now(), workspaceId])
+  return c.json({ id, title: '', workspaceId }, 201)
+})
+routes.get('/sessions/:id/notebook', async (c) => {
+  const a = await access(c),
+    id = c.req.param('id')
+  const owner = await ownLibrary(getDb(), a.userId, id)
+  return c.json(await notebook(getDb(), a, id, owner.workspaceId))
+})
+routes.post('/sessions/:id/notebook', async (c) => {
+  return c.json(await mutateNotebook(getDb(), await access(c), c.req.param('id'), await c.req.json().catch(() => null)))
 })
 routes.post('/sessions/:id/project', async (c) => {
   const body = await c.req.json().catch(() => null)

@@ -7,6 +7,7 @@ it('starts without a book and submits a chapter reference with a stable request 
   let sent = 0
   request.mockImplementation(async (method: string, path: string) => {
     if (path.includes('/books?')) return { books: [{ id: 'one', title: '长街', author: '乔' }] }
+    if (path.endsWith('/notebook')) return { workspaceId: 'w', workspaces: [{ id: 'w', title: '渡口' }], entries: [] }
     if (path.endsWith('/messages')) {
       if (!sent++) throw new Error('网络中断')
       return {}
@@ -64,4 +65,17 @@ it('starts without a book and submits a chapter reference with a stable request 
     true,
   )
   expect(screen.getByText('阅读原章').getAttribute('href')).toBe('/read/one/c')
+  fireEvent.click(screen.getByText('创作项目与参考库'))
+  fireEvent.click(await screen.findByText('新增项目资料'))
+  fireEvent.change(screen.getByLabelText('资料标题'), { target: { value: '相识' } })
+  fireEvent.change(screen.getByLabelText('追加已有内容'), { target: { value: '先聊人物' } })
+  fireEvent.change(screen.getByLabelText('资料状态'), { target: { value: '备选' } })
+  fireEvent.click(screen.getByText('保存新版本'))
+  await screen.findByText('新增项目资料')
+  expect(request).toHaveBeenCalledWith(
+    'POST',
+    '/ai/agent/library/sessions/thread/notebook',
+    expect.objectContaining({ action: 'save', workspaceId: 'w', data: expect.objectContaining({ state: '备选', content: '先聊人物', title: '相识' }) }),
+    true,
+  )
 })

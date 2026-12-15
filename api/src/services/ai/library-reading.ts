@@ -107,7 +107,13 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
     if (mode === 'scenes') {
       const result = await searchAgentStory(db, scope, query, 'chapter', 0, false, { related })
       const seen = new Set(sources.filter((s) => s.novelId === book.id).map((s) => s.chapterId))
-      hits = result.sources
+      // Relevance alone can put every sample in the last few chapters.
+      const early =
+        result.matchingChapters > result.examinedChapters && characters < 5100
+          ? (await searchAgentStory(db, scope, query, 'chapter', 0, false, { order: 'earliest' })).sources.slice(0, 1)
+          : []
+      const candidates = [...result.sources.slice(0, 1), ...early, ...result.sources.slice(1)]
+      hits = candidates
         .filter((s) => {
           if (!s.chapterId || seen.has(s.chapterId)) return false
           seen.add(s.chapterId)

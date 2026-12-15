@@ -110,3 +110,35 @@
     transform: translateY(3px);
   }
 }
+
+.notebook {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.notebook article {
+  display: grid;
+  gap: 8px;
+  background: var(--bg-secondary);
+  border-radius: 14px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.notebook p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.notebook small {
+  color: var(--text-muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notebook article {
+    animation: enter 0.16s ease-out backwards;
+  }
+  .notebook article:nth-child(n + 2) {
+    animation-delay: 40ms;
+  }
+  .notebook article:nth-child(n + 3) {
+    animation-delay: 80ms;
+  }
+}

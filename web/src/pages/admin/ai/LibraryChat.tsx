@@ -1,3 +1,4 @@
+import LibraryNotebook from './LibraryNotebook'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -7,10 +8,10 @@ import styles from './library-chat.module.css'
 
 const root = '/ai/agent/library'
 const api = <T,>(path: string, method = 'GET', body: unknown = null) => request<T>(method, root + path, body, true)
-type Session = { id: string; title: string }
+type Session = { id: string; title: string; workspaceId?: string | null }
 type Book = Session & { author: string }
 type Ref = { novelId: string; ordinal: number }
-type Source = { book: string; title: string; chapterId?: string; novelId: string; excerpt: string; number: number }
+type Source = { id: string; book: string; title: string; chapterId?: string; novelId: string; excerpt: string; number: number }
 type Turn = {
   cursor: string
   taskId: string
@@ -31,13 +32,16 @@ type Page = { session?: { plan: Plan | null; project?: Project | null }; turns: 
 const message = (e: unknown) => (e instanceof Error ? e.message : '读取失败，请重试')
 
 export default function LibraryChat({ close, enter }: { close: () => void; enter?: Enter }) {
+  const [projects, workspaces] = useState<Session[]>([])
   const [sessions, list] = useState<Session[]>([])
   const [id, open] = useState('')
   const [error, fail] = useState('')
   const [busy, setBusy] = useState(false)
   async function refresh() {
     try {
-      list((await api<{ sessions: Session[] }>('/sessions')).sessions)
+      const data = await api<{ sessions: Session[]; workspaces?: Session[] }>('/sessions')
+      list(data.sessions)
+      workspaces(data.workspaces ?? [])
       fail('')
     } catch (e) {
       fail(message(e))
@@ -49,7 +53,7 @@ export default function LibraryChat({ close, enter }: { close: () => void; enter
   const current = sessions.find((s) => s.id === id)
   async function change(remove: boolean) {
     const title = remove ? '' : window.prompt('对话标题', current?.title)?.trim()
-    if (remove ? !window.confirm('删除对话、全部消息和项目草案？已创建的作品会保留。') : !title) return
+    if (remove ? !window.confirm('删除对话、全部消息和本对话的新书草案？独立项目、参考卡和已建作品会保留。') : !title) return
     setBusy(true)
     try {
       await api('/sessions/' + id, remove ? 'DELETE' : 'PATCH', remove ? null : { title })
@@ -71,10 +75,37 @@ export default function LibraryChat({ close, enter }: { close: () => void; enter
           <option value="">新建书库对话</option>
           {sessions.map((s) => (
             <option key={s.id} value={s.id}>
+              {s.workspaceId ? '〔' + (projects.find((p) => p.id === s.workspaceId)?.title ?? '项目') + '〕' : ''}
               {s.title || '未命名对话'}
             </option>
           ))}
         </select>
+        {projects.length > 0 && (
+          <select
+            aria-label="在项目中新开对话"
+            disabled={busy}
+            value=""
+            onChange={(e) => {
+              setBusy(true)
+              void api<Session>('/sessions', 'POST', { workspaceId: e.target.value })
+                .then(async (created) => {
+                  open(created.id)
+                  await refresh()
+                })
+                .catch((e) => fail(message(e)))
+                .finally(() => setBusy(false))
+            }}
+          >
+            <option value="" disabled>
+              在项目中新开对话…
+            </option>
+            {projects.map((p) => (
+              <option value={p.id} key={p.id}>
+                {p.title}
+              </option>
+            ))}
+          </select>
+        )}
         {id && (
           <>
             <Button variant="ghost" disabled={busy} onClick={() => void change(false)}>
@@ -225,6 +256,20 @@ function Thread({
   }
   return (
     <>
+      {initial && page.session && (
+        <LibraryNotebook
+          session={initial}
+          disabled={busy || !!active}
+          refresh={() => saved(initial)}
+          clips={[
+            ...page.turns.flatMap((t) => [t.question, t.answer ?? '']),
+            ...Object.keys(emptyDraft).map((k) => page.session?.project?.[k as keyof typeof emptyDraft] ?? ''),
+            plan?.keep ?? '',
+            plan?.avoid ?? '',
+          ].filter(Boolean)}
+          sources={page.turns.flatMap((t) => t.sources)}
+        />
+      )}
       {initial && page.session && (
         <ProjectEditor
           key={page.session.project?.revision ?? 0}
@@ -446,7 +491,7 @@ function ProjectEditor({
         {saved && (unchanged ? '（已保存）' : '（有改动）')}
       </summary>
       <fieldset className={styles.composer} disabled={disabled}>
-        <small>先存灵感，建书时再填书名和作者。只把下方填写的内容写入创作约定，留空即可排除。每条对话可建一本书。</small>
+        <small>先存灵感，建书时再填书名和作者。只把下方填写的内容写入创作约定，留空即可排除。如需先构思，请使用创作项目与参考库。</small>
         <div className={styles.row}>
           <select
             aria-label="从对话摘录"

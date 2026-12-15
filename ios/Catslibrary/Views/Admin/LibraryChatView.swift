@@ -29,6 +29,7 @@ private struct LibraryPlan: Decodable {
 }
 private struct LibrarySession: Decodable, Identifiable {
     let id, title: String
+    let workspaceId: String?
     let plan: LibraryPlan?
     let project: LibraryProject?
 }
@@ -59,7 +60,7 @@ private struct LibraryTurn: Decodable, Identifiable {
 }
 
 struct LibraryChatView: View {
-    private struct Sessions: Decodable { let sessions: [LibrarySession] }
+    private struct Sessions: Decodable { let sessions: [LibrarySession]; let workspaces: [LibraryWorkspace]? }
     private struct Books: Decodable { let books: [LibraryBook] }
     private struct Page: Decodable { let session: LibrarySession; let turns: [LibraryTurn]; let more: Bool }
     private let root = "/api/ai/agent/library"
@@ -73,6 +74,8 @@ struct LibraryChatView: View {
     @State private var category = 0
     @Environment(\.dismiss) private var dismiss
     @State private var sessions: [LibrarySession] = []
+    @State private var workspaces: [LibraryWorkspace] = []
+    @State private var showingNotebook = false
     @State private var current: LibrarySession?
     @State private var turns: [LibraryTurn] = []
     @State private var more = false
@@ -119,6 +122,9 @@ struct LibraryChatView: View {
                     if !busy { await read() }
                 }
             }
+            .sheet(isPresented: $showingNotebook, onDismiss: { Task { await refresh() } }) {
+                LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips, sources: notebookSources)
+            }
             .sheet(isPresented: $editingProject) { projectEditor }
             .sheet(isPresented: $editingPlan) { planEditor }
             .sheet(isPresented: $picking) { picker }
@@ -127,16 +133,52 @@ struct LibraryChatView: View {
                 Button("保存") { Task { await mutate(delete: false) } }
                 Button("取消", role: .cancel) {}
             }
-            .confirmationDialog("删除对话、全部消息和草案？已创建的作品会保留。", isPresented: $remove, titleVisibility: .visible) {
+            .confirmationDialog("删除对话、全部消息和本对话的新书草案？独立项目、参考卡和已建作品会保留。", isPresented: $remove, titleVisibility: .visible) {
                 Button("删除", role: .destructive) { Task { await mutate(delete: true) } }
             }
         }
     }
 
+    private var notebookClips: [String] {
+        let chat = turns.flatMap { [$0.question, $0.answer ?? ""] }
+        return (chat + [project.characters, project.world, project.plot, project.preferences, plan?.keep ?? "", plan?.avoid ?? ""]).filter { !$0.isEmpty }
+    }
+
+    private var notebookSources: [LibraryWorkspace] {
+        var seen = Set<String>()
+        return turns.flatMap { $0.sources }.compactMap { source in
+            guard source.chapterId != nil, seen.insert(source.id).inserted else { return nil }
+            return LibraryWorkspace(id: source.id, title: "《" + source.book + "》" + source.title)
+        }
+    }
+
+    private func startDiscussion(_ workspace: LibraryWorkspace) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let conversation: LibrarySession = try await AdminAPI.parityRequest("POST", root + "/sessions",
+                body: ["workspaceId": workspace.id], token: token)
+            sessions.insert(conversation, at: 0)
+            switchTo(conversation)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func sessionLabel(_ item: LibrarySession) -> String {
+        let prefix = workspaces.first(where: { $0.id == item.workspaceId }).map { "〔" + $0.title + "〕" } ?? ""
+        return prefix + (item.title.isEmpty ? "未命名对话" : item.title)
+    }
+
     private var history: some View {
         Menu {
             Button("新对话") { switchTo(nil) }
+            if !workspaces.isEmpty {
+                Menu("在项目中新开对话") {
+                    ForEach(workspaces) { w in Button(w.title) { Task { await startDiscussion(w) } } }
+                }
+            }
             if current != nil {
+                Button("创作项目与参考库") { showingNotebook = true }.disabled(active || !planReady)
                 Button(project.sessionId == nil ? "新书草案" : "继续创作《\(project.title)》") {
                     working = project
                     excerpt = ""
@@ -153,7 +195,7 @@ struct LibraryChatView: View {
             }
             Section("历史对话") {
                 ForEach(sessions) { item in
-                    Button(item.title.isEmpty ? "未命名对话" : item.title) { switchTo(item) }
+                    Button(sessionLabel(item)) { switchTo(item) }
                 }
             }
         } label: { Label("管理对话", systemImage: "clock.arrow.circlepath") }
@@ -258,7 +300,7 @@ struct LibraryChatView: View {
                     projectField("情节", $working.plot)
                     projectField("参考偏好", $working.preferences)
                 }
-                Section("每条对话可建一本书，仅管理员可见，不发布正文") {
+                Section("仅管理员可见，不发布正文") {
                     Button("保存草案") { Task { await changeProject(confirm: false) } }
                         .disabled(working == project || !excerpt.isEmpty)
                     if working == project && project.revision > 0 && !project.title.isEmpty && !project.author.isEmpty &&
@@ -413,6 +455,7 @@ struct LibraryChatView: View {
         do {
             let result: Sessions = try await AdminAPI.parityRequest("GET", root + "/sessions", token: token)
             sessions = result.sessions
+            workspaces = result.workspaces ?? []
             current = sessions.first { $0.id == current?.id } ?? current
             error = ""
             await read()

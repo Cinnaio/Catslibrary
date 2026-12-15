@@ -1,0 +1,256 @@
+import { noteKinds, noteStates, type NotebookData, type NotebookEntry, type Notebook, type Workspace } from '@shared/library-notebook'
+import type { Db, DbClient } from '../../db/pool'
+import { all, first, withTx } from '../../db/query'
+import { newId } from '../auth'
+import { novelVisibilitySql } from '../novel-visibility'
+import { AiError } from './client'
+import { chapterEvidence } from './agent-retrieval'
+import type { Access } from './library-reading'
+
+type Input = Record<string, unknown>
+type Source = NonNullable<NotebookData['source']>
+type Row = Omit<NotebookEntry, 'warning'>
+function invalid(message: string): never {
+  throw new AiError('invalid', message, 422)
+}
+function conflict(message: string): never {
+  throw new AiError('conflict', message, 409)
+}
+function field(value: unknown, max: number, required = false) {
+  if (typeof value !== 'string' || value.includes('\0') || value.length > max || (required && !value.trim()))
+    invalid('请检查必填项及长度限制（最多 ' + max + ' 字）')
+  return value.trim()
+}
+
+export function workspaces(db: DbClient, user: string) {
+  return all<Workspace>(db, 'SELECT id,title FROM ai_library_workspaces WHERE user_id=$1 ORDER BY updated_at DESC,id', [user])
+}
+export async function checkWorkspace(db: DbClient, user: string, id: unknown) {
+  if (typeof id !== 'string' || !(await first(db, 'SELECT id FROM ai_library_workspaces WHERE user_id=$1 AND id=$2', [user, id])))
+    throw new AiError('invalid', '创作项目不存在', 404)
+  return id
+}
+
+// Never trust a client-supplied title, revision, or quote. Compare saved fingerprints to live chapters in one batch.
+async function currentSources(db: DbClient, access: Access, ids: string[]) {
+  const map = new Map<string, Source & { restricted: boolean }>()
+  if (!ids.length) return map
+  const rows = await all<{ id: string; title: string; content: string; sort_order: number; novel_id: string; book: string; restricted: boolean }>(
+    db,
+    `SELECT c.id,c.title,c.content,c.sort_order,c.novel_id,n.title AS book,n.content_rating='restricted' restricted
+     FROM chapters c JOIN novels n ON n.id=c.novel_id WHERE c.id=ANY($3::text[]) AND ${novelVisibilitySql('$1')}
+     AND ($2 OR n.content_rating<>'restricted')`,
+    [access.userId, access.restricted, ids],
+  )
+  for (const row of rows) {
+    const revision = chapterEvidence({ novelId: row.novel_id }, row).revision
+    map.set(row.id, { novelId: row.novel_id, chapterId: row.id, revision, label: '《' + row.book + '》 · ' + row.title, restricted: row.restricted })
+  }
+  return map
+}
+const projection = `SELECT n.id,n.revision,n.data,n.updated_at::float8 AS "updatedAt",
+ CASE WHEN n.workspace_id IS NOT NULL OR EXISTS(SELECT 1 FROM ai_library_uses u WHERE u.note_id=n.id AND u.workspace_id=$2) THEN '项目'
+ WHEN EXISTS(SELECT 1 FROM ai_library_uses u WHERE u.note_id=n.id AND u.session_id=$3) THEN '对话' ELSE '停用' END AS usage
+ FROM ai_library_notes n WHERE n.user_id=$1 AND (n.workspace_id=$2 OR n.workspace_id IS NULL)`
+async function inspect(db: DbClient, access: Access, session: string, workspace: string | null, forPrompt = false, allowReferences = true) {
+  const rows = await all<Row>(
+    db,
+    projection +
+      (forPrompt
+        ? ` AND (n.workspace_id IS NOT NULL OR ($4 AND n.data->>'state'='已确定' AND EXISTS(SELECT 1 FROM ai_library_uses u WHERE u.note_id=n.id AND (u.session_id=$3 OR u.workspace_id=$2))))`
+        : '') +
+      ' ORDER BY n.updated_at DESC,n.id',
+    forPrompt ? [access.userId, workspace, session, allowReferences] : [access.userId, workspace, session],
+  )
+  const sources = await currentSources(
+    db,
+    access,
+    rows.flatMap((r) => (r.data.source ? [r.data.source.chapterId] : [])),
+  )
+  const entries = rows.map((row) => {
+    const { source, expiresAt } = row.data
+    const current = source && sources.get(source.chapterId)
+    const warning =
+      source && (!current || current.novelId !== source.novelId)
+        ? '来源已移除或无权查看'
+        : source && current?.revision !== source.revision
+          ? '原章已变更，请重新核对'
+          : expiresAt && expiresAt <= Date.now()
+            ? '已过期'
+            : ''
+    if (source && !current) row.data = { ...row.data, source: { ...source, label: '不可用的原章' } }
+    return { ...row, warning }
+  })
+  return { entries, sources }
+}
+export async function notebook(db: DbClient, access: Access, session: string, workspaceId: string | null): Promise<Notebook> {
+  const { entries } = await inspect(db, access, session, workspaceId)
+  return { workspaceId, entries, workspaces: await workspaces(db, access.userId) }
+}
+export async function notebookContext(db: DbClient, access: Access, session: string, workspace: string | null, allow: boolean, question: string) {
+  const { entries, sources } = await inspect(db, access, session, workspace, true, allow)
+  const dependencies = new Set<string>()
+  const versions: Record<string, number> = {}
+  const materials: string[] = []
+  let restricted = false,
+    remaining = 5600,
+    omitted = 0
+  // Let the author recall an older item by name without resending the entire project.
+  const priority = (e: NotebookEntry) =>
+    question.includes(e.data.title) ? -1 : e.data.state === '已否决' ? 0 : e.data.kind === '临时试写' ? 4 : e.data.state === '已确定' ? 1 : 2
+  for (const { id, data, warning, revision } of entries.sort((a, b) => priority(a) - priority(b))) {
+    if (warning || (data.kind === '参考' && (!allow || data.state !== '已确定'))) continue
+    const { kind, state, title, content, avoid, scope, source } = data
+    const limit = question.includes(title) ? 3000 : kind === '临时试写' ? 800 : 1400
+    const line = JSON.stringify({
+      kind,
+      state,
+      title,
+      content: content.length > limit ? content.slice(0, limit) + '…（节选）' : content,
+      avoid: avoid || undefined,
+      scope: scope || undefined,
+      source: source?.label,
+    })
+    if (line.length > remaining) {
+      omitted++
+      continue
+    }
+    remaining -= line.length
+    materials.push(line)
+    versions[id] = revision
+    if (source) {
+      dependencies.add(source.novelId)
+      restricted ||= !!sources.get(source.chapterId)?.restricted
+    }
+  }
+  return { materials, versions, dependencies, restricted, omitted }
+}
+
+async function parseData(db: DbClient, access: Access, session: string, b: Input, old?: NotebookData): Promise<NotebookData> {
+  const kind = b.kind as NotebookData['kind'],
+    state = b.state as NotebookData['state']
+  if (!noteKinds.includes(kind) || !noteStates.includes(state)) invalid('资料类别或状态无效')
+  const ref = kind === '参考'
+  if (old && (old.kind === '参考') !== ref) invalid('参考和项目资料不可互换')
+  const title = field(b.title, 100, true),
+    content = field(b.content, ref ? 1200 : kind === '临时试写' ? 16000 : 4000, true)
+  const avoid = ref ? field(b.avoid ?? '', 600) : '',
+    scope = ref ? field(b.scope ?? '', 120) : ''
+  let source = old?.source,
+    expiresAt = old?.expiresAt ?? 0
+  if (ref && b.days !== undefined) {
+    if (typeof b.days !== 'number' || ![0, 1, 7, 30].includes(b.days)) invalid('有效期无效')
+    expiresAt = b.days ? Date.now() + b.days * 86400000 : 0
+  }
+  if (ref && b.evidence) {
+    const hit = await first<{ chapter: string; revision: string; novel: string }>(
+      db,
+      `SELECT s->>'chapterId' chapter,s->>'revision' revision,s->>'novelId' novel
+      FROM ai_library_turns t CROSS JOIN LATERAL jsonb_array_elements(t.sources) s
+      WHERE t.session_id=$1 AND s->>'id'=$2 AND s->>'kind'='chapter' AND ($3 OR NOT t.restricted) LIMIT 1`,
+      [session, field(b.evidence, 160, true), access.restricted],
+    )
+    if (!hit) invalid('请从当前对话选择原文章节')
+    const current = (await currentSources(db, access, [hit.chapter])).get(hit.chapter)
+    if (!current || current.novelId !== hit.novel || current.revision !== hit.revision) conflict('来源已变化或不可用，请重新查阅')
+    source = { novelId: hit.novel, chapterId: hit.chapter, revision: hit.revision, label: current.label }
+  }
+  return { kind, state, title, content, avoid, scope, expiresAt, source }
+}
+
+async function assign(db: DbClient, id: string, session: string, workspace: string | null, usage: unknown) {
+  if (typeof usage !== 'string' || !['项目', '对话', '停用'].includes(usage) || (usage === '项目' && !workspace)) invalid('请选择有效使用范围')
+  await db.query('DELETE FROM ai_library_uses WHERE note_id=$1 AND (session_id=$2 OR workspace_id=$3)', [id, session, workspace])
+  if (usage === '项目') {
+    await db.query('DELETE FROM ai_library_uses WHERE note_id=$1 AND session_id IN (SELECT id FROM ai_library_sessions WHERE workspace_id=$2)', [id, workspace])
+    await db.query('INSERT INTO ai_library_uses(note_id,workspace_id) VALUES($1,$2)', [id, workspace])
+  }
+  if (usage === '对话') await db.query('INSERT INTO ai_library_uses(note_id,session_id) VALUES($1,$2)', [id, session])
+}
+
+export async function mutateNotebook(db: Db, access: Access, session: string, input: unknown) {
+  const b = (input ?? {}) as Input
+  const user = access.userId
+  return withTx(db, async (query) => {
+    const tx = { query }
+    const owner = await first<{ workspace_id: string | null }>(tx, 'SELECT workspace_id FROM ai_library_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE', [
+      session,
+      user,
+    ])
+    if (!owner) throw new AiError('invalid', '对话不存在', 404)
+    const workspace = owner.workspace_id
+    if ((b.workspaceId ?? null) !== workspace) conflict('项目已变化，请重新打开')
+    if (
+      await first(tx, "SELECT 1 FROM ai_library_turns t JOIN ai_tasks a ON a.id=t.task_id WHERE t.session_id=$1 AND a.status IN ('queued','running')", [
+        session,
+      ])
+    )
+      conflict('请等当前回复结束')
+    const now = Date.now()
+    if (b.action === 'attach') {
+      if (workspace) conflict('每条对话仅归属一个项目，请另开对话')
+      const id = b.target ? await checkWorkspace(tx, user, b.target) : newId('workspace')
+      if (!b.target)
+        await query('INSERT INTO ai_library_workspaces(id,user_id,title,updated_at) VALUES($1,$2,$3,$4)', [id, user, field(b.title, 100, true), now])
+      await query('UPDATE ai_library_sessions SET workspace_id=$1,updated_at=$2 WHERE id=$3', [id, now, session])
+      return { id }
+    }
+    if (b.action === 'rename' && workspace) {
+      await query('UPDATE ai_library_workspaces SET title=$1,updated_at=$2 WHERE id=$3 AND user_id=$4', [field(b.title, 100, true), now, workspace, user])
+      return { id: workspace }
+    }
+    const id = b.id ? field(b.id, 160, true) : newId('note')
+    const old = await first<{ data: NotebookData; revision: number }>(
+      tx,
+      'SELECT data,revision FROM ai_library_notes WHERE user_id=$1 AND id=$2 AND (workspace_id=$3 OR workspace_id IS NULL) FOR UPDATE',
+      [user, id, workspace],
+    )
+    if (b.id && !old) throw new AiError('invalid', '资料不存在', 404)
+    if (b.action === 'history' && old) {
+      const before = typeof b.before === 'number' && Number.isSafeInteger(b.before) && b.before > 0 ? b.before : 2147483647
+      const versions = await all<{ data: NotebookData; revision: number; updatedAt: number }>(
+        tx,
+        'SELECT data,revision,saved_at::float8 AS "updatedAt" FROM ai_library_versions WHERE note_id=$1 AND revision<$2 ORDER BY revision DESC LIMIT 20',
+        [id, before],
+      )
+      const sources = await currentSources(
+        tx,
+        access,
+        versions.flatMap((v) => (v.data.source ? [v.data.source.chapterId] : [])),
+      )
+      for (const v of versions) if (v.data.source && !sources.has(v.data.source.chapterId)) v.data.source.label = '不可用的原章'
+      return { versions }
+    }
+    if ((old?.revision ?? 0) !== b.revision) conflict('资料已更新，请刷新后核对')
+    if (b.action === 'delete' && old) {
+      await query('DELETE FROM ai_library_notes WHERE id=$1', [id])
+      return { id }
+    }
+    if (b.action === 'use' && old?.data.kind === '参考') {
+      const current = await first<Row>(tx, projection + ' AND n.id=$4', [user, workspace, session, id])
+      if (!current || current.usage !== b.previous) conflict('使用范围已调整，请刷新后重试')
+      await assign(tx, id, session, workspace, b.usage)
+      return { id }
+    }
+    if (b.action !== 'save') invalid('未知资料操作')
+    const data = await parseData(tx, access, session, (b.data ?? {}) as Input, old?.data)
+    const target = data.kind === '参考' ? null : workspace
+    if (!target && data.kind !== '参考') invalid('请先选择创作项目')
+    const revision = (old?.revision ?? 0) + 1
+    if (!old) {
+      await query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user])
+      if (await first(tx, 'SELECT 1 FROM ai_library_notes WHERE user_id=$1 AND workspace_id IS NOT DISTINCT FROM $2::text OFFSET 99 LIMIT 1', [user, target]))
+        invalid('每个项目或个人参考库最多 100 条，请先整理')
+      await query('INSERT INTO ai_library_notes(id,user_id,workspace_id,data,revision,updated_at) VALUES($1,$2,$3,$4::jsonb,1,$5)', [
+        id,
+        user,
+        target,
+        JSON.stringify(data),
+        now,
+      ])
+      if (data.kind === '参考') await assign(tx, id, session, workspace, b.usage ?? '停用')
+    } else await query('UPDATE ai_library_notes SET revision=$1,data=$2::jsonb,updated_at=$3 WHERE id=$4', [revision, JSON.stringify(data), now, id])
+    await query('INSERT INTO ai_library_versions(note_id,revision,data,saved_at) VALUES($1,$2,$3::jsonb,$4)', [id, revision, JSON.stringify(data), now])
+    return { id, revision }
+  })
+}
