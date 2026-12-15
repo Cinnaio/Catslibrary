@@ -2107,7 +2107,7 @@ export async function applyImport(
         const chapter = simplifyChapterForSource({ title: incoming.title, content: incoming.content, sourceUrl: safeSourceUrl(incoming.sourceUrl) }, safeSourceUrl(incoming.sourceUrl))
         const next = { id, title: chapter.title, order: incoming.order, content: chapter.content || '', sourceUrl: safeSourceUrl(incoming.sourceUrl) }
         await q(
-          `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at, followup_backup_number) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at, followup_backup_number, source_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'import')`,
           [id, novelId, next.title, next.content, next.order, normalizeImportContent(next.content).length, next.sourceUrl, now,
             lockedRun.rows[0]!.supplementary_backup_job_id ? importChapterVersionNumber(incoming.title) : null],
         )

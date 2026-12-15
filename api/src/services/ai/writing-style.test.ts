@@ -72,3 +72,29 @@ it.each(['default', 'fictional_nonconsent'] as const)('only adds reference data 
   expect(compileWritingPrompt({ ...opts, batchIndex: 2, continuationSnapshot: { ...snapshot, sceneReferences: [[scene], []] } }).user).not.toContain('故人重逢。')
   expect(compileWritingPrompt({ ...opts, context: '临时文本' }).planningReferences).toBeUndefined()
 })
+
+it.each([
+  ['轻松日常', '“你裤子呢？”\n“穿着呢。”\n“我问你换的！”'],
+  ['直白叙述', '她心里难受极了。她不想叫妹妹看出来，只好找了个借口先回家。'],
+  ['心理独白', '我怎么就没问问她呢？当时只觉得她不会走，连她买的是哪一天的票也没问。'],
+  ['古典叙事', '且说那店家送罢客人，回身见柜上多出一封书来，忙唤小二赶去。'],
+  ['快节奏', '门开了。\n空的。\n楼下有人喊他的名字。'],
+  ['克制白描', '桌上两副碗筷。她收起一副，把空椅子推回桌下。'],
+  ['旁白议论', '说他小气，多少有点冤枉。我们这里的人过日子，谁家不把一分钱掰开了花呢？'],
+  ['对白推进', '“几时回来的？”\n“昨儿。”\n“你娘知道？”\n“劳您先瞒着。”'],
+])('keeps the %s sample distinct from recent generated prose and permits author changes', (_, excerpt) => {
+  const baseline = {
+    recent: snapshot.contextChapters!.map(c => ({ chapterId: c.id, origin: 'AI发布' as const })),
+    examples: [{ chapterId: 'early', title: '起点', revision: 1, sortOrder: 0, origin: '外部来源' as const, fingerprint: 'hash', excerpt }],
+    differences: ['近期段落偏短'],
+  }
+  const compiled = compileWritingPrompt({ ...options, instruction: '这章改由妹妹叙述',
+    continuationSnapshot: { ...snapshot, styleBaseline: baseline } })
+  expect(compiled.chapterStyle?.profile?.baseline?.examples[0]?.excerpt).toBe(excerpt)
+  expect(compiled.chapterStyle?.profile?.samples).toEqual([])
+  expect(compiled.plan.style.some(b => b.text.includes('北街'))).toBe(false)
+  expect(compiled.user).toContain('北街')
+  expect(compiled.user).toContain('这章改由妹妹叙述')
+  expect(compiled.system).toContain('以作者最新指定的写法和有意变化为先')
+  expect(compiled.system).not.toMatch(/用人物可见的细节收住|放慢处写清|两三个短段/)
+})

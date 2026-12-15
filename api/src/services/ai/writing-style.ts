@@ -1,3 +1,4 @@
+import { generated, type StyleBaseline } from './style-baseline'
 import type { WritingAnalysisReference } from '@shared/novel-analysis'
 import type { ContinuationSnapshotV1 } from './writing'
 import type { WritingPromptCompilerOptions } from './writing-prompt'
@@ -15,10 +16,11 @@ export function chapterStyle(opts: WritingPromptCompilerOptions): ChapterStyle |
   const snapshot = opts.continuationSnapshot
   const published = !!snapshot?.context.trim() && opts.context?.trim() === snapshot.context.trim()
   const mode = opts.kind === 'continue' ? '续写' : published ? '已有作品新章' : '新作'
-  const guidance = mode === '新作'
+  let guidance = mode === '新作'
     ? '新作以作者本轮要求、设定和指定样稿为准。未指定的叙述口气、详略和收尾按作品需要决定。'
     : '按本章人物和情境选用原文写法，保留原作的叙述距离、详略、情感表达和收尾习惯。样本不足的部分保持开放。'
   const profile = published && snapshot ? buildStyleProfile(snapshot) : undefined
+  if (profile?.baseline) guidance += '以作者最新指定的写法和有意变化为先。baseline 中早期和近期样本按相似场景取用，编辑器记录只说明保存途径。AI 发布章用于接续剧情，不把反复出现的写法当成原作者习惯。来源未知时不推断作者。差异可能来自情境或文风演变，不强行纠正。'
   return { mode, guidance, ...(profile ? { profile } : {}) }
 }
 
@@ -29,6 +31,7 @@ export function planningTask(instruction: string) {
 interface StyleProfile {
   version: 1
   anchor: string
+  baseline?: StyleBaseline
   samples: ReturnType<typeof chapterSamples>
   observations: ReturnType<typeof reportObservations>
 }
@@ -89,8 +92,10 @@ function reportObservations(reports: WritingAnalysisReference[]) {
 }
 
 export function buildStyleProfile(snapshot: ContinuationSnapshotV1): StyleProfile | undefined {
-  const samples = chapterSamples(snapshot)
-  const observations = reportObservations(snapshot.analysisReferences || [])
-  if (!samples.length && !observations.length) return
-  return { version: 1, anchor: snapshot.anchor.chapterId, samples, observations }
+  const baseline = snapshot.styleBaseline
+  const eligible = (entry: { chapterId: string }) => !generated(baseline?.recent.find(row => row.chapterId === entry.chapterId)?.origin)
+  const samples = chapterSamples(snapshot).filter(eligible)
+  const observations = reportObservations(snapshot.analysisReferences || []).filter(eligible)
+  if (!samples.length && !observations.length && !baseline) return
+  return { version: 1, anchor: snapshot.anchor.chapterId, samples, observations, ...(baseline ? { baseline } : {}) }
 }

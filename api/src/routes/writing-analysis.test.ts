@@ -111,6 +111,7 @@ it('普通和受限作品都可预览文风资料，保留各自的默认要求'
     expect(response.status).toBe(200)
     const plan = JSON.stringify((await response.json() as any).plan)
     expect(plan).toContain('chapter-style')
+    expect(plan.includes('baseline')).toBe(rating === 'general')
     expect(plan.includes('有悬念的章节段落')).toBe(rating === 'restricted')
   }
 })
@@ -129,4 +130,71 @@ it('冻结受限作品逐章取材，预览后原文变化时拒绝提交', asyn
     .toBe('林舟和沈月重逢。')
   await t.db.query("UPDATE chapters SET content='沈月独自离开。' WHERE id='c1'")
   expect((await app.request('/api/ai/writing/continue', json(body))).status).toBe(409)
+})
+
+it('AI 发布章承接情节，跨过连续发布的章节取早期与近期样本，修改基准后旧预览失效', async () => {
+  await t.db.query("UPDATE novels SET content_rating='general' WHERE id='book'")
+  const prose = '沈月和林舟重逢那年，旧城南边已经拆得只剩了两座小楼。'
+  await t.db.query("UPDATE chapters SET source_type='import',content=$1 WHERE id='c1'", [prose])
+  await t.db.query("UPDATE chapters SET source_type='editor-revised',content=$1 WHERE id='c2'", [Array(6).fill('姐姐嫌家里的柜子小，妹妹却偏说那是衣服多的缘故。').join('\n')])
+  for (let i = 3; i <= 7; i++) {
+    await t.db.query("INSERT INTO chapters(id,novel_id,title,content,sort_order,source_type,created_at) VALUES($1,'book',$1,$2,$3,$4,1)",
+      ['c' + i, i === 7 ? '不应读取的未来章节。' : '沈月和林舟重逢。\n“好。”\n“嗯。”\n“是。”\n“对。”', i, i === 7 ? 'editor' : 'ai'])
+  }
+  const input = { novelId: 'book', afterChapterId: 'c6', instruction: '林舟与沈月重逢' }
+  const preview = async () => {
+    const res = await app.request('/api/ai/writing/materials', json(input))
+    expect(res.status).toBe(200)
+    const { plan, revision } = await res.json() as any
+    return { plan, revision, profile: JSON.parse(plan.style.find((block: any) => block.id === 'chapter-style').text) }
+  }
+  const first = await preview()
+  expect(first.profile.samples).toEqual([])
+  expect(first.profile.baseline.examples.map((s: any) => s.chapterId)).toEqual(['c1', 'c2'])
+  expect(first.profile.baseline.differences).toContain('近期段落偏短')
+  expect(first.profile.baseline.recent.map((s: any) => s.origin)).toEqual(Array(3).fill('AI发布'))
+  expect(first.plan.style.filter((s: any) => s.id.startsWith('scene-sample-')).map((s: any) => s.id)).toEqual(['scene-sample-c1'])
+  expect(JSON.stringify(first.plan.currentState)).toContain('“嗯。”')
+  expect(JSON.stringify(first.plan)).not.toContain('不应读取的未来章节')
+  expect((await preview()).revision).toBe(first.revision)
+  await t.db.query("UPDATE chapters SET content='新的开篇，风格已经修改。' WHERE id='c1'")
+  expect((await preview()).revision).not.toBe(first.revision)
+  expect((await app.request('/api/ai/writing/continue', json({ ...input, materialRevision: first.revision }))).status).toBe(409)
+})
+
+it('标明编辑器录入和修订，旧章来源不明时不推断作者', async () => {
+  await t.db.query("UPDATE novels SET content_rating='general' WHERE id='book'")
+  const created = await app.request('/api/chapters', json({ novelId: 'book', title: '新章', order: 3, content: '月亮已经升起来了。' }))
+  expect(created.status).toBe(201)
+  const { chapter } = await created.json() as any
+  const inspect = async () => {
+    const res = await app.request('/api/ai/writing/materials', json({ novelId: 'book', afterChapterId: chapter.id }))
+    const { plan } = await res.json() as any
+    return JSON.parse(plan.style.find((item: any) => item.id === 'chapter-style').text).baseline
+  }
+  const original = await inspect()
+  expect(original.recent.map((s: any) => s.origin)).toEqual(['来源未知', '来源未知', '编辑器录入'])
+  expect(original.examples).toHaveLength(1)
+  const path = '/api/chapters/' + chapter.id
+  const read = await app.request(path, { headers: { Authorization: 'Bearer ' + token } })
+  const { revision } = (await read.json() as any).chapter
+  expect((await app.request(path, json({ baseRevision: revision, content: '改过的月色。' }, 'PUT'))).status).toBe(200)
+  expect((await inspect()).examples[0]).toMatchObject({ excerpt: '改过的月色。', origin: '编辑器修订' })
+})
+
+it('历史发布关联和已编辑的 AI 章都不能独立成为原作文风依据', async () => {
+  await t.db.query("UPDATE novels SET content_rating='general' WHERE id='book'")
+  await t.db.query("UPDATE chapters SET source_type='editor-revised' WHERE id='c1'")
+  await t.db.query("UPDATE chapters SET source_type='ai' WHERE id='c2'")
+  await t.db.query("INSERT INTO ai_generations(id,novel_id,chapter_id,kind,model,result,status,created_by,created_at) VALUES('pub','book','c1','continue','test','旧版','published','test',1)")
+  const input = { novelId: 'book', afterChapterId: 'c2' }
+  const read = await app.request('/api/chapters/c2', { headers: { Authorization: 'Bearer ' + token } })
+  const baseRevision = (await read.json() as any).chapter.revision
+  expect((await app.request('/api/chapters/c2', json({ baseRevision, content: '改过的正式情节。' }, 'PUT'))).status).toBe(200)
+  const response = await app.request('/api/ai/writing/materials', json(input))
+  const { plan } = await response.json() as any
+  const profile = JSON.parse(plan.style.find((s: any) => s.id === 'chapter-style').text)
+  expect(profile.baseline.examples).toEqual([])
+  expect(profile.baseline.recent.map((s: any) => s.origin)).toEqual(['AI发布', 'AI发布'])
+  expect(JSON.stringify(plan.currentState)).toContain('改过的正式情节。')
 })

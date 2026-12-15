@@ -3,6 +3,7 @@ import type { Db } from '../../db/pool'
 import { all } from '../../db/query'
 import type { AgentWritingContext } from './agent-writing'
 import type { ContinuationSnapshotV1, WritingBriefV1 } from './writing'
+import { originSql } from './style-baseline'
 import { cleanStoryText } from './story-memory'
 
 // These are search expansions, never facts about the current relationship.
@@ -35,6 +36,7 @@ const positive = (s: string) => s.replace(/(?:不要|不能|避免|不得|禁止
 
 export interface SceneQuery {
   agent?: AgentWritingContext
+  useBaseline?: boolean
   outlines: string[]
   count: number
 }
@@ -130,7 +132,9 @@ export async function retrieveSceneReferences(db: Db, novelId: string, anchor: C
     (people.includes(word) ? 4 : 1) + ' ELSE 0 END').join(' + ')
   const rows = await all<{ id: string; title: string; content: string }>(db,
     'SELECT id,title,content FROM (SELECT id,title,content,sort_order,(' + rank + ') AS weight FROM chapters ' +
-    'WHERE novel_id=$1 AND (sort_order,id)<=($2,$3)) c WHERE weight>0 ORDER BY weight DESC,sort_order DESC,id DESC LIMIT 32',
+    'c WHERE c.novel_id=$1 AND (c.sort_order,c.id)<=($2,$3)' +
+    (query.useBaseline ? " AND (" + originSql + ") NOT IN ('AI发布','有AI编辑记录')" : '') +
+    ') candidates WHERE weight>0 ORDER BY weight DESC,sort_order DESC,id DESC LIMIT 32',
     [novelId, anchor.sortOrder, anchor.chapterId, ...terms])
   const chapters = rows.map(row => ({ ...row, content: cleanStoryText(row.content) }))
   const result = focuses.map(focus => {

@@ -132,10 +132,13 @@ export function buildWritingPromptPlan(opts: WritingPromptCompilerOptions): Writ
   })
   if (context) currentState.push(context)
   if (context && hasPublishedContext(opts)) {
+    const baseline = opts.adaptStyle && !opts.referenceOnly && opts.contentPreferences?.adultContentMode !== 'explicit'
+      ? opts.continuationSnapshot?.styleBaseline : undefined
+    const voiceSource = baseline ? baseline.examples.map(item => item.excerpt).join('\n') : context.text
     const sample = createMaterialBlock({
       id: 'original-voice', kind: 'published_context',
-      text: voiceExamples(context.text, opts.agentContext.chapterPlan?.characters || ''),
-      source: { field: 'context' }, asOf: context.asOf,
+      text: voiceExamples(voiceSource, opts.agentContext.chapterPlan?.characters || ''),
+      source: { field: baseline ? 'styleBaseline' : 'context' }, asOf: context.asOf,
     })
     if (sample) style.push(sample)
   }
@@ -294,7 +297,7 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
     snapshot?.contentPreferences?.adultContentMode === 'explicit'
   if (plan.output.singleChapter && (style || referenceOnly) && snapshot?.version === 2 &&
     snapshot.context.trim() && opts.context?.trim() === snapshot.context.trim()) {
-    const profile = style?.profile ?? buildStyleProfile(snapshot)
+    const profile = style?.profile ?? buildStyleProfile({ ...snapshot, styleBaseline: undefined })
     if (profile) {
       const block = createMaterialBlock({
         id: 'chapter-style', kind: 'automatic_profile', text: JSON.stringify(profile),
@@ -358,7 +361,9 @@ export function compileWritingPrompt(opts: WritingPromptCompilerOptions): Writin
         ] : []),
         ...(style ? [style.guidance] : []),
         ...(style?.profile ? ['chapter-style 的 samples 是各章尾部样本的段数、段长中位数、含引号段数与末段节选，observations 是报告观点。只作参考，不按数字分段，不套用末句。'] : []),
-        ...(plan.kind === 'continue'
+        ...(plan.kind === 'continue' && style?.profile?.baseline
+          ? ['前文与本批稿用于延续剧情。口吻和详略对照有来源的样本；文风报告须回到原文核对，样本不足时保留选择。']
+          : plan.kind === 'continue'
           ? ['续写默认以起点前的正式正文（continuation-context）为文风样本。沿用原文的叙述人称与视角、用词与句式、段落节奏、对白比重和人物说话方式，用新句子推进情节。结尾片段不足以判断某项特征时，结合附带的其他正式正文。文风分析（novel-style-analysis）中的续写要点用来补充样本，本批草稿用于接续情节，文风以正式正文为准。作者明确指定的写法优先，其余沿用原文。']
           : []),
       ].join('\n'),

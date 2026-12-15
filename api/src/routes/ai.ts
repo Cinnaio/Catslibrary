@@ -75,6 +75,7 @@ import { editCoverCandidate, inspectCoverImages, letterCoverCandidate, verifiedC
 import { listProviderCalls } from '../services/ai/provider-call-journal'
 import { withAnalysisProvider as withCoverReviewProvider } from '../services/ai/novel-analysis-provider'
 import type { CoverExcerpt } from '@shared/cover-workspace'
+import { styleBaseline } from '../services/ai/style-baseline'
 import { retrieveSceneReferences, type SceneQuery } from '../services/ai/writing-scene-references'
 import { retrieveWritingHistory, writingMaterialRevision } from '../services/ai/writing-history'
 import { compileWritingPrompt } from '../services/ai/writing-prompt'
@@ -669,15 +670,17 @@ async function buildContinuationSnapshot(
     // Empty legacy keys allow historical clients to read the response without using archives.
     profiles: { style: '', relationship: '', plot: '' }, profileSources: {}, profileRevisions: {},
     profileBaseRevisions: {}, excludedProfiles: [], contentPreferences,
+    styleBaseline: scene?.useBaseline && contentPreferences.adultContentMode === 'off'
+      ? await styleBaseline(db, novelId, loaded.anchor, loaded.contextChapters.map(c => c.id)) : undefined,
     sceneReferences: scene ? await retrieveSceneReferences(db, novelId, loaded.anchor, scene, brief, instruction) : undefined,
     historicalPassages: await retrieveWritingHistory(db, novelId, loaded.anchor, brief, instruction),
   }
 }
 
-function sceneQuery(body: Record<string, unknown>, count: number, agent?: AgentWritingContext): SceneQuery {
+function sceneQuery(body: Record<string, unknown>, count: number, agent: AgentWritingContext | undefined, useBaseline: boolean): SceneQuery {
   const outline = String(body.outline || '').trim()
   const split = splitOutlineByChapter(outline, count)
-  return { count, agent, outlines: split.length ? split : [outline] }
+  return { count, agent, useBaseline, outlines: split.length ? split : [outline] }
 }
 
 function defaultContinuation(adaptStyle: boolean) {
@@ -733,7 +736,7 @@ async function startWritingJob(
     if (kind !== 'continue' && novelId && body.afterChapterId !== null) planningSnapshot = internalSnapshot || await buildContinuationSnapshot(
       db, novelId, String(body.afterChapterId || '').trim() || undefined, contentPreferences,
       writingBrief, instruction, selections,
-      kind === 'write_chapter' && findScenes ? sceneQuery(body, 1, agentContext) : undefined,
+      kind === 'write_chapter' && findScenes ? sceneQuery(body, 1, agentContext, novel?.content_rating === 'general' && contentPreferences.adultContentMode === 'off') : undefined,
     )
   } catch (err) {
     if (err instanceof AiError && [404, 409, 422].includes(err.status))
@@ -826,7 +829,7 @@ async function startWritingJob(
         writingBrief,
         finalInstruction,
         parseAnalysisReferenceSelections(body.analysisReferences),
-        findScenes ? sceneQuery(body, count, agentContext) : undefined,
+        findScenes ? sceneQuery(body, count, agentContext, adaptStyle) : undefined,
       )
     } catch (err) {
       if (err instanceof AiError && [404, 409, 422].includes(err.status)) {
@@ -1498,7 +1501,7 @@ aiRoutes.post('/writing/materials', requireAdmin(), async (c) => {
       instruction || String(body.title || '').trim() || defaultContinuation(adaptStyle),
       parseAnalysisReferenceSelections(body.analysisReferences),
       novel.content_rating === 'unknown' && preferences.preferences?.adultContentMode !== 'explicit'
-        ? undefined : sceneQuery(body, Math.max(1, Math.min(20, Math.trunc(Number(body.chapterCount) || 1))), agentContext),
+        ? undefined : sceneQuery(body, Math.max(1, Math.min(20, Math.trunc(Number(body.chapterCount) || 1))), agentContext, adaptStyle),
     )
     if (!snapshot) return c.json({ error: '此书暂无已发布章节' }, 422)
     const settings = await getAiSettings(db)

@@ -175,6 +175,7 @@ export interface ContinuationSnapshotV1 {
   contentPreferences?: WritingContentPreferencesV1
   excludedProfiles: Array<{ kind: 'style' | 'relationship' | 'plot'; reason: string }>
   historicalPassages?: HistoryPassage[]
+  styleBaseline?: import('./style-baseline').StyleBaseline
   sceneReferences?: import('./writing-scene-references').SceneReference[][]
   memorySelection?: {
     revision: string; retrievedFacts: number; totalFacts: number

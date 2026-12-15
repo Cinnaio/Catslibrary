@@ -210,7 +210,7 @@ chaptersRoutes.put('/:id', requireAdmin(), async (c) => {
     if (typeof title !== 'string' || typeof content !== 'string' || typeof sourceUrl !== 'string' || !Number.isSafeInteger(order)) {
       return c.json({ error: '章节字段无效' }, 400)
     }
-    const updated = await writeLockedChapter(tx, id, novelId, { title, content, order, sourceUrl })
+    const updated = await writeLockedChapter(tx, id, novelId, { title, content, order, sourceUrl, editor: true })
     // 正文变化时由数据库触发器在同一事务内作废提要；标题更新不作废。
     const chapter = rowToChapterFull(updated)!
     return c.json({ chapter: { ...chapter, revision: chapterWriteRevision(chapter, updated.write_revision), contentRevision: Number(updated.search_revision || 0) } })
@@ -251,8 +251,8 @@ async function createChapter(c: Context, db: ReturnType<typeof getDb>, body: any
     await withTx(db, async (q) => {
       await lockChapterNovel({ query: q }, novelId)
       await q(
-        `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at, source_type)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7='' THEN 'editor' ELSE 'import' END)`,
         [id, novelId, chapter.title, content, order, wordCount, sourceUrl, now],
       )
       await q('UPDATE novels SET chapter_count = (SELECT COUNT(*) FROM chapters WHERE novel_id = $1), updated_at = $2 WHERE id = $1', [novelId, now])
