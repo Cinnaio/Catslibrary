@@ -8,7 +8,7 @@ import { visibleNovelSql } from '../services/novel-visibility'
 import { AiError, isTextAiConfigured } from '../services/ai/client'
 import { clientIpFromContext } from '../services/ai/audit-context'
 import { cancelAiTask } from '../services/ai/tasks'
-import { visibleLibraryTurn, beginLibrary, ownLibrary, replyLibrary, runningLibraryTask } from '../services/ai/library-chat'
+import { parsePlan, visibleLibraryTurn, beginLibrary, ownLibrary, replyLibrary, runningLibraryTask } from '../services/ai/library-chat'
 import { findBooks, parseSelection } from '../services/ai/library-reading'
 
 async function access(c: Context<AuthEnv>) {
@@ -30,6 +30,16 @@ routes.post('/sessions', async (c) => {
 })
 routes.patch('/sessions/:id', async (c) => {
   const body = await c.req.json().catch(() => null)
+  if (body && Object.hasOwn(body, 'plan')) {
+    const plan = parsePlan(body.plan)
+    const id = c.req.param('id')
+    await withTx(getDb(), async (query) => {
+      await ownLibrary({ query }, c.get('user').id, id, true)
+      if (await runningLibraryTask({ query }, id)) throw new AiError('conflict', '请等当前回复结束', 409)
+      await query('UPDATE ai_library_sessions SET reference_plan=$2::jsonb,updated_at=$3 WHERE id=$1', [id, plan ? JSON.stringify(plan) : null, Date.now()])
+    })
+    return c.json({ plan })
+  }
   const title = typeof body?.title === 'string' ? body.title.trim() : ''
   if (!title || title.length > 80) throw new AiError('invalid', '标题须为 1–80 字', 422)
   const id = c.req.param('id')

@@ -1,3 +1,4 @@
+import { getStyleProfileForAnchor } from './style-profile'
 import type { AgentEvidence } from '@shared/ai-agent'
 import type { Db } from '../../db/pool'
 import { all, first } from '../../db/query'
@@ -53,11 +54,14 @@ export const readingTools: AiFunctionTool[] = [
     type: 'function',
     function: {
       name: 'read_book',
-      description: '用已找到的作品 ID 查人物、别名和情节。query 为 1–6 个空格分隔的关键词。或指定 ordinal 按目录序号读章，offset 为字符偏移。',
+      description:
+        '用已找到的作品 ID 查人物、别名和情节。query 为 1–6 个空格分隔的关键词。人物、情节对照用 mode=scenes 按不同章节取样，related 可填关系对象或处境词。文风分析用 mode=style 读取已有画像。或指定 ordinal 按目录序号读章，offset 为字符偏移。',
       parameters: {
         type: 'object',
         properties: {
           novelId: { type: 'string' },
+          mode: { type: 'string', enum: ['scenes', 'style', 'lookup'] },
+          related: { type: 'string' },
           query: { type: 'string' },
           ordinal: { type: 'integer', minimum: 1 },
           offset: { type: 'integer', minimum: 0 },
@@ -89,11 +93,28 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
     opened.add(id)
     return book
   }
-  async function read(book: Book, ordinal: number, query: string, offset = 0) {
+  async function read(book: Book, ordinal: number, query: string, offset = 0, mode = 'lookup', related = '') {
     if (!book.last) return { error: '没有入库章节' }
     const scope = { novelId: book.id, afterChapterId: book.last }
     let hits: AgentEvidence[]
-    if (ordinal) {
+    if (mode === 'style') {
+      const style = await getStyleProfileForAnchor(db, book.id, book.last)
+      if (style.eligibility !== 'usable') return { error: '没有可用的文风画像，请查阅正文' }
+      const excerpt = style.profile.slice(0, Math.min(1000, 6000 - characters))
+      characters += excerpt.length
+      return { book: book.title, style: excerpt, earlierSample: style.isOlderThanAnchor, limited: true }
+    }
+    if (mode === 'scenes') {
+      const result = await searchAgentStory(db, scope, query, 'chapter', 0, false, { related })
+      const seen = new Set(sources.filter((s) => s.novelId === book.id).map((s) => s.chapterId))
+      hits = result.sources
+        .filter((s) => {
+          if (!s.chapterId || seen.has(s.chapterId)) return false
+          seen.add(s.chapterId)
+          return true
+        })
+        .slice(0, 3)
+    } else if (ordinal) {
       if (!Number.isSafeInteger(ordinal) || ordinal < 1 || ordinal > 100000 || !Number.isSafeInteger(offset) || offset < 0)
         throw new AiError('invalid', '目录序号或位置无效', 422)
       const row = await first<{ id: string; title: string; content: string; sort_order: number }>(
@@ -149,7 +170,8 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
           }
           return books.map(({ id, title, author, description }) => ({ id, title, author, description }))
         }
-        if (name === 'read_book' && characters < 6000 && sources.length < 12) return await read(await open(a.novelId), a.ordinal ?? 0, query, a.offset ?? 0)
+        if (name === 'read_book' && characters < 6000 && sources.length < 12)
+          return await read(await open(a.novelId), a.ordinal ?? 0, query, a.offset ?? 0, a.mode, typeof a.related === 'string' ? a.related : '')
         return { error: '无法继续检索' }
       } catch (e) {
         return { error: e instanceof AiError ? e.message : '请检查检索参数' }

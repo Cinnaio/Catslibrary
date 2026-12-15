@@ -2291,6 +2291,33 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('limits author references to their session and lifetime, and reads distinct chapters', async () => {
+    const path = await create()
+    const plan = { keep: '嘴硬心软', avoid: '控制欲', scope: '男主', days: 7 }
+    expect((await request(path, 'PATCH', { plan }, otherToken)).status).toBe(404)
+    expect((await request(path, 'PATCH', { plan: { ...plan, days: -1 } })).status).toBe(422)
+    expect((await request(path, 'PATCH', { plan })).status).toBe(200)
+    expect(await (await request(path)).json()).toMatchObject({ session: { plan: { keep: plan.keep } } })
+    await t.db.query(
+      "INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES ('contrast1','novel','见面','乔安笑了',91,1),('contrast2','novel','分别','乔安哭了',92,1)",
+    )
+    fetchMock
+      .mockResolvedValueOnce(completion('', [call('read_book', { novelId: 'novel', mode: 'scenes', query: '乔安' })]))
+      .mockResolvedValueOnce(completion('对照结果'))
+    async function ask(requestId: string) {
+      const turn = (await (
+        await request(path + '/messages', 'POST', { requestId, content: '比较人物', selection: [{ novelId: 'novel', ordinal: 0 }] })
+      ).json()) as any
+      expect((await waitTask(turn.taskId)).status).toBe('completed')
+      return String(fetchMock.mock.calls.at(-1)?.[1]?.body)
+    }
+    const prompt = await ask('contrast-1')
+    for (const word of [plan.keep, plan.avoid, '乔安笑了', '乔安哭了']) expect(prompt).toContain(word)
+    await t.db.query("UPDATE ai_library_sessions SET reference_plan=jsonb_set(reference_plan,'{expiresAt}','1') WHERE id=$1", [path.split('/').at(-1)])
+    expect(await ask('contrast-2')).not.toContain(plan.keep)
+    expect((await request(path, 'PATCH', { plan: null })).status).toBe(200)
+    expect(await (await request(path)).json()).toMatchObject({ session: { plan: null } })
+  })
   it('isolates standalone history, enforces read-only tools and counts two books', async () => {
     const path = await create()
     expect((await request(path, 'GET', undefined, otherToken)).status).toBe(404)

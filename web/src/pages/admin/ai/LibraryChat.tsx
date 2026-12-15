@@ -23,7 +23,8 @@ type Turn = {
   sources: Source[]
   selection: { selection: Ref[]; useLibrary: boolean }
 }
-type Page = { turns: Turn[]; more: boolean }
+type Plan = { keep: string; avoid: string; scope: string; days: number; expiresAt: number }
+type Page = { session?: { plan: Plan | null }; turns: Turn[]; more: boolean }
 const message = (e: unknown) => (e instanceof Error ? e.message : '读取失败，请重试')
 
 export default function LibraryChat({ close }: { close: () => void }) {
@@ -123,7 +124,7 @@ function Thread({ initial, busy, lock, saved }: { initial: string; busy: boolean
     if (!session.current) return
     try {
       const data = await api<Page>(path() + (older ? '?before=' + page.turns[0]?.cursor : ''))
-      show((prev) => (older ? { turns: [...data.turns, ...prev.turns], more: data.more } : data))
+      show((prev) => (older ? { ...prev, turns: [...data.turns, ...prev.turns], more: data.more } : data))
       fail('')
     } catch (e) {
       fail(message(e))
@@ -162,6 +163,28 @@ function Thread({ initial, busy, lock, saved }: { initial: string; busy: boolean
       clearTimeout(timer)
     }
   }, [query])
+  const plan = page.session?.plan
+  async function savePlan(data: FormData | null) {
+    lock(true)
+    try {
+      const result = await api<{ plan: Plan | null }>(path(), 'PATCH', {
+        plan: data
+          ? {
+              keep: data.get('keep'),
+              avoid: data.get('avoid'),
+              scope: data.get('scope'),
+              days: Number(data.get('days')),
+            }
+          : null,
+      })
+      show((prev) => ({ ...prev, session: result }))
+      fail('')
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      lock(false)
+    }
+  }
   async function send() {
     if (busy || active || !text.trim()) return
     lock(true)
@@ -186,6 +209,44 @@ function Thread({ initial, busy, lock, saved }: { initial: string; busy: boolean
   }
   return (
     <>
+      {initial && page.session && (
+        <details key={JSON.stringify(plan)}>
+          <summary>
+            参考档案 ·{' '}
+            {plan ? (!plan.expiresAt ? '长期' : plan.expiresAt <= Date.now() ? '已过期' : '有效至 ' + new Date(plan.expiresAt).toLocaleString()) : '未设置'}
+          </summary>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void savePlan(new FormData(e.currentTarget))
+            }}
+          >
+            <fieldset className={styles.composer} disabled={busy || !!active}>
+              <small>仅限本对话。可按书名分别填写。撤销后保留聊天记录。</small>
+              <Input name="scope" aria-label="适用范围" maxLength={120} defaultValue={plan?.scope} placeholder="适用范围，如男主与妹妹相处时" />
+              <Textarea name="keep" aria-label="借鉴" maxLength={800} defaultValue={plan?.keep} placeholder="借鉴，如《长街》里嘴硬却会悄悄帮忙的习惯" />
+              <Textarea name="avoid" aria-label="排除" maxLength={800} defaultValue={plan?.avoid} placeholder="排除，如家庭背景和控制欲" />
+              <div className={styles.row}>
+                保存后生效
+                <select name="days" aria-label="保存后生效期限" defaultValue={plan?.days ?? 0}>
+                  <option value="0">长期</option>
+                  {[1, 7, 30].map((d) => (
+                    <option key={d} value={d}>
+                      {d} 天
+                    </option>
+                  ))}
+                </select>
+                <Button type="submit">保存档案</Button>
+                {plan && (
+                  <Button type="button" variant="ghost" onClick={() => void savePlan(null)}>
+                    撤销档案
+                  </Button>
+                )}
+              </div>
+            </fieldset>
+          </form>
+        </details>
+      )}
       <div className={styles.history}>
         {page.more && (
           <Button disabled={!!active} variant="ghost" onClick={() => void read(true)}>

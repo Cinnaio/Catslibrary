@@ -1,7 +1,15 @@
 import SwiftUI
 
+private struct LibraryPlan: Decodable {
+    var keep = ""
+    var avoid = ""
+    var scope = ""
+    var days = 0
+    var expiresAt: Double = 0
+}
 private struct LibrarySession: Decodable, Identifiable {
     let id, title: String
+    let plan: LibraryPlan?
 }
 private struct LibraryBook: Decodable, Identifiable {
     let id, title, author: String
@@ -32,7 +40,7 @@ private struct LibraryTurn: Decodable, Identifiable {
 struct LibraryChatView: View {
     private struct Sessions: Decodable { let sessions: [LibrarySession] }
     private struct Books: Decodable { let books: [LibraryBook] }
-    private struct Page: Decodable { let turns: [LibraryTurn]; let more: Bool }
+    private struct Page: Decodable { let session: LibrarySession; let turns: [LibraryTurn]; let more: Bool }
     private let root = "/api/ai/agent/library"
     let token: String
     @Environment(\.dismiss) private var dismiss
@@ -45,6 +53,10 @@ struct LibraryChatView: View {
     @State private var books: [LibraryBook] = []
     @State private var selection: [LibrarySelection] = []
     @State private var allowSearch = true
+    @State private var plan: LibraryPlan?
+    @State private var draft = LibraryPlan()
+    @State private var editingPlan = false
+    @State private var planReady = false
     @State private var picking = false
     @State private var busy = false
     @State private var error = ""
@@ -79,6 +91,7 @@ struct LibraryChatView: View {
                     if !busy { await read() }
                 }
             }
+            .sheet(isPresented: $editingPlan) { planEditor }
             .sheet(isPresented: $picking) { picker }
             .alert("修改对话标题", isPresented: $rename) {
                 TextField("标题", text: $title)
@@ -95,6 +108,10 @@ struct LibraryChatView: View {
         Menu {
             Button("新对话") { switchTo(nil) }
             if current != nil {
+                Button("参考档案") {
+                    draft = plan ?? LibraryPlan()
+                    editingPlan = true
+                }.disabled(active || !planReady)
                 Button("重命名") { title = current?.title ?? ""; rename = true }
                 Button("删除", role: .destructive) { remove = true }
             }
@@ -160,6 +177,53 @@ struct LibraryChatView: View {
         }
     }
 
+    private var planEditor: some View {
+        NavigationStack {
+            Form {
+                Section("仅限本对话 · 可按书名分别填写") {
+                    TextField("适用范围，如男主与妹妹相处时", text: $draft.scope)
+                    TextField("借鉴，如嘴硬却会悄悄帮忙", text: $draft.keep, axis: .vertical)
+                    TextField("排除，如家庭背景和控制欲", text: $draft.avoid, axis: .vertical)
+                }
+                Section {
+                    if let plan, plan.expiresAt > 0 {
+                        let end = Date(timeIntervalSince1970: plan.expiresAt / 1000)
+                        Text(end <= Date() ? "已过期" : "有效至 " + end.formatted())
+                    }
+                    Picker("从保存时起", selection: $draft.days) {
+                        Text("长期").tag(0)
+                        ForEach([1, 7, 30], id: \.self) { days in Text("\(days) 天").tag(days) }
+                    }
+                    Button("保存档案") { Task { await updatePlan(clear: false) } }
+                    if plan != nil {
+                        Button("撤销档案（保留聊天记录）", role: .destructive) { Task { await updatePlan(clear: true) } }
+                    }
+                }
+                if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            }
+            .disabled(busy)
+            .navigationTitle("参考档案")
+            .toolbar { Button("取消") { editingPlan = false }.disabled(busy) }
+        }
+        .interactiveDismissDisabled(busy)
+    }
+
+    private func updatePlan(clear: Bool) async {
+        guard !busy, !active else { return }
+        busy = true
+        defer { busy = false }
+        var body: [String: Any] = ["plan": NSNull()]
+        if !clear {
+            let values: [String: Any] = ["keep": draft.keep, "avoid": draft.avoid, "scope": draft.scope, "days": draft.days]
+            body["plan"] = values
+        }
+        do {
+            let _: EmptyResponse = try await AdminAPI.parityRequest("PATCH", path, body: body, token: token)
+            editingPlan = false
+            await read()
+        } catch { self.error = error.localizedDescription }
+    }
+
     private var composer: some View {
         VStack(spacing: 10) {
             if allowSearch {
@@ -213,6 +277,7 @@ struct LibraryChatView: View {
     }
 
     private func switchTo(_ item: LibrarySession?) {
+        plan = nil; planReady = false
         current = item
         turns = []; more = false; input = ""; selection = []; error = ""; pending = nil
         if item != nil { Task { await read() } }
@@ -234,6 +299,7 @@ struct LibraryChatView: View {
         do {
             let page: Page = try await AdminAPI.parityRequest("GET", path + suffix, token: token)
             guard !Task.isCancelled, current?.id == id else { return }
+            if !older { plan = page.session.plan; planReady = true }
             turns = page.turns + (older ? turns : [])
             more = page.more
             error = ""

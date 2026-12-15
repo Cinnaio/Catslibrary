@@ -12,7 +12,9 @@ it('starts without a book and submits a chapter reference with a stable request 
       return {}
     }
     if (path.endsWith('/sessions')) return method === 'GET' ? { sessions: [] } : { id: 'thread' }
+    if (method === 'PATCH') return { plan: { keep: '嘴硬', avoid: '', scope: '', days: 0, expiresAt: 0 } }
     return {
+      session: { plan: null },
       turns: [
         {
           cursor: '1',
@@ -40,5 +42,10 @@ it('starts without a book and submits a chapter reference with a stable request 
   const messages = request.mock.calls.filter((c) => c[1].endsWith('/messages'))
   expect(messages[0]![2]).toMatchObject({ selection: [{ novelId: 'one', ordinal: 1 }] })
   expect(messages[1]![2]).toEqual(messages[0]![2])
+  fireEvent.click(screen.getByText(/参考档案/))
+  fireEvent.change(screen.getByLabelText('借鉴'), { target: { value: '嘴硬' } })
+  fireEvent.click(screen.getByText('保存档案'))
+  await screen.findByText(/参考档案 · 长期/)
+  expect(request).toHaveBeenCalledWith('PATCH', '/ai/agent/library/sessions/thread', { plan: { keep: '嘴硬', avoid: '', scope: '', days: 0 } }, true)
   expect(screen.getByText('阅读原章').getAttribute('href')).toBe('/read/one/c')
 })
