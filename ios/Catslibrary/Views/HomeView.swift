@@ -461,14 +461,6 @@ struct HomeView: View {
                 .padding(.bottom, 24)
                 .transition(.opacity)
             }
-            if !isFilteringCatalog, selectedSort == "updated_at",
-               displayedQuery == catalogQuery, catalogScope == contentScope,
-               let pick = DiscoveryOpening.pick(from: novels, excluding: recentReading?.item.novelId) {
-                DiscoveryOpening(novel: pick) { navigationPath.append(.novel(pick)) }
-                    .id([pick.id, String(pick.updatedAt), contentScope.revision.uuidString])
-                    .padding(.bottom, 20)
-                    .transition(.opacity)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

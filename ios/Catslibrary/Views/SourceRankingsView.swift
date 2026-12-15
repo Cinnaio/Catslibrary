@@ -317,7 +317,7 @@ struct SourceRankingRow: View {
     var body: some View {
         let collectionStatus = entry.novelId == nil ? "未收录" : (showsRank ? "" : "已收录")
         let prominent = featured && dynamicTypeSize < .xxxLarge
-        let coverSize = prominent ? CGSize(width: 52, height: 74) : CGSize(width: 34, height: 48)
+        let coverSize = CGSize(width: 34, height: 48)
         HStack(alignment: .center, spacing: 10) {
             if showsRank {
                 Text("\(entry.rank)")

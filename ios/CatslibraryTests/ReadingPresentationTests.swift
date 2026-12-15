@@ -20,12 +20,4 @@ final class ReadingPresentationTests: XCTestCase {
         }
     }
 
-    @MainActor
-    func testOpeningPreservesOriginalSentencesAndSkipsTitle() {
-        XCTAssertEqual(DiscoveryOpening.opening(from: "\n 江上\r\n第一行。\n\n第二行。\n第三行。\n第四行。", title: "江上"),
-                       "第一行。\n第二行。\n第三行。")
-        XCTAssertNil(DiscoveryOpening.opening(from: "\n江上\n ", title: "江上"))
-        let text = String(repeating: "雨", count: 125)
-        XCTAssertEqual(DiscoveryOpening.opening(from: text, title: "江上"), String(text.prefix(120)) + "…")
-    }
 }
