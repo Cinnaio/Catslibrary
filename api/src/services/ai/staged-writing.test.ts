@@ -310,6 +310,35 @@ it('carries a situational motive separately from established facts without requi
   expect(call).toHaveBeenCalledTimes(2)
 })
 
+it.each([
+  ['说他小气，多少有点冤枉。', '她心里难受极了。', true, true],
+  ['你怎么不早说', '她心里难受极了。', false, true],
+  ['说他小气，多少有点冤枉。', '她从此恨透了他。', true, false],
+  ['编造的旁白', '分析报告中的句子', false, false],
+] as const)('checks narrator and emotion excerpts independently: %s / %s', async (narration, emotion, keepVoice, keepEmotion) => {
+  const style = { mode: '续写' as const, guidance: '按原作写法', profile: {
+    version: 1 as const, anchor: 'b', samples: [], observations: [], baseline: { recent: [], differences: [],
+      examples: [{ chapterId: 'a', title: '前文', revision: 1, sortOrder: 1, origin: '外部来源' as const,
+        fingerprint: 'h', excerpt: '她心里难受极了。' }] },
+  } }
+  const references = [
+    { id: 'scene-sample-b', kind: 'published_context' as const, source: { field: 'scene_reference', chapterId: 'b' },
+      text: '说他小气，多少有点冤枉。\n“你怎么不早说？”' },
+    { id: 'analysis', kind: 'analysis_report' as const, text: '分析报告中的句子' },
+  ]
+  const call = vi.fn(async (stage: WritingStage, _: AiChatOptions) => stage === 'plan'
+    ? reply(scene + '\n10. 篇幅：等待=2；犹豫=4\n叙述原句：' + narration + '\n情感原句：' + emotion, 230) : reply(body, 500))
+  await writeStagedChapter({ ...base, total: 3200, agent: { ...base.agent, chapterPlan }, style, references, call })
+  expect(call.mock.calls[0]![1].messages[0]?.content).toContain('视角不合或无依据就省略')
+  const guidance = String(call.mock.calls[1]![1].messages.at(-1)?.content)
+  expect(guidance.includes(narration)).toBe(keepVoice)
+  expect(guidance.includes(emotion)).toBe(keepEmotion)
+  if (keepVoice) expect(guidance).toContain('"chapterId":"b"')
+  if (keepEmotion) expect(guidance).toContain('"chapterId":"a"')
+  expect(guidance).toContain('篇幅参考')
+  expect(call).toHaveBeenCalledTimes(2)
+})
+
 it('keeps planning and prose instructions identical when supplying only style evidence', async () => {
   const run = async (text?: string) => {
     const call = vi.fn(async (stage: WritingStage, _: AiChatOptions) => stage === 'plan' ? reply(scene, 200) : reply(body, 500))

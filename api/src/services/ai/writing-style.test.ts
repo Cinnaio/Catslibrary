@@ -18,6 +18,7 @@ it('distinguishes new prose, a new chapter in an established work and continuati
   expect(prose.chapterStyle?.mode).toBe('续写')
   expect(prose.system + prose.user).not.toMatch(/在改变人物选择的那一刻放慢|用人物可见的细节收住|用一两句完成/)
   expect(prose.user).toContain('直接写感受')
+  expect(prose.system).toContain('先辨清谁在讲、谁在想、谁在说')
   expect(prose.system).toContain('人物可以各有打算，也可以坦率配合')
   expect(prose.system).toContain('意图、试探和猜测不能代替已经完成的事')
   expect(compileWritingPrompt({ ...options, adaptStyle: false }).system).not.toContain('人物可以各有打算')
@@ -25,6 +26,7 @@ it('distinguishes new prose, a new chapter in an established work and continuati
   const fresh = compileWritingPrompt({ ...options, kind: 'write_chapter', context: '', continuationSnapshot: undefined })
   expect(fresh.chapterStyle?.mode).toBe('新作')
   expect(fresh.chapterStyle?.profile).toBeUndefined()
+  expect(fresh.system).not.toContain('先辨清谁在讲')
   expect(compileWritingPrompt({ ...options, kind: 'write_outline' }).chapterStyle).toBeUndefined()
 })
 

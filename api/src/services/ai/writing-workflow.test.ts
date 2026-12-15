@@ -491,6 +491,7 @@ describe('original style in literary review and selection polish', () => {
     const review = await reviewWritingDraft(t.db, row, frozen, opts)
     const request = vi.mocked(chat).mock.calls[0]![0]
     expect(request.messages[0]?.content).toContain('保留原有句式')
+    expect(request.messages[0]?.content).toContain('人物对白不能单独证明叙述者的态度')
     const data = JSON.parse(String(request.messages[1]?.content))
     expect(data.sceneMatches).toEqual([{ sourceId: 'scene:c1', start: 0, end: 420 }])
     expect(data.sources).toContainEqual(expect.objectContaining({ text: opts.taskInstruction }))
@@ -550,8 +551,15 @@ describe('original style in literary review and selection polish', () => {
     expect((await draft()).result).toBe(original)
     expect(chat).toHaveBeenCalledTimes(2)
   })
-  it('omits outdated samples on manual polish', async () => {
-    const { row, opts } = await prepare()
+  it.each(['scene', 'baseline'])('omits outdated %s samples on manual polish', async kind => {
+    const { row, frozen, opts } = await prepare()
+    if (kind === 'baseline') {
+      const example = { chapterId: 'c1', fingerprint: frozen.sceneReferences![0]![0]!.fingerprint, excerpt: line }
+      await t.db.query("UPDATE ai_generations SET params_json=$1 WHERE id='d1'", [JSON.stringify({
+        promptPipelineVersion: 2, contentPreferences: { adultContentMode: 'off' },
+        continuationSnapshot: { ...frozen, sceneReferences: undefined, styleBaseline: { examples: [example] } },
+      })])
+    }
     const params = buildRewriteTaskParams(row.id, row.result, { mode: 'polish', instruction: '', selectedText: row.result,
       startUTF16: 0, endUTF16: row.result.length, baseRevision: opts.expectedRevision })
     for (const changed of [false, true]) {
@@ -562,6 +570,7 @@ describe('original style in literary review and selection polish', () => {
       const input = String(vi.mocked(chat).mock.calls.at(-1)![0].messages[1]?.content)
       expect(input.includes(line)).toBe(!changed)
       expect(input).toContain('只改影响阅读的部分')
+      expect(input).toContain('不要把心声挪成对白')
     }
   })
   it('filters unsupported comparisons without losing local suggestions', () => {
