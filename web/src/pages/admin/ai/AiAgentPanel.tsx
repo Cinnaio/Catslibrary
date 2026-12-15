@@ -1,3 +1,4 @@
+import LibraryChat from './LibraryChat'
 import AiAgentWritingStudio from './AiAgentWritingStudio'
 import { watchAiTask, type AiTaskConnection } from '@/lib/ai-task-stream'
 import { parseAiTextProgress } from '@shared/ai-text-progress'
@@ -72,7 +73,12 @@ function artifactEditAction(artifact: AgentArtifact | null | undefined, actions:
 }
 
 export default function AiAgentPanel() {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  if (params.has('libraryChat')) return <LibraryChat close={() => {
+    const next = new URLSearchParams(params)
+    next.delete('libraryChat')
+    setParams(next)
+  }} />
   return <AiAgentWorkspace key={params.get('novel') || ''} />
 }
 
@@ -317,6 +323,11 @@ function AiAgentWorkspace() {
               <History size={16} aria-hidden="true" />
               历史对话
             </Button>
+            <Button variant="ghost" onClick={() => {
+              const next = new URLSearchParams(params)
+              next.set('libraryChat', '1')
+              setParams(next)
+            }}>书库对话</Button>
             <Button ref={findBookButton} variant="ghost" onClick={() => showBookDiscovery(true)}>
               找书入库
             </Button>
@@ -360,7 +371,7 @@ function AiAgentWorkspace() {
                 </Button>
               </div>
             )}
-            {!novelId && <p className={styles.muted}>先在上方选择一本小说。</p>}
+            {!novelId && <p className={styles.muted}>无需选书也能聊创作，点击上方「书库对话」即可开始。</p>}
           </section>
         ) : (
           <AgentConversation key={`${novelId}:${sessionId}`} sessionId={sessionId} novelId={novelId}

@@ -1,0 +1,101 @@
+import { Hono, type Context } from 'hono'
+import type { AuthEnv } from '../middlewares/auth'
+import { getDb } from '../db/pool'
+import { all, run, withTx } from '../db/query'
+import { newId } from '../services/auth'
+import { resolveContentAccess } from '../services/content-access'
+import { visibleNovelSql } from '../services/novel-visibility'
+import { AiError, isTextAiConfigured } from '../services/ai/client'
+import { clientIpFromContext } from '../services/ai/audit-context'
+import { cancelAiTask } from '../services/ai/tasks'
+import { visibleLibraryTurn, beginLibrary, ownLibrary, replyLibrary, runningLibraryTask } from '../services/ai/library-chat'
+import { findBooks, parseSelection } from '../services/ai/library-reading'
+
+async function access(c: Context<AuthEnv>) {
+  return { userId: c.get('user').id, restricted: (await resolveContentAccess(c)).canViewRestricted }
+}
+const routes = new Hono<AuthEnv>()
+routes.get('/books', async (c) => {
+  const books = await findBooks(getDb(), await access(c), c.req.query('q') || '')
+  return c.json({ books: books.map(({ id, title, author }) => ({ id, title, author })) })
+})
+routes.get('/sessions', async (c) => {
+  const sessions = await all(getDb(), 'SELECT id,title FROM ai_library_sessions WHERE user_id=$1 ORDER BY updated_at DESC,id', [c.get('user').id])
+  return c.json({ sessions })
+})
+routes.post('/sessions', async (c) => {
+  const id = newId('library')
+  await run(getDb(), 'INSERT INTO ai_library_sessions(id,user_id,updated_at) VALUES($1,$2,$3)', [id, c.get('user').id, Date.now()])
+  return c.json({ id, title: '' }, 201)
+})
+routes.patch('/sessions/:id', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  const title = typeof body?.title === 'string' ? body.title.trim() : ''
+  if (!title || title.length > 80) throw new AiError('invalid', '标题须为 1–80 字', 422)
+  const id = c.req.param('id')
+  if (!(await run(getDb(), 'UPDATE ai_library_sessions SET title=$3 WHERE user_id=$1 AND id=$2', [c.get('user').id, id, title])))
+    throw new AiError('invalid', '找不到对话', 404)
+  return c.json({ id, title })
+})
+routes.delete('/sessions/:id', async (c) => {
+  const id = c.req.param('id')
+  await withTx(getDb(), async (query) => {
+    await ownLibrary({ query }, c.get('user').id, id, true)
+    if (await runningLibraryTask({ query }, id)) throw new AiError('conflict', '请先停止当前回复', 409)
+    await query('DELETE FROM ai_library_sessions WHERE id=$1', [id])
+  })
+  return c.json({ ok: true })
+})
+routes.get('/sessions/:id', async (c) => {
+  const db = getDb(),
+    id = c.req.param('id')
+  const { userId, restricted } = await access(c)
+  const session = await ownLibrary(db, userId, id)
+  const before = c.req.query('before') || '9223372036854775807'
+  if (!/^\d{1,18}$/.test(before) && before !== '9223372036854775807') throw new AiError('invalid', '页码无效', 422)
+  const rows = await all(
+    db,
+    `SELECT t.id::text AS cursor,t.task_id AS "taskId",t.question,t.selection,CASE WHEN ${visibleLibraryTurn('$4')} THEN t.answer ELSE '当前权限无法查看这条回复' END answer,
+    COALESCE(a.status,CASE WHEN t.answer IS NULL THEN 'failed' ELSE 'completed' END) status,a.error,a.step,
+    (SELECT COALESCE(sum(prompt_tokens+completion_tokens),0)::text FROM ai_usage WHERE task_id=t.task_id AND user_id=$3) tokens,
+    COALESCE((SELECT jsonb_agg(s.value ORDER BY s.num) FROM jsonb_array_elements(t.sources) WITH ORDINALITY s(value,num)
+     JOIN novels n ON n.id=s.value->>'novelId' WHERE ${visibleLibraryTurn('$4')} AND ${visibleNovelSql(c)} AND ($4 OR n.content_rating<>'restricted')),'[]') sources
+    FROM ai_library_turns t LEFT JOIN ai_tasks a ON a.id=t.task_id AND a.user_id=$3
+    WHERE t.session_id=$1 AND t.id<$2 ORDER BY t.id DESC LIMIT 21`,
+    [id, before, userId, restricted],
+  )
+  return c.json({ session, turns: rows.slice(0, 20).reverse(), more: rows.length > 20 })
+})
+routes.post('/sessions/:id/cancel', async (c) => {
+  const db = getDb(),
+    id = c.req.param('id')
+  await ownLibrary(db, c.get('user').id, id)
+  const body = await c.req.json().catch(() => null)
+  const active = await runningLibraryTask(db, id)
+  if (active && active.task_id === body?.taskId) await cancelAiTask(db, active.task_id)
+  return c.json({ ok: true })
+})
+routes.post('/sessions/:id/messages', async (c) => {
+  const db = getDb(),
+    id = c.req.param('id'),
+    a = await access(c)
+  const b = await c.req.json().catch(() => null)
+  if (!isTextAiConfigured()) throw new AiError('disabled', '请先配置文本模型', 503)
+  const useLibrary = b?.useLibrary !== false
+  const selection = useLibrary ? parseSelection(b?.selection ?? []) : []
+  const turn = await beginLibrary(
+    db,
+    a.userId,
+    id,
+    typeof b?.content === 'string' ? b.content.trim() : '',
+    typeof b?.requestId === 'string' ? b.requestId : '',
+    selection,
+    useLibrary,
+  )
+  if (turn.created)
+    void replyLibrary(db, a, id, turn.taskId, selection, useLibrary, { ipAddress: clientIpFromContext(c), userAgent: c.req.header('User-Agent') }).catch((e) =>
+      console.error('[library-chat]', e),
+    )
+  return c.json(turn, 202)
+})
+export default routes

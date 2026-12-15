@@ -9,6 +9,7 @@ import { AiError } from './client'
 import { getAnalysisReferences, listAnalysisReferences, readAnalysisReference } from './analysis-reference'
 import { findExplicitAliasPairs } from './story-ledger-integrity'
 
+type ReadingScope = Pick<AgentSession, 'novelId' | 'afterChapterId'>
 const CHAPTER_BATCH = 6
 const MAX_SOURCES = 10
 const EXCERPT_LENGTH = 900
@@ -38,7 +39,7 @@ export async function scopedEditableChapter(db: DbClient, session: AgentSession,
 }
 
 /** Directory ordering uses the id tie-breaker too. An empty anchor stays empty. */
-export async function agentAnchor(db: Db, session: AgentSession) {
+export async function agentAnchor(db: Db, session: ReadingScope) {
   if (!session.afterChapterId) return null
   const anchor = await first<{ id: string; sort_order: number }>(db, 'SELECT id,sort_order FROM chapters WHERE id=$1 AND novel_id=$2', [
     session.afterChapterId,
@@ -75,7 +76,7 @@ export function chapterEvidence(session: Pick<AgentSession, 'novelId'>, chapter:
   )
 }
 
-function analysisEvidence(session: AgentSession, report: WritingAnalysisReference, offset = 0): AgentEvidence {
+function analysisEvidence(session: ReadingScope, report: WritingAnalysisReference, offset = 0): AgentEvidence {
   return snapshot(
     {
       kind: 'analysis',
@@ -176,7 +177,7 @@ export async function readAgentAnalysis(db: Db, session: AgentSession, reportId:
     scope: '报告为分析材料，包含推断和人工修订；章节范围并非逐句出处。重要判断按 citations 用 read_chapter 核对原文。' }
 }
 
-async function aliasChapterMatches(db: Db, session: AgentSession, anchor: { id: string; order: number }, terms: string[]) {
+async function aliasChapterMatches(db: Db, session: ReadingScope, anchor: { id: string; order: number }, terms: string[]) {
   if (!terms.length) return []
   const rows = await all<Chapter>(db,
     `SELECT id,title,content,sort_order FROM chapters WHERE novel_id=$1 AND (sort_order,id)<=($2,$3)
@@ -188,7 +189,7 @@ async function aliasChapterMatches(db: Db, session: AgentSession, anchor: { id: 
   return rows.flatMap(row => findExplicitAliasPairs(row.content, wanted).map(pair => ({ ...pair, row })))
 }
 
-async function verifiedSearchAliases(db: Db, session: AgentSession, anchor: { id: string; order: number }, terms: string[]) {
+async function verifiedSearchAliases(db: Db, session: ReadingScope, anchor: { id: string; order: number }, terms: string[]) {
   const names = new Set(terms)
   const matches = await aliasChapterMatches(db, session, anchor, terms.filter(term => term.length >= 2 && term.length <= 20))
   const possible = [...new Set(matches.map(pair => names.has(pair.name) ? pair.alias : pair.name))]
@@ -215,7 +216,7 @@ async function verifiedSearchAliases(db: Db, session: AgentSession, anchor: { id
 /** Bounded original-text retrieval with optional plot terms and directory order. */
 export async function searchAgentStory(
   db: Db,
-  session: AgentSession,
+  session: ReadingScope,
   query: string,
   kind: 'all' | 'chapter' | 'analysis' = 'all',
   chapterOffset = 0,

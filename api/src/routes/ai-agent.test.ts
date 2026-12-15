@@ -2283,3 +2283,72 @@ describe('writing studio routes', () => {
     expect(await first(t.db, "SELECT COUNT(*)::int AS n FROM ai_generations WHERE status='published'")).toEqual({ n: 0 })
   })
 })
+
+describe('library chat', () => {
+  const root = '/api/ai/agent/library/sessions'
+  async function create() {
+    const r = await request(root, 'POST', {})
+    expect(r.status).toBe(201)
+    return root + '/' + ((await r.json()) as { id: string }).id
+  }
+  it('isolates standalone history, enforces read-only tools and counts two books', async () => {
+    const path = await create()
+    expect((await request(path, 'GET', undefined, otherToken)).status).toBe(404)
+    expect((await request(root, 'GET', undefined, readerToken)).status).toBe(403)
+    fetchMock
+      .mockResolvedValueOnce(completion('', [call('find_books', { query: 'other-novel' })]))
+      .mockResolvedValueOnce(completion('', [call('read_book', { novelId: 'other-novel', query: '转身' })]))
+      .mockResolvedValueOnce(completion('两段都写到转身。'))
+    const body = { content: '比较两本书', requestId: 'compare-books', selection: [{ novelId: 'novel', ordinal: 1 }] }
+    const turn = (await (await request(path + '/messages', 'POST', body)).json()) as { taskId: string }
+    expect(await waitTask(turn.taskId)).toMatchObject({ status: 'completed', novelId: '' })
+    expect(await (await request(path + '/messages', 'POST', body)).json()).toMatchObject({ created: false })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).tools.map((t: any) => t.function.name)).toEqual(['find_books', 'read_book'])
+    const detail = (await (await request(path)).json()) as any
+    expect(detail.turns[0]).toMatchObject({ tokens: '360', answer: '两段都写到转身。' })
+    expect(detail.turns[0].sources.map((s: any) => s.novelId)).toEqual(['novel', 'other-novel'])
+    expect((await request(path, 'PATCH', { title: '新灵感' })).status).toBe(200)
+    await t.db.query('UPDATE ai_library_turns SET restricted=true WHERE task_id=$1', [turn.taskId])
+    const access = vi.spyOn(await import('../services/content-access'), 'resolveContentAccess')
+    access
+      .mockResolvedValueOnce({ canViewRestricted: false, reason: 'not_unlocked' })
+      .mockResolvedValueOnce({ canViewRestricted: false, reason: 'not_unlocked' })
+    const locked = (await (await request(path)).json()) as any
+    expect(locked.turns[0].sources).toEqual([])
+    expect(locked.turns[0].answer).not.toContain('转身')
+    const next = (await (await request(path + '/messages', 'POST', { content: '新的问题', requestId: 'next-question' })).json()) as any
+    expect((await waitTask(next.taskId)).status).toBe('completed')
+    access.mockRestore()
+    expect(String(fetchMock.mock.calls.at(-1)?.[1]?.body)).not.toContain('两段都写到转身')
+    expect((await request(path, 'DELETE')).status).toBe(200)
+    expect((await request(path)).status).toBe(404)
+  })
+  it('keeps a conversation after its reference disappears and cancels exactly one running task', async () => {
+    const path = await create()
+    await t.db.query("INSERT INTO novels(id,title,created_at,updated_at) VALUES('library-example','参考样本',1,1)")
+    const body = { content: '看这本书', requestId: 'library-example', selection: [{ novelId: 'library-example', ordinal: 0 }] }
+    const turn = (await (await request(path + '/messages', 'POST', body)).json()) as { taskId: string }
+    expect((await waitTask(turn.taskId)).status).toBe('completed')
+    await t.db.query("DELETE FROM novels WHERE id='library-example'")
+    expect(await (await request(path)).json()).toMatchObject({ turns: [{ question: body.content }] })
+    const { beginLibrary } = await import('../services/ai/library-chat')
+    const pending = await beginLibrary(t.db, 'admin', path.split('/').at(-1)!, '测试停止', 'library-cancel', [], true)
+    expect((await request(path, 'DELETE')).status).toBe(409)
+    expect((await request(path + '/messages', 'POST', { ...body, requestId: 'library-second' })).status).toBe(409)
+    await request(path + '/cancel', 'POST', { taskId: turn.taskId })
+    expect((await getAiTask(t.db, pending.taskId))?.status).toBe('queued')
+    await request(path + '/cancel', 'POST', { taskId: pending.taskId })
+    expect((await waitTask(pending.taskId)).status).toBe('cancelled')
+    expect((await request(path, 'DELETE')).status).toBe(200)
+  })
+  it('can disable library access and rejects a forged write call', async () => {
+    const path = await create()
+    fetchMock.mockResolvedValueOnce(completion('', [call('rewrite_chapter', {})]))
+    const turn = (await (await request(path + '/messages', 'POST', { content: '随便聊聊', requestId: 'no-library', useLibrary: false })).json()) as any
+    expect(await waitTask(turn.taskId)).toMatchObject({ status: 'failed' })
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).tools).toBeUndefined()
+    expect((await request(path + '/messages', 'POST', { content: '再试', requestId: 'no-library' })).status).toBe(409)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})

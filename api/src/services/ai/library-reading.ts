@@ -1,0 +1,159 @@
+import type { AgentEvidence } from '@shared/ai-agent'
+import type { Db } from '../../db/pool'
+import { all, first } from '../../db/query'
+import { novelVisibilitySql } from '../novel-visibility'
+import { chapterEvidence, searchAgentStory } from './agent-retrieval'
+import { AiError, type AiFunctionTool } from './client'
+
+export type Access = { userId: string; restricted: boolean }
+export type Selection = { novelId: string; ordinal: number }
+type Book = { id: string; title: string; author: string; description: string; restricted: boolean; last: string }
+const catalog = `SELECT n.id,n.title,n.author,n.content_rating='restricted' restricted,left(n.description,160) description,
+ (SELECT id FROM chapters WHERE novel_id=n.id ORDER BY sort_order DESC,id DESC LIMIT 1) AS last
+ FROM novels n WHERE ${novelVisibilitySql('$1')} AND ($2 OR n.content_rating <> 'restricted')`
+
+export function findBooks(db: Db, access: Access, query: string) {
+  return all<Book>(
+    db,
+    catalog +
+      ` AND (strpos(lower(n.title),lower($3))>0 OR strpos(lower(n.author),lower($3))>0
+    OR strpos(lower(n.description),lower($3))>0) ORDER BY (n.title=$3) DESC,n.updated_at DESC,n.id LIMIT 10`,
+    [access.userId, access.restricted, query.trim().slice(0, 80)],
+  )
+}
+
+export function parseSelection(value: unknown): Selection[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > 3 ||
+    value.some(
+      (v) =>
+        !v || typeof v.novelId !== 'string' || !v.novelId || v.novelId.length > 160 || !Number.isSafeInteger(v.ordinal) || v.ordinal < 0 || v.ordinal > 100000,
+    )
+  )
+    throw new AiError('invalid', '每轮最多引用三本书，请检查目录序号', 422)
+  return value.map(({ novelId, ordinal }) => ({ novelId, ordinal }))
+}
+
+export const readingTools: AiFunctionTool[] = [
+  {
+    type: 'function',
+    function: {
+      name: 'find_books',
+      description: '按书名、作者或简介中的关键词找已入库作品，重名需向用户核对。',
+      parameters: {
+        type: 'object',
+        properties: { query: { type: 'string' } },
+        required: ['query'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_book',
+      description: '用已找到的作品 ID 查人物、别名和情节。query 为 1–6 个空格分隔的关键词。或指定 ordinal 按目录序号读章，offset 为字符偏移。',
+      parameters: {
+        type: 'object',
+        properties: {
+          novelId: { type: 'string' },
+          query: { type: 'string' },
+          ordinal: { type: 'integer', minimum: 1 },
+          offset: { type: 'integer', minimum: 0 },
+        },
+        required: ['novelId'],
+        additionalProperties: false,
+      },
+    },
+  },
+]
+
+export function libraryReader(db: Db, access: Access, selected: Selection[]) {
+  const allowed = new Set(selected.map((s) => s.novelId))
+  const dependencies = new Set<string>()
+  let restricted = false
+  function track(book: Book) {
+    dependencies.add(book.id)
+    restricted ||= book.restricted
+  }
+  const opened = new Set<string>()
+  const sources: (AgentEvidence & { book: string; number: number })[] = []
+  let calls = 0,
+    characters = 0
+  async function open(id: string) {
+    if (!allowed.has(id) || (!opened.has(id) && opened.size >= 3)) throw new AiError('invalid', '请先选书，每轮最多查阅三本', 422)
+    const book = await first<Book>(db, catalog + ' AND n.id=$3', [access.userId, access.restricted, id])
+    if (!book) throw new AiError('invalid', '引用作品已移除或不可访问', 404)
+    track(book)
+    opened.add(id)
+    return book
+  }
+  async function read(book: Book, ordinal: number, query: string, offset = 0) {
+    if (!book.last) return { error: '没有入库章节' }
+    const scope = { novelId: book.id, afterChapterId: book.last }
+    let hits: AgentEvidence[]
+    if (ordinal) {
+      if (!Number.isSafeInteger(ordinal) || ordinal < 1 || ordinal > 100000 || !Number.isSafeInteger(offset) || offset < 0)
+        throw new AiError('invalid', '目录序号或位置无效', 422)
+      const row = await first<{ id: string; title: string; content: string; sort_order: number }>(
+        db,
+        'SELECT id,title,content,sort_order FROM chapters WHERE novel_id=$1 ORDER BY sort_order,id LIMIT 1 OFFSET $2',
+        [book.id, ordinal - 1],
+      )
+      if (!row || offset >= row.content.length) throw new AiError('invalid', '目录中没有这一章或正文位置无效', 422)
+      hits = [chapterEvidence(scope, row, offset)]
+    } else {
+      hits = (await searchAgentStory(db, scope, query)).sources.slice(0, 2)
+    }
+    const evidence = []
+    for (const hit of hits) {
+      if (sources.length >= 12 || characters + hit.excerpt.length > 6000) break
+      if (sources.some((s) => s.id === hit.id)) continue
+      characters += hit.excerpt.length
+      sources.push({ ...hit, book: book.title, number: sources.length + 1 })
+      evidence.push({ number: sources.length, ...hit })
+    }
+    return { book: book.title, evidence, limited: true }
+  }
+  return {
+    sources,
+    dependencies,
+    get restricted() {
+      return restricted
+    },
+    async references() {
+      const refs = []
+      for (const s of selected) {
+        const book = await open(s.novelId)
+        refs.push({
+          id: book.id,
+          title: book.title,
+          author: book.author,
+          ordinal: s.ordinal,
+          material: s.ordinal ? await read(book, s.ordinal, '') : undefined,
+        })
+      }
+      return refs
+    },
+    async execute(name: string, raw: string) {
+      if (++calls > 8 || raw.length > 1024) return { error: '已到检索上限' }
+      try {
+        const a = JSON.parse(raw)
+        const query = typeof a.query === 'string' ? a.query.trim() : ''
+        if (name === 'find_books' && query) {
+          const books = await findBooks(db, access, query)
+          for (const b of books) {
+            allowed.add(b.id)
+            track(b)
+          }
+          return books.map(({ id, title, author, description }) => ({ id, title, author, description }))
+        }
+        if (name === 'read_book' && characters < 6000 && sources.length < 12) return await read(await open(a.novelId), a.ordinal ?? 0, query, a.offset ?? 0)
+        return { error: '无法继续检索' }
+      } catch (e) {
+        return { error: e instanceof AiError ? e.message : '请检查检索参数' }
+      }
+    },
+  }
+}

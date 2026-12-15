@@ -1,3 +1,4 @@
+import libraryRoutes from './library-chat'
 import { assembleWritingScenes, changeWritingCard, readWritingStudio, readStudioSource, saveWritingCard, writingCardVersions, previewWritingSeam } from '../services/ai/agent-writing-studio'
 import type { StudioEvidence } from '@shared/ai-writing-studio'
 import { readStoryThreadPlans, changeStoryThreadPlan, removeStoryThreadPlan, applyStoryThreadPlans } from '../services/ai/agent-story-threads'
@@ -78,6 +79,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
     console.error('[ai-agent]', err)
     return c.json({ error: '创作助手暂时不可用，请稍后重试' }, 500)
   })
+  routes.route('/library', libraryRoutes)
   routes.get('/writing-references', async c => c.json(await listWritingReferences(getDb(), c.get('user').id, c.req.query('q') || '', numberParam(c.req.query('offset')))))
   routes.post('/writing-references', async c => c.json({ reference: await createWritingReference(getDb(), c.get('user').id, await c.req.json().catch(() => ({}))) }, 201))
   routes.patch('/writing-references/:id', async c => c.json({ reference: await changeWritingReference(getDb(), c.get('user').id, c.req.param('id'), await c.req.json().catch(() => ({}))) }))

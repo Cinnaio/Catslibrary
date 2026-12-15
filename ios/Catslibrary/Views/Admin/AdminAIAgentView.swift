@@ -21,6 +21,7 @@ struct AdminAIAgentView: View {
     @State private var loadingSessions = true
     @State private var error: String?
     @State private var booksError: String?
+    @State private var showLibrary = false
     @State private var showPicker = false
     @State private var showCreate = false
     @State private var created: AIAgentSession?
@@ -55,6 +56,11 @@ struct AdminAIAgentView: View {
             await loadBooks()
         }
         .task(id: historyNovelID) { await loadSessions() }
+        .sheet(isPresented: $showLibrary) {
+            if appState.user?.isAdmin == true, let token = APIClient.shared.token {
+                LibraryChatView(token: token).id(token)
+            }
+        }
         .sheet(isPresented: $showPicker) {
             AdminNovelPickerSheet(options: books, selectedId: selectedID) { selectedID = $0 }
         }
@@ -330,6 +336,11 @@ struct AdminAIAgentView: View {
                         creationTitle
                     }
 
+                    Button { showLibrary = true } label: {
+                        Label("书库对话 · 不选书也能聊创作", systemImage: "books.vertical")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(ScaleButtonStyle())
                     creationPanel
 
                     if let booksError {
