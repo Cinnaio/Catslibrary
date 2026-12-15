@@ -39,6 +39,7 @@ private struct LibraryBook: Decodable, Identifiable {
 private struct LibrarySelection: Identifiable {
     let id, title: String
     var ordinal = ""
+    var pin: LibraryPin? = nil
 }
 private struct LibraryTurn: Decodable, Identifiable {
     struct Source: Decodable, Identifiable {
@@ -47,7 +48,11 @@ private struct LibraryTurn: Decodable, Identifiable {
         let number: Int
     }
     struct Input: Decodable {
-        struct Reference: Decodable { let novelId: String; let ordinal: Int }
+        struct Reference: Decodable {
+            let novelId: String
+            let ordinal: Int
+            let pin: LibraryPin?
+        }
         let selection: [Reference]
         let useLibrary: Bool
     }
@@ -62,7 +67,11 @@ private struct LibraryTurn: Decodable, Identifiable {
 }
 
 struct LibraryChatView: View {
-    private struct Sessions: Decodable { let sessions: [LibrarySession]; let workspaces: [LibraryWorkspace]? }
+    private struct Sessions: Decodable {
+        let sessions: [LibrarySession]
+        let workspaces: [LibraryWorkspace]?
+        let librarySearchAvailable: Bool?
+    }
     private struct Books: Decodable { let books: [LibraryBook] }
     private struct Page: Decodable { let session: LibrarySession; let turns: [LibraryTurn]; let more: Bool }
     private let root = "/api/ai/agent/library"
@@ -92,6 +101,8 @@ struct LibraryChatView: View {
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
     @State private var planReady = false
+    @State private var searchAvailable = false
+    @State private var searchingLibrary = false
     @State private var picking = false
     @State private var busy = false
     @State private var error = ""
@@ -140,6 +151,13 @@ struct LibraryChatView: View {
             .sheet(isPresented: $editingProject) { projectEditor }
             .sheet(isPresented: $editingPlan) { planEditor }
             .sheet(isPresented: $picking) { picker }
+            .sheet(isPresented: $searchingLibrary) {
+                LibrarySearchView(token: token, selected: selection.map(\.id)) { hit in
+                    selection.append(LibrarySelection(id: hit.novelId, title: hit.book + " · " + hit.title,
+                        pin: LibraryPin(chapterId: hit.chapterId, revision: hit.revision, offset: hit.offset)))
+                    searchingLibrary = false
+                }
+            }
             .alert("修改对话标题", isPresented: $rename) {
                 TextField("标题", text: $title)
                 Button("保存") { Task { await mutate(delete: false) } }
@@ -252,7 +270,7 @@ struct LibraryChatView: View {
                     allowSearch = turn.selection.useLibrary
                     selection = turn.selection.selection.map { ref in
                         LibrarySelection(id: ref.novelId, title: turn.sources.first { $0.novelId == ref.novelId }?.book ?? "原引用",
-                            ordinal: ref.ordinal > 0 ? String(ref.ordinal) : "")
+                            ordinal: ref.ordinal > 0 ? String(ref.ordinal) : "", pin: ref.pin)
                     }
                 }.disabled(busy)
             }
@@ -421,7 +439,11 @@ struct LibraryChatView: View {
                 ForEach($selection) { $item in
                     HStack {
                         Text(item.title).lineLimit(1)
-                        TextField("目录序号（可选）", text: $item.ordinal).keyboardType(.numberPad).frame(width: 145)
+                        if item.pin != nil {
+                            Text("已固定原文").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            TextField("目录序号（可选）", text: $item.ordinal).keyboardType(.numberPad).frame(width: 145)
+                        }
                         Button("移除") { selection.removeAll { $0.id == item.id } }
                     }.font(.subheadline)
                 }
@@ -431,8 +453,14 @@ struct LibraryChatView: View {
                 .onChange(of: input) { _, value in
                     if allowSearch && value.hasSuffix("@") { input = String(value.dropLast()); picking = true }
                 }
-            HStack {
+            AppAdaptiveRow {
                 Button("@ 引用") { picking = true }.disabled(!allowSearch || selection.count >= 3)
+                if searchAvailable {
+                    Button("全库检索") { searchingLibrary = true }.disabled(!allowSearch || active)
+                }
+                Spacer()
+            }
+            AppAdaptiveRow {
                 Toggle("允许查书", isOn: $allowSearch).fixedSize()
                 Spacer()
                 if active {
@@ -477,6 +505,7 @@ struct LibraryChatView: View {
     private func refresh() async {
         do {
             let result: Sessions = try await AdminAPI.parityRequest("GET", root + "/sessions", token: token)
+            searchAvailable = result.librarySearchAvailable == true
             sessions = result.sessions
             workspaces = result.workspaces ?? []
             current = sessions.first { $0.id == current?.id } ?? current
@@ -510,8 +539,13 @@ struct LibraryChatView: View {
         busy = true
         defer { busy = false }
         do {
-            let refs: [[String: Any]] = (allowSearch ? selection : []).map {
-                ["novelId": $0.id, "ordinal": $0.ordinal.isEmpty ? 0 : Int($0.ordinal) ?? -1]
+            let refs: [[String: Any]] = (allowSearch ? selection : []).map { item in
+                var ref: [String: Any] = ["novelId": item.id, "ordinal": item.ordinal.isEmpty ? 0 : Int(item.ordinal) ?? -1]
+                if let pin = item.pin {
+                    let value: [String: Any] = ["chapterId": pin.chapterId, "revision": pin.revision, "offset": pin.offset]
+                    ref["pin"] = value
+                }
+                return ref
             }
             var body: [String: Any] = ["content": input, "selection": refs, "useLibrary": allowSearch]
             let fingerprint = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
@@ -693,6 +727,215 @@ private struct LibraryLaunchView: View {
                 let created: Created = try await AdminAPI.parityRequest("POST", path, body: body, token: token)
                 enter(created.session)
             }
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct LibraryPin: Decodable {
+    let chapterId, revision: String
+    let offset: Int
+}
+
+private struct LibrarySearchHit: Decodable, Identifiable {
+    let novelId, book, author, title, excerpt, chapterId, revision: String
+    let offset: Int
+    let reasons, people: [String]
+    var id: String { chapterId }
+    var link: URL? {
+        guard let base = ServerConfig.shared.baseURL else { return nil }
+        let path = "/read/\(ReaderMediaAPI.pathSegment(novelId))/\(ReaderMediaAPI.pathSegment(chapterId))"
+        return APIRequestURL.resolve(path, relativeTo: base)
+    }
+}
+
+private struct LibrarySearchView: View {
+    private struct Status: Decodable {
+        let enabled, paused, scanning, canManage: Bool
+        let total, indexed, skipped, queued, passages, batchSize, budgetMiB: Int
+        let bytes: Double
+        let failure: String
+        var label: String {
+            if !enabled { return "尚未启用" }
+            if paused { return "已暂停" }
+            return scanning || queued > 0 ? "正在更新" : "已就绪"
+        }
+    }
+    private struct Results: Decodable {
+        let notice: String
+        let hits: [LibrarySearchHit]
+    }
+    private enum Facet: String, CaseIterable {
+        case all, character, relationship, plot, mood, style, exact
+        var label: String {
+            switch self {
+            case .all: return "综合"
+            case .character: return "人物"
+            case .relationship: return "关系"
+            case .plot: return "情节"
+            case .mood: return "情绪"
+            case .style: return "文风"
+            case .exact: return "原句"
+            }
+        }
+    }
+
+    let token: String
+    let selected: [String]
+    let choose: (LibrarySearchHit) -> Void
+    private let root = "/api/ai/agent/library"
+    @Environment(\.dismiss) private var dismiss
+    @State private var status: Status?
+    @State private var results: Results?
+    @State private var query = ""
+    @State private var facet = Facet.all
+    @State private var error = ""
+    @State private var busy = false
+    @State private var confirmation = false
+    @State private var rebuild = false
+    @State private var expanded = false
+
+    var body: some View {
+        NavigationStack {
+            AgentPanelPage {
+                AgentPanelHeading("全库检索", detail: "在服务器本地找相似片段。加入引用后需另行发送。")
+                if !error.isEmpty {
+                    AgentPanelNotice(error, isError: true)
+                    Button("刷新状态") { Task { await update() } }
+                }
+                if let status {
+                    resources(status)
+                    if status.enabled { searchForm }
+                }
+                if busy { ProgressView("正在处理…") }
+                if let results {
+                    AgentPanelSection("候选片段", count: results.hits.count) {
+                        AgentPanelNotice(results.notice)
+                        ForEach(Array(results.hits.enumerated()), id: \.element.id) { index, hit in
+                            evidence(hit).readingSpaceEntrance(index)
+                        }
+                    }
+                }
+            }
+            .disabled(busy)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("完成") { dismiss() }.disabled(busy) }
+            .task { await update() }
+            .confirmationDialog("清除全库索引", isPresented: $confirmation, titleVisibility: .visible) {
+                Button(rebuild ? "确认重建" : "确认停用并清理", role: .destructive) {
+                    Task { await update(rebuild ? "rebuild" : "clear") }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("仅清除检索索引，保留小说、对话与参考。" + (rebuild ? "将分批重新建立索引。" : "此后停止更新。"))
+            }
+        }.interactiveDismissDisabled(busy)
+    }
+
+    private func resources(_ info: Status) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("\(info.label) · 已索引 \(info.indexed) / \(info.total) 章")
+            Button("刷新进度") { Task { await update() } }
+            if !info.failure.isEmpty { AgentPanelNotice(info.failure, isError: true) }
+            DisclosureGroup("索引与资源", isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 12) {
+                    let size = String(format: "%.2f", info.bytes / 1048576)
+                    Text("\(info.passages) 个片段 · 待更新 \(info.queued) 章 · 占用 \(size) MiB / \(info.budgetMiB) MiB")
+                    AgentPanelNotice("每 3 秒最多处理 \(info.batchSize) 章。超过 128 KiB 的章节暂不处理，已跳过 \(info.skipped) 章。每批开始前检查空间预算，达到后暂停。请为单批增量、队列与数据库日志预留空间。建索引不调用模型。")
+                    if info.canManage {
+                        Menu("每批章数 · \(info.batchSize)") {
+                            ForEach(1...12, id: \.self) { count in
+                                Button("\(count) 章") { Task { await update("pace", count: count) } }
+                            }
+                        }
+                        Menu("空间预算 · \(info.budgetMiB) MiB") {
+                            ForEach([256, 1024, 4096, 16384, 65536], id: \.self) { size in
+                                Button("\(size) MiB") { Task { await update("budget", count: size) } }
+                            }
+                        }
+                        if info.enabled {
+                            Button(info.paused ? "继续索引" : "暂停索引") {
+                                Task { await update(info.paused ? "resume" : "pause") }
+                            }
+                            Button("重建") { rebuild = true; confirmation = true }
+                            Button("停用并清理", role: .destructive) { rebuild = false; confirmation = true }
+                        } else {
+                            Button("开启本地索引") { Task { await update("start") } }
+                        }
+                    } else {
+                        Text("索引设置由超级管理员管理。").font(.footnote)
+                    }
+                }.padding(.vertical, 10)
+            }
+        }
+    }
+
+    private var searchForm: some View {
+        AgentPanelSection("查找片段") {
+            Picker("检索侧重", selection: $facet) {
+                ForEach(Facet.allCases, id: \.self) { item in Text(item.label).tag(item) }
+            }.pickerStyle(.menu)
+            TextField("描述人物、情节、情绪或输入原句", text: $query, axis: .vertical)
+                .textFieldStyle(.roundedBorder).lineLimit(1...5)
+            Button("查找片段") { Task { await search() } }
+                .disabled(!(2...160).contains(query.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count))
+            if query.isEmpty {
+                ForEach(["表面高冷，实际很黏人，又不肯承认", "彼此喜欢却没说出口，意外暴露感情", "温馨日常中隐约有些悲伤"], id: \.self) { phrase in
+                    Button(phrase) { query = phrase; facet = .all }.multilineTextAlignment(.leading)
+                }
+            }
+        }
+        .onChange(of: query) { _, _ in results = nil }
+        .onChange(of: facet) { _, _ in results = nil }
+    }
+
+    private func evidence(_ hit: LibrarySearchHit) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("《\(hit.book)》 · \(hit.author)").font(.headline)
+            if let link = hit.link { Link(hit.title + " ↗", destination: link) } else { Text(hit.title) }
+            Text(hit.reasons.joined(separator: " · ")).font(.footnote)
+            if !hit.people.isEmpty {
+                AgentPanelNotice("可能的人名 " + hit.people.joined(separator: "、"))
+            }
+            Text(hit.excerpt).lineSpacing(5).textSelection(.enabled)
+            let included = selected.contains(hit.novelId)
+            Button(included ? "已引用这本书" : selected.count >= 3 ? "已选三本书" : "引用这段原文") {
+                guard APIClient.shared.token == token else { return }
+                choose(hit)
+            }.disabled(included || selected.count >= 3)
+            Divider()
+        }
+    }
+
+    private func update(_ action: String? = nil, count: Int? = nil) async {
+        guard !busy, APIClient.shared.token == token else { return }
+        busy = true
+        error = ""
+        defer { busy = false }
+        do {
+            var body: [String: Any] = [:]
+            if let action { body["action"] = action }
+            if let count { body[action == "budget" ? "budgetMiB" : "batchSize"] = count }
+            if action == "clear" || action == "rebuild" { body["confirm"] = true }
+            let info: Status = try await AdminAPI.parityRequest(action == nil ? "GET" : "POST",
+                root + "/index", body: action == nil ? nil : body, token: token)
+            guard APIClient.shared.token == token, !Task.isCancelled else { return }
+            status = info
+            if !info.enabled || !info.failure.isEmpty { expanded = true }
+            if !info.enabled || action == "rebuild" { results = nil }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func search() async {
+        guard !busy, APIClient.shared.token == token else { return }
+        busy = true
+        error = ""
+        results = nil
+        defer { busy = false }
+        do {
+            let data: Results = try await AdminAPI.parityRequest("POST", root + "/search",
+                body: ["query": query.trimmingCharacters(in: .whitespacesAndNewlines), "facet": facet.rawValue], token: token)
+            guard APIClient.shared.token == token, !Task.isCancelled else { return }
+            results = data
         } catch { self.error = error.localizedDescription }
     }
 }

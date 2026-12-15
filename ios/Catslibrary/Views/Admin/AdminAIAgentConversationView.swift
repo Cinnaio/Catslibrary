@@ -426,7 +426,7 @@ private struct AgentMessageGroup: Identifiable {
     var id: Int64 { firstEvent.id }
 
     private static let readingTools: Set<String> = [
-        "find_books", "read_book", "read_overview", "find_chapter", "search_chapters", "read_chapter", "read_story_memory",
+        "search_library", "find_books", "read_book", "read_overview", "find_chapter", "search_chapters", "read_chapter", "read_story_memory",
         "search_story", "list_novel_analyses", "read_novel_analysis",
         "list_drafts", "find_draft_version", "read_draft", "list_covers", "read_task", "read_conversation", "read_conversation_sources",
     ]
@@ -1034,7 +1034,7 @@ enum AgentDisplay {
         guard let tool else { return nil }
         return [
             "read_overview": "读取小说和章节目录", "find_chapter": "定位原章节", "search_chapters": "检索章节依据",
-            "search_story": "检索人物与情节依据", "read_chapter": "阅读章节原文", "list_novel_analyses": "查看小说分析目录",
+            "search_library": "全库检索相似片段", "search_story": "检索人物与情节依据", "read_chapter": "阅读章节原文", "list_novel_analyses": "查看小说分析目录",
             "read_novel_analysis": "查阅小说分析", "list_drafts": "查找草稿", "find_draft_version": "定位草稿版本",
             "read_draft": "读取草稿", "list_covers": "查看封面候选", "read_task": "读取任务结果",
             "read_conversation": "查阅早前对话", "read_conversation_sources": "核对作者原话",

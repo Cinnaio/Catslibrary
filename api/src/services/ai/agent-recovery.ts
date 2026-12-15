@@ -6,7 +6,7 @@ import { AI_TASK_OWNER_ID, getAiTask, type AiTask } from './tasks'
 import { publishAiTask } from './task-events'
 
 export const AGENT_READ_TOOLS = new Set([
-  'find_books', 'read_book', 'read_writing_studio', 'read_writing_source', 'read_writing_edits',
+  'find_books', 'read_book', 'search_library', 'read_writing_studio', 'read_writing_source', 'read_writing_edits',
   'read_outline',
   'read_story_thread_plans',
   'read_overview',

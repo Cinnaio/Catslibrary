@@ -1,3 +1,4 @@
+import { manageIndex, runLibraryIndexBatch } from '../services/ai/library-index'
 import { referenceWarnings, referenceChecks } from '../services/ai/agent-reference-review'
 import { agentWritingMaterials,resolveAgentWritingContext } from '../services/ai/agent-writing'
 import { withProviderSnapshot } from '../services/ai/provider-snapshot'
@@ -929,6 +930,34 @@ describe('cross-book references', () => {
     await runAgentTurn(t.db, session, next.taskId, 'admin', internalApi())
     expect(String(fetchMock.mock.calls.at(-1)![1]?.body)).not.toContain(prose)
     expect((await readAgentEvents(t.db, session.id)).events.some((e) => e.content.includes(prose))).toBe(true)
+  })
+  it('keeps similarity search outside the current novel and never replays external evidence without opt-in', async () => {
+    const { session } = await start()
+    await manageIndex(t.db, 'start')
+    try {
+      await t.db.query("UPDATE chapters SET title=title||'。' WHERE id='sample-six-chapter'")
+      await runLibraryIndexBatch(t.db)
+      const begin = await beginAgentTurn(t.db, 'admin', session.id, '找相似的原文', 'cross-seven', undefined, '', { ids: [], scope: 'turn', browse: true })
+      fetchMock.mockImplementationOnce(async () => completion('', [call('search_library', { query: '缺口的白瓷碗', facet: 'exact' })]))
+        .mockImplementationOnce(async () => completion('只作参考。'))
+      await runAgentTurn(t.db, session, begin.taskId, 'admin', internalApi())
+      const messages = JSON.parse(String(fetchMock.mock.calls[1]![1]?.body)).messages
+      expect(messages.find((m: any) => m.role === 'tool').content).toContain(prose)
+      const events = (await readAgentEvents(t.db, session.id)).events
+      expect(events.flatMap(e => e.metadata.externalSources ?? [])).toMatchObject([{ excerpt: prose }])
+      expect(events.flatMap(e => e.metadata.sources ?? [])).toEqual([])
+      const follow = await beginAgentTurn(t.db, 'admin', session.id, '继续本书', 'cross-seven-next')
+      await runAgentTurn(t.db, session, follow.taskId, 'admin', internalApi())
+      const body = String(fetchMock.mock.calls.at(-1)![1]?.body)
+      expect(body).not.toContain(prose)
+      // History records the operation name. Neither the tool schema nor the source snapshot may carry over.
+      expect(JSON.parse(body).tools.map((tool: any) => tool.function.name)).not.toContain('search_library')
+      expect(body).not.toContain('externalSources')
+      expect(body).not.toContain('sample-six-chapter')
+    } finally {
+      await t.db.query("UPDATE chapters SET title='缺口' WHERE id='sample-six-chapter'")
+      await manageIndex(t.db, 'clear', undefined, true)
+    }
   })
   it('limits opt-in lookups to other books and keeps their evidence out of the story ledger', async () => {
     const { session } = await start()
@@ -2514,6 +2543,55 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('searches by description without model cost, locks index controls and saves verified tool evidence', async () => {
+    const api = '/api/ai/agent/library'
+    const index = api + '/index'
+    const query = '屋檐下一盏青灯'
+    const body = { query, facet: 'exact' }
+    expect(await (await request(root)).json()).toMatchObject({ librarySearchAvailable: true })
+    expect((await request(index, 'GET', undefined, readerToken)).status).toBe(403)
+    expect(await (await request(index, 'GET', undefined, otherToken)).json()).toMatchObject({ canManage: false })
+    expect((await request(index, 'POST', { action: 'budget', budgetMiB: 2 })).status).toBe(422)
+    expect(await (await request(index, 'POST', { action: 'budget', budgetMiB: 256 })).json()).toMatchObject({ budgetMiB: 256 })
+    expect((await request(index, 'POST', { action: 'start' }, otherToken)).status).toBe(403)
+    expect((await request(api + '/search', 'POST', body, readerToken)).status).toBe(403)
+    expect((await request(index, 'POST', { action: 'clear' })).status).toBe(422)
+    expect(await (await request(index, 'POST', { action: 'start' })).json()).toMatchObject({ enabled: true, canManage: true })
+    try {
+      await t.db.query("INSERT INTO novels(id,title,created_at,updated_at) VALUES('seven-book','雨檐',1,1)")
+      await t.db.query("INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES('seven-scene','seven-book','夜归',$1,1,1)", ['雨停了。' + query])
+      await runLibraryIndexBatch(t.db)
+      const result = await (await request(api + '/search', 'POST', body)).json() as any
+      const hit = result.hits[0]
+      expect(hit).toMatchObject({ chapterId: 'seven-scene', excerpt: '雨停了。' + query })
+      expect(fetchMock).not.toHaveBeenCalled()
+      const path = await create()
+      fetchMock.mockResolvedValueOnce(completion('', [call('search_library', body)]))
+        .mockResolvedValueOnce(completion('原文[1]「屋檐下一盏青灯」。'))
+      const post = async (key: string, selection: unknown[] = [], useLibrary = true) => {
+        const receipt = await request(path + '/messages', 'POST', { content: '找那盏灯', requestId: key, selection, useLibrary })
+        expect(receipt.status).toBe(202)
+        return waitTask((await receipt.json() as any).taskId)
+      }
+      expect((await post('find-seven')).status).toBe('completed')
+      const detail = await (await request(path)).json() as any
+      expect(detail.turns[0].sources).toMatchObject([{ number: 1, chapterId: 'seven-scene', excerpt: '雨停了。' + query }])
+      expect((await post('no-search-seven', [], false)).status).toBe('completed')
+      const disabled = String(fetchMock.mock.calls.at(-1)?.[1]?.body)
+      expect(disabled).not.toContain('search_library')
+      expect(disabled).not.toContain(query)
+      const selected = [{ novelId: hit.novelId, ordinal: 0, pin: { chapterId: hit.chapterId, offset: hit.offset, revision: hit.revision } }]
+      expect((await post('pick-seven', selected)).status).toBe('completed')
+      expect(String(fetchMock.mock.calls.at(-1)?.[1]?.body)).toContain('雨停了。' + query)
+      const before = fetchMock.mock.calls.length
+      await t.db.query("UPDATE chapters SET content='屋檐下空了。' WHERE id='seven-scene'")
+      expect((await post('pick-stale-seven', selected)).status).toBe('failed')
+      expect(fetchMock).toHaveBeenCalledTimes(before)
+    } finally {
+      await request(index, 'POST', { action: 'clear', confirm: true })
+      await t.db.query("DELETE FROM novels WHERE id='seven-book'")
+    }
+  })
   const pair = [{ novelId: 'novel', ordinal: 1 }, { novelId: 'other-novel', ordinal: 1 }]
   const writing = '给我试写一场夜班洗衣店里的领错衣物。只借人物担责的方式和叙述口吻。不要写成反转。只交正文。'
   async function draft(path: string, content: string, selection = pair) {
@@ -3036,7 +3114,7 @@ describe('library chat', () => {
     expect(await waitTask(turn.taskId)).toMatchObject({ status: 'completed', novelId: '' })
     expect(await (await request(path + '/messages', 'POST', body)).json()).toMatchObject({ created: false })
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).tools.map((t: any) => t.function.name)).toEqual(['find_books', 'read_book'])
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).tools.map((t: any) => t.function.name)).toEqual(['find_books', 'read_book', 'search_library'])
     const detail = (await (await request(path)).json()) as any
     expect(detail.turns[0]).toMatchObject({ tokens: '360', answer: '两段都写到转身。' })
     expect(detail.turns[0].sources.map((s: any) => s.novelId)).toEqual(['novel', 'other-novel'])

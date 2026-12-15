@@ -1,3 +1,4 @@
+import { libraryIndexTick } from './services/ai/library-index'
 import { runSourceThoughtTick } from './services/source-thought-storage'
 import { runNotificationTick } from './services/notification-push'
 import { assertSuperAdministrator } from './services/account-security'
@@ -161,6 +162,18 @@ async function start() {
   aiTaskReclaimTimer?.unref?.()
   void checkAiTasks()
   const stopFollowup = process.env.CATSLIBRARY_FOLLOWUP_WORKER === 'external' ? undefined : startFollowupWorker()
+  let indexing = false
+  const libraryIndexTimer = setInterval(() => {
+    if (indexing || !loadConfig().configured) return
+    indexing = true
+    const db = getDb()
+    void withBusinessActivity(db, () => libraryIndexTick(db))
+      .catch(() => console.error('[library-search] worker unavailable'))
+      .finally(() => {
+        indexing = false
+      })
+  }, 3000)
+  libraryIndexTimer.unref()
   let sourceThoughtsRunning = false
   const sourceThoughtsTimer = setInterval(() => {
     if (sourceThoughtsRunning || !loadConfig().configured) return
@@ -244,6 +257,7 @@ async function start() {
     clearInterval(importPruneTimer)
     clearInterval(rankingTimer)
     for (const stop of stopSourceRelayMonitors) stop()
+    clearInterval(libraryIndexTimer)
     clearInterval(sourceThoughtsTimer)
     clearInterval(supplementaryTimer)
     clearInterval(backupTimer)

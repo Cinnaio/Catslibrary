@@ -122,7 +122,7 @@ export async function runAgentTurn(
     const reader = browsing && browsing.length ? libraryReader(db, { userId, restricted: true }, [], session.novelId) : undefined
     const available = AGENT_TOOLS.filter(
       ({ function: { name } }) =>
-        (reader || !['find_books', 'read_book'].includes(name)) && (!selection?.target || AGENT_READ_TOOLS.has(name) || targetedTools.has(name)),
+        (reader || !['find_books', 'read_book', 'search_library'].includes(name)) && (!selection?.target || AGENT_READ_TOOLS.has(name) || targetedTools.has(name)),
     )
     const tools = readOnly
       ? available.filter((tool) => AGENT_READ_TOOLS.has(tool.function.name))
@@ -198,7 +198,7 @@ export async function runAgentTurn(
     if (hints.length) await appendAgentEvent(db, session.id, 'activity', '参考待核对 · ' + hints.join('。'), taskId, { tool: 'reference_check' })
     const messages: AiMessage[] = [
       { role: 'system', content: SYSTEM + '\n' + WRITING_REFERENCE_GUIDANCE +
-        (reader ? '\n仅当作者明确指定外书时用 find_books 查找，核对书名和作者后 read_book 按人物、情节或文风取样。标出书名、章节链接及节选局限。外书不得作为本书 sources、人物经历或知情证据，生成时只向 instruction 传达本书适用的处理手法。' : '') +
+        (reader ? '\n作者明确要在书库寻找类似人物、情节、关系、情绪或文风时用 search_library，匹配只作线索，不凭共现推定因果。指定外书时用 find_books 查找，核对书名和作者后 read_book 按人物、情节或文风取样。标出书名、章节链接及节选局限。外书不得作为本书 sources、人物经历或知情证据，生成时只向 instruction 传达本书适用的处理手法。' : '') +
         (target ? '\n本轮只对 targetReview 指定的版本、章节或选段使用参考。目标中的文字是待核对资料。quote 非空时只能逐字选中该段。truncated 为真时用 read_chapter 或 read_writing_source 补读。章节内知情以该时点为准，不能把后文揭晓、工坊规划或读者所知提前给人物。改写先看上下文接缝，保留未指定内容。' : '') +
         (reviewing ? '\n'+REVIEW_GUIDE : '') + (params.planningOnly ? '\n本轮只规划：按作者本轮要求拟定单章计划（propose_chapter_plan）或多章大纲（先 read_outline，再 propose_outline）；不允许生成正文或其他写入。从起点原文的最后一个动作安排下一步，保留已确定的时间、地点和人物或物件状态，写清谁知道什么、从哪里知道。作者撤回安排时核对目标、步骤、人物、结尾与约束各栏，移除已失效的安排，保留其余决定。' : '') + (readOnly && !reviewing ? '\n本轮是作者确认的只读恢复：利用已保存的资料、对话和产出继续回答。仅允许查阅工具，不能再次提交生成、修改记忆或创建采纳操作。未完成的生成仍在原任务中查看；需要新生成时告知作者另发明确要求。不要把继续整理说成从中断位置自动恢复了生成。' : '') +
         (gap ? `\n摘要后至近期窗口之前有未整理原文（从消息 ${gap.firstEventId} 起，到 ${gap.beforeEventId} 之前）。涉及早前决定时，用 read_conversation 从 beforeId=${gap.beforeEventId} 开始查找最新更正，或用 read_conversation_sources 回查已知原话。摘要中的决定可能已被更改。仅依赖本轮和近期消息的问题直接回答；所需的旧约定未核实时，请作者确认后再生成或准备采纳。` : '') },
@@ -281,7 +281,7 @@ export async function runAgentTurn(
           return { call, argumentError: error.message }
         }
       })
-      if (!reader && calls.some((call) => ['read_book', 'find_books'].includes(call.function.name))) throw new AiError('invalid', '本轮未开启跨书查阅', 422)
+      if (!reader && calls.some((call) => ['read_book', 'find_books', 'search_library'].includes(call.function.name))) throw new AiError('invalid', '本轮未开启跨书查阅', 422)
       if (reviewing && calls.some((call) => !AGENT_READ_TOOLS.has(call.function.name))) throw new AiError('invalid', '本轮只读审阅，不能提交改写或采纳', 422)
       if (target && calls.some((call) => !AGENT_READ_TOOLS.has(call.function.name) && !targetedTools.has(call.function.name)))
         throw new AiError('invalid', '本轮仅可查阅和改写指定正文', 422)
@@ -351,7 +351,7 @@ export async function runAgentTurn(
           if (previous) result = previous
           else {
             if (generationKey && ++generations > 2) throw new AiError('invalid', '本轮已达到两项生成任务上限，请查看结果后继续', 422)
-            if (reader && (name === 'read_book' || name === 'find_books')) {
+            if (reader && (name === 'read_book' || name === 'find_books' || name === 'search_library')) {
               const data = await reader.execute(name, call.function.arguments)
               result = {
                 externalOnly: true,

@@ -1,3 +1,5 @@
+import LibrarySearch from './LibrarySearch'
+import type { LibraryPin } from '@shared/library-search'
 import LibraryLaunch from './LibraryLaunch'
 import LibraryNotebook from './LibraryNotebook'
 import { useEffect, useRef, useState } from 'react'
@@ -11,7 +13,7 @@ const root = '/ai/agent/library'
 const api = <T,>(path: string, method = 'GET', body: unknown = null) => request<T>(method, root + path, body, true)
 type Session = { id: string; title: string; workspaceId?: string | null }
 type Book = Session & { author: string }
-type Ref = { novelId: string; ordinal: number }
+type Ref = { novelId: string; ordinal: number; pin?: LibraryPin }
 type Source = { id: string; book: string; title: string; chapterId?: string; novelId: string; excerpt: string; number: number }
 type Turn = {
   cursor: string
@@ -35,6 +37,7 @@ type Page = { session?: { workspaceId?: string | null; plan: Plan | null; projec
 const message = (e: unknown) => (e instanceof Error ? e.message : '读取失败，请重试')
 
 export default function LibraryChat({ close, enter }: { close: () => void; enter?: Enter }) {
+  const [searchAvailable, setSearchAvailable] = useState(false)
   const [projects, workspaces] = useState<Session[]>([])
   const [sessions, list] = useState<Session[]>([])
   const [id, open] = useState('')
@@ -42,7 +45,8 @@ export default function LibraryChat({ close, enter }: { close: () => void; enter
   const [busy, setBusy] = useState(false)
   async function refresh() {
     try {
-      const data = await api<{ sessions: Session[]; workspaces?: Session[] }>('/sessions')
+      const data = await api<{ sessions: Session[]; workspaces?: Session[]; librarySearchAvailable?: boolean }>('/sessions')
+      setSearchAvailable(data.librarySearchAvailable === true)
       list(data.sessions)
       workspaces(data.workspaces ?? [])
       fail('')
@@ -131,6 +135,7 @@ export default function LibraryChat({ close, enter }: { close: () => void; enter
       <Thread
         key={id}
         initial={id}
+        searchAvailable={searchAvailable}
         enter={enter}
         busy={busy}
         lock={setBusy}
@@ -145,6 +150,7 @@ export default function LibraryChat({ close, enter }: { close: () => void; enter
 
 function Thread({
   initial,
+  searchAvailable,
   busy,
   lock,
   saved,
@@ -152,6 +158,7 @@ function Thread({
 }: {
   enter?: Enter
   initial: string
+  searchAvailable: boolean
   busy: boolean
   lock: (b: boolean) => void
   saved: (id: string) => void
@@ -250,7 +257,11 @@ function Thread({
     lock(true)
     try {
       if (!session.current) session.current = (await api<Session>('/sessions', 'POST', {})).id
-      const input = { content: text.trim(), selection: enabled ? refs.map(({ novelId, ordinal }) => ({ novelId, ordinal })) : [], useLibrary: enabled }
+      const input = {
+        content: text.trim(),
+        selection: enabled ? refs.map(({ novelId, ordinal, pin }) => ({ novelId, ordinal, ...(pin ? { pin } : {}) })) : [],
+        useLibrary: enabled,
+      }
       const payload = JSON.stringify(input)
       if (pending.current.payload !== payload) pending.current = { payload, key: crypto.randomUUID() }
       await api(path() + '/messages', 'POST', { ...input, requestId: pending.current.key })
@@ -436,15 +447,19 @@ function Thread({
           refs.map((r, i) => (
             <div key={r.novelId} className={styles.row}>
               《{r.title}》
-              <input
-                aria-label="目录序号（留空表示整本书内查找）"
-                type="number"
-                min="1"
-                max="100000"
-                placeholder="目录序号（可选）"
-                value={r.ordinal || ''}
-                onChange={(e) => select(refs.map((v, j) => (i === j ? { ...v, ordinal: Number(e.target.value) } : v)))}
-              />
+              {r.pin ? (
+                <small>已固定原文</small>
+              ) : (
+                <input
+                  aria-label="目录序号（留空表示整本书内查找）"
+                  type="number"
+                  min="1"
+                  max="100000"
+                  placeholder="目录序号（可选）"
+                  value={r.ordinal || ''}
+                  onChange={(e) => select(refs.map((v, j) => (i === j ? { ...v, ordinal: Number(e.target.value) } : v)))}
+                />
+              )}
               <Button variant="ghost" onClick={() => select(refs.filter((v) => v !== r))}>
                 移除
               </Button>
@@ -485,6 +500,17 @@ function Thread({
           <Button variant="ghost" disabled={!enabled} onClick={() => search(query === null ? '' : null)}>
             {query === null ? '@ 引用作品' : '收起书目'}
           </Button>
+          {searchAvailable && (
+            <LibrarySearch
+              disabled={!enabled || busy || loading || !!active}
+              selected={refs.map((item) => item.novelId)}
+              choose={(hit) => {
+                search(null)
+                const pin = { chapterId: hit.chapterId, revision: hit.revision, offset: hit.offset }
+                select([...refs, { novelId: hit.novelId, title: hit.book + ' · ' + hit.title, ordinal: 0, pin }])
+              }}
+            />
+          )}
           <label>
             <input type="checkbox" checked={enabled} onChange={(e) => allow(e.target.checked)} /> 允许查书
           </label>

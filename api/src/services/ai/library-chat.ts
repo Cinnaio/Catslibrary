@@ -6,8 +6,7 @@ import { supportsStagedWriting } from './staged-writing'
 import { discussionPoints, olderPoints, visibleLibraryTurn, type Speech } from './library-discussion'
 import type { LibraryProject } from './library-project'
 import type { Db, DbClient } from '../../db/pool'
-import { all, first, run, withTx } from '../../db/query'
-import { newId } from '../auth'
+import { all, first, withTx } from '../../db/query'
 import { AiError, chat, providerLabel, textProvider, type AiChatResult, type AiMessage } from './client'
 import { aiTaskRequestRecorder, createAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './tasks'
 import { publishAiTask } from './task-events'
@@ -85,6 +84,7 @@ export function beginLibrary(db: Db, user: string, id: string, question: string,
   })
 }
 
+const searchGuide = '作者只描述感觉、人物特质、关系变化、情节结构或想找相似片段时，优先用 search_library，保留多项线索并核对原文。只在实际读到的范围内比较。索引未启用或不完整时说明范围。人物和情节的匹配理由是线索，不能仅凭同段共现断言身份、知情、因果或双向感情。遇到矛盾要说明，标出章节与对应片段编号。'
 const guidance = `你是私人书库助手，可以聊书、找书、讨论新故事和试写。没有绑定作品，无权建书、保存设定或修改原作。
 作者明确要正式建书时，引导在「创作项目与参考库」确认设定并关联项目，再点「从项目正式建书」选择资料和试写版本，预览后由作者确认。不要声称已经执行。
 一般聊天直接回复。作者指定不查书时不检索。遇到提及的作品先用 find_books 定位，再用 read_book 查人物、情节或目录序号。优先使用本轮指定资料。同名作品不确定时先询问。
@@ -217,7 +217,8 @@ export async function replyLibrary(
      AND (answer IS NOT NULL OR task_id=$2) ORDER BY id DESC LIMIT 120`,
       [id, taskId, access.restricted, JSON.stringify(notes.currentVersions), useLibrary],
     )
-    const messages: AiMessage[] = [{ role: 'system', content: guidance }, ...libraryHistory(rows, notes.versions, notes.log)]
+    const turnGuide = guidance + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。')
+    const messages: AiMessage[] = [{ role: 'system', content: turnGuide }, ...libraryHistory(rows, notes.versions, notes.log)]
     if (notes.materials.length || notes.project || notes.missingReferences || notes.reviews.length || notes.comparison)
       messages.splice(-1, 0, {
         role: 'user',
@@ -264,7 +265,7 @@ export async function replyLibrary(
       if (!(await updateAiTask(db, taskId, { status: 'running', step }))) return
       const tools = !outline && available.length && remainingCalls && round < 3 ? available : undefined
       const r = await chat({
-        messages: outline ? [{ role: 'system', content: guidance + '\n' + outlineGuidance }, ...messages.slice(1)] : messages,
+        messages: outline ? [{ role: 'system', content: turnGuide + '\n' + outlineGuidance }, ...messages.slice(1)] : messages,
         tools,
         onRequestAttempt,
         maxTokens: outline ? outlineBudget : staged ? 4096 - outlineBudget : 4096,

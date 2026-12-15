@@ -15,6 +15,7 @@ const READ_TOOLS = new Set([
   'find_chapter',
   'search_chapters',
   'search_story',
+  'search_library',
   'read_chapter',
   'read_story_memory', // Saved activity from older sessions remains collapsible.
   'list_novel_analyses',

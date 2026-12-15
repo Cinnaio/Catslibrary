@@ -1,3 +1,5 @@
+import { indexStatus, manageIndex } from '../services/ai/library-index'
+import { searchLibrary } from '../services/ai/library-search'
 import { launchLibrary } from '../services/ai/library-launch'
 import { Hono, type Context } from 'hono'
 import type { AuthEnv } from '../middlewares/auth'
@@ -19,6 +21,17 @@ async function access(c: Context<AuthEnv>) {
   return { userId: c.get('user').id, restricted: (await resolveContentAccess(c)).canViewRestricted }
 }
 const routes = new Hono<AuthEnv>()
+routes.get('/index', async (c) => c.json(await indexStatus(getDb(), c.get('user').role === 'super_admin')))
+routes.post('/index', async (c) => {
+  if (c.get('user').role !== 'super_admin') throw new AiError('invalid', '仅超级管理员可更改全库索引', 403)
+  const body = await c.req.json().catch(() => null)
+  await manageIndex(getDb(), body?.action, body?.batchSize, body?.confirm, body?.budgetMiB)
+  return c.json(await indexStatus(getDb(), true))
+})
+routes.post('/search', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  return c.json(await searchLibrary(getDb(), await access(c), { query: body?.query, facet: body?.facet }))
+})
 routes.get('/books', async (c) => {
   const books = await findBooks(getDb(), await access(c), c.req.query('q') || '')
   return c.json({ books: books.map(({ id, title, author }) => ({ id, title, author })) })
@@ -27,7 +40,7 @@ routes.get('/sessions', async (c) => {
   const sessions = await all(getDb(), 'SELECT id,title,workspace_id AS "workspaceId" FROM ai_library_sessions WHERE user_id=$1 ORDER BY updated_at DESC,id', [
     c.get('user').id,
   ])
-  return c.json({ sessions, workspaces: await workspaces(getDb(), c.get('user').id) })
+  return c.json({ sessions, librarySearchAvailable: true, workspaces: await workspaces(getDb(), c.get('user').id) })
 })
 routes.post('/sessions', async (c) => {
   const id = newId('library')
@@ -106,7 +119,7 @@ routes.get('/sessions/:id', async (c) => {
     .slice(0, 20)
     .reverse()
     .map((row) => {
-      const { pending, reviewed, point_reviews, ...turn } = row
+      const { pending, reviewed: _reviewed, point_reviews: _pointReviews, ...turn } = row
       const hint = pending ? discussionPoint(row)?.label : undefined
       return { ...turn, hint: hint === '待解问题' ? undefined : hint }
     })

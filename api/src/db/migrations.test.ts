@@ -22,6 +22,10 @@ describe('数据库迁移', () => {
     const { rows } = await db.query<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`)
     const tables = rows.map((r) => r.tablename)
     const expected = [
+      'library_search_control',
+      'library_search_queue',
+      'library_search_chapters',
+      'library_search_passages',
       'users',
       'user_sessions',
       'user_passkeys',

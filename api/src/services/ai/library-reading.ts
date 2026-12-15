@@ -1,3 +1,5 @@
+import { libraryFacets, type LibraryPin } from '@shared/library-search'
+import { searchLibrary } from './library-search'
 import { rhythm } from './library-craft'
 import { getStyleProfileForAnchor } from './style-profile'
 import type { AgentEvidence } from '@shared/ai-agent'
@@ -8,7 +10,7 @@ import { chapterEvidence, searchAgentStory } from './agent-retrieval'
 import { AiError, type AiFunctionTool } from './client'
 
 export type Access = { userId: string; restricted: boolean }
-export type Selection = { novelId: string; ordinal: number }
+export type Selection = { novelId: string; ordinal: number; pin?: LibraryPin }
 type Book = { id: string; title: string; author: string; description: string; restricted: boolean; last: string }
 const catalog = `SELECT n.id,n.title,n.author,n.content_rating='restricted' restricted,left(n.description,160) description,
  (SELECT id FROM chapters WHERE novel_id=n.id ORDER BY sort_order DESC,id DESC LIMIT 1) AS last
@@ -34,7 +36,22 @@ export function parseSelection(value: unknown): Selection[] {
     )
   )
     throw new AiError('invalid', '每轮最多引用三本书，请检查目录序号', 422)
-  return value.map(({ novelId, ordinal }) => ({ novelId, ordinal }))
+  return value.map(({ novelId, ordinal, pin }) => {
+    if (pin === undefined) return { novelId, ordinal }
+    if (
+      !pin ||
+      ordinal !== 0 ||
+      typeof pin.chapterId !== 'string' ||
+      !pin.chapterId ||
+      pin.chapterId.length > 160 ||
+      typeof pin.revision !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(pin.revision) ||
+      !Number.isSafeInteger(pin.offset) ||
+      pin.offset < 0
+    )
+      throw new AiError('invalid', '请重新选择检索片段', 422)
+    return { novelId, ordinal, pin: { chapterId: pin.chapterId, revision: pin.revision, offset: pin.offset } }
+  })
 }
 
 export const readingTools: AiFunctionTool[] = [
@@ -72,6 +89,20 @@ export const readingTools: AiFunctionTool[] = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'search_library',
+      description:
+        '按描述在已索引的全书库找相似原文。query 写人物动作、关系或情节转折、情绪或文风，保留关键细节。facet 可选 all 综合、character 人物、relationship 关系、plot 情节、mood 情绪、style 文风、exact 原句。只返回候选，勿把同段出现当成因果或同一人。',
+      parameters: {
+        type: 'object',
+        properties: { query: { type: 'string', maxLength: 160 }, facet: { type: 'string', enum: Object.keys(libraryFacets) } },
+        required: ['query'],
+        additionalProperties: false,
+      },
+    },
+  },
 ]
 
 export function libraryReader(db: Db, access: Access, selected: Selection[], excludeNovelId = '') {
@@ -94,6 +125,23 @@ export function libraryReader(db: Db, access: Access, selected: Selection[], exc
     track(book)
     opened.add(id)
     return book
+  }
+  async function pinned(book: Book, pin: LibraryPin) {
+    const row = await first<{ id: string; title: string; content: string; sort_order: number }>(
+      db,
+      'SELECT id,title,content,sort_order FROM chapters WHERE novel_id=$1 AND id=$2',
+      [book.id, pin.chapterId],
+    )
+    const hit = row && chapterEvidence({ novelId: book.id }, row, pin.offset)
+    if (!hit || hit.revision !== pin.revision || !hit.excerpt.trim() || /[\uDC00-\uDFFF]/u.test(hit.excerpt[0]!))
+      throw new AiError('conflict', '检索片段已变化，请重新查找', 409)
+    const prior = sources.find((s) => s.id === hit.id)
+    if (prior) return { reused: prior.number }
+    if (characters + hit.excerpt.length > 6000 || sources.length >= 12) throw new AiError('invalid', '已到本轮查阅上限', 422)
+    const entry = { ...hit, book: book.title, number: sources.length + 1 }
+    sources.push(entry)
+    characters += hit.excerpt.length
+    return entry
   }
   async function read(book: Book, ordinal: number, query: string, offset = 0, mode = 'lookup', related = '') {
     if (!book.last) return { error: '没有入库章节' }
@@ -244,7 +292,7 @@ export function libraryReader(db: Db, access: Access, selected: Selection[], exc
           title: book.title,
           author: book.author,
           ordinal: s.ordinal,
-          material: s.ordinal ? await read(book, s.ordinal, '') : undefined,
+          material: s.pin ? await pinned(book, s.pin) : s.ordinal ? await read(book, s.ordinal, '') : undefined,
         })
       }
       return refs
@@ -254,6 +302,27 @@ export function libraryReader(db: Db, access: Access, selected: Selection[], exc
       try {
         const a = JSON.parse(raw)
         const query = typeof a.query === 'string' ? a.query.trim() : ''
+        if (name === 'search_library') {
+          const result = await searchLibrary(db, access, { query, facet: a.facet }, excludeNovelId, 6)
+          const evidence = []
+          for (const hit of result.hits) {
+            if (!opened.has(hit.novelId) && opened.size >= 3) continue
+            if (characters + hit.excerpt.length > 6000 || sources.length >= 12) break
+            allowed.add(hit.novelId)
+            const book = await open(hit.novelId)
+            const excerpt = await pinned(book, hit)
+            evidence.push({
+              ...excerpt,
+              book: book.title,
+              novelId: book.id,
+              author: book.author,
+              order: hit.order,
+              signals: hit.reasons,
+              possibleNames: hit.people,
+            })
+          }
+          return { notice: result.notice, concepts: result.concepts, limited: result.limited || evidence.length < result.hits.length, evidence }
+        }
         if (name === 'find_books' && query) {
           const books = (await findBooks(db, access, query)).filter((b) => b.id !== excludeNovelId)
           for (const b of books) {

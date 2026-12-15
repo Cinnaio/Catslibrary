@@ -229,7 +229,7 @@ export function validateAgentCall(call: AiToolCall): Record<string, string | num
 }
 
 export const AGENT_TOOL_LABELS: Record<string, string> = {
-  find_books: '查找参考作品', read_book:'查阅外书片段',
+  find_books: '查找参考作品', read_book: '查阅外书片段', search_library: '检索外书相似片段',
   read_writing_studio: '查阅写作工坊',
   read_writing_source: '核对写作资料来源',
   read_writing_edits: '查阅已采纳的改稿',
