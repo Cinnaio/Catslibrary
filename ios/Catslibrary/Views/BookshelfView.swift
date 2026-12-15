@@ -512,6 +512,7 @@ struct BookshelfView: View {
             } label: {
                 Label("筛选与排序", systemImage: sort == "manual" && reading.isEmpty && groupID.isEmpty
                     ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    .labelStyle(AppNavigationIconStyle())
             }
         }
         if hasEditableItems || editMode.isEditing || isPerformingAction {

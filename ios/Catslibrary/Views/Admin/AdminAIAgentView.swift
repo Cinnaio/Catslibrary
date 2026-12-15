@@ -280,7 +280,7 @@ struct AdminAIAgentView: View {
 
     private func historyToggle(isWide: Bool, historyVisible: Bool) -> some View {
         Button { toggleHistory(isWide: isWide) } label: {
-            Image(systemName: "line.3.horizontal")
+            Image(systemName: "line.3.horizontal").scaleEffect(AppNavigationIconStyle.symbolScale)
         }
         .accessibilityLabel(historyVisible ? "收起对话历史" : "打开对话历史")
         .accessibilityValue(historyVisible ? "已展开" : "已收起")

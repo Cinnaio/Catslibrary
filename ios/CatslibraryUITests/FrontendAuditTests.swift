@@ -311,7 +311,7 @@ final class FrontendAuditTests: XCTestCase {
         let secondRecent = app.buttons["bookshelf.recent.audit-book-2"]
         tap(secondRecent)
         XCTAssertTrue(app.staticTexts["长街灯火里的旧日时光 · 第 2 章"].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["reader.toolbar.contents"].isHittable)
+        XCTAssertTrue(app.buttons["reader.progress"].isHittable)
         XCTAssertFalse(app.tabBars.firstMatch.isHittable)
         tap(app.navigationBars.buttons.firstMatch)
 
@@ -395,7 +395,7 @@ final class FrontendAuditTests: XCTestCase {
                 : paragraph
             XCTAssertTrue(loadedContent.waitForExistence(timeout: 15))
             for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
-                tap(app.buttons["reader.toolbar.contents"])
+                tap(app.buttons["reader.progress"])
                 XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
                 XCUIDevice.shared.orientation = orientation
                 tap(app.buttons["reader.contents.close"])
@@ -407,7 +407,7 @@ final class FrontendAuditTests: XCTestCase {
             app.swipeUp()
             app.swipeDown()
             if app.buttons["显示阅读控制"].exists { tap(app.buttons["显示阅读控制"]) }
-            tap(app.buttons["reader.toolbar.contents"])
+            tap(app.buttons["reader.progress"])
             tap(app.buttons["reader.contents.close"])
             tap(app.navigationBars.buttons.firstMatch)
             XCTAssertTrue(recent.waitForExistence(timeout: 10))
@@ -464,18 +464,19 @@ final class FrontendAuditTests: XCTestCase {
                     : app.textViews["reader.paragraph.1"]
                 XCTAssertTrue(text.waitForExistence(timeout: 15))
                 XCTAssertTrue(text.isHittable, "正文必须在当前窗口真实可见")
-                let contents = app.buttons["reader.toolbar.contents"]
+                let contents = app.buttons["reader.progress"]
                 XCTAssertTrue(contents.waitForExistence(timeout: 10))
-                XCTAssertTrue(contents.isHittable, "阅读器不能只剩底部进度条")
+                XCTAssertTrue(contents.isHittable, "底部章序应可打开目录")
                 XCTAssertTrue(app.navigationBars.buttons.firstMatch.isHittable, "必须能返回发现页或详情")
                 XCTAssertFalse(app.buttons["discovery.continue-reading"].isHittable, "发现侧栏不能覆盖阅读器")
                 XCTAssertFalse(app.tabBars.firstMatch.isHittable)
                 let viewport = app.descendants(matching: .any).matching(
                     identifier: pageMode ? "reader.body.pages" : "reader.body.scroll"
                 ).firstMatch
-                let progress = app.descendants(matching: .any).matching(identifier: "reader.progress").firstMatch
                 XCTAssertTrue(viewport.waitForExistence(timeout: 10))
-                XCTAssertTrue(progress.waitForExistence(timeout: 10))
+                XCTAssertGreaterThanOrEqual(contents.frame.height, 44)
+                XCTAssertGreaterThan(contents.frame.midY, viewport.frame.midY)
+                XCTAssertTrue(contents.label.contains("本章已读"))
                 XCTAssertGreaterThan(viewport.frame.width, app.frame.width * 0.9)
                 tap(contents)
                 tap(app.buttons["reader.contents.close"])
@@ -570,7 +571,7 @@ final class FrontendAuditTests: XCTestCase {
                     tap(app.buttons["discovery.continue-reading"])
                 }
             }
-            let contents = app.buttons["reader.toolbar.contents"]
+            let contents = app.buttons["reader.progress"]
             XCTAssertTrue(contents.waitForExistence(timeout: 15))
             for orientation in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
                 XCUIDevice.shared.orientation = orientation
@@ -662,10 +663,8 @@ final class FrontendAuditTests: XCTestCase {
             let app = launch(largeText: orientation == .portrait)
             tap(app.buttons["catalog.audit-book-1"])
             tap(app.buttons["detail.read"])
-            let contents = app.buttons["reader.toolbar.contents"]
-            XCTAssertTrue(contents.waitForExistence(timeout: 15))
-            let progress = app.descendants(matching: .any).matching(identifier: "reader.progress").firstMatch
-            XCTAssertTrue(progress.waitForExistence(timeout: 10))
+            let progress = app.buttons["reader.progress"]
+            XCTAssertTrue(progress.waitForExistence(timeout: 15))
             let originalChapter = progress.label.components(separatedBy: "，").first
             func assertSearchClosed() {
                 let closed = XCTNSPredicateExpectation(
@@ -673,7 +672,7 @@ final class FrontendAuditTests: XCTestCase {
                 )
                 XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed)
                 let readerReady = XCTNSPredicateExpectation(
-                    predicate: NSPredicate(format: "hittable == true"), object: contents
+                    predicate: NSPredicate(format: "hittable == true"), object: progress
                 )
                 XCTAssertEqual(XCTWaiter.wait(for: [readerReady], timeout: 10), .completed)
             }
@@ -722,7 +721,7 @@ final class FrontendAuditTests: XCTestCase {
     private func assertReaderStaysOpenAndReturnToDetail(
         _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
     ) {
-        let contents = app.buttons["reader.toolbar.contents"]
+        let contents = app.buttons["reader.progress"]
         XCTAssertTrue(contents.waitForExistence(timeout: 15), file: file, line: line)
         let text = app.textViews.matching(NSPredicate(
             format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@", "reader.paragraph.", "reader.page."
@@ -763,7 +762,7 @@ final class FrontendAuditTests: XCTestCase {
         let app = launch()
         tap(app.buttons["catalog.audit-book-1"])
         tap(app.buttons["detail.read"])
-        tap(app.buttons["目录"])
+        tap(app.buttons["reader.progress"])
         let title = app.staticTexts["目录"]
         let close = app.buttons["reader.contents.close"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
@@ -1315,7 +1314,12 @@ final class FrontendAuditTests: XCTestCase {
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "下一章")).count, 1)
         }
         capture(pageMode ? "reader-page-end" : "reader-scroll-end", app: app)
-        // 点击胶囊左侧的空白区域，验证整个按钮表面都能切章。
+        if pageMode {
+            tap(app.buttons["reader.progress"])
+            tap(app.buttons["reader.contents.close"])
+            XCTAssertTrue(next.isHittable)
+        }
+        // 点击按钮左侧的空白区域，验证整个按钮表面都能切章。
         next.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
         XCTAssertTrue(app.navigationBars["第 2 章 山路上的回声"].waitForExistence(timeout: 15))
         capture(pageMode ? "reader-page-next-chapter" : "reader-scroll-next-chapter", app: app)

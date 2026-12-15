@@ -347,22 +347,20 @@ struct ReaderView: View {
         .statusBarHidden(false)
         .persistentSystemOverlays(.automatic)
         .toolbar {
+            // 保留导航栈的完整章名，避免系统在中间再次绘制标题。
             ToolbarItem(placement: .principal) {
-                Text("第 \(chapterOrder) 章")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(ink.opacity(0.8))
-                    .lineLimit(1)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .appGlassEffect(.regular, fallback: paper, in: Capsule())
-                    .opacity(showChrome ? 1 : 0)
-                    .accessibilityHidden(!showChrome)
-                    .accessibilityLabel(chapter?.title ?? "阅读")
-                    .accessibilityValue("第 \(chapterOrder) 章")
+                Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
             }
             if showChrome {
-                ToolbarItem(placement: .topBarTrailing) {
-                    readerToolbarGroup
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("阅读设置", systemImage: "textformat.size") {
+                        showSettings = true
+                        interactionFeedback += 1
+                    }
+                    .labelStyle(AppNavigationIconStyle())
+                    .accessibilityIdentifier("reader.toolbar.settings")
+
+                    readerMoreMenu
                 }
             }
         }
@@ -1347,42 +1345,32 @@ struct ReaderView: View {
         }
     }
 
-    /// 同时布局普通控制与章末按钮，切换时不改变正文可用高度。
     private var readerChrome: some View {
-        ZStack {
-            readerControlBar
-                .opacity(atChapterEnd ? 0 : 1)
-                .allowsHitTesting(!atChapterEnd)
-                .accessibilityHidden(atChapterEnd)
-            nextChapterButton
-                .opacity(atChapterEnd ? 1 : 0)
-                .allowsHitTesting(atChapterEnd)
-                .accessibilityHidden(!atChapterEnd)
-        }
-        .frame(maxWidth: min(560, readerControlWidth))
-        .padding(.horizontal, 20)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 13)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGSize.self) { geometry in
-            geometry.size
-        } action: { size in
-            guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
-            let newHeight = max(78, size.height.rounded(.up))
-            let changedLayout = abs(size.width - measuredChromeSize.width) > 1
-                || measuredChromeTypeSize != dynamicTypeSize
-            let height = changedLayout ? newHeight : max(measuredChromeSize.height, newHeight)
-            if abs(size.width - measuredChromeSize.width) > 0.5 || abs(height - measuredChromeSize.height) > 0.5 {
-                measuredChromeSize = CGSize(width: size.width, height: height)
+        readerControlBar
+            .frame(maxWidth: min(560, readerControlWidth))
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 13)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGSize.self) { geometry in
+                geometry.size
+            } action: { size in
+                guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
+                let newHeight = max(78, size.height.rounded(.up))
+                let changedLayout = abs(size.width - measuredChromeSize.width) > 1
+                    || measuredChromeTypeSize != dynamicTypeSize
+                let height = changedLayout ? newHeight : max(measuredChromeSize.height, newHeight)
+                if abs(size.width - measuredChromeSize.width) > 0.5 || abs(height - measuredChromeSize.height) > 0.5 {
+                    measuredChromeSize = CGSize(width: size.width, height: height)
+                }
+                if measuredChromeTypeSize != dynamicTypeSize { measuredChromeTypeSize = dynamicTypeSize }
             }
-            if measuredChromeTypeSize != dynamicTypeSize { measuredChromeTypeSize = dynamicTypeSize }
-        }
-        .frame(height: readerChromeHeight, alignment: .bottom)
-        .offset(y: (reduceMotion || showChrome) ? 0 : 20)
-        .scaleEffect((reduceMotion || showChrome) ? 1 : 0.96)
-        .opacity(showChrome ? 1 : 0)
-        .allowsHitTesting(showChrome)
-        .accessibilityHidden(!showChrome)
+            .frame(height: readerChromeHeight, alignment: .bottom)
+            .offset(y: (reduceMotion || showChrome) ? 0 : 20)
+            .scaleEffect((reduceMotion || showChrome) ? 1 : 0.96)
+            .opacity(showChrome ? 1 : 0)
+            .allowsHitTesting(showChrome)
+            .accessibilityHidden(!showChrome)
     }
 
     private var readerControlBar: some View {
@@ -1390,11 +1378,26 @@ struct ReaderView: View {
             chromeSegmentButton(systemName: "chevron.left", label: "上一章", isEnabled: hasPreviousChapter) {
                 go(to: chapterOrder - 1)
             }
-            readerStatusText
-                .frame(maxWidth: .infinity)
-            chromeSegmentButton(systemName: "chevron.right", label: "下一章", isEnabled: hasNextChapter) {
+            Button {
+                showTOC = true
+                interactionFeedback += 1
+            } label: {
+                readerStatusText
+                    .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(ScaleButtonStyle(pressedScale: 0.92))
+            .accessibilityLabel("第 \(chapterOrder) / \(totalOrderCount) 章，\(percentText)，\(chapterAvailabilityLabel)，目录")
+            .accessibilityValue(chapter?.title ?? "")
+            .accessibilityHint("打开章节目录")
+            .accessibilityIdentifier("reader.progress")
+
+            chromeSegmentButton(systemName: atChapterEnd ? "arrow.right" : "chevron.right",
+                                label: "下一章", isEnabled: hasNextChapter) {
                 go(to: chapterOrder + 1)
             }
+            .accessibilityHint(nextChapter?.title ?? "打开下一章")
+            .accessibilityIdentifier(atChapterEnd ? "reader.next-chapter" : "reader.progress.next")
         }
         .padding(4)
         .appGlassEffect(.regular, fallback: paper, in: RoundedRectangle(cornerRadius: 22))
@@ -1432,31 +1435,6 @@ struct ReaderView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 6)
-        .frame(minHeight: 44)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("第 \(chapterOrder) / \(totalOrderCount) 章，\(percentText)，\(chapterAvailabilityLabel)")
-        .accessibilityIdentifier("reader.progress")
-    }
-
-    private var nextChapterButton: some View {
-        Button {
-            interactionFeedback += 1
-            go(to: chapterOrder + 1)
-        } label: {
-            HStack(spacing: 12) {
-                Text("下一章").frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "arrow.right").accessibilityHidden(true)
-            }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .contentShape(Rectangle())
-        }
-        .foregroundStyle(ink)
-        .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glassClear, fallback: paper))
-        .accessibilityLabel("下一章")
-        .accessibilityHint(nextChapter?.title ?? "打开下一章")
-        .accessibilityIdentifier("reader.next-chapter")
     }
 
     private var chapterEnding: some View {
@@ -1518,64 +1496,19 @@ struct ReaderView: View {
             else { return }
             toggleChrome()
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.title3.weight(.semibold))
+            Label("显示阅读控制", systemImage: "ellipsis.circle")
+                .labelStyle(AppNavigationIconStyle())
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glassClear))
         .foregroundStyle(ink.opacity(0.9))
         .allowsHitTesting(settings.pageMode == "page" || !scrollTapGuard.isScrollInteractionActive)
-        .accessibilityLabel("显示阅读控制")
         .accessibilityHint("显示目录、阅读设置和章节切换")
     }
 
     private var hasIllustrationNotice: Bool {
         settings.illustrationsEnabled && (illustrationsError != nil
             || (chapterIllustrations?.illustrations.count ?? 0) > illustrationPositions.count)
-    }
-
-    /// 目录、外观和计时集中排列，插图提示归入更多，保留 44pt 点按范围。
-    private var readerToolbarGroup: some View {
-        HStack(spacing: 4) {
-            Button {
-                showTOC = true
-                interactionFeedback += 1
-            } label: {
-                Image(systemName: "list.bullet")
-                    .font(.system(size: 17, weight: .medium))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("目录")
-            .accessibilityIdentifier("reader.toolbar.contents")
-
-            Button {
-                showSettings = true
-                interactionFeedback += 1
-            } label: {
-                Image(systemName: "textformat.size")
-                    .font(.system(size: 17, weight: .medium))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("阅读设置")
-            .accessibilityIdentifier("reader.toolbar.settings")
-
-            if edgeContext != nil {
-                Button(action: openReaderEdge) {
-                    Image(systemName: "timer")
-                        .font(.system(size: 17, weight: .medium))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("计时：节拍指令")
-            }
-
-            readerMoreMenu
-        }
-        .buttonStyle(ScaleButtonStyle(pressedScale: 0.92))
-        .foregroundStyle(ink.opacity(0.82))
-        .fixedSize()
     }
 
     private var readerMoreMenu: some View {
@@ -1585,6 +1518,9 @@ struct ReaderView: View {
                     showIllustrationsNotice = true
                 }
                 Divider()
+            }
+            if edgeContext != nil {
+                Button("计时：节拍指令", systemImage: "timer", action: openReaderEdge)
             }
             if !offlineOnly {
                 if appState.user != nil {
@@ -1648,11 +1584,9 @@ struct ReaderView: View {
                 }
             }
         } label: {
-            Image(systemName: hasIllustrationNotice ? "exclamationmark.circle" : "ellipsis.circle")
-                .font(.system(size: 17, weight: .medium))
-                .frame(width: 44, height: 44)
+            Label("更多阅读操作", systemImage: hasIllustrationNotice ? "exclamationmark.circle" : "ellipsis.circle")
+                .labelStyle(AppNavigationIconStyle())
         }
-        .accessibilityLabel("更多阅读操作")
         .accessibilityValue(hasIllustrationNotice ? "有插图加载提示" : "")
         .accessibilityIdentifier("reader.toolbar.more")
     }
@@ -1668,6 +1602,7 @@ struct ReaderView: View {
             Image(systemName: systemName)
                 .font(.system(size: 15, weight: .semibold))
                 .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .foregroundStyle(ink.opacity(isEnabled ? 0.9 : 0.28))
         .disabled(!isEnabled)

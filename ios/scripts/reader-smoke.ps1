@@ -68,8 +68,13 @@ Require-ReaderPattern "system chrome keeps a stable layout reservation" (
 Require-ReaderPattern "collapsed chrome removes the trailing toolbar group" (
     $readerView -match '\.readingSpaceNavigation\(title: chapter\?\.title \?\? "阅读"' -and
     $readingSpace -match '(?s)func readingSpaceNavigation\(.*?\.navigationTitle\(title\)' -and
-    $readerView -match "(?s)\.toolbar \{.*?if showChrome \{\s*ToolbarItem\(placement: \.topBarTrailing\)\s*\{\s*readerToolbarGroup\s*\}\s*\}\s*\}" -and
-    $readerView -notmatch "(?s)private var readerToolbarGroup.*?\.opacity\(showChrome \? 1 : 0\)"
+    $readerView -match '(?s)\.toolbar \{.*?if showChrome \{\s*ToolbarItemGroup\(placement: \.topBarTrailing\).*?reader\.toolbar\.settings.*?readerMoreMenu\s*\}\s*\}\s*\}' -and
+    $readerView -notmatch 'reader\.toolbar\.contents'
+)
+
+Require-ReaderPattern "progress opens contents and timer is in the authorized menu" (
+    $readerView -match '(?s)private var readerControlBar:.*?Button \{\s*showTOC = true.*?label: \{\s*readerStatusText.*?\.accessibilityIdentifier\("reader\.progress"\)' -and
+    $readerView -match '(?s)private var readerMoreMenu:.*?if edgeContext != nil \{\s*Button\([^\n]*systemImage: "timer", action: openReaderEdge\)'
 )
 
 Require-ReaderPattern "opening the book workspace suspends reading and auto-scroll" (

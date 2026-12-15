@@ -105,13 +105,13 @@ struct AgentMemoryView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await load() } } label: {
-                        if loading { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                        if loading { ProgressView() } else { Image(systemName: "arrow.clockwise").scaleEffect(AppNavigationIconStyle.symbolScale) }
                     }
                     .accessibilityLabel("刷新作品记忆").disabled(loading || busy)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("添加约定", systemImage: "plus") { editing = MemoryDraft(memory: nil) }
-                        .labelStyle(.iconOnly).disabled(blocked || !loaded)
+                        .labelStyle(AppNavigationIconStyle()).disabled(blocked || !loaded)
                 }
             }
             .refreshable { if !busy { await load() } }

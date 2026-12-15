@@ -107,6 +107,7 @@ struct LoginView: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("关闭", systemImage: "xmark") { showOfflineReading = false }
+                                .labelStyle(AppNavigationIconStyle())
                         }
                     }
             }

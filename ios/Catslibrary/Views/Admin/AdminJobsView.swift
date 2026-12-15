@@ -65,6 +65,7 @@ struct AdminJobsView: View {
                         AdminInlineProgress()
                     } else {
                         Label("更多", systemImage: "ellipsis.circle")
+                            .labelStyle(AppNavigationIconStyle())
                     }
                 }
                 .disabled(isBusy || focusedJobID != nil)

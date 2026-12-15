@@ -31,7 +31,12 @@ struct LibraryWidgetDestination: View {
                         .background(ReadingSpace.profilePaper)
                 }
             }
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("返回书房", systemImage: "chevron.down") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("返回书房", systemImage: "chevron.down") { dismiss() }
+                        .labelStyle(AppNavigationIconStyle())
+                }
+            }
             .task(id: retry) { await resolve() }
         }
     }

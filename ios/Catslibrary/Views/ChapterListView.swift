@@ -116,7 +116,7 @@ struct ChapterListView: View {
                                     } label: {
                                         Label("定位当前章", systemImage: "bookmark")
                                     }
-                                    .labelStyle(.iconOnly)
+                                    .labelStyle(AppNavigationIconStyle())
                                     .accessibilityIdentifier("reader.contents.current")
                                 }
                             }
@@ -152,6 +152,7 @@ struct ChapterListView: View {
                         }
                     } label: {
                         Label("目录选项", systemImage: "line.3.horizontal.decrease.circle")
+                            .labelStyle(AppNavigationIconStyle())
                     }
                     .disabled(availableChapters.isEmpty)
                 }
