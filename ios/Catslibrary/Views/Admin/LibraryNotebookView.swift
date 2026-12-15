@@ -19,6 +19,7 @@ private struct NotebookMaterial: Decodable {
 
 private struct NotebookItem: Decodable, Identifiable {
     let id, usage, warning: String
+    let review: String?
     let revision: Int
     let data: NotebookMaterial
 }
@@ -69,7 +70,7 @@ struct LibraryNotebookView: View {
     @State private var usageChange: NotebookItem?
     @State private var nextUsage = ""
     private let kinds = ["人物","世界观","故事背景","情节","项目记忆","临时试写"]
-    private let states = ["待讨论","已确定","备选","已否决"]
+    private let states = ["待讨论","已确定","备选","已搁置","已否决"]
     private var current: LibraryWorkspace? { page?.workspaces.first { $0.id == page?.workspaceId } }
     private var choices: [String] { current == nil ? ["停用","对话"] : ["停用","对话","项目"] }
 
@@ -136,7 +137,7 @@ struct LibraryNotebookView: View {
                 }
             }
         }
-        Section("在对话中提到资料标题可优先调取。只有已确定且有效的参考卡参与查书。修改个人卡会更新所有引用。") {
+        Section("在对话中提到资料标题可优先调取。搁置后暂停提供资料，可编辑状态恢复。只有已确定且有效的参考卡参与查书。修改个人卡会更新所有引用。") {
             Picker("筛选", selection: $filter) {
                 Text("全部资料").tag("")
                 ForEach(kinds + ["参考"] + states, id: \.self) { Text($0).tag($0) }
@@ -153,6 +154,7 @@ struct LibraryNotebookView: View {
             Text(entry.data.title).font(.headline)
             Text(entry.data.content).lineLimit(4)
             if let source = entry.data.source { Text(source.label).font(.caption) }
+            if let review = entry.review { Text("待核对 · " + review).font(.caption).foregroundStyle(.secondary) }
             if !entry.warning.isEmpty { Text(entry.warning + " · 已暂停").foregroundStyle(.orange) }
             if entry.data.kind == "参考" {
                 Menu("使用范围 · " + entry.usage) {

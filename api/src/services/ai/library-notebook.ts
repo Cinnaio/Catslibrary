@@ -5,6 +5,8 @@ import { newId } from '../auth'
 import { novelVisibilitySql } from '../novel-visibility'
 import { AiError } from './client'
 import { chapterEvidence } from './agent-retrieval'
+import { compareVersions } from './library-versions'
+import { materialReviews } from './library-review'
 import { projectReader, selectMaterials } from './library-materials'
 import { discussion, discussionPoints, visibleLibraryTurn, type Speech } from './library-discussion'
 import type { Access } from './library-reading'
@@ -35,21 +37,76 @@ export async function checkWorkspace(db: DbClient, user: string, id: unknown) {
 
 // Never trust a client-supplied title, revision, or quote. Compare saved fingerprints to live chapters in one batch.
 async function currentSources(db: DbClient, access: Access, ids: string[]) {
-  const map = new Map<string, Source & { restricted: boolean }>()
+  const map = new Map<string, Source & { restricted: boolean; epoch: number }>()
   if (!ids.length) return map
-  const rows = await all<{ id: string; title: string; content: string; sort_order: number; novel_id: string; book: string; restricted: boolean }>(
+  const rows = await all<{
+    id: string
+    title: string
+    content: string
+    sort_order: number
+    novel_id: string
+    book: string
+    restricted: boolean
+    epoch: number
+  }>(
     db,
-    `SELECT c.id,c.title,c.content,c.sort_order,c.novel_id,n.title AS book,n.content_rating='restricted' restricted
+    `SELECT c.id,c.title,c.content,c.sort_order,c.novel_id,c.write_revision::float8 AS epoch,n.title AS book,n.content_rating='restricted' restricted
      FROM chapters c JOIN novels n ON n.id=c.novel_id WHERE c.id=ANY($3::text[]) AND ${novelVisibilitySql('$1')}
      AND ($2 OR n.content_rating<>'restricted')`,
     [access.userId, access.restricted, ids],
   )
   for (const row of rows) {
     const revision = chapterEvidence({ novelId: row.novel_id }, row).revision
-    map.set(row.id, { novelId: row.novel_id, chapterId: row.id, revision, label: '《' + row.book + '》 · ' + row.title, restricted: row.restricted })
+    map.set(row.id, {
+      novelId: row.novel_id,
+      chapterId: row.id,
+      revision,
+      label: '《' + row.book + '》 · ' + row.title,
+      restricted: row.restricted,
+      epoch: row.epoch,
+    })
   }
   return map
 }
+// Check original fingerprints once when recording the turn. Follow-ups can then
+// validate the durable revision counters without loading whole chapters again.
+export async function recordChapterVersions(
+  db: DbClient,
+  access: Access,
+  sources: { chapterId?: string; novelId: string; revision: string }[],
+  versions: Record<string, number>,
+) {
+  const ids = sources.flatMap((s) => (s.chapterId ? [s.chapterId] : []))
+  if (!ids.length) return
+  const current = await currentSources(db, access, ids)
+  for (const source of sources) {
+    if (!source.chapterId) continue
+    const row = current.get(source.chapterId)
+    const key = 'chapter:' + source.chapterId
+    if (!row || row.novelId !== source.novelId || row.revision !== source.revision || (key in versions && versions[key] !== row.epoch)) {
+      versions['stale:chapter'] = 1
+    } else versions[key] = row.epoch
+  }
+  // End an unusually long dependency chain rather than allowing it to grow without bound.
+  if (Object.keys(versions).filter((key) => key.startsWith('chapter:')).length > 120) versions['stale:limit'] = 1
+}
+
+export async function recentChapterVersions(db: DbClient, access: Access, session: string, versions: Record<string, number>) {
+  const rows = await all<{ id: string; epoch: number }>(
+    db,
+    `WITH recent AS (
+       SELECT reference_versions FROM ai_library_turns WHERE session_id=$1 AND answer IS NOT NULL ORDER BY id DESC LIMIT 10
+     ), chapters_used AS (
+       SELECT DISTINCT substr(k,9) id FROM recent CROSS JOIN LATERAL jsonb_object_keys(reference_versions) AS keys(k)
+       WHERE k LIKE 'chapter:%'
+     )
+     SELECT c.id,c.write_revision::float8 AS epoch FROM chapters_used u JOIN chapters c ON u.id=c.id
+     JOIN novels n ON n.id=c.novel_id WHERE ${novelVisibilitySql('$2')} AND ($3 OR n.content_rating<>'restricted')`,
+    [session, access.userId, access.restricted],
+  )
+  for (const row of rows) versions['chapter:' + row.id] = row.epoch
+}
+
 const projection = `SELECT n.id,n.revision,n.data,n.updated_at::float8 AS "updatedAt",
  CASE WHEN n.workspace_id IS NOT NULL OR EXISTS(SELECT 1 FROM ai_library_uses u WHERE u.note_id=n.id AND u.workspace_id=$2) THEN '项目'
  WHEN EXISTS(SELECT 1 FROM ai_library_uses u WHERE u.note_id=n.id AND u.session_id=$3) THEN '对话' ELSE '停用' END AS usage
@@ -87,40 +144,82 @@ async function inspect(db: DbClient, access: Access, session: string, workspace:
 }
 export async function notebook(db: DbClient, access: Access, session: string, workspaceId: string | null): Promise<Notebook> {
   const { entries } = await inspect(db, access, session, workspaceId)
-  return { workspaceId, entries, workspaces: await workspaces(db, access.userId), discussion: await discussion(db, session, access.restricted, entries) }
+  const reviews = materialReviews(entries)
+  const checked = entries.map((entry) => ({ ...entry, review: reviews.get(entry.id) }))
+  return {
+    workspaceId,
+    entries: checked,
+    workspaces: await workspaces(db, access.userId),
+    discussion: await discussion(db, session, access.restricted, entries),
+  }
 }
-export async function notebookContext(db: DbClient, access: Access, session: string, workspace: string | null, allow: boolean, question: string) {
+export async function notebookContext(
+  db: DbClient,
+  access: Access,
+  session: string,
+  workspace: string | null,
+  allow: boolean,
+  question: string,
+  plan?: Parameters<typeof materialReviews>[1],
+) {
   const { entries, sources } = await inspect(db, access, session, workspace, true, allow)
   const dependencies = new Set<string>()
   const versions: Record<string, number> = {}
   let restricted = false
-  const eligible = entries.filter(({ warning, data }) => !warning && (data.kind !== '参考' || (allow && data.state === '已确定')))
+  const eligible = entries.filter(({ warning, data }) => !warning && data.state !== '已搁置' && (data.kind !== '参考' || (allow && data.state === '已确定')))
   const selected = selectMaterials(eligible, question)
   const log = new Map<string, string>()
   for (const [entry, line] of selected) {
     const mode = JSON.parse(line).content === entry.data.content ? '全文' : '节选'
     log.set(entry.id, entry.data.title + ' · 第 ' + entry.revision + ' 版 · ' + mode)
   }
-  for (const {
-    id,
-    data: { source },
-    revision,
-  } of selected.keys()) {
-    versions[id] = revision
+  const checks = materialReviews(eligible, allow ? plan : undefined)
+  const paused = entries.some(({ data, warning }) => question.includes(data.title) && (data.kind === '参考' ? allow && !!warning : data.state === '已搁置'))
+  const reviews = [...new Set(checks.values())].slice(0, 6)
+  if (paused) {
+    reviews.unshift('提到的资料有已搁置或失效的条目。请作者核对，勿靠旧对话补齐或擅自改用另一篇试写。')
+  }
+  const linkedReferences = new Set<string>()
+  for (const entry of eligible) {
+    const hint = checks.get(entry.id)
+    if (!selected.has(entry) && (!hint || !reviews.includes(hint))) continue
+    versions[entry.id] = entry.revision
+    const source = entry.data.source
     if (source) {
+      if (selected.has(entry)) linkedReferences.add(source.novelId)
       dependencies.add(source.novelId)
       restricted ||= !!sources.get(source.chapterId)?.restricted
     }
   }
+  reviews.forEach((value, i) => log.set('review:' + i, '待核对 · ' + value))
   const project = workspace ? projectReader(eligible, versions, log) : undefined
   // A project note read by tool can be absent from this turn's excerpts and still be current.
   const currentVersions = { ...versions }
+  if (paused) versions['paused:single-turn'] = 1
   for (const { id, revision, data } of eligible) if (data.kind !== '参考') currentVersions[id] = revision
+  const comparison = workspace ? await compareVersions(db, access.userId, workspace, eligible, question) : undefined
+  if (comparison?.samples) {
+    // Deliberately absent from currentVersions so a later reply never quotes a superseded draft as canon.
+    versions['history:' + comparison.id] = comparison.current
+    for (const sample of comparison.samples)
+      log.set('history:' + sample.revision, sample.title + ' · 第 ' + sample.revision + ' 版 · 对照' + (sample.partial ? '节选' : '全文'))
+  }
   const unlinkedReferences = [...selected.keys()].filter((e) => e.data.kind === '参考' && !e.data.source).length
   const missingReferences = eligible.filter((e) => e.data.kind === '参考' && question.includes(e.data.title) && !selected.has(e)).length
   return {
-    materials: [...selected.values()], unlinkedReferences, missingReferences, versions, currentVersions, dependencies, restricted,
-    omitted: eligible.length - selected.size, project, log,
+    materials: [...selected.values()],
+    comparison,
+    reviews,
+    linkedReferences,
+    unlinkedReferences,
+    missingReferences,
+    versions,
+    currentVersions,
+    dependencies,
+    restricted,
+    omitted: eligible.length - selected.size,
+    project,
+    log,
   }
 }
 

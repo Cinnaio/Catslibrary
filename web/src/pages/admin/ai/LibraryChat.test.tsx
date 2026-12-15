@@ -3,6 +3,26 @@ import { it, expect, vi } from 'vitest'
 import LibraryChat from './LibraryChat'
 import LibraryNotebook from './LibraryNotebook'
 const request = vi.hoisted(() => vi.fn())
+it('shows conflicts and lets the author park a fact without deleting it', async () => {
+  const data = { kind: '世界观', state: '已确定', title: '灯号', content: '两下开船' }
+  const page = { workspaceId: 'w', workspaces: [{ id: 'w', title: '渡口' }], entries: [{ id: 'n', revision: 2, data, review: '灯号有两种说法' }] }
+  request.mockReset().mockResolvedValue(page)
+  const view = render(<LibraryNotebook session="s" disabled={false} clips={[]} sources={[]} refresh={() => {}} />)
+  fireEvent.click(screen.getByText('创作项目与参考库'))
+  expect(await screen.findByText(/灯号有两种说法/)).toBeTruthy()
+  fireEvent.click(screen.getByText('编辑与历史'))
+  fireEvent.change(screen.getByLabelText('资料状态'), { target: { value: '已搁置' } })
+  expect(request).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByText('保存新版本'))
+  await screen.findByText('新增项目资料')
+  expect(request).toHaveBeenCalledWith(
+    'POST',
+    '/ai/agent/library/sessions/s/notebook',
+    expect.objectContaining({ action: 'save', revision: 2, id: 'n', data: expect.objectContaining({ ...data, state: '已搁置' }) }),
+    true,
+  )
+  view.unmount()
+})
 it('reviews an author correction against the existing version before committing the edited text', async () => {
   const point = {
     cursor: '8',

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { NotebookData, NotebookEntry } from '@shared/library-notebook'
+import { checkAttributions, logEchoes, rhythm } from './library-craft'
+import { materialReviews } from './library-review'
 import { notebookContext } from './library-notebook'
 import { libraryHistory } from './library-chat'
 import { discussionPoint, discussionPoints, olderPoints } from './library-discussion'
@@ -21,12 +23,75 @@ function context(entries: NotebookEntry[], question: string) {
 }
 
 describe('library chat project context', () => {
+  it('checks claimed wording against the actual draft, not the explanation of the draft', () => {
+    const log = new Map<string, string>()
+    checkAttributions('她把领口折进去。\n[1] 正文「她把领口折进去」体现迟疑。\n[2] 正文「您还记得吗」在和听众说话。', log)
+    expect([...log.values()]).toEqual(['借鉴说明待核对 · 正文中未匹配「您还记得吗」'])
+    log.clear()
+    checkAttributions('她把领口折进去。', log)
+    expect(log.size).toBe(0)
+  })
+  it('reports observable rhythm and long unmarked echoes, never quoted evidence or short phrases', () => {
+    expect(rhythm('您说呢？\n慢。再慢一点。')).toMatchObject({ paragraphs: 2, questions: 1, addresses: ['您'], sentenceLengths: [3, 1, 4] })
+    const excerpt = '她把糖罐搬到柜台的另一头，给那只缺了脚的木马腾出一块正好晒得到太阳的地方。'
+    const log = new Map<string, string>()
+    const sources = [{ number: 3, excerpt }]
+    logEchoes('原文[3]「' + excerpt + '」她把糖罐搬到柜台。', sources, log)
+    expect(log.size).toBe(0)
+    logEchoes('正文：' + excerpt.replace('，', '。'), sources, log)
+    expect([...log.values()]).toEqual([expect.stringContaining('原文 [3]')])
+  })
+  it('separates explicit exclusions from optional and inactive references and checks the session plan', async () => {
+    const a = note('旧桥', '保留第一人称；短句', '参考', '已确定')
+    const b = note('暮色', '由听众追问', '参考', '已确定')
+    b.data.avoid = '不要第一人称'
+    expect(materialReviews([a, b]).size).toBe(2)
+    expect(materialReviews([a, { ...b, usage: '停用' }]).size).toBe(0)
+    expect(materialReviews([a, { ...b, warning: '已过期' }]).size).toBe(0)
+    expect(materialReviews([a], { keep: '', avoid: '短句', scope: '对话' }).get(a.id)).toContain('本对话参考档案')
+    const result = await context([a, b], '请融合两个来源。')
+    expect(result.reviews).toHaveLength(1)
+    expect(result.reviews[0]).toContain('第一人称')
+    expect(result.versions).toEqual({ [a.id]: 2, [b.id]: 2 })
+  })
+  it('flags conflicting facts but preserves alternatives and never exposes parked material to the model', async () => {
+    const fact = note('灯号', '两下开船', '世界观', '已确定')
+    const variant = { ...note('灯号', '两下停航', '世界观', '已确定'), id: 'later' }
+    const change = (state: NotebookData['state'], content = variant.data.content) => ({ ...variant, data: { ...variant.data, content, state } })
+    expect(materialReviews([fact, variant]).get(fact.id)).toContain('多条')
+    expect(materialReviews([fact, change('已否决', fact.data.content)]).get(fact.id)).toContain('同时')
+    expect(materialReviews([fact, change('备选'), change('已否决')]).size).toBe(0)
+    const result = await context([fact, change('已搁置')], '灯号是什么？')
+    expect(result.materials.join('')).not.toContain('停航')
+    expect(result.reviews.join('')).toContain('已搁置')
+    expect(result.reviews.join('')).not.toContain('停航')
+    expect(result.currentVersions).not.toHaveProperty('later')
+    expect(result.project?.('{"id":"later"}')).toHaveProperty('error')
+  })
+  it('paginates project material and reads partial ranges without splitting an emoji or evading the limit', async () => {
+    const notes = Array.from({ length: 19 }, (_, i) => note('雨' + i, '岸🐈桥' + 'a'.repeat(15996)))
+    const { project } = await context(notes, '看看试写')
+    expect(project?.('{"query":"雨","page":1}')).toMatchObject({ page: 1, more: true })
+    expect(project?.('{"query":"雨","page":2}')).toMatchObject({ page: 2, more: false, items: notes.slice(12).map(({ id }) => ({ id })) })
+    expect(project?.('{"title":"雨18","offset":2}')).toHaveProperty('error')
+    expect(project?.('{"title":"雨18","limit":2}')).toMatchObject({ content: '岸', next: 1, remaining: 15999 })
+    expect(project?.('{"title":"雨18","offset":1}')).toMatchObject({ next: null, remaining: 0 })
+    expect(project?.('{"title":"雨1","limit":2}')).toHaveProperty('error')
+  })
   it('keeps the attraction and the limit in the author’s words without promoting them to canon', () => {
     const like = '我喜欢他替人留台阶，又装作没看见的样子。'
     const avoid = '不想借他替别人撒谎这一点。'
     const row = { cursor: '41', question: like + avoid, reviewed: '' as const }
-    expect(discussionPoints(row)).toMatchObject([{ label: '想法', original: like }, { label: '想法', original: avoid }])
-    const filler = Array.from({ length: 22 }, (_, i) => ({ cursor: String(70 - i), question: '我觉得今晚会下雨。', answer: '他一定爱她。', reviewed: '' as const }))
+    expect(discussionPoints(row)).toMatchObject([
+      { label: '想法', original: like },
+      { label: '想法', original: avoid },
+    ])
+    const filler = Array.from({ length: 22 }, (_, i) => ({
+      cursor: String(70 - i),
+      question: '我觉得今晚会下雨。',
+      answer: '他一定爱她。',
+      reviewed: '' as const,
+    }))
     const summary = libraryHistory([...filler, { ...row, answer: '他一定爱她。' }])[0]!.content
     expect(olderPoints([...filler, row])).toHaveLength(10)
     const premise = '男主在车站工作。'
@@ -41,7 +106,10 @@ describe('library chat project context', () => {
     const question = '我喜欢她给人留余地。先搁置旧桥。阿乔改成住在城里。只借她的分寸感。'
     const points = discussionPoints({ cursor: '42', question, reviewed: '', point_reviews: { '42.1': 'ignored', '42.2': 'saved' } })
     expect(points.map((p) => [p.original, p.reviewed])).toEqual([
-      ['我喜欢她给人留余地。', ''], ['先搁置旧桥。', 'ignored'], ['阿乔改成住在城里。', 'saved'], ['只借她的分寸感。', ''],
+      ['我喜欢她给人留余地。', ''],
+      ['先搁置旧桥。', 'ignored'],
+      ['阿乔改成住在城里。', 'saved'],
+      ['只借她的分寸感。', ''],
     ])
     expect(new Set(points.map((p) => p.cursor)).size).toBe(4)
   })
@@ -61,8 +129,12 @@ describe('library chat project context', () => {
       card.data.scope = '限本次对话'
       return card
     })
-    const entries = [note('渡口', '风'.repeat(8000) + '她收起了伞。'), note('阿乔', '怕黑'.repeat(900), '人物', '已确定'),
-      note('灯号', '白灯停航'.repeat(500), '世界观', '已确定'), ...cards]
+    const entries = [
+      note('渡口', '风'.repeat(8000) + '她收起了伞。'),
+      note('阿乔', '怕黑'.repeat(900), '人物', '已确定'),
+      note('灯号', '白灯停航'.repeat(500), '世界观', '已确定'),
+      ...cards,
+    ]
     const result = await context(entries, '参考夜班、旧桥和失物，接着《渡口》写。')
     const text = result.materials.join('\n')
     expect(text.length).toBeLessThanOrEqual(5600)
@@ -84,6 +156,14 @@ describe('library chat project context', () => {
     const db = { query: async <T>() => ({ rows: cards as T[], rowCount: cards.length }) }
     const off = await notebookContext(db, { userId: 'author', restricted: false }, 'session', 'workspace', false, question)
     expect(off).toMatchObject({ materials: [], missingReferences: 0 })
+  })
+  it('does not replay a saved oral proposal over an edited project fact and leaves its sibling available', () => {
+    const messages = libraryHistory([
+      { cursor: '5', reviewed: '', question: '请复述规则。', answer: null },
+      { cursor: '4', reviewed: '', question: '阿乔改成住在山里。白灯改成两下停航。', answer: '她出生在山里。', point_reviews: { '4.1': 'saved' } },
+      { cursor: '3', reviewed: 'saved', question: '确定她住在海边。', answer: '海边长大。' },
+    ])
+    expect(messages.map((m) => m.content)).toEqual(['白灯改成两下停航。', '请复述规则。'])
   })
   it('keeps both changes in order and skips only the reviewed sentence in long chats', () => {
     const person = '阿乔改成在山里长大，怕黑仍保留。'

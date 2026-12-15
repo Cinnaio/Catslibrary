@@ -1,3 +1,4 @@
+import { rhythm } from './library-craft'
 import { getStyleProfileForAnchor } from './style-profile'
 import type { AgentEvidence } from '@shared/ai-agent'
 import type { Db } from '../../db/pool'
@@ -55,12 +56,12 @@ export const readingTools: AiFunctionTool[] = [
     function: {
       name: 'read_book',
       description:
-        '用已找到的作品 ID 查人物、别名和情节。query 为 1–6 个空格分隔的关键词。人物、情节对照用 mode=scenes 按不同章节取样，related 可填关系对象或处境词。文风分析用 mode=style 读取已有画像。或指定 ordinal 按目录序号读章，offset 为字符偏移。',
+        '用已找到的作品 ID 查人物、别名和情节。query 为 1–6 个空格分隔的关键词。人物、情节对照用 mode=scenes 按不同章节取样，related 可填关系对象或处境词。情节对照用 mode=plot，query 查铺垫，related 查后果。文风分析用 mode=style 读取画像并核对指定 ordinal 原章，默认取第一章。或指定 ordinal 按目录序号读章，offset 为字符偏移。',
       parameters: {
         type: 'object',
         properties: {
           novelId: { type: 'string' },
-          mode: { type: 'string', enum: ['scenes', 'style', 'lookup'] },
+          mode: { type: 'string', enum: ['scenes', 'plot', 'style', 'lookup'] },
           related: { type: 'string' },
           query: { type: 'string' },
           ordinal: { type: 'integer', minimum: 1 },
@@ -77,6 +78,7 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
   const allowed = new Set(selected.map((s) => s.novelId))
   const dependencies = new Set<string>()
   let restricted = false
+  let usedProfile = false
   function track(book: Book) {
     dependencies.add(book.id)
     restricted ||= book.restricted
@@ -98,23 +100,60 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
     const scope = { novelId: book.id, afterChapterId: book.last }
     let hits: AgentEvidence[]
     let relatedTerms: string[] = []
+    let profile: { style?: string; earlierSample?: boolean; profileNote?: string; sampleThrough?: string; sampleCount?: number } = {}
+    let setupTerms: string[] = []
     if (mode === 'style') {
       const style = await getStyleProfileForAnchor(db, book.id, book.last)
-      if (style.eligibility !== 'usable') return { error: '没有可用的文风画像，请查阅正文' }
-      const excerpt = style.profile.slice(0, Math.min(1000, 6000 - characters))
-      characters += excerpt.length
-      return { book: book.title, style: excerpt, earlierSample: style.isOlderThanAnchor, limited: true }
+      if (style.eligibility === 'usable') {
+        const excerpt = style.profile.slice(0, Math.max(0, Math.min(1000, 6000 - characters - 900)))
+        if (excerpt) {
+          usedProfile = true
+          profile = {
+            style: excerpt,
+            earlierSample: style.isOlderThanAnchor,
+            sampleThrough: style.source?.chapterTitle,
+            sampleCount: style.source?.sampleCount,
+          }
+          characters += excerpt.length
+        } else profile = { profileNote: '剩余额度优先展示原章' }
+      } else profile = { profileNote: '无可用文风画像，仅核对原文' }
+      ordinal ||= 1
     }
-    if (mode === 'scenes') {
+    if (mode === 'plot') {
+      const setup = await searchAgentStory(db, scope, query, 'chapter', 0, false, { order: 'earliest' })
+      const payoff = await searchAgentStory(db, scope, related.trim() || query, 'chapter', 0, false, { order: 'latest' })
+      setupTerms = setup.terms
+      relatedTerms = payoff.terms
+      const first = setup.sources[0]
+      const last = payoff.sources[0]
+      const middle = [...setup.sources, ...payoff.sources].find(
+        (s) =>
+          s.chapterId !== first?.chapterId &&
+          s.chapterId !== last?.chapterId &&
+          setupTerms.some((w) => s.excerpt.includes(w)) &&
+          relatedTerms.some((w) => s.excerpt.includes(w)),
+      )
+      const choices = new Map<string, AgentEvidence>()
+      for (const hit of [first, last, middle, ...setup.sources, ...payoff.sources]) {
+        if (!hit || choices.has(hit.id)) continue
+        choices.set(hit.id, hit)
+        if (choices.size >= 3) break
+      }
+      const ordered = await all<{ id: string }>(db, 'SELECT id FROM chapters WHERE novel_id=$1 AND id=ANY($2::text[]) ORDER BY sort_order,id', [
+        book.id,
+        [...choices.values()].map((s) => s.chapterId),
+      ])
+      hits = ordered.flatMap(({ id }) => [...choices.values()].filter((s) => s.chapterId === id).sort((a, b) => a.offset - b.offset))
+    } else if (mode === 'scenes') {
       const result = await searchAgentStory(db, scope, query, 'chapter', 0, false, { related })
       const seen = new Set(sources.filter((s) => s.novelId === book.id).map((s) => s.chapterId))
       // A heavily represented pair can occupy the whole relevance batch.
       // Use the existing second read to look for a different context as well.
       const compare = !!result.relatedTerms?.length
-      const extra = result.matchingChapters > result.examinedChapters && characters < 5100
-        ? (await searchAgentStory(db, scope, query, 'chapter', 0, false,
-            compare ? { related, order: 'contrast' } : { order: 'earliest' })).sources
-        : []
+      const extra =
+        result.matchingChapters > result.examinedChapters && characters < 5100
+          ? (await searchAgentStory(db, scope, query, 'chapter', 0, false, compare ? { related, order: 'contrast' } : { order: 'earliest' })).sources
+          : []
       const subjects = [...result.terms, ...(result.aliases ?? []).flatMap(({ name, alias }) => [name, alias])]
       relatedTerms = result.relatedTerms ?? []
       const candidates = [...result.sources, ...extra].filter((s) => {
@@ -123,10 +162,13 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
         return true
       })
       // Sample both contexts where possible, then restore directory order.
-      const ordered = candidates.length > 1
-        ? await all<{ id: string }>(db, 'SELECT id FROM chapters WHERE novel_id=$1 AND id=ANY($2::text[]) ORDER BY sort_order,id',
-            [book.id, candidates.map((s) => s.chapterId)])
-        : []
+      const ordered =
+        candidates.length > 1
+          ? await all<{ id: string }>(db, 'SELECT id FROM chapters WHERE novel_id=$1 AND id=ANY($2::text[]) ORDER BY sort_order,id', [
+              book.id,
+              candidates.map((s) => s.chapterId),
+            ])
+          : []
       const rank = new Map(ordered.map(({ id }, i) => [id, i]))
       const byChapter = [...candidates].sort((a, b) => (rank.get(a.chapterId!) ?? 0) - (rank.get(b.chapterId!) ?? 0))
       const mentionsRelated = (s: AgentEvidence) => relatedTerms.some((term) => s.excerpt.toLowerCase().includes(term.toLowerCase()))
@@ -153,19 +195,43 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
       hits = (await searchAgentStory(db, scope, query)).sources.slice(0, 2)
     }
     const evidence = []
+    const reused: number[] = []
+    const sampled: { number: number; rhythm: ReturnType<typeof rhythm> }[] = []
     for (const hit of hits) {
-      if (sources.length >= 12 || characters + hit.excerpt.length > 6000) break
-      if (sources.some((s) => s.id === hit.id)) continue
+      const prior = sources.find((s) => s.id === hit.id)
+      if (prior) {
+        reused.push(prior.number)
+        if (mode === 'style') sampled.push({ number: prior.number, rhythm: rhythm(prior.excerpt) })
+        continue
+      }
+      if (sources.length >= 12 || characters + hit.excerpt.length > 6000) continue
       characters += hit.excerpt.length
       sources.push({ ...hit, book: book.title, number: sources.length + 1 })
-      const relatedHits = mode === 'scenes' ? relatedTerms.filter((term) => hit.excerpt.toLowerCase().includes(term.toLowerCase())) : undefined
-      evidence.push({ number: sources.length, ...hit, relatedHits })
+      const matches = (terms: string[]) => terms.filter((term) => hit.excerpt.toLowerCase().includes(term.toLowerCase()))
+      evidence.push({
+        number: sources.length,
+        ...hit,
+        ...(mode === 'plot' ? { setupHits: matches(setupTerms) } : {}),
+        ...(mode === 'scenes' || mode === 'plot' ? { relatedHits: matches(relatedTerms) } : {}),
+        ...(mode === 'style' || ordinal ? { rhythm: rhythm(hit.excerpt) } : {}),
+      })
     }
-    return { book: book.title, evidence, limited: true }
+    return {
+      book: book.title,
+      ...profile,
+      evidence,
+      ...(reused.length ? { reused } : {}),
+      ...(sampled.length ? { sampled } : {}),
+      limited: true,
+      ...(mode === 'plot' ? { scope: '按目录和段落位置排列。命中词不证明因果，reused 指本轮已给的片段编号，缺少依据须说明。' } : {}),
+    }
   }
   return {
     sources,
     dependencies,
+    get usedProfile() {
+      return usedProfile
+    },
     get restricted() {
       return restricted
     },

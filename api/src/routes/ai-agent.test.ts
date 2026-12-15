@@ -2357,6 +2357,157 @@ describe('library chat', () => {
     expect(inputs().map((r) => r.max_tokens)).toEqual([4096, 4096])
     expect(inputs().every((r) => !r.thinking)).toBe(true)
   })
+  it('carries three distinct creative constraints across chats and surfaces conflicts before outlining', async ({ onTestFinished }) => {
+    const path = await create()
+    const url = path + '/notebook'
+    const { id: workspaceId } = (await (await request(url, 'POST', { action: 'attach', title: '夜班洗衣店' })).json()) as { id: string }
+    const created: string[] = []
+    onTestFinished(async () => {
+      await t.db.query('DELETE FROM ai_library_notes WHERE id=ANY($1::text[])', [created])
+    })
+    const cards = [
+      { title: '借印人', content: '先担责，再给对方自己说明的机会', avoid: '工牌' },
+      { title: '戏园的雨', content: '事后揭示放弃的代价', avoid: '戏票' },
+      { title: '寄存处', content: '听众能纠正讲述者', avoid: '盐罐' },
+    ]
+    for (const card of cards) {
+      const data = { kind: '参考', state: '已确定', ...card, scope: '领错衣服' }
+      const saved = await request(url, 'POST', { action: 'save', usage: '项目', workspaceId, revision: 0, data })
+      expect(saved.status).toBe(200)
+      created.push(((await saved.json()) as { id: string }).id)
+    }
+    const next = async () => root + '/' + ((await (await request(root, 'POST', { workspaceId })).json()) as { id: string }).id
+    const writing = '借印人、戏园的雨、寄存处各取卡片指定的特点，试写领错衣服，再逐项说明。'
+    const body = '您说我没开口？我开口了，您把送洗簿推到我面前。'
+    const first = await next()
+    fetchMock.mockResolvedValueOnce(completion('用当事人的反问串起领错与更正。'))
+      .mockResolvedValueOnce(completion(body + '\n寄存处：正文「您说我没开口」\n戏园的雨：正文「她错过了上场」'))
+    expect(await draft(first, writing, [])).toMatchObject({ status: 'completed' })
+    expect(inputs().map((r) => r.max_tokens)).toEqual([768, 3328])
+    for (const r of inputs()) for (const card of cards) {
+      expect(JSON.stringify(r.messages)).toContain(card.content)
+      expect(JSON.stringify(r.messages)).toContain(card.avoid)
+    }
+    const result = (await (await request(first)).json()) as { turns: { materials: string[] }[] }
+    expect(result.turns[0]!.materials).toContain('借鉴说明待核对 · 正文中未匹配「她错过了上场」')
+    const last = await next()
+    expect((await request(last, 'PATCH', { plan: { keep: '工牌', avoid: '', scope: '领错衣服', days: 1 } })).status).toBe(200)
+    expect(await draft(last, writing, [])).toMatchObject({ status: 'completed' })
+    expect(inputs()).toHaveLength(3)
+    expect(JSON.stringify(inputs()[2].messages)).toContain('排除项重合')
+    expect(JSON.stringify(inputs()[2].messages)).not.toContain(body)
+    expect((await (await request(url)).json() as { entries: unknown[] }).entries).toHaveLength(3)
+  })
+  it('links separated setup and payoff, samples the narrator without a profile and reuses evidence numbers', async () => {
+    const { libraryReader } = await import('../services/ai/library-reading')
+    const scenes = [
+      '您说谁会给空座留饭？\n我那天也笑话她。',
+      '小满把空座旁的饭盒收起来，嘱咐我别忘了夜班。',
+      ...Array.from({ length: 7 }, (_, i) => '空座边贴着第' + i + '张纸。'),
+      '最后一班车到了。夜班司机拧开饭盒，里头还有热气。',
+    ]
+    const ids = scenes.map((_, i) => 'night-' + i)
+    try {
+      for (const [i, content] of scenes.entries())
+        await t.db.query('INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES($1,$2,$3,$4,$5,1)', [ids[i], 'empty-novel', '站台' + i, content, i + 1])
+      const reader = libraryReader(t.db, { userId: 'admin', restricted: true }, [{ novelId: 'empty-novel', ordinal: 0 }])
+      const read = (args: object) => reader.execute('read_book', JSON.stringify({ novelId: 'empty-novel', ...args }))
+      expect(await read({ mode: 'plot', query: '空座', related: '夜班' })).toMatchObject({ evidence: [
+        { number: 1, chapterId: ids[0], setupHits: ['空座'], relatedHits: [] },
+        { number: 2, chapterId: ids[1], setupHits: ['空座'], relatedHits: ['夜班'] },
+        { number: 3, chapterId: ids.at(-1), setupHits: [], relatedHits: ['夜班'] },
+      ] })
+      expect(await read({ mode: 'style', ordinal: 1 })).toMatchObject({
+        reused: [1], sampled: [{ number: 1, rhythm: { addresses: ['您'], questions: 1 } }], profileNote: expect.stringContaining('无可用'),
+      })
+      const { loadProfileSample } = await import('../services/ai/profile-source')
+      const sample = await loadProfileSample(t.db, { novelId: 'empty-novel', afterChapterId: ids[1], sampleCount: 2, clean: (s) => s })
+      await t.db.query("INSERT INTO novel_style_profiles(novel_id,profile,model,source_json,created_at,updated_at) VALUES('empty-novel','讲述者向人追问','mock',$1,1,1)",
+        [JSON.stringify(sample!.source)])
+      expect(await read({ mode: 'style', ordinal: 4 })).toMatchObject({
+        style: '讲述者向人追问', earlierSample: true, sampleThrough: '站台1', sampleCount: 2, evidence: [{ number: 4, rhythm: { paragraphs: 1 } }],
+      })
+      await t.db.query("UPDATE chapters SET content='新版改为旁观叙述。' WHERE id=$1", [ids[0]])
+      const changed = await read({ mode: 'style', ordinal: 4 })
+      expect(changed).not.toHaveProperty('style')
+      expect(changed).toHaveProperty('profileNote')
+      expect(await read({ mode: 'plot', query: '无端的暗示', related: '没有这句话' })).toMatchObject({ evidence: [] })
+      expect(await reader.execute('read_book', JSON.stringify({ novelId: 'novel', mode: 'plot', query: '转身' }))).toHaveProperty('error')
+      expect(reader.sources).toHaveLength(4)
+    } finally {
+      await t.db.query("DELETE FROM novel_style_profiles WHERE novel_id='empty-novel'")
+      await t.db.query('DELETE FROM chapters WHERE id=ANY($1::text[])', [ids])
+    }
+  })
+  it('honours explicit comparisons across sessions and retires parked, superseded and comparison-only text', async () => {
+    const path = await create()
+    const url = path + '/notebook'
+    const { id: workspaceId } = (await (await request(url, 'POST', { action: 'attach', title: '灯下' })).json()) as { id: string }
+    const other = root + '/' + ((await (await request(root, 'POST', { workspaceId })).json()) as { id: string }).id
+    const data = { title: '归途', state: '待讨论', kind: '临时试写', content: '她把车票给了弟弟。' }
+    const save = { workspaceId, action: 'save', data, revision: 0 }
+    const { id } = (await (await request(url, 'POST', save)).json()) as { id: string }
+    const second = { ...data, content: '她独自走过长桥。' }
+    const edit = async (revision: number, state: string) =>
+      expect((await request(url, 'POST', { ...save, id, revision, data: { ...second, state } })).status).toBe(200)
+    const ask = async (requestId: string, content: string, answer = '可以。') => {
+      fetchMock.mockResolvedValueOnce(completion(answer))
+      const sent = await request(other + '/messages', 'POST', { requestId, content, useLibrary: false })
+      expect(await waitTask(((await sent.json()) as { taskId: string }).taskId)).toMatchObject({ status: 'completed' })
+      return JSON.stringify(inputs().at(-1).messages)
+    }
+    await edit(1, '已确定')
+    expect(await ask('only-new', '续写《归途》')).not.toContain(data.content)
+    const prompt = await ask('comparison', '对比《归途》第一版和第二版的结尾', '旧版出现了弟弟。')
+    expect(prompt).toContain(data.content)
+    expect(prompt).toContain(second.content)
+    const next = await ask('not-history', '继续写', '过桥以后天亮了。')
+    expect(next).not.toContain('弟弟')
+    expect(next).toContain(second.content)
+    await edit(2, '已搁置')
+    const parked = await ask('after-parking', '继续写')
+    expect(parked).not.toContain('长桥')
+    expect(parked).not.toContain('过桥以后天亮了')
+    await edit(3, '已确定')
+    expect(await ask('after-restoring', '接着《归途》写')).toContain(second.content)
+    expect(await ask('previous-only', '对比《归途》上一版和现在')).not.toContain(data.content)
+    expect(await ask('no-old-reading', '不要看《归途》第一版，只比较现稿的首尾')).not.toContain(data.content)
+    expect(await ask('hidden-revision', '对比《归途》第三版和第四版')).toContain('不可用')
+    const history = await request(url, 'POST', { workspaceId, action: 'history', id })
+    expect(await history.json()).toMatchObject({ versions: [4, 3, 2, 1].map((revision) => ({ revision })) })
+  })
+  it('retires direct chapter interpretations and follow-ups after source edits without removing the transcript', async () => {
+    const path = await create()
+    await t.db.query("INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES('winter','empty-novel','冬至','她把旧历倒过来挂。',1,1)")
+    const ask = async (requestId: string, answer: string, first = false) => {
+      fetchMock.mockResolvedValueOnce(completion(answer))
+      const body = { content: '看看叙述口吻', requestId, selection: first ? [{ novelId: 'empty-novel', ordinal: 1 }] : [] }
+      const sent = await request(path + '/messages', 'POST', body)
+      expect(await waitTask(((await sent.json()) as { taskId: string }).taskId)).toMatchObject({ status: 'completed' })
+      return JSON.stringify(inputs().at(-1).messages)
+    }
+    try {
+      await ask('direct-reading', '她在倒挂旧历。', true)
+      expect(await ask('direct-follow', '这段有反讽。')).toContain('倒挂旧历')
+      await t.db.query("UPDATE chapters SET content='她把旧历收好。' WHERE id='winter'")
+      const refreshed = await ask('direct-recheck', '要再查一次。')
+      expect(refreshed).not.toMatch(/倒挂旧历|这段有反讽/)
+      expect(JSON.stringify(await (await request(path)).json())).toContain('这段有反讽')
+    } finally {
+      await t.db.query("DELETE FROM chapters WHERE id='winter'")
+    }
+  })
+  it('does not replay reading-derived replies after the author disables book access', async () => {
+    const path = await create()
+    fetchMock.mockResolvedValueOnce(completion('上次从原文借来的独特口气。'))
+    for (const useLibrary of [true, false]) {
+      const body = { content: '讨论一下', requestId: 'read-toggle-' + useLibrary, selection: pair, useLibrary }
+      const sent = await request(path + '/messages', 'POST', body)
+      expect(await waitTask(((await sent.json()) as { taskId: string }).taskId)).toMatchObject({ status: 'completed' })
+    }
+    expect(JSON.stringify(inputs()[1].messages)).not.toContain('上次从原文借来的独特口气')
+    expect(inputs()[1].tools).toBeUndefined()
+  })
   it('flags wrong quote numbers and fabricated actions in materials without changing the answer', async () => {
     const path = await create()
     const response = '原文[1]「看都没看」。原文[1]「捏着工牌」。原文[2]「推回信封」。试写里她说「你走吧」。'

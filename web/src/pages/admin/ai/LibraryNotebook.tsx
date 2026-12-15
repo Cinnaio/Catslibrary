@@ -226,7 +226,9 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
                       ))}
                     </select>
                   </div>
-                  <small>对话里提到资料标题可优先调取。已否决的设定作为禁用方向保留。试写仅供讨论，不会发布。只有已确定且有效的参考卡才参与查书对话。</small>
+                  <small>
+                    对话里提到资料标题可优先调取。搁置后暂停提供资料，可编辑状态恢复。已否决的设定作为禁用方向保留。试写仅供讨论，不会发布。只有已确定且有效的参考卡才参与查书对话。
+                  </small>
                   {page.entries.length === 0 && <p>还没有资料。可以先保存一段试写，或整理喜欢的人物特点。</p>}
                   <div key={filter} className={styles.notebook}>
                     {page.entries
@@ -242,6 +244,7 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
                             {e.data.content.length > 150 ? '…' : ''}
                           </p>
                           {e.data.source && <small>{e.data.source.label}</small>}
+                          {e.review && <small>待核对 · {e.review}</small>}
                           {e.warning && <strong>{e.warning} · 已暂停</strong>}
                           <div className={styles.row}>
                             {e.data.kind === '参考' && (

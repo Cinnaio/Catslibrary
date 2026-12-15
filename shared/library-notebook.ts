@@ -1,5 +1,5 @@
 export const noteKinds = ['人物', '世界观', '故事背景', '情节', '项目记忆', '临时试写', '参考'] as const
-export const noteStates = ['待讨论', '已确定', '备选', '已否决'] as const
+export const noteStates = ['待讨论', '已确定', '备选', '已搁置', '已否决'] as const
 export type Workspace = { id: string; title: string }
 export type NotebookData = {
   kind: (typeof noteKinds)[number]
@@ -18,6 +18,7 @@ export type NotebookEntry = {
   updatedAt: number
   usage: '项目' | '对话' | '停用'
   warning: string
+  review?: string
 }
 export type DiscussionPoint = {
   cursor: string

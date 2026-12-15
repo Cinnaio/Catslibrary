@@ -3,7 +3,7 @@ import type { AiFunctionTool } from './client'
 
 const promptBudget = 5600
 
-function excerpt(text: string, limit: number, position: 'start' | 'end' | 'both') {
+export function excerpt(text: string, limit: number, position: 'start' | 'end' | 'both') {
   if (text.length <= limit) return text
   // Keep both halves of a UTF-16 surrogate pair together at excerpt boundaries.
   const start = (size: number) => text.slice(0, size).replace(/[\uD800-\uDBFF]$/, '')
@@ -66,7 +66,8 @@ export function selectMaterials(entries: NotebookEntry[], question: string) {
     }
     const focus = entry === draft && (ending || continuation || named(entry) || opening)
     const max = rejected ? 96 : trial ? (focus ? 1800 : 800) : 1400
-    const format = (size: number) => JSON.stringify({ id, revision, kind, state, title, content: excerpt(content, size, trial && !rejected ? position : 'start') })
+    const format = (size: number) =>
+      JSON.stringify({ id, revision, kind, state, title, content: excerpt(content, size, trial && !rejected ? position : 'start') })
     // Count JSON escapes too. A heavily quoted passage must not displace other kinds.
     const budget = Math.min(remaining, max + 240, rejected ? rejectedRemaining : remaining, core.includes(entry) ? share : remaining)
     let size = Math.min(content.length, max)
@@ -87,10 +88,18 @@ export const projectTool: AiFunctionTool = {
   type: 'function',
   function: {
     name: 'read_project',
-    description: '仅查当前创作项目。按 id 或完整标题 title 读当前版本全文。同名时按返回的 id 选择。省略两者列出最近资料，可用 query 筛选标题。每轮共可补读 16000 字符。',
+    description:
+      '仅查当前创作项目。按 id 或完整标题 title 读当前版本全文。同名时按返回的 id 选择。省略两者列出最近资料，可用 query 筛选标题，page 从 1 起翻页。按 id 或 title 补读长文本可指定 offset 和 limit（字符）。每轮共可补读 16000 字符。',
     parameters: {
       type: 'object',
-      properties: { id: { type: 'string' }, title: { type: 'string' }, query: { type: 'string' } },
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' },
+        query: { type: 'string' },
+        page: { type: 'integer', minimum: 1 },
+        offset: { type: 'integer', minimum: 0 },
+        limit: { type: 'integer', minimum: 1 },
+      },
       additionalProperties: false,
     },
   },
@@ -111,25 +120,45 @@ export function projectReader(entries: NotebookEntry[], versions: Record<string,
       return invalid
     }
     if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid
-    const { id, title, query = '' } = input
-    if (Object.keys(input).length > 1 || Object.keys(input).some((key) => !['id', 'title', 'query'].includes(key))) return invalid
+    const { id, title, query = '', page = 1, offset = 0, limit = 16000 } = input
+    if (Object.keys(input).some((key) => !['id', 'title', 'query', 'page', 'offset', 'limit'].includes(key))) return invalid
+    if (['id', 'title', 'query'].filter((key) => Object.hasOwn(input, key)).length > 1) return invalid
+    if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 || page > 100) return invalid
+    if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) return invalid
+    if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > 16000) return invalid
     if (typeof query !== 'string' || (id !== undefined && typeof id !== 'string') || (title !== undefined && typeof title !== 'string')) return invalid
-    const matches = notes.filter((e) => id !== undefined ? e.id === id : title !== undefined ? e.data.title === title : e.data.title.includes(query))
+    const matches = notes.filter((e) => (id !== undefined ? e.id === id : title !== undefined ? e.data.title === title : e.data.title.includes(query)))
     if (!matches.length) return { error: '本项目未找到这条资料' }
     if ((id === undefined && title === undefined) || matches.length > 1) {
-      const items = matches.slice(0, 12).map(({ id, revision, data }) => {
+      if (input.offset !== undefined || input.limit !== undefined) return invalid
+      const start = (page - 1) * 12
+      const items = matches.slice(start, start + 12).map(({ id, revision, data }) => {
         versions[id] = revision
         if (!log.has(id)) log.set(id, data.title + ' · 第 ' + revision + ' 版 · 仅目录')
         return { id, revision, title: data.title, kind: data.kind, state: data.state }
       })
-      return { items, more: matches.length > items.length }
+      return { items, page, more: matches.length > start + items.length }
     }
     const entry = matches[0]!
     const { kind, state, title: name, content } = entry.data
-    if (content.length > remaining) return { error: '本轮剩余项目补读额度不足，请分轮阅读', remaining }
+    if (page !== 1 || offset >= content.length || /[\uDC00-\uDFFF]/u.test(content[offset]!)) return invalid
+    let end = Math.min(content.length, offset + limit)
+    if (end < content.length && /[\uDC00-\uDFFF]/u.test(content[end]!)) end--
+    if (end <= offset) return invalid
+    if (end - offset > remaining) return { error: '本轮剩余项目补读额度不足，请分轮阅读', remaining }
     versions[entry.id] = entry.revision
-    log.set(entry.id, name + ' · 第 ' + entry.revision + ' 版 · 全文')
-    remaining -= content.length
-    return { id: entry.id, revision: entry.revision, kind, state, title: name, content, remaining }
+    const full = !offset && end === content.length
+    log.set(full ? entry.id : entry.id + ':' + offset, name + ' · 第 ' + entry.revision + ' 版 · ' + (full ? '全文' : '字符 ' + (offset + 1) + '–' + end))
+    remaining -= end - offset
+    return {
+      id: entry.id,
+      revision: entry.revision,
+      kind,
+      state,
+      title: name,
+      content: content.slice(offset, end),
+      remaining,
+      ...(full ? {} : { offset, next: end < content.length ? end : null, length: content.length }),
+    }
   }
 }
