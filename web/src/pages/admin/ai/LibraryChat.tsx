@@ -24,10 +24,13 @@ type Turn = {
   selection: { selection: Ref[]; useLibrary: boolean }
 }
 type Plan = { keep: string; avoid: string; scope: string; days: number; expiresAt: number }
-type Page = { session?: { plan: Plan | null }; turns: Turn[]; more: boolean }
+const emptyDraft = { title: '', author: '', characters: '', world: '', plot: '', preferences: '' }
+type Project = typeof emptyDraft & { revision: number; novelId?: string; sessionId?: string }
+type Enter = (novel: string, session: string) => void
+type Page = { session?: { plan: Plan | null; project?: Project | null }; turns: Turn[]; more: boolean }
 const message = (e: unknown) => (e instanceof Error ? e.message : '读取失败，请重试')
 
-export default function LibraryChat({ close }: { close: () => void }) {
+export default function LibraryChat({ close, enter }: { close: () => void; enter?: Enter }) {
   const [sessions, list] = useState<Session[]>([])
   const [id, open] = useState('')
   const [error, fail] = useState('')
@@ -46,7 +49,7 @@ export default function LibraryChat({ close }: { close: () => void }) {
   const current = sessions.find((s) => s.id === id)
   async function change(remove: boolean) {
     const title = remove ? '' : window.prompt('对话标题', current?.title)?.trim()
-    if (remove ? !window.confirm('删除这条对话及全部消息？') : !title) return
+    if (remove ? !window.confirm('删除对话、全部消息和项目草案？已创建的作品会保留。') : !title) return
     setBusy(true)
     try {
       await api('/sessions/' + id, remove ? 'DELETE' : 'PATCH', remove ? null : { title })
@@ -94,6 +97,7 @@ export default function LibraryChat({ close }: { close: () => void }) {
       <Thread
         key={id}
         initial={id}
+        enter={enter}
         busy={busy}
         lock={setBusy}
         saved={(next) => {
@@ -105,7 +109,19 @@ export default function LibraryChat({ close }: { close: () => void }) {
   )
 }
 
-function Thread({ initial, busy, lock, saved }: { initial: string; busy: boolean; lock: (b: boolean) => void; saved: (id: string) => void }) {
+function Thread({
+  initial,
+  busy,
+  lock,
+  saved,
+  enter,
+}: {
+  enter?: Enter
+  initial: string
+  busy: boolean
+  lock: (b: boolean) => void
+  saved: (id: string) => void
+}) {
   const session = useRef(initial)
   const [page, show] = useState<Page>({ turns: [], more: false })
   const [text, write] = useState('')
@@ -177,7 +193,7 @@ function Thread({ initial, busy, lock, saved }: { initial: string; busy: boolean
             }
           : null,
       })
-      show((prev) => ({ ...prev, session: result }))
+      show((prev) => ({ ...prev, session: { ...prev.session, ...result } }))
       fail('')
     } catch (e) {
       fail(message(e))
@@ -209,6 +225,26 @@ function Thread({ initial, busy, lock, saved }: { initial: string; busy: boolean
   }
   return (
     <>
+      {initial && page.session && (
+        <ProjectEditor
+          key={page.session.project?.revision ?? 0}
+          page={page}
+          disabled={busy || !!active}
+          save={async (action, draft) => {
+            lock(true)
+            try {
+              const result = await api<{ project: Project }>(path() + '/project', 'POST', { action, revision: page.session?.project?.revision ?? 0, draft })
+              show((prev) => ({ ...prev, session: { plan: prev.session?.plan ?? null, project: result.project } }))
+              fail('')
+              if (result.project.novelId && result.project.sessionId) enter?.(result.project.novelId, result.project.sessionId)
+            } catch (e) {
+              fail(message(e))
+            } finally {
+              lock(false)
+            }
+          }}
+        />
+      )}
       {initial && page.session && (
         <details key={JSON.stringify(plan)}>
           <summary>
@@ -374,5 +410,131 @@ function Thread({ initial, busy, lock, saved }: { initial: string; busy: boolean
         </div>
       </fieldset>
     </>
+  )
+}
+
+const categories = { characters: '人物', world: '世界观', plot: '情节', preferences: '参考偏好' }
+type Category = keyof typeof categories
+function ProjectEditor({
+  page,
+  disabled,
+  save,
+}: {
+  page: Page
+  disabled: boolean
+  save: (action: 'save' | 'confirm', draft?: typeof emptyDraft) => Promise<void>
+}) {
+  const saved = page.session?.project
+  const plan = page.session?.plan
+  const [draft, set] = useState<typeof emptyDraft>(saved ?? emptyDraft)
+  const [excerpt, pick] = useState('')
+  const [category, choose] = useState<Category>('characters')
+  const sections = Object.keys(categories) as Category[]
+  const unchanged = saved && (Object.keys(emptyDraft) as (keyof typeof emptyDraft)[]).every((key) => saved[key] === draft[key])
+  const ready = unchanged && draft.title && draft.author && sections.some((k) => draft[k])
+  const sources = page.turns.flatMap((t) => [t.question, t.answer].filter((v): v is string => !!v))
+  if (saved?.sessionId)
+    return (
+      <Button disabled={disabled} onClick={() => void save('confirm')}>
+        继续创作《{saved.title}》
+      </Button>
+    )
+  return (
+    <details open={!!saved || undefined}>
+      <summary>
+        新书草案 · {saved?.title || '未命名'}
+        {saved && (unchanged ? '（已保存）' : '（有改动）')}
+      </summary>
+      <fieldset className={styles.composer} disabled={disabled}>
+        <small>先存灵感，建书时再填书名和作者。只把下方填写的内容写入创作约定，留空即可排除。每条对话可建一本书。</small>
+        <div className={styles.row}>
+          <select
+            aria-label="从对话摘录"
+            value=""
+            onChange={(e) => {
+              pick(e.target.value)
+              if (e.target.selectedOptions[0]?.dataset.plan) choose('preferences')
+            }}
+          >
+            <option value="" disabled>
+              从对话摘录…
+            </option>
+            {plan && (!plan.expiresAt || plan.expiresAt > Date.now()) && (
+              <option
+                data-plan="yes"
+                value={[plan.scope && '适用范围：' + plan.scope, plan.keep && '借鉴：' + plan.keep, plan.avoid && '排除：' + plan.avoid]
+                  .filter(Boolean)
+                  .join('\n')}
+              >
+                当前参考档案（转为长期约定）
+              </option>
+            )}
+            {sources.map((v, i) => (
+              <option key={i} value={v}>
+                {i + 1} · {v.slice(0, 42)}
+              </option>
+            ))}
+          </select>
+        </div>
+        {excerpt && (
+          <>
+            <Textarea aria-label="编辑摘录" value={excerpt} onChange={(e) => pick(e.target.value)} />
+            <div className={styles.row}>
+              <select aria-label="摘录归类" value={category} onChange={(e) => choose(e.target.value as Category)}>
+                {sections.map((k) => (
+                  <option key={k} value={k}>
+                    {categories[k]}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                onClick={() => {
+                  set({ ...draft, [category]: [draft[category], excerpt].filter(Boolean).join('\n') })
+                  pick('')
+                }}
+              >
+                加入草案
+              </Button>
+              <Button variant="ghost" onClick={() => pick('')}>
+                舍弃摘录
+              </Button>
+            </div>
+          </>
+        )}
+        {(['title', 'author'] as const).map((k) => (
+          <Input
+            key={k}
+            aria-label={k === 'title' ? '新书书名' : '新书作者'}
+            placeholder={k === 'title' ? '书名' : '作者'}
+            value={draft[k]}
+            maxLength={100}
+            onChange={(e) => set({ ...draft, [k]: e.target.value })}
+          />
+        ))}
+        {sections.map((k) => (
+          <div key={k}>
+            <label htmlFor={'project-' + k}>{categories[k]}</label>
+            <Textarea id={'project-' + k} rows={2} value={draft[k]} onChange={(e) => set({ ...draft, [k]: e.target.value })} />
+          </div>
+        ))}
+        <small>含栏目标题共限 4000 字。新书仅管理员可见，不发布正文。删除对话会丢弃未建书的草案。</small>
+        <div className={styles.row}>
+          <Button disabled={!!unchanged || !!excerpt} onClick={() => void save('save', draft)}>
+            保存草案
+          </Button>
+          {ready && (
+            <Button
+              disabled={!!excerpt}
+              onClick={() => {
+                if (window.confirm('确认创建《' + draft.title + '》并将以上设定作为长期创作约定？')) void save('confirm')
+              }}
+            >
+              确认建书
+            </Button>
+          )}
+        </div>
+      </fieldset>
+    </details>
   )
 }

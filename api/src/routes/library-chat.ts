@@ -9,6 +9,7 @@ import { AiError, isTextAiConfigured } from '../services/ai/client'
 import { clientIpFromContext } from '../services/ai/audit-context'
 import { cancelAiTask } from '../services/ai/tasks'
 import { parsePlan, visibleLibraryTurn, beginLibrary, ownLibrary, replyLibrary, runningLibraryTask } from '../services/ai/library-chat'
+import { changeLibraryProject } from '../services/ai/library-project'
 import { findBooks, parseSelection } from '../services/ai/library-reading'
 
 async function access(c: Context<AuthEnv>) {
@@ -27,6 +28,10 @@ routes.post('/sessions', async (c) => {
   const id = newId('library')
   await run(getDb(), 'INSERT INTO ai_library_sessions(id,user_id,updated_at) VALUES($1,$2,$3)', [id, c.get('user').id, Date.now()])
   return c.json({ id, title: '' }, 201)
+})
+routes.post('/sessions/:id/project', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  return c.json(await changeLibraryProject(getDb(), c.get('user').id, c.req.param('id'), body))
 })
 routes.patch('/sessions/:id', async (c) => {
   const body = await c.req.json().catch(() => null)

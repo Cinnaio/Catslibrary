@@ -2291,6 +2291,28 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('creates an admin book only from the confirmed revision and replays its writing session', async () => {
+    const path = (await create()) + '/project'
+    const draft = { title: '潮声未至', author: '林', characters: '阿乔怕水', world: '山城', plot: '第一次登船', preferences: '' }
+    const body = { action: 'save', revision: 0, draft }
+    expect((await request(path, 'POST', body, otherToken)).status).toBe(404)
+    expect((await request(path, 'POST', { action: 'confirm', revision: 0 })).status).toBe(422)
+    expect((await request(path, 'POST', { ...body, draft: { ...draft, plot: '字'.repeat(4000) } })).status).toBe(422)
+    expect(await (await request(path, 'POST', body)).json()).toMatchObject({ project: { revision: 1 } })
+    expect(await (await request(path.slice(0, -8))).json()).toMatchObject({ session: { project: { ...draft, revision: 1 } } })
+    expect((await request(path, 'POST', body)).status).toBe(409)
+    expect(await first(t.db, 'SELECT id FROM novels WHERE title=$1', [draft.title])).toBeFalsy()
+    expect((await request(path, 'POST', { action: 'confirm', revision: 0 })).status).toBe(409)
+    const confirm = { action: 'confirm', revision: 1, draft: { ...draft, title: '不应生效' } }
+    const result = (await (await request(path, 'POST', confirm)).json()) as any
+    expect(result.session).toMatchObject({ novelTitle: draft.title, brief: '【人物】\n阿乔怕水\n\n【世界观】\n山城\n\n【情节】\n第一次登船' })
+    expect(await (await request(path, 'POST', confirm)).json()).toEqual(result)
+    expect(await first(t.db, 'SELECT visibility,chapter_count FROM novels WHERE id=$1', [result.session.novelId])).toEqual({
+      visibility: 'admin',
+      chapter_count: 0,
+    })
+    expect((await request(path, 'POST', { ...body, revision: 1 })).status).toBe(409)
+  })
   it('limits author references to their session and lifetime, and reads distinct chapters', async () => {
     const path = await create()
     const plan = { keep: '嘴硬心软', avoid: '控制欲', scope: '男主', days: 7 }

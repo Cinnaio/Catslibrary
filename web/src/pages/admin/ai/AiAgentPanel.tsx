@@ -74,7 +74,13 @@ function artifactEditAction(artifact: AgentArtifact | null | undefined, actions:
 
 export default function AiAgentPanel() {
   const [params, setParams] = useSearchParams()
-  if (params.has('libraryChat')) return <LibraryChat close={() => {
+  if (params.has('libraryChat')) return <LibraryChat enter={(novel, session) => {
+    const next = new URLSearchParams(params)
+    for (const key of ['libraryChat', 'findBook', 'afterChapterId']) next.delete(key)
+    next.set('novel', novel)
+    next.set('session', session)
+    setParams(next)
+  }} close={() => {
     const next = new URLSearchParams(params)
     next.delete('libraryChat')
     setParams(next)

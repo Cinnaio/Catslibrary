@@ -58,7 +58,13 @@ struct AdminAIAgentView: View {
         .task(id: historyNovelID) { await loadSessions() }
         .sheet(isPresented: $showLibrary) {
             if appState.user?.isAdmin == true, let token = APIClient.shared.token {
-                LibraryChatView(token: token).id(token)
+                LibraryChatView(token: token) { session in
+                    guard token == APIClient.shared.token else { return }
+                    showLibrary = false
+                    selectedID = session.novelId
+                    openSession(session)
+                    Task { await loadBooks(); await loadSessions() }
+                }.id(token)
             }
         }
         .sheet(isPresented: $showPicker) {

@@ -1,4 +1,24 @@
 import SwiftUI
+import CatslibraryCore
+
+private struct LibraryProject: Decodable, Equatable {
+    var title = ""
+    var author = ""
+    var characters = ""
+    var world = ""
+    var plot = ""
+    var preferences = ""
+    var revision = 0
+    var sessionId: String?
+    var fields: [String: String] {
+        ["title": title, "author": author, "characters": characters,
+         "world": world, "plot": plot, "preferences": preferences]
+    }
+}
+private struct ProjectResult: Decodable {
+    let project: LibraryProject
+    let session: AIAgentSession?
+}
 
 private struct LibraryPlan: Decodable {
     var keep = ""
@@ -10,6 +30,7 @@ private struct LibraryPlan: Decodable {
 private struct LibrarySession: Decodable, Identifiable {
     let id, title: String
     let plan: LibraryPlan?
+    let project: LibraryProject?
 }
 private struct LibraryBook: Decodable, Identifiable {
     let id, title, author: String
@@ -43,6 +64,13 @@ struct LibraryChatView: View {
     private struct Page: Decodable { let session: LibrarySession; let turns: [LibraryTurn]; let more: Bool }
     private let root = "/api/ai/agent/library"
     let token: String
+    let enter: (AIAgentSession) -> Void
+    @State private var project = LibraryProject()
+    @State private var working = LibraryProject()
+    @State private var editingProject = false
+    @State private var confirmBook = false
+    @State private var excerpt = ""
+    @State private var category = 0
     @Environment(\.dismiss) private var dismiss
     @State private var sessions: [LibrarySession] = []
     @State private var current: LibrarySession?
@@ -91,6 +119,7 @@ struct LibraryChatView: View {
                     if !busy { await read() }
                 }
             }
+            .sheet(isPresented: $editingProject) { projectEditor }
             .sheet(isPresented: $editingPlan) { planEditor }
             .sheet(isPresented: $picking) { picker }
             .alert("修改对话标题", isPresented: $rename) {
@@ -98,7 +127,7 @@ struct LibraryChatView: View {
                 Button("保存") { Task { await mutate(delete: false) } }
                 Button("取消", role: .cancel) {}
             }
-            .confirmationDialog("删除对话及全部消息？", isPresented: $remove, titleVisibility: .visible) {
+            .confirmationDialog("删除对话、全部消息和草案？已创建的作品会保留。", isPresented: $remove, titleVisibility: .visible) {
                 Button("删除", role: .destructive) { Task { await mutate(delete: true) } }
             }
         }
@@ -108,6 +137,13 @@ struct LibraryChatView: View {
         Menu {
             Button("新对话") { switchTo(nil) }
             if current != nil {
+                Button(project.sessionId == nil ? "新书草案" : "继续创作《\(project.title)》") {
+                    working = project
+                    excerpt = ""
+                    category = 0
+                    if project.sessionId == nil { editingProject = true }
+                    else { Task { await changeProject(confirm: true) } }
+                }.disabled(active || !planReady)
                 Button("参考档案") {
                     draft = plan ?? LibraryPlan()
                     editingPlan = true
@@ -175,6 +211,96 @@ struct LibraryChatView: View {
             }
             if turn.tokens != "0" { Text("本轮 \(turn.tokens) tokens").font(.caption).foregroundStyle(.secondary) }
         }
+    }
+
+    private var projectEditor: some View {
+        NavigationStack {
+            Form {
+                Section("摘录后可以先改写，再加入草案") {
+                    Menu("从对话摘录") {
+                        if let plan, plan.expiresAt == 0 || plan.expiresAt > Date().timeIntervalSince1970 * 1000 {
+                            Button("参考档案（转为长期约定）") {
+                                category = 3
+                                excerpt = ["范围：" + plan.scope, "借鉴：" + plan.keep, "排除：" + plan.avoid].joined(separator: "\n")
+                            }
+                        }
+                        ForEach(turns) { turn in
+                            Button("我 · " + String(turn.question.prefix(32))) { excerpt = turn.question }
+                            if let answer = turn.answer {
+                                Button("助手 · " + String(answer.prefix(32))) { excerpt = answer }
+                            }
+                        }
+                    }
+                    if !excerpt.isEmpty {
+                        TextField("编辑摘录", text: $excerpt, axis: .vertical)
+                        Picker("加入栏目", selection: $category) {
+                            Text("人物").tag(0)
+                            Text("世界观").tag(1)
+                            Text("情节").tag(2)
+                            Text("参考偏好").tag(3)
+                        }
+                        Button("加入草案") {
+                            let fields = [$working.characters, $working.world, $working.plot, $working.preferences]
+                            let field = fields[category]
+                            field.wrappedValue = [field.wrappedValue, excerpt].filter { !$0.isEmpty }.joined(separator: "\n")
+                            excerpt = ""
+                        }
+                        Button("舍弃摘录") { excerpt = "" }
+                    }
+                }
+                Section("新书资料 · 建书时必填") {
+                    TextField("书名", text: $working.title)
+                    TextField("作者", text: $working.author)
+                }
+                Section("长期创作约定 · 留空排除，含栏目标题限 4000 字") {
+                    projectField("人物", $working.characters)
+                    projectField("世界观", $working.world)
+                    projectField("情节", $working.plot)
+                    projectField("参考偏好", $working.preferences)
+                }
+                Section("每条对话可建一本书，仅管理员可见，不发布正文") {
+                    Button("保存草案") { Task { await changeProject(confirm: false) } }
+                        .disabled(working == project || !excerpt.isEmpty)
+                    if working == project && project.revision > 0 && !project.title.isEmpty && !project.author.isEmpty &&
+                        ![project.characters, project.world, project.plot, project.preferences].allSatisfy({ $0.isEmpty }) {
+                        Button("确认建书") { confirmBook = true }.disabled(!excerpt.isEmpty)
+                    }
+                    if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                }
+            }
+            .disabled(busy)
+            .navigationTitle("新书草案")
+            .toolbar { Button(working == project ? "完成" : "放弃修改") { editingProject = false }.disabled(busy) }
+            .confirmationDialog("确认创建《\(project.title)》并写入以上创作约定？", isPresented: $confirmBook, titleVisibility: .visible) {
+                Button("创建并开始创作") { Task { await changeProject(confirm: true) } }
+            }
+        }
+        .interactiveDismissDisabled(busy || working != project || !excerpt.isEmpty)
+    }
+
+    private func projectField(_ label: String, _ value: Binding<String>) -> some View {
+        VStack(alignment: .leading) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            TextField(label, text: value, axis: .vertical)
+        }
+    }
+
+    private func changeProject(confirm: Bool) async {
+        guard !busy, !active else { return }
+        busy = true
+        defer { busy = false }
+        var body: [String: Any] = ["action": confirm ? "confirm" : "save", "revision": working.revision]
+        if !confirm { body["draft"] = working.fields }
+        do {
+            let result: ProjectResult = try await AdminAPI.parityRequest("POST", path + "/project", body: body, token: token)
+            project = result.project
+            working = project
+            error = ""
+            if let session = result.session {
+                editingProject = false
+                enter(session)
+            }
+        } catch { self.error = error.localizedDescription }
     }
 
     private var planEditor: some View {
@@ -277,7 +403,7 @@ struct LibraryChatView: View {
     }
 
     private func switchTo(_ item: LibrarySession?) {
-        plan = nil; planReady = false
+        project = LibraryProject(); plan = nil; planReady = false
         current = item
         turns = []; more = false; input = ""; selection = []; error = ""; pending = nil
         if item != nil { Task { await read() } }
@@ -299,7 +425,7 @@ struct LibraryChatView: View {
         do {
             let page: Page = try await AdminAPI.parityRequest("GET", path + suffix, token: token)
             guard !Task.isCancelled, current?.id == id else { return }
-            if !older { plan = page.session.plan; planReady = true }
+            if !older { plan = page.session.plan; project = page.session.project ?? LibraryProject(); planReady = true }
             turns = page.turns + (older ? turns : [])
             more = page.more
             error = ""

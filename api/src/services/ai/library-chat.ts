@@ -1,3 +1,4 @@
+import type { LibraryProject } from './library-project'
 import type { Db, DbClient } from '../../db/pool'
 import { all, first, run, withTx } from '../../db/query'
 import { newId } from '../auth'
@@ -35,9 +36,9 @@ export function visibleLibraryTurn(restrictedParam: string) {
 }
 
 export async function ownLibrary(db: DbClient, user: string, id: string, lock = false) {
-  const row = await first<{ id: string; title: string; plan: ReferencePlan | null }>(
+  const row = await first<{ id: string; title: string; plan: ReferencePlan | null; project: LibraryProject | null }>(
     db,
-    'SELECT id,title,reference_plan AS plan FROM ai_library_sessions WHERE user_id=$1 AND id=$2' + (lock ? ' FOR UPDATE' : ''),
+    'SELECT id,title,project,reference_plan AS plan FROM ai_library_sessions WHERE user_id=$1 AND id=$2' + (lock ? ' FOR UPDATE' : ''),
     [user, id],
   )
   if (!row) throw new AiError('invalid', '对话不存在', 404)

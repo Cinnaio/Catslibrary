@@ -12,6 +12,8 @@ it('starts without a book and submits a chapter reference with a stable request 
       return {}
     }
     if (path.endsWith('/sessions')) return method === 'GET' ? { sessions: [] } : { id: 'thread' }
+    if (path.endsWith('/project'))
+      return { project: { title: '潮声', author: '林', characters: '先聊人物', world: '', plot: '', preferences: '', revision: 1 } }
     if (method === 'PATCH') return { plan: { keep: '嘴硬', avoid: '', scope: '', days: 0, expiresAt: 0 } }
     return {
       session: { plan: null },
@@ -47,5 +49,19 @@ it('starts without a book and submits a chapter reference with a stable request 
   fireEvent.click(screen.getByText('保存档案'))
   await screen.findByText(/参考档案 · 长期/)
   expect(request).toHaveBeenCalledWith('PATCH', '/ai/agent/library/sessions/thread', { plan: { keep: '嘴硬', avoid: '', scope: '', days: 0 } }, true)
+  fireEvent.click(screen.getByText(/新书草案/))
+  fireEvent.change(screen.getByLabelText('从对话摘录'), { target: { value: '先聊人物' } })
+  fireEvent.click(screen.getByText('加入草案'))
+  fireEvent.change(screen.getByLabelText('新书书名'), { target: { value: '潮声' } })
+  fireEvent.change(screen.getByLabelText('新书作者'), { target: { value: '林' } })
+  expect(screen.queryByText('确认建书')).toBeNull()
+  fireEvent.click(screen.getByText('保存草案'))
+  await screen.findByText('确认建书')
+  expect(request).toHaveBeenCalledWith(
+    'POST',
+    '/ai/agent/library/sessions/thread/project',
+    { action: 'save', revision: 0, draft: { title: '潮声', author: '林', characters: '先聊人物', world: '', plot: '', preferences: '' } },
+    true,
+  )
   expect(screen.getByText('阅读原章').getAttribute('href')).toBe('/read/one/c')
 })
