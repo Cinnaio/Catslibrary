@@ -426,7 +426,7 @@ private struct AgentMessageGroup: Identifiable {
     var id: Int64 { firstEvent.id }
 
     private static let readingTools: Set<String> = [
-        "read_overview", "find_chapter", "search_chapters", "read_chapter", "read_story_memory",
+        "find_books", "read_book", "read_overview", "find_chapter", "search_chapters", "read_chapter", "read_story_memory",
         "search_story", "list_novel_analyses", "read_novel_analysis",
         "list_drafts", "find_draft_version", "read_draft", "list_covers", "read_task", "read_conversation", "read_conversation_sources",
     ]
@@ -503,6 +503,9 @@ private struct AgentActivityGroupView: View {
                                         Text(verbatim: label).font(.caption)
                                     }
                                 }
+                                if let external = event.metadata.externalSources, !external.isEmpty {
+                                    AgentEvidenceView(sources: external, onExpand: onExpand, external: true)
+                                }
                                 if let sources = event.metadata.sources, !sources.isEmpty {
                                     AgentEvidenceView(sources: sources, onExpand: onExpand)
                                 }
@@ -537,6 +540,16 @@ private struct AgentMessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             message
+            if let references = event.metadata.writingReferences, !references.isEmpty {
+                DisclosureGroup("本轮写作参考 · \(references.count) 份") {
+                    ForEach(references) { item in
+                        Text(verbatim: item.title + " · 版本 " + String(item.revision)).font(.caption)
+                    }
+                }
+            }
+            if let external = event.metadata.externalSources, !external.isEmpty {
+                AgentEvidenceView(sources: external, onExpand: pauseFollowing, external: true)
+            }
             if let sources = event.metadata.sources, !sources.isEmpty {
                 AgentEvidenceView(sources: sources, onExpand: pauseFollowing)
             }
@@ -684,13 +697,14 @@ private struct AgentMessageRow: View {
 private struct AgentEvidenceView: View {
     let sources: [AIAgentEvidence]
     let onExpand: () -> Void
+    var external = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
 
     var body: some View {
         DisclosureGroup(isExpanded: $isExpanded) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("以下是查阅时保存的片段。打开章节可查看当前原文。")
+                Text(external ? "仅供借鉴。本书事实和人物知情仍须查本书原文。打开章节可查看参考书当前原文。" : "以下是查阅时保存的片段。打开章节可查看当前原文。")
                     .font(.caption).foregroundStyle(AppTheme.textSecondary)
                 ForEach(sources) { source in
                     AgentEvidenceRow(source: source)
@@ -698,7 +712,7 @@ private struct AgentEvidenceView: View {
             }
             .padding(.bottom, 4)
         } label: {
-            Text("查阅依据 · \(sources.count) 条")
+            Text((external ? "外书参考" : "查阅依据") + " · \(sources.count) 条")
                 .font(.footnote.weight(.medium))
                 .frame(minHeight: 44, alignment: .leading)
                 .foregroundStyle(AppTheme.primary)
@@ -854,14 +868,14 @@ private struct AgentComposerView: View {
     }
 
     @ViewBuilder private var contextBar: some View {
-        let hasReferences = model.supportsWritingReferences && !model.selectedReferences.isEmpty
+        let hasReferences = model.supportsWritingReferences && (!model.selectedReferences.isEmpty || model.referenceSelection?.target != nil || model.referenceSelection?.browse == true || model.referenceSelection?.scope == "book")
         if hasReferences || (model.supportsChapterPlan && model.chapterPlan != nil) {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     if hasReferences {
                         HStack(spacing: 0) {
                             Button(action: showWritingReferences) {
-                                Label("参考 \(model.selectedReferences.count) 份", systemImage: "books.vertical")
+                                Label(referenceLabel, systemImage: "books.vertical")
                                     .padding(.leading, 12)
                                     .frame(minHeight: 44)
                                     .contentShape(Rectangle())
@@ -897,11 +911,15 @@ private struct AgentComposerView: View {
         }
     }
 
+    private var referenceLabel: String {
+        let selection = model.referenceSelection
+        let scope = ["turn": "本轮", "session": "对话", "book": "本书长期", "chapter": "本章", "passage": "选段"][selection?.scope ?? "turn"] ?? "本轮"
+        return (selection?.browse == true ? "可查书 · " : "") + (selection?.reviewOnly == true ? "只读审阅" : "") + scope + " · \(model.selectedReferences.count) 份"
+    }
+
     private var referenceSummary: String {
-        guard !model.selectedReferences.isEmpty else { return "未选择参考" }
         let titles = model.selectedReferences.map(\.title).joined(separator: "、")
-        let scope = model.referenceSelection?.scope == "session" ? "持续用于本次对话" : "仅用于下一次发送"
-        return "已选择 \(model.selectedReferences.count) 项：\(titles)；\(scope)"
+        return referenceLabel + " " + titles
     }
 
     @ViewBuilder private var messageAction: some View {

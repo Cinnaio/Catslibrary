@@ -46,7 +46,8 @@ export async function queueAgentFocusedRewrite(db: Db, userId: string, sessionId
         reviewEvidence: old.reviewEvidence, reviewPlan: old.reviewPlan, reviewDraft: old.reviewDraft }, suggestion: suggestion.suggestion }
     })()
     const focus = focusRewriteSelection(params.selectedText, suggestion, body.selection, body.changeIndex)
-    const scopedParams = { ...params, previousTaskId: taskId, focus }
+    const scopedParams = { ...params, previousTaskId: taskId, focus,
+      ...(params.agentContext ? { agentContext: { ...params.agentContext, writingReferences: [] } } : {}) }
     const task = await createAiTask(scoped, { userId, novelId: session.novelId, kind, total: 1,
       prompt: '从合并结果调整一处', params: JSON.stringify(scopedParams) })
     await trackAgentArtifact(scoped, sessionId, task.id)

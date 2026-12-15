@@ -23,15 +23,19 @@ final class AdminAIAgentConversationModel {
     private(set) var supportsStoryThreads = false
     private(set) var supportsWritingStudio = false
     private(set) var supportsWritingReferences = false
+    private(set) var supportsCrossBook = false
+    private(set) var projectReferences: [AIAgentWritingReference] = []
     private(set) var sessionReferences: [AIAgentWritingReference] = []
     var referenceSelection: AIAgentReferenceSelection? {
         guard supportsWritingReferences else { return nil }
         return localDraft.referenceSelection ?? AIAgentReferenceSelection(ids: sessionReferences.map(\.id), scope: sessionReferences.isEmpty ? "turn" : "session")
     }
     var selectedReferences: [AIAgentWritingReference] { localDraft.selectedReferences ?? sessionReferences }
-    func selectReferences(_ references: [AIAgentWritingReference], scope: String) {
+    func selectReferences(_ references: [AIAgentWritingReference], scope: String, options: AIAgentReferenceSelection? = nil) {
         guard canChangeChapterPlan else { return }
-        localDraft.referenceSelection = AIAgentReferenceSelection(ids: references.map(\.id), scope: scope)
+        var choice = options ?? AIAgentReferenceSelection(ids: [], scope: scope)
+        choice.ids = references.map(\.id)
+        localDraft.referenceSelection = choice
         localDraft.selectedReferences = references
     }
     private func finishReferences(_ pending: AIAgentPendingMessage) {
@@ -187,6 +191,8 @@ final class AdminAIAgentConversationModel {
             supportsStoryThreads = value.storyThreadPlansAvailable == true
             supportsWritingStudio = value.writingStudioAvailable == true
             supportsWritingReferences = value.writingReferencesAvailable == true
+            supportsCrossBook = value.crossBookAvailable == true
+            projectReferences = value.projectReferences ?? []
             sessionReferences = value.writingReferences ?? []
             if !value.supportsChapterPlan {
                 chapterPlan = nil
@@ -303,6 +309,10 @@ final class AdminAIAgentConversationModel {
 
     func sendChapterPlan(confirmed plan: AIAgentChapterPlan? = nil, inputsVersion: String? = nil) async -> Bool {
         guard canChangeChapterPlan else { return false }
+        guard referenceSelection?.target == nil else {
+            messageError = "已指定正文，请先在写作参考中切换范围，再规划新章。"
+            return false
+        }
         let content: String
         let intent: AIAgentPendingMessage.ChapterPlanIntent
         if let plan {
@@ -326,6 +336,10 @@ final class AdminAIAgentConversationModel {
 
     func discussWorkflow(_ prompt: String) async -> Bool {
         guard canChangeChapterPlan else { return false }
+        guard referenceSelection?.target == nil else {
+            messageError = "已指定正文，请先在写作参考中切换范围，再规划新章。"
+            return false
+        }
         let pending = AIAgentPendingMessage(content: prompt, providerPresetId: localDraft.providerPresetId,
             chapterPlanIntent: .planning, referenceSelection: referenceSelection)
         localDraft.pending = pending

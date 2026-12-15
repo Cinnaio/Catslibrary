@@ -54,7 +54,7 @@ chapterEditRoutes.post('/', async c => {
       ? body.agentWriting as Record<string, unknown> : {}
     params.agentContext = await resolveAgentWritingContext(db, {
       userId, novelId: session.novelId, afterChapterId: session.afterChapterId, rewrite: true,
-      chapterEditId: chapter.id,
+      chapterEditId: chapter.id, baseRevision: params.baseRevision, selectedText: params.selectedText,
       wholeDraft: params.startUTF16 === 0 && params.endUTF16 === chapter.content.length,
     }, { ...rawWriting, sessionId: session.id }, previousContext)
     if (!isTextAiConfigured()) throw new AiError('disabled', 'AI 文本服务未配置', 503)

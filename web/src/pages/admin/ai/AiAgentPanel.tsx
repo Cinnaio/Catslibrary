@@ -35,7 +35,7 @@ import { ReadingDialog } from '@/components/shared/ReadingDialog'
 import { taskStatusLabel, kindLabel } from './labels'
 import AiAgentComposer from './AiAgentComposer'
 import AiAgentMemory from './AiAgentMemory'
-import AiAgentWritingReferences, { type WritingReferenceChoice } from './AiAgentWritingReferences'
+import AiAgentWritingReferences, { selectedReferenceInput, type WritingReferenceChoice } from './AiAgentWritingReferences'
 import AiAgentRecovery from './AiAgentRecovery'
 import AiAgentUsage from './AiAgentUsage'
 import AiAgentTextReview from './AiAgentTextReview'
@@ -486,8 +486,7 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
   const followBottom = useRef(true)
   const activeTask = data?.activeTask ? currentAgentTask(data.activeTask, liveTasks[data.activeTask.id]) : null
   const running = agentTaskRunning(activeTask)
-  const referenceSelection = writingReferences && (writingReferences.references.length || writingReferences.scope === 'session' || data?.session.writingReferenceIds?.length)
-    ? { ids: writingReferences.references.map(item => item.id), scope: writingReferences.scope } : undefined
+  const referenceSelection = writingReferences ? selectedReferenceInput(writingReferences, !!data?.session.writingReferenceIds?.length) : undefined
   const reload = useCallback(() => setRefresh((v) => v + 1), [])
   const clearPending = useCallback((request: PendingAgentMessage) => {
     // A late response may only remove its own receipt, including after navigation.
@@ -609,6 +608,10 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
   }
   async function send(content = input, chapterPlanRevision?: number, planningOnly?: true, planInputsVersion?: string) {
     if (!content.trim() || busyRef.current || running || pendingRequest.current) return
+    if (referenceSelection?.target && (planningOnly || chapterPlanRevision !== undefined)) {
+      setError('已指定正文，请先在写作参考中切换范围，再规划新章。')
+      return
+    }
     await submitMessage({ content, id: newOperationId('agent-message'), providerPresetId, planningOnly, chapterPlanRevision, planInputsVersion, referenceSelection }, !!planInputsVersion)
   }
   async function submitMessage(request: PendingAgentMessage, showPlanRejection = false) {
@@ -911,7 +914,9 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
                 setInput(current => current.trim() ? `${current}\n\n${prompt}` : prompt)
                 setMobileView('chat'); setFocusRequest(value => value + 1)
               }} />}
-              <AiAgentMemory sessionId={sessionId} disabled={busy || running} pendingCount={data.memories?.filter((memory) => memory.status === 'pending').length || 0} onChanged={reload} /><AiAgentWritingReferences value={writingReferences || { references: [], scope: 'turn' }} onChange={setWritingReferences} disabled={busy || running || !!pending || !writingReferences} /></>}
+              <AiAgentMemory sessionId={sessionId} disabled={busy || running} pendingCount={data.memories?.filter((memory) => memory.status === 'pending').length || 0} onChanged={reload} />
+              <AiAgentWritingReferences session={data.crossBookAvailable ? data.session : undefined} projectReferences={data.projectReferences}
+                value={writingReferences || { references: [], scope: 'turn' }} onChange={setWritingReferences} disabled={busy || running || !!pending || !writingReferences} /></>}
           />
         </section>
         <aside id={outputsId} className={styles.outputs} aria-label="产出与采纳">
@@ -1059,6 +1064,8 @@ function AgentArtifactView({
         </div>
       )}
       {artifact.task.status !== 'completed' && <AiStreamPreview progress={parseAiTextProgress(artifact.task.result)} stopped={!agentTaskRunning(artifact.task)} structured={['plot_state', 'relationship_profile', 'cover_prompt'].includes(artifact.task.kind)} />}
+      {!!artifact.referenceWarnings?.length && <div role="status" className={styles.muted}><strong>参考待核对</strong>
+        {artifact.referenceWarnings.map((hint, i) => <p key={i}>{hint}</p>)}</div>}
       {artifact.task.error && <p className={styles.error}>{artifact.task.error}</p>}
       {artifact.drafts.map((draft) => (
         <section key={draft.id} className={styles.draft}>

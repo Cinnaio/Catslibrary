@@ -1,3 +1,5 @@
+import { checkTarget } from './agent-reference-sources'
+import { isDeepStrictEqual } from 'node:util'
 import { readWritingStudio, studioSnapshot } from './agent-writing-studio'
 import { validateStoryThreadSnapshot } from './agent-story-threads'
 import type { AgentReferenceSelection, AgentEvent, AgentSession, AgentAction, AgentActionKind } from '@shared/ai-agent'
@@ -29,14 +31,16 @@ interface SessionRow {
   updated_at: number
   novel_title: string
   anchor_title: string
+  book_reference_revision: number
   writing_reference_ids: string[]
   book_settings_revision: number
   continuation_notes: NonNullable<AgentSession['continuationNotes']>
 }
 const SESSION_SELECT = `SELECT s.*, n.title AS novel_title, COALESCE(c.title,'') AS anchor_title,
-  COALESCE(b.revision,0) AS book_settings_revision
+  COALESCE(d.revision,0) AS book_reference_revision, COALESCE(b.revision,0) AS book_settings_revision
   FROM ai_agent_sessions s JOIN novels n ON n.id=s.novel_id
   LEFT JOIN chapters c ON c.id=s.after_chapter_id AND c.novel_id=s.novel_id
+  LEFT JOIN ai_agent_reference_defaults d ON d.user_id=s.user_id AND d.novel_id=s.novel_id
   LEFT JOIN ai_agent_book_settings b ON b.user_id=s.user_id AND b.novel_id=s.novel_id`
 
 function mapSession(r: SessionRow): AgentSession {
@@ -49,6 +53,7 @@ function mapSession(r: SessionRow): AgentSession {
     anchorTitle: r.anchor_title,
     brief: r.brief,
     contentPreferences: r.content_preferences,
+    bookReferenceRevision: r.book_reference_revision,
     writingReferenceIds: r.writing_reference_ids || [],
     bookSettingsRevision: r.book_settings_revision,
     ...(r.continuation_notes?.length ? { continuationNotes: r.continuation_notes } : {}),
@@ -119,8 +124,9 @@ export async function createAgentSession(
   await run(
     db,
     `INSERT INTO ai_agent_sessions(id,user_id,novel_id,after_chapter_id,brief,content_preferences,continuation_notes,created_at,updated_at,writing_reference_ids)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8,(SELECT COALESCE(jsonb_agg(id ORDER BY position),'[]'::jsonb)
-    FROM ai_library_book_references WHERE user_id=$2 AND novel_id=$3))`,
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8,COALESCE(
+      (SELECT ids FROM ai_agent_reference_defaults WHERE user_id=$2 AND novel_id=$3),
+      (SELECT jsonb_agg(id ORDER BY position) FROM ai_library_book_references WHERE user_id=$2 AND novel_id=$3),'[]'::jsonb))`,
     [
       id,
       userId,
@@ -257,7 +263,7 @@ export async function beginAgentTurn(
       if (previous.content !== content) throw new AiError('conflict', '同一请求标识不能提交不同消息', 409)
       if ((previous.metadata.providerPresetId || '') !== provider.providerPresetId) throw new AiError('conflict', '同一请求标识不能切换模型预设', 409)
       if ((previous.metadata.recoveryFromTaskId || '') !== recoveryFromTaskId) throw new AiError('conflict', '同一请求标识不能切换恢复来源', 409)
-      if (JSON.stringify(previous.metadata.referenceSelection) !== JSON.stringify(selection)) throw new AiError('conflict', '同一请求标识不能更换写作参考', 409)
+      if (!isDeepStrictEqual(previous.metadata.referenceSelection, selection)) throw new AiError('conflict', '同一请求标识不能更换写作参考', 409)
       return { taskId: previous.task_id, created: false }
     }
     const chapterPlan = snapshotChapterPlan(session.chapter_plan, chapterPlanRevision)
@@ -285,11 +291,33 @@ export async function beginAgentTurn(
     const recoveryParams = recoveryFromTaskId ? await first<{ params: string }>(scoped, 'SELECT params FROM ai_tasks WHERE id=$1', [recoveryFromTaskId]) : undefined
     const writingReferences = recoveryFromTaskId ? agentTaskParams(recoveryParams).writingReferences || []
       : await snapshotWritingReferences(scoped, userId, selection?.ids ?? session.writing_reference_ids ?? [], !!selection, true, session.novel_id)
+    const referenceScope = recoveryFromTaskId ? agentTaskParams(recoveryParams).referenceSelection : selection
+    if (referenceScope?.target) {
+      if (chapterPlan || planningOnly) throw new AiError('invalid', '章节或选段仅用于指定正文，请切换范围后再规划新章', 422)
+      await checkTarget(scoped, userId, { id: session.id, novelId: session.novel_id, afterChapterId: session.after_chapter_id }, referenceScope.target)
+    }
     const reviewed = chapterPlan && planInputsVersion ? await reviewAgentPlanInputs(scoped, userId,
       { id: sessionId, novelId: session.novel_id, afterChapterId: session.after_chapter_id, brief: session.brief }, chapterPlan, writingReferences) : undefined
     if (reviewed && reviewed.preview.version !== planInputsVersion)
       throw new AiError('conflict', '写作依据已更新，请重新查看后再确认写作', 409)
-    if (selection?.scope === 'session') await query('UPDATE ai_agent_sessions SET writing_reference_ids=$1::jsonb WHERE id=$2', [JSON.stringify(selection.ids), sessionId])
+    if (selection?.scope === 'book') {
+      const saved =
+        selection.bookRevision === 0
+          ? await query('INSERT INTO ai_agent_reference_defaults(user_id,novel_id,ids) VALUES($1,$2,$3::jsonb) ON CONFLICT DO NOTHING', [
+              userId,
+              session.novel_id,
+              JSON.stringify(selection.ids),
+            ])
+          : await query('UPDATE ai_agent_reference_defaults SET ids=$3::jsonb,revision=revision+1 WHERE user_id=$1 AND novel_id=$2 AND revision=$4', [
+              userId,
+              session.novel_id,
+              JSON.stringify(selection.ids),
+              selection.bookRevision,
+            ])
+      if (!saved.rowCount) throw new AiError('conflict', '本书默认参考已变化，请刷新并核对后再发送', 409)
+    }
+    if (selection?.scope === 'session' || selection?.scope === 'book')
+      await query('UPDATE ai_agent_sessions SET writing_reference_ids=$1::jsonb WHERE id=$2', [JSON.stringify(selection.ids), sessionId])
     const writingStudio = recoveryFromTaskId ? agentTaskParams(recoveryParams).writingStudio
       : studioSnapshot((await readWritingStudio(scoped, userId, sessionId)).cards, chapterPlan, content)
     const referenceMetadata = writingReferences.map(({ id, title, revision }) => ({ id, title, revision }))
@@ -299,7 +327,7 @@ export async function beginAgentTurn(
       kind: 'agent_chat',
       total: 1,
       prompt: content,
-      params: JSON.stringify({ sessionId, agentUsageVersion: 1, ...provider, writingReferences, writingStudio, ...(planningOnly ? { planningOnly: true } : {}), ...(chapterPlan ? { chapterPlan } : {}),
+      params: JSON.stringify({ sessionId, agentUsageVersion: 1, ...provider, writingReferences, referenceSelection: referenceScope, writingStudio, ...(planningOnly ? { planningOnly: true } : {}), ...(chapterPlan ? { chapterPlan } : {}),
         ...(reviewed ? { reviewedAgreements: reviewed.agreements, reviewedContinuity: reviewed.preview.continuityPoints?.map(point => point.stale) || [] } : {}),
         ...(recoveryFromTaskId ? { recoveryFromTaskId } : {}) }),
     })

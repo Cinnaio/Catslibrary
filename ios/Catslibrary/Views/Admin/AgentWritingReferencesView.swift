@@ -6,7 +6,7 @@ struct AgentWritingReferencesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var references: [AIAgentWritingReference] = []
     @State private var selected: [AIAgentWritingReference] = []
-    @State private var persistent = false
+    @State private var choice = AIAgentReferenceSelection(ids: [])
     @State private var query = ""
     @State private var hasMore = false
     @State private var loading = false
@@ -35,12 +35,20 @@ struct AgentWritingReferencesView: View {
                         }
                     }
                 }
-                Toggle("持续用于当前对话", isOn: $persistent).disabled(blocked)
-                AgentPanelNotice(persistent ? "下一次发送时保存这组选项。清空后发送，可停止后续轮次使用。" : "只覆盖下一轮参考；之后恢复本对话已保存的默认选择。")
+                if model.supportsCrossBook {
+                    AgentReferenceScope(model: model, choice: $choice, busy: $busy) { card in
+                        references.insert(card, at: 0)
+                        if selected.count < 6 { selected.append(card) }
+                        else { error = "已保存到个人参考库。请先减少选择再勾选。" }
+                    }.disabled(blocked)
+                } else {
+                    Toggle("持续用于当前对话", isOn: Binding(get: { choice.scope == "session" },
+                        set: { choice.scope = $0 ? "session" : "turn" })).disabled(blocked)
+                }
                 Text("已选 \(selected.count)/6 · \(characters)/24000 字").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
                 if characters > 24000 { AgentPanelNotice("参考内容超过本轮容量，请减少选择。", isError: true) }
                 Button("使用选中参考") {
-                    model.selectReferences(selected, scope: persistent ? "session" : "turn")
+                    model.selectReferences(selected, scope: choice.scope, options: choice)
                     dismiss()
                 }.buttonStyle(AgentPanelButtonStyle(prominent: true)).disabled(blocked || characters > 24000)
                 AgentPanelField("搜索参考") { TextField("名称、标签或正文", text: $query).submitLabel(.search) }
@@ -49,8 +57,21 @@ struct AgentWritingReferencesView: View {
                     Button("重新读取") { Task { await load() } }.disabled(loading || busy)
                 }.buttonStyle(AgentPanelButtonStyle())
                 if loading { ProgressView("读取参考库…") }
+                ForEach(model.projectReferences.filter { query.isEmpty || ($0.title + $0.usage + $0.content).localizedCaseInsensitiveContains(query) }) { item in
+                    AgentPanelSection("项目参考 · " + item.title) {
+                        DisclosureGroup("参考正文与使用说明") {
+                            Text(verbatim: item.content).textSelection(.enabled)
+                            Text(verbatim: item.usage)
+                        }
+                        Toggle("用于写作", isOn: Binding(get: { selected.contains { $0.id == item.id } }, set: { value in
+                            if value { selected.append(item) } else { selected.removeAll { $0.id == item.id } }
+                        })).frame(minHeight: 44).disabled(blocked || (!selected.contains { $0.id == item.id } && selected.count >= 6))
+                    }
+                }
                 ForEach(Array(references.enumerated()), id: \.element.id) { index, item in
                     AgentPanelSection(item.title) {
+                        let unavailable = item.sourceUnavailable == true || item.source?.novelId == model.session.novelId
+                        if unavailable { AgentPanelNotice("原章已变化、不可用或来自本书，请重新查阅。", isError: true) }
                         if !item.tags.isEmpty { Text(item.tags.joined(separator: " · ")).font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
                         DisclosureGroup("参考正文与使用说明") {
                             Text(verbatim: item.content).textSelection(.enabled).lineSpacing(6).padding(.top, 12)
@@ -59,19 +80,19 @@ struct AgentWritingReferencesView: View {
                         Toggle("用于写作", isOn: Binding(get: { selected.contains { $0.id == item.id } }, set: { value in
                             if value { selected.append(item) } else { selected.removeAll { $0.id == item.id } }
                         })).frame(minHeight: 44)
-                            .disabled(blocked || (!selected.contains { $0.id == item.id } && selected.count >= 6))
+                            .disabled(blocked || (!selected.contains { $0.id == item.id } && (unavailable || selected.count >= 6)))
                         AppAdaptiveRow(spacing: 12) {
-                            Button("编辑") { editing = ReferenceDraft(item) }
+                            if item.source == nil { Button("编辑") { editing = ReferenceDraft(item) } }
                             Button("移除", role: .destructive) { removing = item }
                         }.buttonStyle(AgentPanelButtonStyle()).disabled(blocked)
                     }.readingSpaceEntrance(index)
                 }
-                if !loading && references.isEmpty { AgentPanelNotice(query.isEmpty ? "还没有写作参考，可以先保存一段自己的创作材料。" : "没有匹配的参考。") }
+                if !loading && references.isEmpty && model.projectReferences.isEmpty { AgentPanelNotice(query.isEmpty ? "还没有写作参考，可以先保存一段自己的创作材料。" : "没有匹配的参考。") }
                 if hasMore { Button("加载更多") { Task { await load(more: true) } }.buttonStyle(AgentPanelButtonStyle()).disabled(loading || busy) }
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(busy) } }
             .task(id: query) {
-                if !initialized { selected = model.selectedReferences; persistent = model.referenceSelection?.scope == "session"; initialized = true }
+                if !initialized { selected = model.selectedReferences; choice = model.referenceSelection ?? .init(ids: []); initialized = true }
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                 await load()
             }
@@ -167,5 +188,197 @@ private struct AgentWritingReferenceEditor: View {
             let reference = try await model.api.saveWritingReference(id: draft.referenceID, title: draft.title, tags: draft.tagList, content: draft.content, usage: draft.usage, revision: draft.revision)
             guard model.isCurrentAccount else { return }; onSaved(reference); dismiss()
         } catch { if model.isCurrentAccount { self.error = AppCopy.friendlyError(error) } }
+    }
+}
+
+private struct AgentReferenceScope: View {
+    struct Book: Decodable, Identifiable, Sendable { let id, title, author: String }
+    struct Books: Decodable, Sendable { let books: [Book] }
+    struct Hit: Decodable, Identifiable, Sendable {
+        let id, novelId, chapterId, title, book, excerpt, revision: String
+        let offset: Int
+    }
+    struct Preview: Decodable, Sendable { let sources: [Hit]; let style: String? }
+    struct Saved: Decodable, Sendable { let reference: AIAgentWritingReference }
+    struct Target: Decodable, Identifiable, Sendable { let id, kind, title: String }
+    struct Options: Decodable, Sendable { let targets: [Target] }
+    struct Original: Decodable, Sendable { let revision, content, title: String }
+    let model: AdminAIAgentConversationModel
+    @Binding var choice: AIAgentReferenceSelection
+    @Binding var busy: Bool
+    let saved: (AIAgentWritingReference) -> Void
+    @State private var term = ""
+    @State private var books: [Book] = []
+    @State private var book: Book?
+    @State private var mode = "scenes"
+    @State private var query = ""
+    @State private var related = ""
+    @State private var ordinal = "1"
+    @State private var preview: Preview?
+    @State private var keep = ""
+    @State private var avoid = ""
+    @State private var filter = ""
+    @State private var targets: [Target] = []
+    @State private var target: Target?
+    @State private var original: Original?
+    @State private var quote = ""
+    @State private var notice = ""
+    @State private var failure: String?
+    private var chapterMode: Bool { mode == "style" || mode == "lookup" }
+    private var endpoint: String { AdminAgentAPI.path(model.sessionID) + "/references" }
+
+    var body: some View {
+        AgentPanelSection("使用范围") {
+            Toggle("本轮允许助手按要求查阅其他作品", isOn: Binding(get: { choice.browse == true },
+                set: { choice.browse = $0 ? true : nil }))
+            AgentPanelNotice("查书最多三本，节选合计 6000 字。发送后模型可看到所选资料和查阅结果，工具对话可能增加用量。")
+            Menu {
+                Button("仅本轮") { reset("turn") }
+                Button("当前对话") { reset("session") }
+                Button("本书长期") { reset("book") }
+            } label: {
+                let names = ["turn": "仅本轮", "session": "当前对话", "book": "本书长期", "chapter": "指定章节", "passage": "指定选段"]
+                Label((choice.reviewOnly == true ? "只读审阅 · " : "") + (names[choice.scope] ?? "选择范围"), systemImage: "chevron.up.chevron.down").frame(minHeight: 44)
+            }
+            if choice.scope == "book" {
+                AgentPanelNotice("发送时替换当前对话和本书以后新对话的默认选择，清空后发送可停用。其他已有对话保留原选择。")
+            }
+            if let selected = choice.target {
+                AgentPanelNotice("仅下一次发送生效。改写建议由你确认后采纳。")
+                if let passage = selected.quote { Text(verbatim: String(passage.prefix(100))) }
+            }
+            DisclosureGroup("限定本书章节、草稿或选段") { targetControls }
+            DisclosureGroup("从其他作品选原文") { bookControls }
+            if busy { ProgressView("正在读取…") }
+            if let failure { AgentPanelNotice(failure, isError: true) }
+            if !notice.isEmpty { AgentPanelNotice(notice) }
+        }
+    }
+    private func reset(_ scope: String) {
+        choice.scope = scope
+        choice.target = nil
+        choice.reviewOnly = nil
+        choice.bookRevision = scope == "book" ? (model.session.bookReferenceRevision ?? 0) : nil
+    }
+    @ViewBuilder private var targetControls: some View {
+        AgentPanelField("查找正文") { TextField("章名、章号或草稿名", text: $filter) }
+        Button("查找正文") {
+            perform {
+                let response: Options = try await post(["action": "targets", "query": filter])
+                targets = response.targets
+                if targets.isEmpty { notice = "没有匹配的正文。" }
+            }
+        }.buttonStyle(AgentPanelButtonStyle())
+        ForEach(Array(targets.enumerated()), id: \.element.id) { index, item in
+            Button((item.kind == "draft" ? "草稿 · " : "") + item.title) {
+                perform {
+                    let text: Original = try await post(["action": "text", "kind": item.kind, "id": item.id])
+                    target = item
+                    original = text
+                    quote = ""
+                }
+            }.frame(minHeight: 44).readingSpaceEntrance(index)
+        }
+        if let target, let original {
+            Text(target.title).font(.headline)
+            ScrollView { Text(verbatim: original.content).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 240)
+            AgentPanelField("指定选段，留空使用整章") { TextField("粘贴连续原文，最多 6000 字", text: $quote, axis: .vertical).lineLimit(2...8) }
+            AppAdaptiveRow(spacing: 12) {
+                Button(quote.isEmpty ? "只读审阅本章" : "只读审阅选段") { apply(target, original, review: true) }
+                Button(quote.isEmpty ? "限定改写本章" : "限定改写选段") { apply(target, original, review: false) }
+            }.buttonStyle(AgentPanelButtonStyle())
+        }
+    }
+    private func apply(_ item: Target, _ text: Original, review: Bool) {
+        let original = text.content as NSString
+        let match = original.range(of: quote, options: .literal)
+        let unique = match.location != NSNotFound && match.location == original.range(of: quote, options: [.literal, .backwards]).location
+        guard quote.utf16.count <= 6000, quote.isEmpty || (!quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && unique) else {
+            failure = "请复制正文中能唯一定位的连续原文，最多 6000 字。"
+            return
+        }
+        reset(quote.isEmpty ? "chapter" : "passage")
+        choice.target = .init(kind: item.kind, id: item.id, revision: text.revision, quote: quote.isEmpty ? nil : quote)
+        choice.reviewOnly = review ? true : nil
+        notice = "已选择「" + item.title + "」。使用选中参考后，在对话中输入要求并发送。"
+        failure = nil
+    }
+    @ViewBuilder private var bookControls: some View {
+        AgentPanelField("参考作品") { TextField("书名或作者", text: $term) }
+        Button("查找作品") {
+            perform {
+                let response: Books = try await AdminAPI.parityRequest("GET", "/api/ai/agent/library/books?" + HomeView.query(["q": term]), token: model.api.token)
+                guard model.isCurrentAccount else { return }
+                book = nil
+                preview = nil
+                books = response.books.filter { $0.id != model.session.novelId }
+                if books.isEmpty { notice = "没有匹配的其他作品。" }
+            }
+        }.buttonStyle(AgentPanelButtonStyle())
+        ForEach(Array(books.enumerated()), id: \.element.id) { index, item in
+            Button("《" + item.title + "》 · " + item.author) { book = item; preview = nil }
+                .frame(minHeight: 44).readingSpaceEntrance(index)
+        }
+        if let book {
+            Text("查阅《" + book.title + "》").font(.headline)
+            Picker("查阅方式", selection: $mode) {
+                Text("人物").tag("scenes")
+                Text("情节").tag("plot")
+                Text("文风").tag("style")
+                Text("按章").tag("lookup")
+            }.onChange(of: mode) { _, _ in preview = nil }
+            if chapterMode {
+                AgentPanelField("目录序号") { TextField("从 1 开始", text: $ordinal).keyboardType(.numberPad) }
+            } else {
+                AgentPanelField(mode == "scenes" ? "人物姓名" : "铺垫关键词") { TextField("关键词", text: $query) }
+                AgentPanelField(mode == "scenes" ? "关系对象或处境" : "后果关键词") { TextField("可留空", text: $related) }
+            }
+            Button("查阅片段") {
+                perform {
+                    let result: Preview = try await post(["action": "preview", "novelId": book.id, "mode": mode,
+                        "query": chapterMode ? "" : query, "related": chapterMode ? "" : related, "ordinal": chapterMode ? (Int(ordinal) ?? -1) : 0])
+                    preview = result
+                    if result.sources.isEmpty { notice = "未找到原文，请换个词或指定目录序号。" }
+                }
+            }.buttonStyle(AgentPanelButtonStyle())
+        }
+        if let preview, !preview.sources.isEmpty {
+            if let style = preview.style { Text(verbatim: style).textSelection(.enabled) }
+            AgentPanelField("想借鉴什么") { TextField("例如替人留台阶", text: $keep, axis: .vertical) }
+            AgentPanelField("排除项") { TextField("不要带入什么", text: $avoid, axis: .vertical) }
+            ForEach(Array(preview.sources.enumerated()), id: \.element.id) { index, hit in
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("《" + hit.book + "》 · " + hit.title).font(.headline)
+                    Text(verbatim: hit.excerpt).textSelection(.enabled)
+                    Button("保存并选用这段") { save(hit) }
+                        .buttonStyle(AgentPanelButtonStyle()).disabled(keep.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.readingSpaceEntrance(index)
+            }
+        }
+    }
+    private func save(_ hit: Hit) {
+        perform {
+            let source: [String: Any] = ["novelId": hit.novelId, "chapterId": hit.chapterId, "revision": hit.revision,
+                "offset": hit.offset, "keep": keep, "avoid": avoid]
+            let result: Saved = try await post(["action": "save", "source": source])
+            saved(result.reference)
+            notice = "已保存到个人参考库，请核对上方已选参考。"
+        }
+    }
+    @MainActor private func post<T: Decodable & Sendable>(_ body: [String: Any]) async throws -> T {
+        let result: T = try await AdminAPI.parityRequest("POST", endpoint, body: body, token: model.api.token)
+        guard model.isCurrentAccount else { throw CancellationError() }
+        return result
+    }
+    private func perform(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard !busy, model.canChangeChapterPlan, model.isCurrentAccount else { return }
+        busy = true
+        failure = nil
+        notice = ""
+        Task { @MainActor in
+            defer { busy = false }
+            do { try await operation() }
+            catch { if model.isCurrentAccount { failure = AppCopy.friendlyError(error) } }
+        }
     }
 }

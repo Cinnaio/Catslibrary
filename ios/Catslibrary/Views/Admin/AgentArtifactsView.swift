@@ -264,6 +264,13 @@ private struct AgentArtifactContent: View {
                     }
                 }
             }
+            if let warnings = artifact.referenceWarnings, !warnings.isEmpty {
+                AgentPanelSection("参考待核对") {
+                    ForEach(Array(warnings.enumerated()), id: \.offset) { _, hint in
+                        AgentPanelNotice(hint)
+                    }
+                }
+            }
             if let change = artifact.focusedChange {
                 AgentPanelSection("本轮改动") {
                     AgentPlainPreview(title: "这轮调整前", text: change.before)

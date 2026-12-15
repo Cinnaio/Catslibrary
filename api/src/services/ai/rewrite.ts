@@ -11,6 +11,7 @@ import { getAiSettings } from './settings'
 import { recordUsage } from './usage'
 import { usageAuditFields } from './upstream-usage'
 import { isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './tasks'
+import { outputChecks } from './agent-reference-review'
 import { agentLengthInstruction, agentWritingMaterials, type AgentWritingContext } from './agent-writing'
 import { materialSection } from './prompt-material'
 import type { AgentChapterPlan } from '@shared/ai-agent'
@@ -47,6 +48,7 @@ export interface RewriteTaskParams extends TextRewriteTaskParams {
 }
 
 export interface RewriteSuggestionResult {
+  referenceWarnings?: string[]
   version: 1
   draftId: string
   baseRevision: string
@@ -326,6 +328,7 @@ export async function runRewriteTask(db: Db, opts: { taskId: string; userId: str
     const merged = focus ? focus.prefix + suggestion + focus.suffix : suggestion
     if (Array.from(merged).length > MAX_RESULT_SCALARS) throw new AiError('invalid', `合并建议超过 ${MAX_RESULT_SCALARS} 个 Unicode 标量`)
     const result: RewriteSuggestionResult = { version: 1, draftId: original.draftId || '', baseRevision: original.baseRevision, startUTF16: original.startUTF16, endUTF16: original.endUTF16, selectedText: original.selectedText, mode: original.mode, suggestion: merged,
+      referenceWarnings: outputChecks(merged, original.agentContext),
       ...(focus ? { focusedChange: { before: focus.text, after: suggestion } } : {}) }
     if (reserved && ending && merged.includes(ending))
       throw new AiError('invalid', '建议提前重复了指定的末句动作，原稿已保留，请重新核对')

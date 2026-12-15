@@ -83,6 +83,11 @@ export async function readAgentArtifact(db: Db, session: AgentSession, taskId: s
     for (const item of drafts) {
       const draft = await scopedAgentDraft(db, session, item.id).catch(() => null)
       if (draft) {
+        try {
+          const check = JSON.parse(draft.params_json)?.referenceCheck
+          if (Array.isArray(check?.warnings) && check.revision === generationContentRevision(draft.result))
+            result.referenceWarnings = [...(result.referenceWarnings || []), ...check.warnings.map((msg: string) => agentDraftTitle(draft) + ' · ' + msg)]
+        } catch { /* Older drafts can have unstructured parameters. */ }
         const quality = generationWritingQuality(draft.kind, draft.result, draft.params_json)
         const minimumLengthWarning = quality?.warnings.find(warning => warning.code === 'minimum_length')?.message
         const deliveryLabel = draft.status === 'draft' ? writingDeliveryLabel(quality) : undefined
@@ -136,7 +141,9 @@ export async function readAgentArtifact(db: Db, session: AgentSession, taskId: s
       differences: compareAgentText(edit.params.selectedText, edit.suggestion) }
   }
   if (result.rewrite || result.chapterEdit) {
-    const focus = JSON.parse(task.result)?.focusedChange
+    const stored = JSON.parse(task.result)
+    if (Array.isArray(stored?.referenceWarnings)) result.referenceWarnings = stored.referenceWarnings
+    const focus = stored?.focusedChange
     if (typeof focus?.before === 'string' && typeof focus.after === 'string')
       result.focusedChange = { before: focus.before, after: focus.after }
   }

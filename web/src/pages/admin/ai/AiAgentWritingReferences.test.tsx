@@ -1,9 +1,12 @@
+import { originalPassage } from './AgentCrossBook'
 import { useState } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { AgentWritingReference } from '@shared/ai-agent'
-import AiAgentWritingReferences, { type WritingReferenceChoice } from './AiAgentWritingReferences'
+import AiAgentWritingReferences, { selectedReferenceInput, type WritingReferenceChoice } from './AiAgentWritingReferences'
 const mocks = vi.hoisted(() => ({
+  referenceAction: vi.fn(),
+  referenceBooks: vi.fn(),
   writingReferences: vi.fn(),
   createWritingReference: vi.fn(),
   editWritingReference: vi.fn(),
@@ -32,6 +35,19 @@ function setup() {
   render(<Wrapper />)
   fireEvent.click(screen.getByRole('button', { name: '写作参考' }))
 }
+it('resolves textarea line breaks without changing the original quote or accepting duplicates', () => {
+  expect(originalPassage('序\r\n🐈她\r\n回头。', '🐈她\n回头。')).toBe('🐈她\r\n回头。')
+  expect(originalPassage('她\r\n回头。她\n回头。', '她\n回头。')).toBeUndefined()
+})
+it('blocks stale sources and keeps an explicit clear separate from an empty turn', async () => {
+  mocks.writingReferences.mockResolvedValue({ references: [{ ...card, sourceUnavailable: true }], hasMore: false })
+  setup()
+  expect(await screen.findByRole('checkbox', { name: '选择参考 雨夜氛围' })).toBeDisabled()
+  expect(screen.getByText(/原章已变化/)).toBeInTheDocument()
+  expect(selectedReferenceInput({ scope: 'turn', references: [] }, false)).toBeUndefined()
+  expect(selectedReferenceInput({ scope: 'book', references: [], bookRevision: 2 }, false)).toMatchObject({ scope: 'book', ids: [], bookRevision: 2 })
+  expect(selectedReferenceInput({ scope: 'turn', references: [], browse: true }, false)).toMatchObject({ browse: true })
+})
 it('selects reference material, changes scope and retains the selection when closing', async () => {
   setup()
   fireEvent.click(await screen.findByRole('checkbox', { name: '选择参考 雨夜氛围' }))
@@ -107,4 +123,67 @@ it('shows a newly saved reference in the preview without automatically selecting
   await waitFor(() => expect(screen.queryByRole('textbox', { name: '参考正文' })).not.toBeInTheDocument())
   expect(within(preview).getByText(created.content)).toBeInTheDocument()
   expect(screen.getByRole('checkbox', { name: `选择参考 ${created.title}` })).not.toBeChecked()
+})
+
+it('previews external text, keeps selections when narrowing the target and requires a separate send', async () => {
+  let choice: WritingReferenceChoice = { references: [], scope: 'turn' }
+  const hit = { id: 'src', book: '白塔', novelId: 'other', title: '潮汐', chapterId: 'tide', revision: 'abc', offset: 0, excerpt: '他把伞斜了过去。' }
+  const linked = { ...card, id: 'lref_1', title: '长夜' }
+  function Wrapper() {
+    const [value, set] = useState<WritingReferenceChoice>(choice)
+    return (
+      <AiAgentWritingReferences
+        session={{ id: 's', novelId: 'own', bookReferenceRevision: 3 } as any}
+        projectReferences={[linked]}
+        value={value}
+        onChange={(next) => {
+          choice = next
+          set(next)
+        }}
+        disabled={false}
+      />
+    )
+  }
+  mocks.referenceBooks.mockResolvedValue({
+    books: [
+      { id: 'other', title: '白塔', author: '迟夏' },
+      { id: 'own', title: '当前书' },
+    ],
+  })
+  mocks.referenceAction
+    .mockResolvedValueOnce({ sources: [hit] })
+    .mockResolvedValueOnce({ reference: card })
+    .mockResolvedValueOnce({ targets: [{ id: 'd', kind: 'draft', title: '初稿' }] })
+    .mockResolvedValueOnce({ revision: 'v2', content: '乔把雨衣挂起。她没回头。' })
+  render(<Wrapper />)
+  const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
+  await click('写作参考')
+  fireEvent.click(await screen.findByRole('checkbox', { name: '选择项目参考 长夜' }))
+  await click('跨书查阅与范围')
+  await click('本书长期')
+  expect(choice).toMatchObject({ scope: 'book', bookRevision: 3 })
+  await click('查找作品')
+  await click('《白塔》 · 迟夏')
+  expect(screen.queryByText(/当前书/)).toBeNull()
+  fireEvent.change(screen.getByLabelText('人物或铺垫'), { target: { value: '迟夏' } })
+  await click('查阅片段')
+  expect(await screen.findByText(hit.excerpt)).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('想借鉴的特点'), { target: { value: '让人先走' } })
+  await click('保存并选用这段')
+  await waitFor(() => expect(choice.references.map((r) => r.id)).toEqual(['lref_1', 'card']))
+  fireEvent.click(screen.getByText('指定本书章节、草稿或选段'))
+  await click('查找正文')
+  await click('草稿 · 初稿')
+  fireEvent.change(await screen.findByLabelText('指定选段'), { target: { value: '她没回头。' } })
+  await click('只读审阅选段')
+  expect(choice).toMatchObject({ scope: 'passage', target: { id: 'd', kind: 'draft', quote: '她没回头。', revision: 'v2' }, reviewOnly: true })
+  expect(choice.bookRevision).toBeUndefined()
+  expect(JSON.parse(JSON.stringify(selectedReferenceInput(choice, false)))).toEqual({
+    ids: ['lref_1', 'card'],
+    scope: 'passage',
+    target: choice.target,
+    reviewOnly: true,
+  })
+  await click('完成选择')
+  expect(mocks.referenceAction).toHaveBeenCalledTimes(4)
 })

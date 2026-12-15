@@ -1,3 +1,4 @@
+import { readingTools } from './library-reading'
 import { readWritingStudio, readWritingEdits, readStudioSource, saveWritingCard } from './agent-writing-studio'
 import { STUDIO_KINDS, STUDIO_DEFINITIONS, type StudioEvidence } from '@shared/ai-writing-studio'
 import { readAgentOutline, saveAgentOutline } from './agent-outline'
@@ -13,13 +14,13 @@ import { getAnalysisReferences, parseAnalysisReferenceSelections } from './analy
 import { agentDraftTitle, prepareAgentAction, publishedAgentDraftChapter, readAgentArtifact, scopedAgentDraft, type AgentApi } from './agent-actions'
 import { readAgentEvents, requireAgentArtifact, trackAgentArtifact } from './agent-store'
 import { createAgentMemory } from './agent-memory'
-import { isAuthorQuote, readConversationSources } from './agent-conversation'
+import { isAuthorQuote, prepareConversationHistory, readConversationSources } from './agent-conversation'
 import { parseRewriteSuggestion, parseRewriteTaskParams } from './rewrite'
 import { agentRewriteVersion, findAgentDraftVersions } from './agent-draft-versions'
 import { parseAgentSourceIds } from './agent-writing'
 import { getAiTask } from './tasks'
 import { readChapterPlan, saveChapterPlan } from './agent-chapter-plan'
-import { agentTaskParams } from './agent-recovery'
+import { agentTaskParams, AGENT_READ_TOOLS } from './agent-recovery'
 
 type Property = { type: 'string' | 'integer' | 'array'; description?: string; enum?: string[]; maxLength?: number; minimum?: number; maximum?: number; items?: { type: 'string' }; maxItems?: number }
 function tool(name: string, description: string, properties: Record<string, Property> = {}, required = Object.keys(properties)): AiFunctionTool {
@@ -42,6 +43,7 @@ const rewriteLength = {
   minimumWords: { ...writingLength.minimumWords, maximum: 12_000, description: '整章改写的最低字数。与 targetWords 二选一。' },
 }
 export const AGENT_TOOLS: AiFunctionTool[] = [
+  ...readingTools,
   tool('read_writing_studio', '查阅写作工坊。省略 cardId 返回卡片目录和字段格式；传 cardId 读取完整卡片。只读，不会采纳建议。场景全文可用 read_writing_source 分段阅读。', {
     cardId: id, offset: { type: 'integer', minimum: 0, maximum: 10000 },
   }, []),
@@ -227,6 +229,7 @@ export function validateAgentCall(call: AiToolCall): Record<string, string | num
 }
 
 export const AGENT_TOOL_LABELS: Record<string, string> = {
+  find_books: '查找参考作品', read_book:'查阅外书片段',
   read_writing_studio: '查阅写作工坊',
   read_writing_source: '核对写作资料来源',
   read_writing_edits: '查阅已采纳的改稿',
@@ -263,6 +266,13 @@ export const AGENT_TOOL_LABELS: Record<string, string> = {
 }
 export const AGENT_GENERATION_TOOLS = new Set(['generate_draft', 'rewrite_chapter', 'refine_chapter_edit', 'rewrite_draft', 'refine_rewrite', 'generate_cover', 'inspect_cover_images', 'analyze_novel'])
 
+export const targetedTools = new Set(['rewrite_draft', 'rewrite_chapter', 'refine_rewrite', 'refine_chapter_edit'])
+
+function checkRewriteTarget(target: import('@shared/ai-agent').AgentReferenceTarget | undefined, kind: string, id: string, revision: string, quote: string) {
+  if (target && (target.kind !== kind || target.id !== id || target.revision !== revision || (target.quote && target.quote !== quote)))
+    throw new AiError('conflict', '本轮只能改写作者指定的章节版本或选段', 409)
+}
+
 export async function executeAgentTool(
   db: Db,
   session: AgentSession,
@@ -274,6 +284,9 @@ export async function executeAgentTool(
   currentTaskId = '',
   focus?: { read: AgentDraftRead; authorEventId: number },
 ): Promise<Record<string, unknown>> {
+  const currentTurn = currentTaskId && !AGENT_READ_TOOLS.has(name) ? agentTaskParams(await getAiTask(db, currentTaskId)) : undefined
+  if (currentTurn?.referenceSelection?.reviewOnly) throw new AiError('conflict', '本轮只读审阅', 409)
+  if (currentTurn?.referenceSelection?.target && !targetedTools.has(name)) throw new AiError('conflict', '本轮只处理已指定的正文', 409)
   if (name === 'read_writing_studio') {
     const state = await readWritingStudio(db, userId, session.id)
     if (a.cardId) {
@@ -428,7 +441,11 @@ export async function executeAgentTool(
     }
     return { ...artifact, draftReads }
   }
-  if (name === 'read_conversation') return readAgentEvents(db, session.id, Number(a.beforeId), Number(a.limit || 20))
+  if (name === 'read_conversation') {
+    const page = await readAgentEvents(db, session.id, Number(a.beforeId), Number(a.limit || 20))
+    page.events.forEach(prepareConversationHistory)
+    return page
+  }
   if (name === 'read_conversation_sources') {
     const raw = String(a.eventIds)
     if (!/^\d+(?:\s*,\s*\d+){0,7}$/.test(raw)) throw new AiError('invalid', '请提供逗号分隔的 1–8 个消息编号', 422)
@@ -446,7 +463,6 @@ export async function executeAgentTool(
     }, true) }
   }
   if (name === 'prepare_action') return { action: await prepareAgentAction(db, session, a.kind as AgentActionKind, String(a.targetId), String(a.title || '')) }
-  const currentTurn = currentTaskId ? agentTaskParams(await getAiTask(db, currentTaskId)) : undefined
   if (currentTurn?.planningOnly || (currentTurn?.chapterPlanProposed && AGENT_GENERATION_TOOLS.has(name)))
     throw new AiError('conflict', '本轮只拟定计划，请作者确认计划后再写作', 409)
   const agentWriting = {
@@ -493,6 +509,7 @@ export async function executeAgentTool(
       start = chapter.content.indexOf(selectedText)
       if (start < 0 || chapter.content.indexOf(selectedText, start + 1) >= 0) throw new AiError('invalid', '选段必须唯一匹配，或指定准确的 startUTF16', 422)
     }
+    checkRewriteTarget(currentTurn?.referenceSelection?.target, 'chapter', chapterId, revision, selectedText)
     receipt = await api('/api/ai/writing/chapter-edits', 'POST', { sessionId: session.id, chapterId, baseRevision: revision,
       startUTF16: start, endUTF16: start + selectedText.length, selectedText, instruction: a.instruction,
       previousTaskId, agentWriting, clientRequestId: operationId })
@@ -528,6 +545,7 @@ export async function executeAgentTool(
     if (draft.status !== 'draft' || !['continue', 'write_chapter'].includes(draft.kind)) throw new AiError('conflict', '只能改写未发布的章节草稿', 409)
     if (generationContentRevision(draft.result) !== a.baseRevision) throw new AiError('conflict', '草稿已变化，请重新读取后改写', 409)
     const selectedText = String(a.selectedText) || draft.result
+    checkRewriteTarget(currentTurn?.referenceSelection?.target, 'draft', draft.id, String(a.baseRevision), selectedText)
     const start = draft.result.indexOf(selectedText)
     if (start < 0 || draft.result.indexOf(selectedText, start + 1) >= 0) throw new AiError('invalid', '选段必须在当前草稿中唯一匹配，请提供更完整的原文', 422)
     receipt = await api(`/api/ai/writing/drafts/${encodeURIComponent(draft.id)}/rewrite`, 'POST', {
@@ -551,6 +569,7 @@ export async function executeAgentTool(
     const draft = await scopedAgentDraft(db, session, params.draftId)
     if (draft.status !== 'draft' || generationContentRevision(draft.result) !== params.baseRevision)
       throw new AiError('conflict', '草稿已经变化，请读取当前正文后重新改写', 409)
+    checkRewriteTarget(currentTurn?.referenceSelection?.target, 'draft', draft.id, params.baseRevision, params.selectedText)
     receipt = await api(`/api/ai/writing/drafts/${encodeURIComponent(draft.id)}/rewrite`, 'POST', {
       baseRevision: params.baseRevision,
       startUTF16: params.startUTF16,

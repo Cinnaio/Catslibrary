@@ -17,6 +17,14 @@ final class AIAgentWritingWorkflowTests: XCTestCase {
         }
         XCTAssertFalse(AIAgentRewriteChoices.valid(.init(revision: "old", acceptedChanges: [0]), revision: "new", count: 1))
     }
+    func testCrossBookReviewRetainsExactTarget() throws {
+        var selection = AIAgentReferenceSelection(ids: ["card"], scope: "passage")
+        selection.target = .init(kind: "draft", id: "d", revision: "v", quote: "离开。\r\n🐈")
+        selection.reviewOnly = true
+        selection.browse = true
+        let data = try JSONEncoder().encode(selection)
+        XCTAssertEqual(try JSONDecoder().decode(AIAgentReferenceSelection.self, from: data), selection)
+    }
     func testPendingReferencesRetainScopeAndIdsAcrossRelaunch() throws {
         let pending = AIAgentPendingMessage(content: "先安排三章", providerPresetId: "preset", chapterPlanIntent: .planning,
             referenceSelection: .init(ids: ["r1", "r2"], scope: "session"))

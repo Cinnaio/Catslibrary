@@ -29,7 +29,7 @@ const editableInSession = `(
   OR ${sessionPublication}
 )`
 
-export async function scopedEditableChapter(db: DbClient, session: AgentSession, chapterId: string, lock = false) {
+export async function scopedEditableChapter(db: DbClient, session: Pick<AgentSession, 'id' | 'novelId' | 'afterChapterId'>, chapterId: string, lock = false) {
   const row = await first<Chapter>(db,
     `SELECT c.id,c.title,c.content,c.sort_order,c.write_revision FROM chapters c
      WHERE c.novel_id=$1 AND c.id=$4 AND ${editableInSession}${lock ? ' FOR UPDATE OF c' : ''}`,

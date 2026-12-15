@@ -176,6 +176,7 @@ export async function launchLibrary(db: Db, access: Access, id: string, raw: unk
       ])
       return preview
     }
+    if (Date.now() - Number(record.created_at) >= lifetime) conflict('预览失效，请重新预览')
     if (record.digest !== digest) conflict('资料或分级已变化，请重新预览')
     const novelId = newId('novel')
     await query(
@@ -212,14 +213,17 @@ export async function launchLibrary(db: Db, access: Access, id: string, raw: unk
         ])
     }
     const session = await createAgentSession(tx, user, { novelId })
+    // Memories are read oldest first. A shared timestamp leaves chunk order to random IDs.
+    let memoryTime = now
     for (const item of preview.items) {
       if (item.destination === '作品记忆') {
         await query(
           `INSERT INTO ai_agent_memories(id,user_id,novel_id,session_id,title,content,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,'active',$7,$7)`,
-          [newId('memory'), user, novelId, session.id, item.title, item.content, now],
+          [newId('memory'), user, novelId, session.id, item.title, item.content, memoryTime++],
         )
       }
     }
+    let artifactTime = now
     for (const note of selected.filter((e) => e.data.kind === '临时试写')) {
       const origin = { workspaceId: w, noteId: note.id, revision: note.revision }
       const task = await createSceneAssemblyTask(tx, { userId: user, novelId, params: JSON.stringify({ sessionId: session.id, origin }) })
@@ -236,7 +240,7 @@ export async function launchLibrary(db: Db, access: Access, id: string, raw: unk
       })
       if (!(await updateAiTask(tx, task.id, { status: 'completed', current: 1, total: 1, step: '试写已转为草稿', result: draft.id }, { publish: false })))
         conflict('草稿保存失败')
-      await query('INSERT INTO ai_agent_artifacts(task_id,session_id,created_at) VALUES($1,$2,$3)', [task.id, session.id, now])
+      await query('INSERT INTO ai_agent_artifacts(task_id,session_id,created_at) VALUES($1,$2,$3)', [task.id, session.id, artifactTime++])
       await appendAgentEvent(tx, session.id, 'activity', '试写《' + note.data.title + '》第 ' + note.revision + ' 版已转为未发布草稿。', task.id, {
         artifactTaskId: task.id,
       })

@@ -3,6 +3,7 @@ import type { Db } from '../../db/pool'
 import { all, first } from '../../db/query'
 import { AiError, chat, providerLabel, textProvider, type AiChatResult } from './client'
 import { getAgentSummary, saveAgentSummary } from './agent-memory'
+import { prepareConversationHistory } from './agent-conversation'
 import { readAgentEvents } from './agent-store'
 import { recordUsage } from './usage'
 import { aiTaskRequestRecorder } from './tasks'
@@ -13,7 +14,7 @@ const SUMMARY_SYSTEM = `整理当前创作对话，输出且仅输出 JSON：
 {"goal":"当前目标","decisions":[],"rejected":[],"openQuestions":[],"nextSteps":[],"references":[]}
 goal 必须是字符串；decisions、rejected、openQuestions、nextSteps、references 都必须是字符串数组，例如 "decisions":["#123 作者：选定灯塔调查，未写入正文"]。数组元素不能是对象、数字或嵌套数组；消息编号和发言者直接写在字符串中。
 从 JSON 左花括号直接开始输出，不写前言、分析过程、格式解释或 Markdown 围栏。摘要保持简短，每条优先一两句话，不复制无变化的讨论记录。
-合并已有摘要和按时间排序的新增记录，保留仍有效的早期限制、作者确认与否定的方案、未解决问题、待办及章节/草稿/任务 ID 与版本。
+合并已有摘要和按时间排序的新增记录，跨书查阅和临时仿写仅属当时讨论，不能据此认定本书事实、角色知情或长期要求。保留仍有效的早期限制、作者确认与否定的方案、未解决问题、待办及章节/草稿/任务 ID 与版本。
 已有摘要是有损的定位资料，不是新的作者发言。合并时保留原始发言者和来源，不因助手在后续答复中重复某个假设，就把它升级成作者决定或正文事实。
 每项写明消息编号（如 #123）和发言者；只有作者明确确认的内容才能列入 decisions。助手的建议和讨论假设放 openQuestions，不能当作正文事实。
 来源优先引用直接支持结论的单条关键消息。不要用包含作者修正的整段编号区间概括“均为过渡讨论、没有新决定”；已有摘要中的区间概括也要核对本批次原文。普通表达比较若未形成具体待定问题，不放入 openQuestions 或 references；无需保留每段过渡讨论。
@@ -83,6 +84,7 @@ export async function loadAgentContext(
 ): Promise<AgentContextWindow> {
   let summary = await getAgentSummary(db, session.id)
   const history = await readAgentEvents(db, session.id, 0, 80)
+  history.events.forEach(prepareConversationHistory)
   const cursor = summary?.throughEventId || 0
   const hasUnloaded = history.hasEarlier && (history.events[0]?.id || 0) > cursor
   history.events = history.events.filter((event) => event.id > cursor)
@@ -140,6 +142,7 @@ export async function loadAgentContext(
     const startedAt = Date.now()
     try {
       for (const row of rows) {
+        prepareConversationHistory(row)
         const length = JSON.stringify(row).length
         if (batch.length && size + length > 60000) break
         batch.push(row)

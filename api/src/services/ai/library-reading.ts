@@ -74,7 +74,7 @@ export const readingTools: AiFunctionTool[] = [
   },
 ]
 
-export function libraryReader(db: Db, access: Access, selected: Selection[]) {
+export function libraryReader(db: Db, access: Access, selected: Selection[], excludeNovelId = '') {
   const allowed = new Set(selected.map((s) => s.novelId))
   const dependencies = new Set<string>()
   let restricted = false
@@ -88,7 +88,7 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
   let calls = 0,
     characters = 0
   async function open(id: string) {
-    if (!allowed.has(id) || (!opened.has(id) && opened.size >= 3)) throw new AiError('invalid', '请先选书，每轮最多查阅三本', 422)
+    if (id === excludeNovelId || !allowed.has(id) || (!opened.has(id) && opened.size >= 3)) throw new AiError('invalid', '请先选书，每轮最多查阅三本', 422)
     const book = await first<Book>(db, catalog + ' AND n.id=$3', [access.userId, access.restricted, id])
     if (!book) throw new AiError('invalid', '引用作品已移除或不可访问', 404)
     track(book)
@@ -192,7 +192,7 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
       if (!row || offset >= row.content.length) throw new AiError('invalid', '目录中没有这一章或正文位置无效', 422)
       hits = [chapterEvidence(scope, row, offset)]
     } else {
-      hits = (await searchAgentStory(db, scope, query)).sources.slice(0, 2)
+      hits = (await searchAgentStory(db, scope, query, excludeNovelId ? 'chapter' : 'all')).sources.slice(0, 2)
     }
     const evidence = []
     const reused: number[] = []
@@ -255,7 +255,7 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
         const a = JSON.parse(raw)
         const query = typeof a.query === 'string' ? a.query.trim() : ''
         if (name === 'find_books' && query) {
-          const books = await findBooks(db, access, query)
+          const books = (await findBooks(db, access, query)).filter((b) => b.id !== excludeNovelId)
           for (const b of books) {
             allowed.add(b.id)
             track(b)

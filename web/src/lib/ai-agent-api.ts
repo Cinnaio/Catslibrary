@@ -31,6 +31,8 @@ import { request } from './api'
 const root = '/ai/agent/sessions'
 const path = (id: string) => `${root}/${encodeURIComponent(id)}`
 export const agentApi = {
+  referenceBooks: (q: string) => request<{ books: { id: string; title: string; author: string }[] }>('GET', '/ai/agent/library/books?' + new URLSearchParams({ q }), null, true),
+  referenceAction: <T>(id: string, body: object) => request<T>('POST', path(id) + '/references', body, true),
   writingStudio: (id: string) => request<StudioState>('GET', path(id) + '/writing-studio', null, true),
   saveWritingCard: (id: string, card: StudioCardInput, existing?: StudioCard) => request<{ card: StudioCard }>(existing ? 'PATCH' : 'POST', path(id) + '/writing-studio/cards' + (existing ? '/' + encodeURIComponent(existing.id) : ''), { card, ...(existing ? { expectedRevision: existing.revision } : {}) }, true),
   changeWritingCard: (id: string, card: StudioCard, operation: 'accept' | 'archive' | 'lock' | 'unlock' | 'restore', version?: number) => request<{ card: StudioCard }>('POST', path(id) + '/writing-studio/cards/' + encodeURIComponent(card.id) + '/change', { operation, expectedRevision: card.revision, ...(version ? { version } : {}) }, true),

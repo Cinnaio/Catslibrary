@@ -622,3 +622,66 @@
     transition: none;
   }
 }
+
+.cross {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 0;
+  padding: 0 8px 18px;
+  margin: 0;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.cross legend {
+  font-weight: 600;
+}
+.cross > *,
+.cross details > * {
+  margin-block: 8px;
+}
+.cross .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.controls input {
+  flex: 1 1 180px;
+}
+.cross .result {
+  display: block;
+  white-space: pre-wrap;
+  text-align: left;
+  height: auto;
+  max-width: 100%;
+}
+.cross[aria-busy='true'] .result {
+  opacity: 0.55;
+}
+.feedback {
+  position: sticky;
+  bottom: 0;
+  color: var(--accent);
+  background: var(--bg-card);
+  padding-block: 6px;
+}
+.feedback:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cross .result {
+    animation: reference-in 180ms ease-out backwards;
+    transition: opacity 120ms ease;
+  }
+}
+@keyframes reference-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@media (max-width: 700px) {
+  .cross button {
+    min-height: 44px;
+  }
+}

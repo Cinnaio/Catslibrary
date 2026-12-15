@@ -1,4 +1,4 @@
-import type { AgentSession } from '@shared/ai-agent'
+import type { AgentEvent, AgentSession } from '@shared/ai-agent'
 import type { Db } from '../../db/pool'
 import { all } from '../../db/query'
 import { AiError } from './client'
@@ -10,6 +10,14 @@ export function quotedAgentText(text: string) {
     .filter(quote => quote.text.length >= 2)
 }
 
+// Keep the author's original receipt intact in storage and in the UI.
+export function prepareConversationHistory(event: Pick<AgentEvent, 'metadata' | 'role' | 'content'>) {
+  delete event.metadata.externalSources
+  delete event.metadata.referenceSelection
+  if (event.role === 'activity' && event.metadata.tool === 'reference_check')
+    event.content = '该轮已给出参考核对提示，仅适用于当时的资料和版本。'
+}
+
 /** Exact source lookup, bounded independently of the distance between messages. */
 export async function readConversationSources(db: Db, session: AgentSession, userId: string, ids: number[], offset?: number) {
   const requested = [...new Set(ids)]
@@ -19,7 +27,8 @@ export async function readConversationSources(db: Db, session: AgentSession, use
     throw new AiError('invalid', '分段查阅只接受一个消息编号和有效位置', 422)
   const rows = await all<{ id: number; role: string; content: string }>(db,
     `SELECT e.id,e.role,e.content FROM ai_agent_events e JOIN ai_agent_sessions s ON s.id=e.session_id
-     WHERE e.id=ANY($1::bigint[]) AND e.session_id=$2 AND s.user_id=$3 AND s.novel_id=$4 ORDER BY e.id`,
+     WHERE e.id=ANY($1::bigint[]) AND e.session_id=$2 AND s.user_id=$3 AND s.novel_id=$4
+     AND NOT (e.role='activity' AND COALESCE(e.metadata->>'tool','')='reference_check') ORDER BY e.id`,
     [requested, session.id, userId, session.novelId])
   return {
     scope: '仅所列原始消息；不覆盖其他对话、作品正文或资源状态',

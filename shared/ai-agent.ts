@@ -33,6 +33,8 @@ export interface AgentRecovery {
 
 /** Personal reusable writing material, never a published story fact or permission. */
 export interface AgentWritingReference {
+  sourceUnavailable?: true
+  source?: AgentReferenceSource
   id: string
   title: string
   tags: string[]
@@ -43,9 +45,27 @@ export interface AgentWritingReference {
   updatedAt: number
 }
 export type AgentWritingReferenceSnapshot = Omit<AgentWritingReference, 'createdAt' | 'updatedAt'>
+export interface AgentReferenceSource {
+  novelId: string
+  chapterId: string
+  offset: number
+  revision: string
+  keep: string
+  avoid: string
+}
+export interface AgentReferenceTarget {
+  kind: 'chapter' | 'draft'
+  id: string
+  revision: string
+  quote?: string
+}
 export interface AgentReferenceSelection {
   ids: string[]
-  scope: 'turn' | 'session'
+  scope: 'turn' | 'session' | 'book' | 'chapter' | 'passage'
+  bookRevision?: number
+  target?: AgentReferenceTarget
+  browse?: boolean
+  reviewOnly?: boolean
 }
 export const AGENT_REFERENCE_LIMIT = 6
 export const AGENT_REFERENCE_BUDGET = 24000
@@ -209,6 +229,7 @@ export interface AgentSession {
   anchorTitle: string
   brief: string
   contentPreferences: AgentContentPreferences
+  bookReferenceRevision?: number
   writingReferenceIds?: string[]
   bookSettingsRevision?: number
   continuationNotes?: AgentContinuationNote[]
@@ -338,6 +359,7 @@ export interface AgentEvent {
     artifactTaskId?: string
     actionId?: string
     memoryId?: string
+    externalSources?: AgentEvidence[]
     sources?: AgentEvidence[]
     draftReads?: AgentDraftRead[]
     summaryDiagnostic?: AgentSummaryDiagnostic
@@ -403,6 +425,7 @@ export interface AgentWritingInputReceipt {
 }
 
 export interface AgentArtifact {
+  referenceWarnings?: string[]
   task: AgentTask
   drafts: Array<{
     id: string
@@ -433,6 +456,8 @@ export interface AgentSessionDetail {
   outlineAvailable?: true
   outlineWorkflowAvailable?: true
   storyThreadPlansAvailable?: true
+  crossBookAvailable?: true
+  projectReferences?: AgentWritingReferenceSnapshot[]
   writingReferencesAvailable?: true
   writingReferences?: AgentWritingReferenceSnapshot[]
   turnUsage?: AgentTurnUsage[]

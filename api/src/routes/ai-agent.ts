@@ -44,6 +44,8 @@ import { reviewAgentPlanInputs } from '../services/ai/agent-plan-inputs'
 import { applyAgentOutlineChapter, readAgentOutline, saveAgentOutline } from '../services/ai/agent-outline'
 import { changePlanBranch, readPlanBranches, removePlanBranch } from '../services/ai/agent-plan-branches'
 
+import { resolveContentAccess } from '../services/content-access'
+import { referencePreview, sourceMaterial, referenceTargets, targetText } from '../services/ai/agent-reference-sources'
 import { changeWritingReference, createWritingReference, listWritingReferences, referenceSelection, snapshotWritingReferences } from '../services/ai/agent-writing-references'
 
 type Dispatch = (request: Request) => Response | Promise<Response>
@@ -86,6 +88,23 @@ export function createAgentRoutes(dispatch: Dispatch) {
   routes.delete('/writing-references/:id', async c => {
     await changeWritingReference(getDb(), c.get('user').id, c.req.param('id'), await c.req.json().catch(() => ({})), true)
     return c.json({ ok: true })
+  })
+  routes.post('/sessions/:id/references', async (c) => {
+    const db = getDb(),
+      userId = c.get('user').id
+    const session = await getAgentSession(db, userId, c.req.param('id'))
+    const body = await c.req.json().catch(() => null)
+    if (body?.action === 'preview')
+      return c.json(await referencePreview(db, { userId, restricted: (await resolveContentAccess(c)).canViewRestricted }, session, body))
+    if (body?.action === 'save') {
+      const { novelId, chapterId, offset, revision, keep, avoid } = body.source || {}
+      const source = { novelId, chapterId, offset, revision, keep, avoid }
+      const data = await sourceMaterial(db, userId, session.novelId, source)
+      return c.json({ reference: await createWritingReference(db, userId, data, source) }, 201)
+    }
+    if (body?.action === 'targets') return c.json({ targets: await referenceTargets(db, userId, session, String(body.query || '')) })
+    if (body?.action === 'text' && typeof body.id === 'string') return c.json(await targetText(db, userId, session, body))
+    throw new AiError('invalid', '请选择查阅操作', 422)
   })
   routes.get('/sessions', async (c) => {
     const novelId = String(c.req.query('novelId') || '')
@@ -137,8 +156,11 @@ export function createAgentRoutes(dispatch: Dispatch) {
       'SELECT request_id AS "requestId",task_id AS "taskId" FROM ai_agent_events WHERE session_id=$1 AND request_id=$2', [session.id, requestId]) : null
     const currentNotes = await currentContinuationNotes(db, session)
     return c.json({
-      session: { ...session, continuationNotes: currentNotes,
-        ...(session.continuationNotes?.length !== currentNotes?.length ? { continuationNotesStale: true } : {}) },
+      session: {
+        ...session,
+        continuationNotes: currentNotes,
+        ...(session.continuationNotes?.length !== currentNotes?.length ? { continuationNotesStale: true } : {}),
+      },
       chapterPlan: await readChapterPlan(db, c.get('user').id, session.id),
       chapterPlanBranchesAvailable: true,
       planInputsAvailable: true,
@@ -146,7 +168,21 @@ export function createAgentRoutes(dispatch: Dispatch) {
       outlineAvailable: true,
       outlineWorkflowAvailable: true,
       storyThreadPlansAvailable: true,
+      crossBookAvailable: true,
       writingReferencesAvailable: true,
+      projectReferences: await snapshotWritingReferences(
+        db,
+        c.get('user').id,
+        (
+          await all<{ id: string }>(db, 'SELECT id FROM ai_library_book_references WHERE user_id=$1 AND novel_id=$2 ORDER BY position', [
+            c.get('user').id,
+            session.novelId,
+          ])
+        ).map((row) => row.id),
+        false,
+        false,
+        session.novelId,
+      ),
       writingStudioAvailable: true,
       writingReferences: await snapshotWritingReferences(db, c.get('user').id, session.writingReferenceIds || [], false, false, session.novelId),
       messageReceipt: messageReceipt || null,
@@ -156,7 +192,9 @@ export function createAgentRoutes(dispatch: Dispatch) {
       recovery: await getAgentRecovery(db, session, activeTask),
       artifacts,
       actions: await listAgentActions(db, session.id),
-      memories: (await listAgentMemories(db, c.get('user').id, session.novelId)).memories.filter((memory) => memory.status === 'active' || memory.status === 'pending'),
+      memories: (await listAgentMemories(db, c.get('user').id, session.novelId)).memories.filter(
+        (memory) => memory.status === 'active' || memory.status === 'pending',
+      ),
       summary: await getAgentSummary(db, session.id),
     })
   })
@@ -180,6 +218,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
     const plan = snapshotChapterPlan(await readChapterPlan(db, userId, session.id), body.revision)
     if (!plan) throw new AiError('invalid', '请先保存本章计划', 422)
     const selection = referenceSelection(body.referenceSelection)
+    if (selection?.target) throw new AiError('invalid','请切换到本轮或长期参考后规划新章',422)
     const references = await snapshotWritingReferences(db, userId, selection?.ids ?? session.writingReferenceIds ?? [], !!selection, true, session.novelId)
     return c.json((await reviewAgentPlanInputs(db, userId, session, plan, references)).preview)
   })

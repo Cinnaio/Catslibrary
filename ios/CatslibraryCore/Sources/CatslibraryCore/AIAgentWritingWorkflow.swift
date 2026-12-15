@@ -63,7 +63,13 @@ public struct AIAgentStoryThreadState: Decodable, Sendable {
     public let trackingAvailable: Bool?
     public let currentChapterNumber: Int?
 }
+public struct AIAgentReferenceSource: Codable, Equatable, Sendable {
+    public let novelId, chapterId, revision, keep, avoid: String
+    public let offset: Int
+}
 public struct AIAgentWritingReference: Codable, Equatable, Identifiable, Sendable {
+    public var sourceUnavailable: Bool?
+    public var source: AIAgentReferenceSource?
     public let id: String
     public var title: String
     public var tags: [String]
@@ -75,7 +81,21 @@ public struct AIAgentWritingReferences: Decodable, Sendable {
     public let references: [AIAgentWritingReference]
     public let hasMore: Bool
 }
+public struct AIAgentReferenceTarget: Codable, Equatable, Sendable {
+    public let kind, id, revision: String
+    public var quote: String?
+    public init(kind: String, id: String, revision: String, quote: String? = nil) {
+        self.kind = kind
+        self.id = id
+        self.revision = revision
+        self.quote = quote
+    }
+}
 public struct AIAgentReferenceSelection: Codable, Equatable, Sendable {
+    public var target: AIAgentReferenceTarget?
+    public var bookRevision: Int?
+    public var browse: Bool?
+    public var reviewOnly: Bool?
     public var ids: [String]
     public var scope: String
     public init(ids: [String], scope: String = "turn") { self.ids = ids; self.scope = scope }

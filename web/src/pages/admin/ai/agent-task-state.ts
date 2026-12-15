@@ -22,6 +22,28 @@ export function pendingAgentKey(novelId: string, sessionId: string) {
   const scope = getStorageScope()
   return scope.startsWith('user:') ? `agent-pending:${JSON.stringify([scope, novelId, sessionId])}` : ''
 }
+function validReferenceSelection(selection: AgentReferenceSelection) {
+  if (
+    !selection ||
+    !Array.isArray(selection.ids) ||
+    selection.ids.length > 6 ||
+    new Set(selection.ids).size !== selection.ids.length ||
+    selection.ids.some((id) => typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(id))
+  )
+    return false
+  const { scope, target, bookRevision, browse, reviewOnly } = selection
+  if (browse !== undefined && browse !== true) return false
+  if (scope === 'book' ? !Number.isSafeInteger(bookRevision) || bookRevision! < 0 : bookRevision !== undefined) return false
+  if (scope !== 'chapter' && scope !== 'passage') return ['turn', 'session', 'book'].includes(scope) && target === undefined && reviewOnly === undefined
+  return (
+    !!target &&
+    (reviewOnly === undefined || reviewOnly === true) &&
+    ['chapter', 'draft'].includes(target.kind) &&
+    [target.id, target.revision].every((value) => typeof value === 'string' && value.trim() && value.length <= 160) &&
+    (scope === 'chapter' ? target.quote === undefined : typeof target.quote === 'string' && !!target.quote.trim() && target.quote.length <= 6000)
+  )
+}
+
 export function readPendingAgentMessage(key: string): PendingAgentMessage | null {
   if (!key) return null
   try {
@@ -36,9 +58,8 @@ export function readPendingAgentMessage(key: string): PendingAgentMessage | null
       (item.planningOnly === undefined || (item.planningOnly === true && item.chapterPlanRevision === undefined)) &&
       (item.chapterPlanRevision === undefined || (Number.isSafeInteger(item.chapterPlanRevision) && item.chapterPlanRevision > 0)) &&
       (item.planInputsVersion === undefined || (item.chapterPlanRevision && /^[0-9a-f]{64}$/.test(item.planInputsVersion))) &&
-      (item.referenceSelection === undefined || (item.referenceSelection &&
-        ['turn', 'session'].includes(item.referenceSelection.scope) && Array.isArray(item.referenceSelection.ids) &&
-        item.referenceSelection.ids.length <= 6 && item.referenceSelection.ids.every((id: unknown) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(id))))
+      (item.referenceSelection === undefined ||
+        (validReferenceSelection(item.referenceSelection) && !(item.referenceSelection.target && (item.planningOnly || item.chapterPlanRevision))))
       ? item
       : null
   } catch {

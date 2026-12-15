@@ -3,6 +3,7 @@ import type { Db } from '../../db/pool'
 import { all, first } from '../../db/query'
 import { quotedAgentText } from './agent-conversation'
 import { readAgentChapter } from './agent-retrieval'
+import { bookWritingConstraints, referenceWarnings } from './agent-reference-review'
 import { WRITING_REFERENCE_GUIDANCE } from './agent-writing-references'
 import { agentTaskParams } from './agent-recovery'
 import { activeAgentMemories } from './agent-memory'
@@ -118,7 +119,7 @@ async function citedAgentPassages(db: Db, session: Awaited<ReturnType<typeof get
 
 export async function resolveAgentWritingContext(
   db: Db,
-  scope: { userId: string; novelId: string; afterChapterId?: string; rewrite?: boolean; wholeDraft?: boolean; chapterEditId?: string },
+  scope: { userId: string; novelId: string; afterChapterId?: string; rewrite?: boolean; wholeDraft?: boolean; chapterEditId?: string; draftEditId?: string; baseRevision?: string; selectedText?: string },
   value: unknown,
   previous?: AgentWritingContext,
 ): Promise<AgentWritingContext | undefined> {
@@ -167,7 +168,18 @@ export async function resolveAgentWritingContext(
     if (points.length >= 5) break
     if (!points.some(existing => existing.kind === point.kind && existing.chapterId === point.chapterId && existing.offset === point.offset && existing.person === point.person)) points.push(point)
   }
-  const writingReferences = authorTask ? authorParams.writingReferences || [] : previous?.writingReferences || []
+  const selection = authorParams.referenceSelection
+  if (selection?.reviewOnly) throw new AiError('conflict', '本轮仅审阅，不能生成或改写', 409)
+  const target = selection?.target
+  if (
+    target &&
+    (!scope.rewrite ||
+      target.id !== (target.kind === 'chapter' ? scope.chapterEditId : scope.draftEditId) ||
+      target.revision !== scope.baseRevision ||
+      (target.quote && target.quote !== scope.selectedText))
+  )
+    throw new AiError('conflict', '改写与作者指定的章节、版本或选段不符，请重新核对', 409)
+  const writingReferences = authorTask ? authorParams.writingReferences || [] : []
   const messages = authorIds.length || taskId ? await all<{ id: number; content: string; task_id: string }>(db, `
     SELECT id,content,task_id FROM ai_agent_events WHERE session_id=$1 AND role='user'
     AND (id=ANY($2::bigint[]) OR ($3<>'' AND task_id=$3)) ORDER BY id`, [session.id, authorIds, taskId]) : []
@@ -225,7 +237,11 @@ export function agentWritingMaterials(context: AgentWritingContext) {
       text: '作者已确认的本章计划（待创作情节，不是既有正文事实）。storyThreads 中 advance 本章推进、later 留给后续、hold 暂缓、partial 部分回收。targetChapterNumber/targetStage 是作者计划；progress 是作者记录，quote 保存时核对过正文，sourceChanged 为 true 时必须重新核对。原文匹配不证明回收判断正确，提醒不要求强制回收；thread.evidence 是报告摘录而非章节原句，不得当成无误事实：' + JSON.stringify({ ...context.chapterPlan, continuityPoints: undefined }),
       source: { field: 'agent_chapter_plan', revision: String(context.chapterPlan.revision) },
     })] : []),
-    ...(references.length ? [createMaterialBlock({ id: 'writing-reference-guidance', kind: 'author_request', text: WRITING_REFERENCE_GUIDANCE })] : []),
+    ...(references.length ? [createMaterialBlock({
+      id: 'writing-reference-guidance', kind: 'author_request', required: true,
+      text: WRITING_REFERENCE_GUIDANCE + referenceWarnings(context.writingReferences || [],
+        bookWritingConstraints(context.brief, context.agreements, context.chapterPlan)).join('。'),
+    })] : []),
     ...(context.agreements || []).map(agreement => createMaterialBlock({
       id: `agreement-${agreement.id}-${agreement.revision}`, kind: 'author_request',
       text: `作品长期约定（本次明确要求优先）：${agreement.title}\n${agreement.content}`,

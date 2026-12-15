@@ -22,6 +22,24 @@ describe('saved agent state', () => {
       expect(readPendingAgentMessage(key)).toBeNull()
     }
   })
+  it('retains a frozen review on retry and rejects incomplete scope data', () => {
+    const request = { id: 'review-request', content: '只看选段', providerPresetId: '' }
+    const target = { kind: 'draft', id: 'd1', revision: 'v1', quote: '一阵风。' }
+    const selection = { ids: [], scope: 'passage', target, reviewOnly: true, browse: true }
+    const recover = (referenceSelection: unknown) => {
+      sessionStorage.setItem('review', JSON.stringify({ ...request, referenceSelection }))
+      return readPendingAgentMessage('review')
+    }
+    expect(recover(selection)?.referenceSelection).toEqual(selection)
+    expect(recover({ ids: [], scope: 'book', bookRevision: 0 })).not.toBeNull()
+    for (const invalid of [
+      { scope: 'book', ids: [] },
+      { ...selection, target: undefined },
+      { ...selection, scope: 'turn' },
+      { ...selection, target: { ...target, quote: '' } },
+    ])
+      expect(recover(invalid)).toBeNull()
+  })
   const running: AgentTask = { id: 'task', kind: 'agent_chat', status: 'running', current: 0, total: 1, step: '处理中', error: '', updatedAt: 20 }
   it('never hides terminal state behind a stale running packet in either direction', () => {
     const failed: AgentTask = { ...running, status: 'failed', updatedAt: 10 }

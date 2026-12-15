@@ -9,7 +9,7 @@ import { pendingAgentKey, readPendingAgentMessage, savePendingAgentMessage } fro
 
 const streams = vi.hoisted(() => ({ watch: vi.fn() }))
 vi.mock('@/lib/ai-task-stream', () => ({ watchAiTask: streams.watch }))
-const mocks = vi.hoisted(() => ({ get: vi.fn(), sessions: vi.fn(), remove: vi.fn(), create: vi.fn(), message: vi.fn(), save: vi.fn(), confirm: vi.fn(), reject: vi.fn(), prepare: vi.fn(), resume: vi.fn(), stop: vi.fn(), memories: vi.fn(), changeMemory: vi.fn(), writingReferences: vi.fn() }))
+const mocks = vi.hoisted(() => ({ get: vi.fn(), sessions: vi.fn(), remove: vi.fn(), create: vi.fn(), message: vi.fn(), save: vi.fn(), confirm: vi.fn(), reject: vi.fn(), prepare: vi.fn(), resume: vi.fn(), stop: vi.fn(), memories: vi.fn(), changeMemory: vi.fn(), writingReferences: vi.fn(), referenceAction: vi.fn() }))
 const books = vi.hoisted(() => ({ discover: vi.fn(), previewUrl: vi.fn(), commit: vi.fn(), chapters: vi.fn() }))
 const providerMocks = vi.hoisted(() => ({
   providerPresets: vi.fn(), status: vi.fn(), writing: { getDraftReview: vi.fn(), reviewDraft: vi.fn(), rewriteDraftFinding: vi.fn() },
@@ -130,6 +130,35 @@ describe('creative agent conversation', () => {
     await waitFor(() => expect(mocks.message).toHaveBeenCalledOnce())
     expect(mocks.message).toHaveBeenCalledWith('session', expect.stringContaining('暂不生成正文'), expect.any(String), '', undefined, undefined, true)
   })
+  it('sends only the chosen passage for review and reuses its exact version after a lost reply', async () => {
+    mocks.get.mockResolvedValue({ ...detail(), crossBookAvailable: true, writingReferencesAvailable: true })
+    mocks.writingReferences.mockResolvedValue({ references: [], hasMore: false })
+    mocks.referenceAction.mockResolvedValueOnce({ targets: [{ id: 'draft-7', kind: 'draft', title: '雨后' }] })
+      .mockResolvedValueOnce({ revision: 'v7', content: '进了门。她放下了伞。' })
+    mocks.message.mockRejectedValueOnce(new Error('本轮连接中断'))
+    open()
+    const input = await screen.findByRole('textbox', { name: '发送给创作助手的消息' })
+    const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
+    await click('写作参考')
+    await click('跨书查阅与范围')
+    fireEvent.click(screen.getByText('指定本书章节、草稿或选段'))
+    await click('查找正文')
+    await click('草稿 · 雨后')
+    fireEvent.change(await screen.findByLabelText('指定选段'), { target: { value: '她放下了伞。' } })
+    await click('只读审阅选段')
+    await click('完成选择')
+    expect(mocks.message).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: '她知道下雨了吗' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await screen.findByText(/本轮连接中断/)
+    expect(mocks.message).toHaveBeenCalledWith('session', '她知道下雨了吗', expect.any(String), '', {
+      ids: [], scope: 'passage', reviewOnly: true, target: { kind: 'draft', id: 'draft-7', revision: 'v7', quote: '她放下了伞。' },
+    })
+    await click('重试原消息')
+    await waitFor(() => expect(mocks.message).toHaveBeenCalledTimes(2))
+    expect(mocks.message.mock.calls[1]).toEqual(mocks.message.mock.calls[0])
+  })
+
   it('attaches selected references to the saved request and retries the same selection', async () => {
     const reference = { id: 'writing-card', title: '雨夜参考', tags: ['氛围'], content: '雨声中逐步推进对话。', usage: '参考节奏。', revision: 1, createdAt: 1, updatedAt: 1 }
     mocks.writingReferences.mockResolvedValue({ references: [reference], hasMore: false })

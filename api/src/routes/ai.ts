@@ -1627,6 +1627,7 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
       try {
         params.agentContext = await resolveAgentWritingContext(db, {
           userId: c.get('user').id, novelId: draft.novel_id, rewrite: true,
+          draftEditId: draft.id, baseRevision: params.baseRevision, selectedText: params.selectedText,
           wholeDraft: params.startUTF16 === 0 && params.endUTF16 === draft.result.length,
         }, body.agentWriting, previousAgentContext)
       } catch (err) {

@@ -27,6 +27,7 @@ public struct AIAgentSession: Codable, Identifiable, Equatable, Sendable {
     public let anchorTitle: String
     public let brief: String
     public let contentPreferences: AIAgentPreferences
+    public let bookReferenceRevision: Int?
     public let bookSettingsRevision: Int?
     public let continuationNotes: [AIAgentContinuationNote]?
     public var continuationNotesStale: Bool? = nil
@@ -172,6 +173,12 @@ public struct AIAgentEvent: Codable, Identifiable, Equatable, Sendable {
         public let artifactTaskId: String?
         public let actionId: String?
         public let memoryId: String?
+        public struct ReferenceReceipt: Codable, Equatable, Identifiable, Sendable {
+            public let id, title: String
+            public let revision: Int
+        }
+        public let writingReferences: [ReferenceReceipt]?
+        public let externalSources: [AIAgentEvidence]?
         public let sources: [AIAgentEvidence]?
         public let draftReads: [DraftRead]?
         public let error: Bool?
@@ -335,6 +342,7 @@ public struct AIAgentArtifact: Codable, Identifiable, Equatable, Sendable {
     public let rewrite: Rewrite?
     public let chapterEdit: ChapterEdit?
     public let analysisReport: AnalysisReport?
+    public let referenceWarnings: [String]?
     public let focusedChange: FocusedChange?
     public var id: String { task.id }
 }
@@ -372,14 +380,16 @@ public struct AIAgentDetail: Decodable, Sendable {
     public let outlineWorkflowAvailable: Bool?
     public let storyThreadPlansAvailable: Bool?
     public let writingStudioAvailable: Bool?
+    public let crossBookAvailable: Bool?
+    public let projectReferences: [AIAgentWritingReference]?
     public let writingReferencesAvailable: Bool?
     public let writingReferences: [AIAgentWritingReference]?
 
     private enum CodingKeys: String, CodingKey {
         case session, events, hasEarlier, activeTask, artifacts, actions, memories, summary, messageReceipt, recovery
-        case writingStudioAvailable
+        case writingStudioAvailable, crossBookAvailable
         case planInputsAvailable, focusedRewriteAvailable
-        case chapterPlan, chapterPlanBranchesAvailable, outlineAvailable, outlineWorkflowAvailable, storyThreadPlansAvailable, writingReferencesAvailable, writingReferences
+        case chapterPlan, chapterPlanBranchesAvailable, outlineAvailable, outlineWorkflowAvailable, storyThreadPlansAvailable, writingReferencesAvailable, writingReferences, projectReferences
     }
 
     public init(from decoder: Decoder) throws {
@@ -403,6 +413,8 @@ public struct AIAgentDetail: Decodable, Sendable {
         outlineWorkflowAvailable = try values.decodeIfPresent(Bool.self, forKey: .outlineWorkflowAvailable)
         storyThreadPlansAvailable = try values.decodeIfPresent(Bool.self, forKey: .storyThreadPlansAvailable)
         writingStudioAvailable = try values.decodeIfPresent(Bool.self, forKey: .writingStudioAvailable)
+        crossBookAvailable = try values.decodeIfPresent(Bool.self, forKey: .crossBookAvailable)
+        projectReferences = try values.decodeIfPresent([AIAgentWritingReference].self, forKey: .projectReferences)
         writingReferencesAvailable = try values.decodeIfPresent(Bool.self, forKey: .writingReferencesAvailable)
         writingReferences = try values.decodeIfPresent([AIAgentWritingReference].self, forKey: .writingReferences)
     }

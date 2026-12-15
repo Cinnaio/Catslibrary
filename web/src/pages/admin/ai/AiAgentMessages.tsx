@@ -10,6 +10,7 @@ import AiAgentSources from './AiAgentSources'
 import styles from './agent-workspace.module.css'
 
 const READ_TOOLS = new Set([
+  'find_books','read_book',
   'read_overview',
   'find_chapter',
   'search_chapters',
@@ -149,8 +150,8 @@ export default function AiAgentMessages({
                     </Button>
                   ) : <div key={read.draftId} className={styles.muted}>{label}</div>
                 })}
-                {!!event.metadata.writingReferences?.length && <WritingReferenceHistory references={event.metadata.writingReferences} />}
-        {event.metadata.sources?.length ? <AiAgentSources sources={event.metadata.sources} /> : null}
+                {event.metadata.externalSources?.length ? <AiAgentSources sources={event.metadata.externalSources} external /> : null}
+                {event.metadata.sources?.length ? <AiAgentSources sources={event.metadata.sources} /> : null}
               </div>
             ))}
           </div>
@@ -167,6 +168,8 @@ export default function AiAgentMessages({
           <div className={event.metadata.error ? styles.error : styles.prose}>{event.content}</div>
         )}
         {event.metadata.sources?.length ? <AiAgentSources sources={event.metadata.sources} /> : null}
+        {!!event.metadata.writingReferences?.length && <WritingReferenceHistory references={event.metadata.writingReferences} />}
+        {event.metadata.externalSources?.length ? <AiAgentSources sources={event.metadata.externalSources} external /> : null}
         {event.metadata.artifactTaskId && (
           <Button size="sm" variant="link" disabled={busy} onClick={() => onArtifact(event.metadata.artifactTaskId!)}>
             查看进度与产出

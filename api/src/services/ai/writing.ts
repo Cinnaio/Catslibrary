@@ -10,6 +10,7 @@ import { all, first, withTx } from '../../db/query'
 import { newId } from '../auth'
 import { chat, chatStream, isTextAiConfigured, providerLabel, textProvider, AiError, type AiChatOptions } from './client'
 import { createTextProgressReporter } from './text-progress'
+import { outputChecks } from './agent-reference-review'
 import { saveGeneration, generationContentRevision, type Generation, type BatchDraft } from './generations'
 import { captureBookSnapshot } from './generation-book-snapshot'
 import { recordUsage } from './usage'
@@ -948,6 +949,9 @@ export async function generateWriting(db: Db, opts: {
         ...(opts.agentContext?.priorDraft ? { agentPriorDraft: { id: opts.agentContext.priorDraft.id, revision: opts.agentContext.priorDraft.revision } } : {}),
         ...(compilation && opts.agentContext ? { writingInputReceipt: writingInputReceipt(compilation, res.model, opts.agentContext,
           opts.continuationSnapshot?.context.trim() === opts.context?.trim() ? opts.continuationSnapshot?.contextChapters || [] : []) } : {}),
+        ...(opts.agentContext?.writingReferences?.length ? { referenceCheck: {
+          revision: generationContentRevision(resultText), warnings: outputChecks(resultText, opts.agentContext),
+        } } : {}),
         ...(effectiveDraftTitle ? { draftTitle: effectiveDraftTitle } : {}),
         ...(opts.batchId ? { batchId: opts.batchId, batchIndex: opts.batchIndex || 1, batchCount: opts.batchCount || 1 } : {}),
         ...(opts.continuationSnapshot ? { continuationSnapshot: opts.continuationSnapshot } : {}),
