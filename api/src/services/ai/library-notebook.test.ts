@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { NotebookData, NotebookEntry } from '@shared/library-notebook'
 import { notebookContext } from './library-notebook'
 import { libraryHistory } from './library-chat'
-import { discussionPoint } from './library-discussion'
+import { discussionPoint, discussionPoints, olderPoints } from './library-discussion'
 
 function note(title: string, content: string, kind: NotebookData['kind'] = '临时试写', state: NotebookData['state'] = '待讨论'): NotebookEntry {
   return {
@@ -21,6 +21,27 @@ function context(entries: NotebookEntry[], question: string) {
 }
 
 describe('library chat project context', () => {
+  it('keeps both changes in order and skips only the reviewed sentence in long chats', () => {
+    const person = '阿乔改成在山里长大，怕黑仍保留。'
+    const rule = '白灯也改成两下停航，三下开船。'
+    const change = { cursor: '2', question: person + rule, reviewed: '' as const }
+    const first = { cursor: '1', question: '先确定白灯两下开船，三下停航。', reviewed: '' as const }
+    const notes = [note('阿乔', '海边', '人物'), note('白灯', '开船', '世界观')]
+    expect(discussionPoints(change, notes)).toMatchObject([
+      { cursor: '2.1', original: person, target: 'note-阿乔', kind: '人物' },
+      { cursor: '2.2', original: rule, target: 'note-白灯', kind: '世界观' },
+    ])
+    expect(olderPoints([change, first]).map((p) => p.excerpt)).toEqual([first.question, person, rule])
+    const partial = { ...change, point_reviews: { '2.1': 'saved' as const } }
+    expect(olderPoints([partial])).toEqual([{ cursor: '2.2', excerpt: rule }])
+    expect(discussionPoint(partial)?.cursor).toBe('2.2')
+    expect(olderPoints([{ ...change, reviewed: 'ignored' }])).toEqual([])
+    const log = new Map<string, string>()
+    const filler = Array.from({ length: 11 }, () => ({ ...first, question: '接着说。', answer: '嗯。' }))
+    const messages = libraryHistory([...filler, { ...change, answer: '嗯。' }, { ...first, answer: '嗯。' }], {}, log)
+    expect(messages[0]?.content).toContain(rule)
+    expect(Array.from(log.keys())).toEqual(['turn:1', 'turn:2.1', 'turn:2.2'])
+  })
   it('recalls older author decisions past 22 exchanges without reviving ignored ideas or old assistant inventions', () => {
     const recent = Array.from({ length: 35 }, (_, i) => ({ cursor: String(40 - i), reviewed: '' as const, question: '怎么继续呢？', answer: '再想想' }))
     const messages = libraryHistory([

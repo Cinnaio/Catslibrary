@@ -2,24 +2,45 @@ import type { DiscussionPoint, NotebookEntry } from '@shared/library-notebook'
 import type { DbClient } from '../../db/pool'
 import { all } from '../../db/query'
 
-type Speech = { cursor: string; question: string; reviewed: DiscussionPoint['reviewed'] }
+export type Speech = {
+  cursor: string
+  question: string
+  reviewed: DiscussionPoint['reviewed']
+  point_reviews?: Record<string, 'saved' | 'ignored'>
+}
 const correction = /改成|改为|改一下|推翻|改主意|取消|删掉|去掉|作废|否决|不要再|不再是|不对|不是.{1,60}而是|还是让|重新设定/
 const decision = /就这么定|确定|决定|就用|就让|定为|设定为|保留|记住|敲定/
 const idea = /我想|我觉得|我希望|不如|可以让|设定|主角|男主|女主|世界观|背景|结局|伏笔|性格|身世|情节|动机|相识|从小|人物|故事发生/
 const uncertain = /[?？]|要不要|是不是|能不能|可不可以|怎么|为什么|或许|也许|考虑一下|没确定|不确定|没决定|未决定|还没定/
 
 // Extract author wording only. A possible match is a review hint, never an instruction to replace a note.
-export function discussionPoint(row: Speech, notes: NotebookEntry[] = []): DiscussionPoint | undefined {
-  const { cursor, question, reviewed } = row
+export function discussionPoints(row: Speech, notes: NotebookEntry[] = []): DiscussionPoint[] {
+  const { question } = row
+  if (question.length < 5 || /不要记录|别记住|不用记|不要记住/.test(question)) return []
   const lines = question
-    .split(/(?<=[。！？!?\n])/u)
+    .split(/(?<=[。！？!?；;\n])/u)
     .map((line) => line.trim())
     .filter(Boolean)
-  const line =
-    lines.find((s) => correction.test(s)) ?? lines.find((s) => decision.test(s)) ?? lines.find((s) => idea.test(s)) ?? lines.find((s) => uncertain.test(s))
-  if (!line || question.length < 5 || /不要记录|别记住|不用记|不要记住/.test(question)) return
+  const decisions = lines.filter((s) => correction.test(s) || decision.test(s))
+  const fallback = lines.find((s) => idea.test(s)) ?? lines.find((s) => uncertain.test(s))
+  const selected = decisions.length ? decisions : fallback ? [fallback] : []
+  return selected.map((line, i) => {
+    const multiple = selected.length > 1
+    const cursor = multiple ? row.cursor + '.' + (i + 1) : row.cursor
+    const reviewed = row.reviewed || row.point_reviews?.[cursor] || ''
+    // Clients use original as the editable text. Never prefill a sibling decision.
+    return makePoint(cursor, reviewed, line, multiple ? line : question, notes)
+  })
+}
+
+export function discussionPoint(row: Speech, notes: NotebookEntry[] = []) {
+  const pending = discussionPoints(row, notes).filter((p) => !p.reviewed)
+  return pending.find((p) => p.label === '修正') ?? pending.find((p) => p.label !== '待解问题') ?? pending[0]
+}
+
+function makePoint(cursor: string, reviewed: Speech['reviewed'], line: string, original: string, notes: NotebookEntry[]): DiscussionPoint {
   const label = uncertain.test(line) ? '待解问题' : correction.test(line) ? '修正' : decision.test(line) ? '决定' : '想法'
-  const matches = notes.filter(({ data }) => data.kind !== '参考' && data.kind !== '临时试写' && question.includes(data.title))
+  const matches = notes.filter(({ data }) => data.kind !== '参考' && data.kind !== '临时试写' && original.includes(data.title))
   const target = matches.length === 1 ? matches[0] : undefined
   const kind =
     target?.data.kind ??
@@ -40,7 +61,7 @@ export function discussionPoint(row: Speech, notes: NotebookEntry[] = []): Discu
       ?.slice(0, 22)
       .replace(/[\uD800-\uDBFF]$/, '') ||
       kind)
-  return { cursor, label, kind, title, excerpt, original: question, target: target?.id, reviewed }
+  return { cursor, label, kind, title, excerpt, original, target: target?.id, reviewed }
 }
 
 export function visibleLibraryTurn(restrictedParam: string) {
@@ -50,10 +71,8 @@ export function visibleLibraryTurn(restrictedParam: string) {
 }
 
 export function olderPoints(rows: Speech[]) {
-  const points = rows
-    .filter((r) => !r.reviewed)
-    .map((r) => discussionPoint(r))
-    .filter((p) => !!p)
+  // Rows arrive newest first. Reverse within each turn too before taking the latest ten.
+  const points = rows.flatMap((r) => discussionPoints(r).reverse()).filter((p) => !p.reviewed)
   const key = (p: DiscussionPoint) => p.label === '修正' || p.label === '决定'
   const selected = new Set([...points.filter(key), ...points.filter((p) => !key(p))].slice(0, 10))
   return points
@@ -65,11 +84,12 @@ export function olderPoints(rows: Speech[]) {
 export async function discussion(db: DbClient, session: string, restricted: boolean, entries: NotebookEntry[]) {
   const rows = await all<Speech>(
     db,
-    `SELECT t.id::text AS cursor,t.question,t.review_state AS reviewed FROM ai_library_turns t
+    `SELECT t.id::text AS cursor,t.question,t.review_state AS reviewed,t.point_reviews FROM ai_library_turns t
      WHERE t.session_id=$1 AND t.answer IS NOT NULL AND ${visibleLibraryTurn('$2')} ORDER BY t.id DESC LIMIT 120`,
     [session, restricted],
   )
-  const points = rows.map((r) => discussionPoint(r, entries)).filter((p): p is DiscussionPoint => !!p)
+  const points = rows.flatMap((r) => discussionPoints(r, entries))
   const earlier = new Set(olderPoints(rows.slice(10)).map((p) => p.cursor))
-  return points.filter((p, i) => i < 20 || earlier.has(p.cursor))
+  const pending = new Set(points.filter((p) => !p.reviewed).slice(0, 20))
+  return points.filter((p, i) => i < 20 || pending.has(p) || earlier.has(p.cursor))
 }

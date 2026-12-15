@@ -1,3 +1,4 @@
+import { withProviderSnapshot } from '../services/ai/provider-snapshot'
 import { studioBlank, type StudioCard } from '@shared/ai-writing-studio'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { app } from '../app'
@@ -2291,6 +2292,71 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  const pair = [{ novelId: 'novel', ordinal: 1 }, { novelId: 'other-novel', ordinal: 1 }]
+  const writing = '给我试写一场夜班洗衣店里的领错衣物。只借人物担责的方式和叙述口吻。不要写成反转。只交正文。'
+  async function draft(path: string, content: string, selection = pair) {
+    expect(vi.isMockFunction(globalThis.fetch)).toBe(true)
+    const text = { ...loadConfig().aiText, baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash', apiKey: 'mock-key' }
+    const sent = await withProviderSnapshot(() => request(path + '/messages', 'POST', { requestId: 'staged-test', content, selection }), { text })
+    expect(sent.status).toBe(202)
+    const { taskId } = (await sent.json()) as { taskId: string }
+    return waitTask(taskId)
+  }
+  const inputs = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+  it.each(['stop', 'length'])('keeps a %s outline private and reserves the body budget', async (finish_reason) => {
+    const path = await create()
+    const plan = '内部提纲：让当班人主动认领差错。'
+    const body = '她把自己的名字填进了那一格。'
+    const response = (await completion(plan).json()) as { choices: [{ finish_reason: string }] }
+    response.choices[0].finish_reason = finish_reason
+    fetchMock.mockResolvedValueOnce(Response.json(response)).mockResolvedValueOnce(completion(body))
+    expect(await draft(path, writing)).toMatchObject({ status: 'completed' })
+    const requests = inputs()
+    expect(requests).toMatchObject([
+      { max_tokens: 768, thinking: { type: 'disabled' } },
+      { max_tokens: 3328, thinking: { type: 'disabled' } },
+    ])
+    expect(requests[0].tools).toBeUndefined()
+    expect(requests[0].messages[0].content).toContain('场景提纲')
+    expect(requests[1].messages.at(-1)).toEqual({ role: 'user', content: writing })
+    expect(JSON.stringify(requests[1].messages).includes(plan)).toBe(finish_reason === 'stop')
+    const detail = await (await request(path)).json()
+    expect(detail).toMatchObject({ turns: [{ answer: body, tokens: '240' }] })
+    expect(JSON.stringify(detail)).not.toContain(plan)
+  })
+  it('never substitutes a successful plan for an incomplete final draft', async () => {
+    const path = await create()
+    fetchMock.mockResolvedValueOnce(completion('未公开的提纲')).mockResolvedValueOnce(Response.json({
+      choices: [{ message: { content: '只写了一半' }, finish_reason: 'length' }],
+      usage: { prompt_tokens: 100, completion_tokens: 20 },
+    }))
+    expect(await draft(path, writing)).toMatchObject({ status: 'failed' })
+    expect(await (await request(path)).json()).toMatchObject({ turns: [{ answer: null, tokens: '240' }] })
+  })
+  it('can plan after reading a second book without separating a tool call from its result', async () => {
+    fetchMock
+      .mockResolvedValueOnce(completion('', [call('find_books', { query: 'other-novel' })]))
+      .mockResolvedValueOnce(completion('', [call('read_book', { novelId: 'other-novel', ordinal: 1 })]))
+      .mockResolvedValueOnce(completion('让人物主动担责。')).mockResolvedValueOnce(completion('她签了字。'))
+    expect(await draft(await create(), writing, pair.slice(0, 1))).toMatchObject({ status: 'completed' })
+    expect(inputs().map((r) => r.max_tokens)).toEqual([4096, 4096, 768, 3328])
+    expect(inputs()[3].messages.slice(-5)).toMatchObject([
+      { role: 'user', content: writing }, { role: 'assistant' }, { role: 'tool' }, { role: 'assistant' }, { role: 'tool' },
+    ])
+  })
+  it.each(['先别试写，分析两人的性格。', '请点评试写稿。', '只讨论怎么写一场离别。'])('avoids planning for %s', async (content) => {
+    expect(await draft(await create(), content)).toMatchObject({ status: 'completed' })
+    expect(inputs()).toMatchObject([{ max_tokens: 4096 }])
+    expect(inputs()[0].thinking).toBeUndefined()
+  })
+  it('keeps single-book drafts and unsupported providers on their normal request path', async () => {
+    expect(await draft(await create(), writing, [pair[0]!, { novelId: 'novel', ordinal: 2 }])).toMatchObject({ status: 'completed' })
+    const path = await create()
+    const sent = await request(path + '/messages', 'POST', { requestId: 'other-provider', content: writing, selection: pair })
+    expect(await waitTask(((await sent.json()) as { taskId: string }).taskId)).toMatchObject({ status: 'completed' })
+    expect(inputs().map((r) => r.max_tokens)).toEqual([4096, 4096])
+    expect(inputs().every((r) => !r.thinking)).toBe(true)
+  })
   it('quotes author corrections and only resolves them alongside a successful revision', async () => {
     const path = await create()
     const url = path + '/notebook'
@@ -2325,6 +2391,30 @@ describe('library chat', () => {
     expect((await page()).discussion?.[0]?.reviewed).toBe('ignored')
     const turns = (await (await request(path)).json()) as { turns: { materials: string[] }[] }
     expect(turns.turns.map((turn) => turn.materials)).toEqual([['阿乔 · 第 1 版 · 全文'], ['阿乔 · 第 2 版 · 全文']])
+  })
+  it('reviews two edits in one message independently and rejects stale or invented origins', async () => {
+    const path = await create()
+    const url = path + '/notebook'
+    const { id: workspaceId } = (await (await request(url, 'POST', { action: 'attach', title: '夜航' })).json()) as { id: string }
+    const question = '阿乔改成在山里长大，怕黑仍保留。白灯也改成两下停航，三下开船。'
+    const sent = await request(path + '/messages', 'POST', { requestId: 'two-edits', content: question })
+    expect((await waitTask(((await sent.json()) as { taskId: string }).taskId)).status).toBe('completed')
+    const page = async () => (await (await request(url)).json()) as import('@shared/library-notebook').Notebook
+    const points = (await page()).discussion!
+    expect(points).toHaveLength(2)
+    const origin = points[0]!.cursor
+    const save = { workspaceId, action: 'save', revision: 0, origin, data: { kind: '人物', title: '阿乔', state: '已确定', content: points[0]!.original } }
+    const ignore = { workspaceId, action: 'ignore', origin: points[1]!.cursor }
+    for (const bad of [origin.split('.')[0], origin + '9']) expect((await request(url, 'POST', { ...ignore, origin: bad })).status).toBe(409)
+    expect((await request(url, 'POST', { ...save, revision: 2 })).status).toBe(409)
+    expect((await request(url, 'POST', save)).status).toBe(200)
+    expect((await request(url, 'POST', save)).status).toBe(409)
+    expect(await page()).toMatchObject({ discussion: [{ reviewed: 'saved' }, { reviewed: '', original: '白灯也改成两下停航，三下开船。' }] })
+    const turns = async () => (await (await request(path)).json()) as { turns: { hint?: string }[] }
+    expect((await turns()).turns[0]?.hint).toBe('修正')
+    expect((await request(url, 'POST', ignore)).status).toBe(200)
+    expect((await turns()).turns[0]?.hint).toBeUndefined()
+    expect(await page()).toMatchObject({ discussion: [{ reviewed: 'saved' }, { reviewed: 'ignored' }] })
   })
   it('keeps project memory across conversations, protects revisions and separates accounts', async () => {
     const path = await create(),
@@ -2432,6 +2522,10 @@ describe('library chat', () => {
     const data = { kind: '参考', state: '已确定', title: '船夫', content: '不肯低头', avoid: '借钱', scope: '离别', evidence: source.id }
     const ref = (await (await request(path + '/notebook', 'POST', { action: 'save', data, revision: 0, usage: '对话' })).json()) as any
     expect(ref.revision).toBe(1)
+    const previousCalls = fetchMock.mock.calls.length
+    expect(await draft(path, writing, pair.slice(0, 1))).toMatchObject({ status: 'completed' })
+    expect(inputs().slice(previousCalls)).toMatchObject([{ max_tokens: 4096 }])
+    expect(JSON.stringify(inputs().at(-1).messages)).toContain('不肯低头')
     const other = await create()
     expect(await ask(other, 'before-use')).not.toContain('不肯低头')
     expect((await request(other + '/notebook', 'POST', { action: 'use', ...ref, previous: '停用', usage: '对话' })).status).toBe(200)

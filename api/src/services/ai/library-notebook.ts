@@ -6,7 +6,7 @@ import { novelVisibilitySql } from '../novel-visibility'
 import { AiError } from './client'
 import { chapterEvidence } from './agent-retrieval'
 import { projectReader, selectMaterials } from './library-materials'
-import { discussion, visibleLibraryTurn } from './library-discussion'
+import { discussion, discussionPoints, visibleLibraryTurn, type Speech } from './library-discussion'
 import type { Access } from './library-reading'
 
 type Input = Record<string, unknown>
@@ -116,7 +116,8 @@ export async function notebookContext(db: DbClient, access: Access, session: str
   // A project note read by tool can be absent from this turn's excerpts and still be current.
   const currentVersions = { ...versions }
   for (const { id, revision, data } of eligible) if (data.kind !== '参考') currentVersions[id] = revision
-  return { materials: [...selected.values()], versions, currentVersions, dependencies, restricted, omitted: eligible.length - selected.size, project, log }
+  const unlinkedReferences = [...selected.keys()].filter((e) => e.data.kind === '参考' && !e.data.source).length
+  return { materials: [...selected.values()], unlinkedReferences, versions, currentVersions, dependencies, restricted, omitted: eligible.length - selected.size, project, log }
 }
 
 async function parseData(db: DbClient, access: Access, session: string, b: Input, old?: NotebookData): Promise<NotebookData> {
@@ -181,15 +182,23 @@ export async function mutateNotebook(db: Db, access: Access, session: string, in
       conflict('请等当前回复结束')
     const now = Date.now()
     if (b.action === 'ignore' || (b.action === 'save' && b.origin !== undefined)) {
-      if (typeof b.origin !== 'string' || !/^[1-9]\d{0,17}$/.test(b.origin)) invalid('请核对原话')
+      const origin = b.origin
+      if (typeof origin !== 'string' || !/^[1-9]\d{0,17}(?:\.[1-9]\d{0,3})?$/.test(origin)) invalid('请核对原话')
       const ignored = b.action === 'ignore'
       if (!ignored && (!workspace || (b.data as Input)?.kind === '参考')) invalid('请先选择创作项目')
-      const updated = await query(
-        `UPDATE ai_library_turns t SET review_state=$3 WHERE session_id=$1 AND id=$2 AND answer IS NOT NULL
-          AND review_state='' AND ${visibleLibraryTurn('$4')}`,
-        [session, b.origin, ignored ? 'ignored' : 'saved', access.restricted],
+      const turn = await first<Speech>(
+        tx,
+        `SELECT id::text AS cursor, question, review_state AS reviewed, point_reviews FROM ai_library_turns t
+         WHERE session_id=$1 AND id=$2 AND answer IS NOT NULL AND ${visibleLibraryTurn('$3')} FOR UPDATE`,
+        [session, origin.split('.')[0], access.restricted],
       )
-      if (!updated.rowCount) conflict('原话已处理或不可用，请刷新核对')
+      if (!turn || !discussionPoints(turn).some((p) => p.cursor === origin && !p.reviewed)) conflict('原话已处理或不可用，请刷新核对')
+      const state = ignored ? 'ignored' : 'saved'
+      if (origin === turn.cursor) {
+        await query('UPDATE ai_library_turns SET review_state=$2 WHERE id=$1', [turn.cursor, state])
+      } else {
+        await query('UPDATE ai_library_turns SET point_reviews=point_reviews || $2::jsonb WHERE id=$1', [turn.cursor, JSON.stringify({ [origin]: state })])
+      }
       if (ignored) return { ok: true }
     }
     if (b.action === 'attach') {

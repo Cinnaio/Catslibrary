@@ -9,7 +9,7 @@ import { AiError, isTextAiConfigured } from '../services/ai/client'
 import { clientIpFromContext } from '../services/ai/audit-context'
 import { cancelAiTask } from '../services/ai/tasks'
 import { parsePlan, beginLibrary, ownLibrary, replyLibrary, runningLibraryTask } from '../services/ai/library-chat'
-import { discussionPoint, visibleLibraryTurn } from '../services/ai/library-discussion'
+import { discussionPoint, visibleLibraryTurn, type Speech } from '../services/ai/library-discussion'
 import { workspaces, checkWorkspace, notebook, mutateNotebook } from '../services/ai/library-notebook'
 import { changeLibraryProject } from '../services/ai/library-project'
 import { findBooks, parseSelection } from '../services/ai/library-reading'
@@ -84,7 +84,7 @@ routes.get('/sessions/:id', async (c) => {
   const session = await ownLibrary(db, userId, id)
   const before = c.req.query('before') || '9223372036854775807'
   if (!/^\d{1,18}$/.test(before) && before !== '9223372036854775807') throw new AiError('invalid', '页码无效', 422)
-  const rows = await all<{ cursor: string; question: string; reviewed: '' | 'ignored' | 'saved'; pending: boolean }>(
+  const rows = await all<Speech & { pending: boolean }>(
     db,
     `SELECT t.id::text AS cursor,t.task_id AS "taskId",t.question,t.selection,CASE WHEN ${visibleLibraryTurn('$4')} THEN t.answer ELSE '当前权限无法查看这条回复' END answer,
     COALESCE(a.status,CASE WHEN t.answer IS NULL THEN 'failed' ELSE 'completed' END) status,a.error,a.step,
@@ -92,7 +92,7 @@ routes.get('/sessions/:id', async (c) => {
     COALESCE((SELECT jsonb_agg(s.value ORDER BY s.num) FROM jsonb_array_elements(t.sources) WITH ORDINALITY s(value,num)
      JOIN novels n ON n.id=s.value->>'novelId' WHERE ${visibleLibraryTurn('$4')} AND ${visibleNovelSql(c)} AND ($4 OR n.content_rating<>'restricted')),'[]') sources
     ,CASE WHEN ${visibleLibraryTurn('$4')} THEN t.material_log ELSE '[]'::jsonb END AS materials,
-    t.review_state AS reviewed, (t.answer IS NOT NULL AND t.review_state='' AND ${visibleLibraryTurn('$4')}) AS pending
+    t.review_state AS reviewed,t.point_reviews, (t.answer IS NOT NULL AND t.review_state='' AND ${visibleLibraryTurn('$4')}) AS pending
     FROM ai_library_turns t LEFT JOIN ai_tasks a ON a.id=t.task_id AND a.user_id=$3
     WHERE t.session_id=$1 AND t.id<$2 ORDER BY t.id DESC LIMIT 21`,
     [id, before, userId, restricted],
@@ -101,7 +101,7 @@ routes.get('/sessions/:id', async (c) => {
     .slice(0, 20)
     .reverse()
     .map((row) => {
-      const { pending, reviewed, ...turn } = row
+      const { pending, reviewed, point_reviews, ...turn } = row
       const hint = pending ? discussionPoint(row)?.label : undefined
       return { ...turn, hint: hint === '待解问题' ? undefined : hint }
     })
