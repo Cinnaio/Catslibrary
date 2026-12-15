@@ -84,7 +84,7 @@ export const projectTool: AiFunctionTool = {
 }
 
 // Use the same revision snapshot as the initial excerpts, even if another session saves an edit.
-export function projectReader(entries: NotebookEntry[], versions: Record<string, number>) {
+export function projectReader(entries: NotebookEntry[], versions: Record<string, number>, log: Map<string, string>) {
   const notes = entries.filter((e) => e.data.kind !== '参考')
   if (!notes.length) return
   let remaining = 16000
@@ -106,6 +106,7 @@ export function projectReader(entries: NotebookEntry[], versions: Record<string,
     if ((id === undefined && title === undefined) || matches.length > 1) {
       const items = matches.slice(0, 12).map(({ id, revision, data }) => {
         versions[id] = revision
+        if (!log.has(id)) log.set(id, data.title + ' · 第 ' + revision + ' 版 · 仅目录')
         return { id, revision, title: data.title, kind: data.kind, state: data.state }
       })
       return { items, more: matches.length > items.length }
@@ -114,6 +115,7 @@ export function projectReader(entries: NotebookEntry[], versions: Record<string,
     const { kind, state, title: name, content } = entry.data
     if (content.length > remaining) return { error: '本轮剩余项目补读额度不足，请分轮阅读', remaining }
     versions[entry.id] = entry.revision
+    log.set(entry.id, name + ' · 第 ' + entry.revision + ' 版 · 全文')
     remaining -= content.length
     return { id: entry.id, revision: entry.revision, kind, state, title: name, content, remaining }
   }

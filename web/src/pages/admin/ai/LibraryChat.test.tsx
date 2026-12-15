@@ -1,7 +1,50 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { it, expect, vi } from 'vitest'
 import LibraryChat from './LibraryChat'
+import LibraryNotebook from './LibraryNotebook'
 const request = vi.hoisted(() => vi.fn())
+it('reviews an author correction against the existing version before committing the edited text', async () => {
+  const point = {
+    cursor: '8',
+    label: '修正',
+    title: '阿乔',
+    kind: '人物',
+    excerpt: '阿乔改在山里长大。',
+    original: '阿乔改在山里长大。',
+    target: 'n',
+    reviewed: '',
+  }
+  const current = { kind: '人物', state: '已确定', title: '阿乔', content: '在海边长大，怕黑。' }
+  const data = { workspaceId: 'w', workspaces: [{ id: 'w', title: '渡口' }], entries: [{ id: 'n', revision: 3, data: current }], discussion: [point] }
+  request.mockReset().mockResolvedValue(data)
+  const view = render(<LibraryNotebook session="s" disabled={false} clips={[]} sources={[]} refresh={() => {}} />)
+  fireEvent.click(screen.getByText('创作项目与参考库'))
+  fireEvent.click(await screen.findByText('讨论摘要 · 1 条待核对'))
+  const revise = () => fireEvent.change(screen.getByLabelText('修订已有资料 #8'), { target: { value: 'n' } })
+  revise()
+  expect(screen.getByText(point.original)).toBeTruthy()
+  expect((screen.getByLabelText('资料正文') as HTMLTextAreaElement).value).toBe(current.content)
+  fireEvent.click(screen.getByText('取消'))
+  expect(request).toHaveBeenCalledTimes(1)
+  revise()
+  fireEvent.change(screen.getByLabelText('资料正文'), { target: { value: '在山里长大，怕黑。' } })
+  fireEvent.click(screen.getByText('确认保存'))
+  await screen.findByText('新增项目资料')
+  expect(request).toHaveBeenCalledWith(
+    'POST',
+    '/ai/agent/library/sessions/s/notebook',
+    expect.objectContaining({
+      action: 'save',
+      workspaceId: 'w',
+      id: 'n',
+      origin: '8',
+      revision: 3,
+      data: expect.objectContaining({ content: '在山里长大，怕黑。' }),
+    }),
+    true,
+  )
+  view.unmount()
+})
 vi.mock('@/lib/api', () => ({ request }))
 it('starts without a book and submits a chapter reference with a stable request ID after a lost response', async () => {
   let sent = 0

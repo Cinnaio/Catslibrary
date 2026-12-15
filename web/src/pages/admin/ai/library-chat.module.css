@@ -111,6 +111,19 @@
   }
 }
 
+.discussion {
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.discussion summary {
+  cursor: pointer;
+  padding: 8px 0;
+  color: var(--accent);
+}
+.discussion p {
+  white-space: pre-wrap;
+}
 .notebook {
   display: grid;
   gap: 12px;

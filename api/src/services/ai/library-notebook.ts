@@ -6,6 +6,7 @@ import { novelVisibilitySql } from '../novel-visibility'
 import { AiError } from './client'
 import { chapterEvidence } from './agent-retrieval'
 import { projectReader, selectMaterials } from './library-materials'
+import { discussion, visibleLibraryTurn } from './library-discussion'
 import type { Access } from './library-reading'
 
 type Input = Record<string, unknown>
@@ -86,7 +87,7 @@ async function inspect(db: DbClient, access: Access, session: string, workspace:
 }
 export async function notebook(db: DbClient, access: Access, session: string, workspaceId: string | null): Promise<Notebook> {
   const { entries } = await inspect(db, access, session, workspaceId)
-  return { workspaceId, entries, workspaces: await workspaces(db, access.userId) }
+  return { workspaceId, entries, workspaces: await workspaces(db, access.userId), discussion: await discussion(db, session, access.restricted, entries) }
 }
 export async function notebookContext(db: DbClient, access: Access, session: string, workspace: string | null, allow: boolean, question: string) {
   const { entries, sources } = await inspect(db, access, session, workspace, true, allow)
@@ -95,18 +96,27 @@ export async function notebookContext(db: DbClient, access: Access, session: str
   let restricted = false
   const eligible = entries.filter(({ warning, data }) => !warning && (data.kind !== '参考' || (allow && data.state === '已确定')))
   const selected = selectMaterials(eligible, question)
-  for (const { id, data: { source }, revision } of selected.keys()) {
+  const log = new Map<string, string>()
+  for (const [entry, line] of selected) {
+    const mode = JSON.parse(line).content === entry.data.content ? '全文' : '节选'
+    log.set(entry.id, entry.data.title + ' · 第 ' + entry.revision + ' 版 · ' + mode)
+  }
+  for (const {
+    id,
+    data: { source },
+    revision,
+  } of selected.keys()) {
     versions[id] = revision
     if (source) {
       dependencies.add(source.novelId)
       restricted ||= !!sources.get(source.chapterId)?.restricted
     }
   }
-  const project = workspace ? projectReader(eligible, versions) : undefined
+  const project = workspace ? projectReader(eligible, versions, log) : undefined
   // A project note read by tool can be absent from this turn's excerpts and still be current.
   const currentVersions = { ...versions }
   for (const { id, revision, data } of eligible) if (data.kind !== '参考') currentVersions[id] = revision
-  return { materials: [...selected.values()], versions, currentVersions, dependencies, restricted, omitted: eligible.length - selected.size, project }
+  return { materials: [...selected.values()], versions, currentVersions, dependencies, restricted, omitted: eligible.length - selected.size, project, log }
 }
 
 async function parseData(db: DbClient, access: Access, session: string, b: Input, old?: NotebookData): Promise<NotebookData> {
@@ -170,6 +180,18 @@ export async function mutateNotebook(db: Db, access: Access, session: string, in
     )
       conflict('请等当前回复结束')
     const now = Date.now()
+    if (b.action === 'ignore' || (b.action === 'save' && b.origin !== undefined)) {
+      if (typeof b.origin !== 'string' || !/^[1-9]\d{0,17}$/.test(b.origin)) invalid('请核对原话')
+      const ignored = b.action === 'ignore'
+      if (!ignored && (!workspace || (b.data as Input)?.kind === '参考')) invalid('请先选择创作项目')
+      const updated = await query(
+        `UPDATE ai_library_turns t SET review_state=$3 WHERE session_id=$1 AND id=$2 AND answer IS NOT NULL
+          AND review_state='' AND ${visibleLibraryTurn('$4')}`,
+        [session, b.origin, ignored ? 'ignored' : 'saved', access.restricted],
+      )
+      if (!updated.rowCount) conflict('原话已处理或不可用，请刷新核对')
+      if (ignored) return { ok: true }
+    }
     if (b.action === 'attach') {
       if (workspace) conflict('每条对话仅归属一个项目，请另开对话')
       const id = b.target ? await checkWorkspace(tx, user, b.target) : newId('workspace')

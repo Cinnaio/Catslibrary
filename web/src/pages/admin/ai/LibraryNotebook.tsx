@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { noteKinds, noteStates, type Notebook, type NotebookData, type NotebookEntry } from '@shared/library-notebook'
+import { noteKinds, noteStates, type DiscussionPoint, type Notebook, type NotebookData, type NotebookEntry } from '@shared/library-notebook'
 import { Dialog } from '@/components/ui/dialog'
 import { ReadingDialog } from '@/components/shared/ReadingDialog'
 import { Button } from '@/components/ui/button'
@@ -13,11 +13,13 @@ type Props = {
   session: string
   disabled: boolean
   refresh: () => void
+  trigger?: string
+  reviewed?: () => void
   clips: string[]
   sources: { id: string; book: string; title: string; chapterId?: string }[]
 }
 const blank: NotebookData = { kind: '人物', state: '待讨论', title: '', content: '', scope: '', avoid: '', expiresAt: 0 }
-export default function LibraryNotebook({ session, disabled, refresh, clips, sources }: Props) {
+export default function LibraryNotebook({ session, disabled, refresh, clips, sources, trigger, reviewed }: Props) {
   const [open, show] = useState(false)
   const [busy, lock] = useState(false)
   const [page, load] = useState<Notebook>()
@@ -25,6 +27,7 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
   const [error, fail] = useState('')
   const [draft, edit] = useState<NotebookData>()
   const [item, select] = useState<NotebookEntry>()
+  const [origin, review] = useState<DiscussionPoint>()
   const [versions, history] = useState<Version[]>([])
   const [evidence, link] = useState('')
   const [days, expire] = useState('')
@@ -34,9 +37,13 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
   const current = page?.workspaces.find((w) => w.id === page.workspaceId)
   const reference = draft?.kind === '参考'
   const choices = ['停用', '对话', ...(current ? ['项目'] : [])]
-  function begin(entry?: NotebookEntry, ref = false) {
+  function begin(entry?: NotebookEntry, ref = false, point?: DiscussionPoint) {
+    review(point)
     select(entry)
-    edit(entry?.data ?? (ref ? { ...blank, kind: '参考', state: '已确定' } : blank))
+    if (point) {
+      const content = point.original.length <= 4000 ? point.original : point.excerpt
+      edit({ ...blank, title: point.title, kind: point.kind, content, ...entry?.data })
+    } else edit(entry?.data ?? (ref ? { ...blank, kind: '参考', state: '已确定' } : blank))
     history([])
     link('')
     expire('')
@@ -55,6 +62,7 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
           return
         }
         if (action === 'attach' || action === 'rename') refresh()
+        if (args.origin) reviewed?.()
         edit(undefined)
       }
       const data = await request<Notebook>('GET', path, null, true)
@@ -83,7 +91,7 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
           void run()
         }}
       >
-        创作项目与参考库
+        {trigger || '创作项目与参考库'}
       </Button>
       <Dialog
         open={open}
@@ -136,6 +144,76 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
                       </select>
                     )}
                   </div>
+                  {!!page.discussion?.length && (
+                    <details className={styles.discussion} open={trigger ? true : undefined}>
+                      <summary>讨论摘要 · {page.discussion.filter((p) => !p.reviewed).length} 条待核对</summary>
+                      <div className={styles.notebook}>
+                        {page.discussion.map((p) => {
+                          const matched = page.entries.find((e) => e.id === p.target)
+                          return (
+                            <article key={p.cursor}>
+                              <small>
+                                {p.label} · #{p.cursor}
+                                {p.reviewed === 'saved' ? ' · 已保存' : p.reviewed === 'ignored' ? ' · 已忽略' : ''}
+                              </small>
+                              <p>{p.excerpt}</p>
+                              {p.excerpt !== p.original && (
+                                <details>
+                                  <summary>展开原话</summary>
+                                  <p>{p.original}</p>
+                                </details>
+                              )}
+                              {!p.reviewed && matched && (
+                                <details>
+                                  <summary>
+                                    对照《{matched.data.title}》 · 第 {matched.revision} 版 · {matched.data.state}
+                                  </summary>
+                                  <p>{matched.data.content}</p>
+                                </details>
+                              )}
+                              {!p.reviewed && (
+                                <div className={styles.row}>
+                                  {current && (
+                                    <Button variant="secondary" onClick={() => begin(undefined, false, p)}>
+                                      整理为新资料
+                                    </Button>
+                                  )}
+                                  {current && (
+                                    <select
+                                      aria-label={'修订已有资料 #' + p.cursor}
+                                      value=""
+                                      onChange={(e) =>
+                                        begin(
+                                          page.entries.find((v) => v.id === e.target.value),
+                                          false,
+                                          p,
+                                        )
+                                      }
+                                    >
+                                      <option value="" disabled>
+                                        修订已有资料…
+                                      </option>
+                                      {page.entries
+                                        .filter((e) => e.data.kind !== '参考')
+                                        .map((e) => (
+                                          <option value={e.id} key={e.id}>
+                                            {e.id === p.target ? '相关 · ' : ''}
+                                            {e.data.kind} · {e.data.title} · 第 {e.revision} 版
+                                          </option>
+                                        ))}
+                                    </select>
+                                  )}
+                                  <Button variant="ghost" onClick={() => void run('ignore', { origin: p.cursor })}>
+                                    忽略
+                                  </Button>
+                                </div>
+                              )}
+                            </article>
+                          )
+                        })}
+                      </div>
+                    </details>
+                  )}
                   <div className={styles.row}>
                     {current && <Button onClick={() => begin()}>新增项目资料</Button>}
                     <Button variant="secondary" onClick={() => begin(undefined, true)}>
@@ -200,6 +278,25 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
               ) : (
                 <>
                   <div className={styles.row}>
+                    {origin && (
+                      <div className={styles.discussion}>
+                        <small>作者原话 · #{origin.cursor}</small>
+                        <p>{origin.original}</p>
+                        {item && (
+                          <>
+                            <details>
+                              <summary>
+                                第 {item.revision} 版 · {item.data.title}
+                              </summary>
+                              <p>{item.data.content}</p>
+                            </details>
+                            <Button variant="secondary" onClick={() => edit({ ...draft, content: draft.content + '\n' + origin.original })}>
+                              追加原话
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    )}
                     {!reference && (
                       <select aria-label="资料分类" value={draft.kind} onChange={(e) => edit({ ...draft, kind: e.target.value as NotebookData['kind'] })}>
                         {noteKinds.slice(0, -1).map((k) => (
@@ -294,13 +391,14 @@ export default function LibraryNotebook({ session, disabled, refresh, clips, sou
                       onClick={() =>
                         void run('save', {
                           id: item?.id,
+                          origin: origin?.cursor,
                           revision: item?.revision ?? 0,
                           usage,
                           data: { ...draft, evidence, days: days ? Number(days) : undefined },
                         })
                       }
                     >
-                      保存新版本
+                      {origin ? '确认保存' : '保存新版本'}
                     </Button>
                     <Button variant="ghost" onClick={() => edit(undefined)}>
                       取消

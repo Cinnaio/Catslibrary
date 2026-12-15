@@ -28,7 +28,13 @@ private struct NotebookVersion: Decodable, Identifiable {
     let data: NotebookMaterial
     var id: Int { revision }
 }
+private struct DiscussionPoint: Decodable, Identifiable {
+    let cursor, label, title, kind, excerpt, original, reviewed: String
+    let target: String?
+    var id: String { cursor }
+}
 private struct NotebookPage: Decodable {
+    let discussion: [DiscussionPoint]?
     let workspaceId: String?
     let workspaces: [LibraryWorkspace]
     let entries: [NotebookItem]
@@ -42,10 +48,13 @@ struct LibraryNotebookView: View {
     let path: String
     let clips: [String]
     let sources: [LibraryWorkspace]
+    let reviewing: Bool
+    @State private var expandSummary = false
     @Environment(\.dismiss) private var dismiss
     @State private var page: NotebookPage?
     @State private var editing = false
     @State private var item: NotebookItem?
+    @State private var origin: DiscussionPoint?
     @State private var draft = NotebookMaterial()
     @State private var versions: [NotebookVersion] = []
     @State private var name = ""
@@ -82,7 +91,7 @@ struct LibraryNotebookView: View {
                     if editing { editing = false; error = "" } else { dismiss() }
                 }.disabled(busy)
             }
-            .task { await run() }
+            .task { expandSummary = reviewing; await run() }
             .alert("永久删除资料、全部版本和引用？", isPresented: present($removing), presenting: removing) { entry in
                 Button("删除", role: .destructive) {
                     Task { await run(["action":"delete","id":entry.id,"revision":entry.revision]) }
@@ -120,6 +129,13 @@ struct LibraryNotebookView: View {
             if current != nil { Button("新增项目资料") { begin() } }
             Button("新建参考卡") { begin(reference: true) }
         }
+        if let points = page.discussion, !points.isEmpty {
+            Section {
+                DisclosureGroup("讨论摘要 · \(points.filter { $0.reviewed.isEmpty }.count) 条待核对", isExpanded: $expandSummary) {
+                    ForEach(points) { point in discussionRow(point, page.entries) }
+                }
+            }
+        }
         Section("在对话中提到资料标题可优先调取。只有已确定且有效的参考卡参与查书。修改个人卡会更新所有引用。") {
             Picker("筛选", selection: $filter) {
                 Text("全部资料").tag("")
@@ -153,15 +169,61 @@ struct LibraryNotebookView: View {
         }
     }
 
-    private func begin(_ entry: NotebookItem? = nil, reference: Bool = false) {
+    private func discussionRow(_ point: DiscussionPoint, _ entries: [NotebookItem]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(point.label) · #\(point.cursor)").font(.caption).foregroundStyle(.secondary)
+            Text(point.excerpt)
+            if point.original != point.excerpt {
+                DisclosureGroup("展开原话") { Text(point.original).textSelection(.enabled) }
+            }
+            if point.reviewed.isEmpty {
+                if current != nil {
+                    if let match = entries.first(where: { $0.id == point.target }) {
+                        DisclosureGroup("对照《\(match.data.title)》 · 第 \(match.revision) 版 · \(match.data.state)") {
+                            Text(match.data.content)
+                        }
+                    }
+                    Button("整理为新资料") { begin(point: point) }
+                    let notes = entries.filter { $0.data.kind != "参考" }
+                    if !notes.isEmpty {
+                        Menu("修订已有资料") {
+                            ForEach(notes) { note in
+                                Button("\(note.data.kind) · \(note.data.title) · 第 \(note.revision) 版") { begin(note, point: point) }
+                            }
+                        }
+                    }
+                }
+                Button("忽略") { Task { await run(["action":"ignore","origin":point.cursor]) } }
+            } else {
+                Text(point.reviewed == "saved" ? "已保存" : "已忽略").font(.caption).foregroundStyle(.secondary)
+            }
+        }.buttonStyle(.borderless)
+    }
+
+    private func begin(_ entry: NotebookItem? = nil, reference: Bool = false, point: DiscussionPoint? = nil) {
+        origin = point
         item = entry
         draft = entry?.data ?? NotebookMaterial()
+        if let point, entry == nil {
+            draft.title = point.title
+            draft.content = point.original.utf16.count <= 4000 ? point.original : point.excerpt
+            draft.kind = point.kind
+        }
         if reference { draft.kind = "参考"; draft.state = "已确定" }
         evidence = ""; days = -1; usage = "停用"; versions = []; error = ""
         editing = true
     }
 
     @ViewBuilder private var editor: some View {
+        if let origin {
+            Section("作者原话 · #\(origin.cursor)") {
+                Text(origin.original).textSelection(.enabled)
+                if let item {
+                    DisclosureGroup("第 \(item.revision) 版 · \(item.data.title)") { Text(item.data.content) }
+                    Button("追加原话") { draft.content += "\n" + origin.original }
+                }
+            }
+        }
         Section("试写不会发布，已否决的方向会作为禁用设定保留") {
             if draft.kind != "参考" {
                 Picker("资料分类", selection: $draft.kind) {
@@ -183,7 +245,7 @@ struct LibraryNotebookView: View {
         }
         if draft.kind == "参考" { referenceFields }
         Section {
-            Button("保存新版本") { Task { await save() } }.disabled(draft.title.isEmpty || draft.content.isEmpty)
+            Button(origin == nil ? "保存新版本" : "确认保存") { Task { await save() } }.disabled(draft.title.isEmpty || draft.content.isEmpty)
             if let item {
                 Button("查看历史") { Task { await run(["action":"history","id":item.id]) } }
                 ForEach(versions) { version in
@@ -232,6 +294,7 @@ struct LibraryNotebookView: View {
         if days >= 0 { data["days"] = days }
         var body: [String: Any] = ["action":"save","data":data,"revision":item?.revision ?? 0,"usage":usage]
         if let item { body["id"] = item.id }
+        if let origin { body["origin"] = origin.cursor }
         await run(body)
     }
 

@@ -52,6 +52,8 @@ private struct LibraryTurn: Decodable, Identifiable {
         let useLibrary: Bool
     }
     let cursor, taskId, question, status, tokens: String
+    let materials: [String]?
+    let hint: String?
     let answer, error, step: String?
     let sources: [Source]
     let selection: Input
@@ -76,6 +78,7 @@ struct LibraryChatView: View {
     @State private var sessions: [LibrarySession] = []
     @State private var workspaces: [LibraryWorkspace] = []
     @State private var showingNotebook = false
+    @State private var reviewing = false
     @State private var current: LibrarySession?
     @State private var turns: [LibraryTurn] = []
     @State private var more = false
@@ -123,7 +126,7 @@ struct LibraryChatView: View {
                 }
             }
             .sheet(isPresented: $showingNotebook, onDismiss: { Task { await refresh() } }) {
-                LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips, sources: notebookSources)
+                LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips, sources: notebookSources, reviewing: reviewing)
             }
             .sheet(isPresented: $editingProject) { projectEditor }
             .sheet(isPresented: $editingPlan) { planEditor }
@@ -178,7 +181,7 @@ struct LibraryChatView: View {
                 }
             }
             if current != nil {
-                Button("创作项目与参考库") { showingNotebook = true }.disabled(active || !planReady)
+                Button("创作项目与参考库") { reviewing = false; showingNotebook = true }.disabled(active || !planReady)
                 Button(project.sessionId == nil ? "新书草案" : "继续创作《\(project.title)》") {
                     working = project
                     excerpt = ""
@@ -250,6 +253,14 @@ struct LibraryChatView: View {
                         }
                     }
                 }.font(.subheadline)
+            }
+            if let hint = turn.hint, turn.cursor == turns.last?.cursor {
+                Button("核对" + hint) { reviewing = true; showingNotebook = true }.disabled(active || !planReady)
+            }
+            if let list = turn.materials, !list.isEmpty {
+                DisclosureGroup("本轮资料 · \(list.count)") {
+                    ForEach(list.indices, id: \.self) { index in Text(list[index]).font(.caption) }
+                }
             }
             if turn.tokens != "0" { Text("本轮 \(turn.tokens) tokens").font(.caption).foregroundStyle(.secondary) }
         }

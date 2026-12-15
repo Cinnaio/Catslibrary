@@ -2291,6 +2291,41 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('quotes author corrections and only resolves them alongside a successful revision', async () => {
+    const path = await create()
+    const url = path + '/notebook'
+    const send = async (origin: string, question: string) => {
+      const sent = await request(path + '/messages', 'POST', { requestId: origin, content: question })
+      const { taskId } = (await sent.json()) as { taskId: string }
+      expect((await waitTask(taskId)).status).toBe('completed')
+    }
+    const { id: workspaceId } = (await (await request(url, 'POST', { action: 'attach', title: '候船室' })).json()) as { id: string }
+    const data = { kind: '人物', title: '阿乔', content: '阿乔在海边长大。', state: '已确定' }
+    const save = { action: 'save', workspaceId, revision: 0, data }
+    const note = (await (await request(url, 'POST', save)).json()) as { id: string; revision: number }
+    const original = '先聊人物。阿乔改成在山里长大。'
+    fetchMock.mockResolvedValueOnce(completion('我觉得阿乔应该有个妹妹。'))
+    await send('review-first', original)
+    const page = async () => (await (await request(url)).json()) as import('@shared/library-notebook').Notebook
+    const pending = await page()
+    expect(pending.discussion).toMatchObject([{ original, label: '修正', excerpt: '阿乔改成在山里长大。', target: note.id, reviewed: '' }])
+    expect(pending.entries[0]?.data.content).toBe(data.content)
+    const origin = pending.discussion![0]!.cursor
+    const proposal = { ...save, ...note, origin, data: { ...data, content: '阿乔在山里长大。' } }
+    expect((await request(url, 'POST', { ...proposal, revision: 0 })).status).toBe(409)
+    expect((await page()).discussion?.[0]?.reviewed).toBe('')
+    expect((await request((await create()) + '/notebook', 'POST', { action: 'ignore', origin })).status).toBe(409)
+    expect((await request(url, 'POST', proposal)).status).toBe(200)
+    expect((await request(url, 'POST', { ...save, origin })).status).toBe(409)
+    expect(await page()).toMatchObject({ discussion: [{ reviewed: 'saved' }], entries: [{ revision: 2, data: { content: proposal.data.content } }] })
+    await send('review-second', '她要不要去看海？')
+    const question = (await page()).discussion![0]!
+    expect(question.label).toBe('待解问题')
+    expect((await request(url, 'POST', { workspaceId, action: 'ignore', origin: question.cursor })).status).toBe(200)
+    expect((await page()).discussion?.[0]?.reviewed).toBe('ignored')
+    const turns = (await (await request(path)).json()) as { turns: { materials: string[] }[] }
+    expect(turns.turns.map((turn) => turn.materials)).toEqual([['阿乔 · 第 1 版 · 全文'], ['阿乔 · 第 2 版 · 全文']])
+  })
   it('keeps project memory across conversations, protects revisions and separates accounts', async () => {
     const path = await create(),
       url = path + '/notebook'
@@ -2351,6 +2386,7 @@ describe('library chat', () => {
     expect(JSON.stringify(initial.messages)).toContain('她撕了船票。')
     expect(JSON.stringify(initial.messages)).not.toContain(middle)
     expect(JSON.parse(full.messages.at(-1).content)).toMatchObject({ ...note, content, remaining: 0 })
+    expect(await (await request(next)).json()).toMatchObject({ turns: [{ materials: ['渡口 · 第 1 版 · 全文'] }] })
     expect((await request(url, 'POST', { ...save, ...note, data: { ...data, content: '她把票交给了妹妹。' } })).status).toBe(200)
     const updated = JSON.stringify((await ask('edited-draft', '继续写')).messages)
     expect(updated).toContain('她把票交给了妹妹。')
@@ -2451,7 +2487,7 @@ describe('library chat', () => {
     )
     fetchMock
       .mockResolvedValueOnce(completion('', [call('read_book', { novelId: 'novel', mode: 'scenes', query: '乔安' })]))
-      .mockResolvedValueOnce(completion('对照结果'))
+      .mockResolvedValueOnce(completion('按旧档案对照结果'))
     async function ask(requestId: string) {
       const turn = (await (
         await request(path + '/messages', 'POST', { requestId, content: '比较人物', selection: [{ novelId: 'novel', ordinal: 0 }] })
@@ -2462,7 +2498,9 @@ describe('library chat', () => {
     const prompt = await ask('contrast-1')
     for (const word of [plan.keep, plan.avoid, '乔安笑了', '乔安哭了']) expect(prompt).toContain(word)
     await t.db.query("UPDATE ai_library_sessions SET reference_plan=jsonb_set(reference_plan,'{expiresAt}','1') WHERE id=$1", [path.split('/').at(-1)])
-    expect(await ask('contrast-2')).not.toContain(plan.keep)
+    const expired = await ask('contrast-2')
+    expect(expired).not.toContain(plan.keep)
+    expect(expired).not.toContain('按旧档案对照结果')
     expect((await request(path, 'PATCH', { plan: null })).status).toBe(200)
     expect(await (await request(path)).json()).toMatchObject({ session: { plan: null } })
   })

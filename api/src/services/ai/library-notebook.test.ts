@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { NotebookData, NotebookEntry } from '@shared/library-notebook'
 import { notebookContext } from './library-notebook'
+import { libraryHistory } from './library-chat'
+import { discussionPoint } from './library-discussion'
 
 function note(title: string, content: string, kind: NotebookData['kind'] = '临时试写', state: NotebookData['state'] = '待讨论'): NotebookEntry {
   return {
@@ -19,6 +21,27 @@ function context(entries: NotebookEntry[], question: string) {
 }
 
 describe('library chat project context', () => {
+  it('recalls older author decisions past 22 exchanges without reviving ignored ideas or old assistant inventions', () => {
+    const recent = Array.from({ length: 35 }, (_, i) => ({ cursor: String(40 - i), reviewed: '' as const, question: '怎么继续呢？', answer: '再想想' }))
+    const messages = libraryHistory([
+      ...recent,
+      { cursor: '3', reviewed: 'ignored', question: '我想把妹妹改成邻居。', answer: '旧建议' },
+      { cursor: '2', reviewed: '', question: '阿乔改成在山里长大。', answer: '她有一个弟弟' },
+      { cursor: '1', reviewed: '', question: '决定保留轮渡。', answer: '旧推测' },
+    ])
+    const text = JSON.stringify(messages)
+    expect(text).toContain('决定保留轮渡。')
+    expect(text.indexOf('决定保留轮渡。')).toBeLessThan(text.indexOf('阿乔改成在山里长大。'))
+    expect(text).not.toMatch(/邻居|弟弟|旧推测|旧建议/)
+  })
+  it('keeps uncertain suggestions provisional and does not guess between duplicate titles', () => {
+    const speech = { cursor: '1', reviewed: '' as const, question: '阿乔要不要改成在山里长大？' }
+    const entry = note('阿乔', '海边长大', '人物', '已确定')
+    const point = discussionPoint(speech, [entry, { ...entry, id: 'second' }])
+    expect(point?.label).toBe('待解问题')
+    expect(point?.target).toBeUndefined()
+    expect(discussionPoint({ ...speech, question: '不要记录这条人物设定。' })).toBeUndefined()
+  })
   const draft = note('渡口', '她买了票。' + '雨'.repeat(4800) + '她撕了船票。')
 
   it.each(['继续写', '接着《渡口》写', '看看结尾怎么改'])('includes the last action for %s', async (question) => {

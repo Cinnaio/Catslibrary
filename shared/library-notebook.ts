@@ -19,4 +19,14 @@ export type NotebookEntry = {
   usage: '项目' | '对话' | '停用'
   warning: string
 }
-export type Notebook = { workspaceId: string | null; workspaces: Workspace[]; entries: NotebookEntry[] }
+export type DiscussionPoint = {
+  cursor: string
+  label: '修正' | '想法' | '待解问题' | '决定'
+  title: string
+  kind: NotebookData['kind']
+  excerpt: string
+  original: string
+  target?: string
+  reviewed: '' | 'ignored' | 'saved'
+}
+export type Notebook = { workspaceId: string | null; workspaces: Workspace[]; entries: NotebookEntry[]; discussion?: DiscussionPoint[] }

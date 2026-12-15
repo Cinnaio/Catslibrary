@@ -21,6 +21,8 @@ type Turn = {
   step: string
   error: string
   tokens: string
+  materials?: string[]
+  hint?: string
   sources: Source[]
   selection: { selection: Ref[]; useLibrary: boolean }
 }
@@ -261,6 +263,7 @@ function Thread({
           session={initial}
           disabled={busy || !!active}
           refresh={() => saved(initial)}
+          reviewed={() => void read()}
           clips={[
             ...page.turns.flatMap((t) => [t.question, t.answer ?? '']),
             ...Object.keys(emptyDraft).map((k) => page.session?.project?.[k as keyof typeof emptyDraft] ?? ''),
@@ -344,6 +347,17 @@ function Thread({
           <article key={t.cursor}>
             <p className={styles.question}>{t.question}</p>
             <p>{t.answer || t.error || (t.status === 'cancelled' ? '已停止' : t.status === 'failed' ? '回复未完成' : t.step || '正在准备回复…')}</p>
+            {initial && t === last && t.hint && (
+              <LibraryNotebook
+                session={initial}
+                disabled={busy || !!active}
+                trigger={'核对' + t.hint}
+                refresh={() => saved(initial)}
+                reviewed={() => void read()}
+                clips={[t.question, t.answer ?? ''].filter(Boolean)}
+                sources={t.sources}
+              />
+            )}
             {t.sources.map((s) => (
               <details key={s.number}>
                 <summary>
@@ -357,6 +371,16 @@ function Thread({
                 )}
               </details>
             ))}
+            {!!t.materials?.length && (
+              <details>
+                <summary>本轮资料 · {t.materials.length}</summary>
+                {t.materials.map((line, index) => (
+                  <div key={index}>
+                    <small>{line}</small>
+                  </div>
+                ))}
+              </details>
+            )}
             {t.tokens !== '0' && <small>本轮 {t.tokens} tokens</small>}
             {['failed', 'cancelled'].includes(t.status) && (
               <Button
