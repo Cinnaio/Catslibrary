@@ -36,15 +36,28 @@ export function selectMaterials(entries: NotebookEntry[], question: string) {
   let remaining = promptBudget
   let rejectedRemaining = 700
   const selected = new Map<NotebookEntry, string>()
+  // References cannot be fetched through read_project. Reserve complete named cards
+  // before choosing excerpt lengths, keeping space for the draft and settled facts.
+  const referenceLine = ({ data: { kind, state, title, content, avoid, scope, source } }: NotebookEntry) =>
+    JSON.stringify({ kind, state, title, content, avoid: avoid || undefined, scope: scope || undefined, source: source?.label })
+  for (const entry of entries) {
+    if (entry.data.kind !== '参考' || !named(entry)) continue
+    const line = referenceLine(entry)
+    if (remaining - line.length - 1 < 2400) continue
+    selected.set(entry, line)
+    remaining -= line.length + 1
+  }
+  const core = priority.slice(0, 3).filter(Boolean)
+  const share = selected.size ? Math.floor(remaining / Math.max(1, core.length)) - 1 : remaining
   for (const entry of new Set(priority)) {
-    if (!entry) continue
+    if (!entry || selected.has(entry)) continue
     const { id, revision, data } = entry
-    const { kind, state, title, content, avoid, scope, source } = data
+    const { kind, state, title, content } = data
     const rejected = state === '已否决'
     const trial = kind === '临时试写'
     // Keep the exclusions and scope of a reference intact.
     if (kind === '参考') {
-      const line = JSON.stringify({ kind, state, title, content, avoid: avoid || undefined, scope: scope || undefined, source: source?.label })
+      const line = referenceLine(entry)
       if (line.length <= remaining) {
         selected.set(entry, line)
         remaining -= line.length + 1
@@ -55,7 +68,7 @@ export function selectMaterials(entries: NotebookEntry[], question: string) {
     const max = rejected ? 96 : trial ? (focus ? 1800 : 800) : 1400
     const format = (size: number) => JSON.stringify({ id, revision, kind, state, title, content: excerpt(content, size, trial && !rejected ? position : 'start') })
     // Count JSON escapes too. A heavily quoted passage must not displace other kinds.
-    const budget = Math.min(remaining, max + 240, rejected ? rejectedRemaining : remaining)
+    const budget = Math.min(remaining, max + 240, rejected ? rejectedRemaining : remaining, core.includes(entry) ? share : remaining)
     let size = Math.min(content.length, max)
     let line = format(size)
     while (line.length > budget && size > 96) {

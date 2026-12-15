@@ -97,6 +97,7 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
     if (!book.last) return { error: '没有入库章节' }
     const scope = { novelId: book.id, afterChapterId: book.last }
     let hits: AgentEvidence[]
+    let relatedTerms: string[] = []
     if (mode === 'style') {
       const style = await getStyleProfileForAnchor(db, book.id, book.last)
       if (style.eligibility !== 'usable') return { error: '没有可用的文风画像，请查阅正文' }
@@ -112,14 +113,27 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
         result.matchingChapters > result.examinedChapters && characters < 5100
           ? (await searchAgentStory(db, scope, query, 'chapter', 0, false, { order: 'earliest' })).sources.slice(0, 1)
           : []
-      const candidates = [...result.sources.slice(0, 1), ...early, ...result.sources.slice(1)]
-      hits = candidates
-        .filter((s) => {
-          if (!s.chapterId || seen.has(s.chapterId)) return false
-          seen.add(s.chapterId)
-          return true
-        })
-        .slice(0, 3)
+      const subjects = [...result.terms, ...(result.aliases ?? []).flatMap(({ name, alias }) => [name, alias])]
+      relatedTerms = result.relatedTerms ?? []
+      const candidates = [...result.sources.slice(0, 1), ...early, ...result.sources.slice(1)].filter((s) => {
+        if (!s.chapterId || seen.has(s.chapterId) || !subjects.some((term) => s.excerpt.toLowerCase().includes(term.toLowerCase()))) return false
+        seen.add(s.chapterId)
+        return true
+      })
+      // Relevance and evidence IDs carry no chronology. Choose a strong match and
+      // the available endpoints, then return them in the book's actual directory order.
+      const ordered = candidates.length > 1
+        ? await all<{ id: string }>(db, 'SELECT id FROM chapters WHERE novel_id=$1 AND id=ANY($2::text[]) ORDER BY sort_order,id',
+            [book.id, candidates.map((s) => s.chapterId)])
+        : []
+      const rank = new Map(ordered.map(({ id }, i) => [id, i]))
+      const byChapter = [...candidates].sort((a, b) => (rank.get(a.chapterId!) ?? 0) - (rank.get(b.chapterId!) ?? 0))
+      const chosen = new Set([candidates[0], byChapter[0], byChapter.at(-1)])
+      for (const candidate of candidates) {
+        if (chosen.size >= 3) break
+        chosen.add(candidate)
+      }
+      hits = byChapter.filter((s) => chosen.has(s))
     } else if (ordinal) {
       if (!Number.isSafeInteger(ordinal) || ordinal < 1 || ordinal > 100000 || !Number.isSafeInteger(offset) || offset < 0)
         throw new AiError('invalid', '目录序号或位置无效', 422)
@@ -139,7 +153,8 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
       if (sources.some((s) => s.id === hit.id)) continue
       characters += hit.excerpt.length
       sources.push({ ...hit, book: book.title, number: sources.length + 1 })
-      evidence.push({ number: sources.length, ...hit })
+      const relatedHits = mode === 'scenes' ? relatedTerms.filter((term) => hit.excerpt.toLowerCase().includes(term.toLowerCase())) : undefined
+      evidence.push({ number: sources.length, ...hit, relatedHits })
     }
     return { book: book.title, evidence, limited: true }
   }

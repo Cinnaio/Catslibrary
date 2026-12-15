@@ -9,6 +9,7 @@ export type Speech = {
   point_reviews?: Record<string, 'saved' | 'ignored'>
 }
 const correction = /改成|改为|改一下|推翻|改主意|取消|删掉|去掉|作废|否决|不要再|不再是|不对|不是.{1,60}而是|还是让|重新设定/
+const reconsider = /搁置|暂缓|暂时放下|先放一放|重新启用|重新采用|恢复原案|恢复原设定|改回|沿用原案|回到原方案/
 const decision = /就这么定|确定|决定|就用|就让|定为|设定为|保留|记住|敲定/
 const idea = /我想|我觉得|我希望|不如|可以让|设定|主角|男主|女主|世界观|背景|结局|伏笔|性格|身世|情节|动机|相识|从小|人物|故事发生/
 const uncertain = /[?？]|要不要|是不是|能不能|可不可以|怎么|为什么|或许|也许|考虑一下|没确定|不确定|没决定|未决定|还没定/
@@ -22,11 +23,18 @@ export function discussionPoints(row: Speech, notes: NotebookEntry[] = []): Disc
     .map((line) => line.trim())
     .filter(Boolean)
   const decisions = lines.filter((s) => correction.test(s) || decision.test(s))
-  const fallback = lines.find((s) => idea.test(s)) ?? lines.find((s) => uncertain.test(s))
-  const selected = decisions.length ? decisions : fallback ? [fallback] : []
+  const selected = lines.filter((s) => correction.test(s) || decision.test(s) || reconsider.test(s))
+  if (!selected.length) {
+    const fallback = lines.find((s) => idea.test(s)) ?? lines.find((s) => uncertain.test(s))
+    if (fallback) selected.push(fallback)
+  }
+  // Keep stored .1, .2 decisions attached to their original wording when recognising new phrases.
+  let previous = 0, added = decisions.length
   return selected.map((line, i) => {
     const multiple = selected.length > 1
-    const cursor = multiple ? row.cursor + '.' + (i + 1) : row.cursor
+    const legacy = correction.test(line) || decision.test(line)
+    const suffix = decisions.length < 2 ? i + 1 : legacy ? ++previous : ++added
+    const cursor = multiple ? row.cursor + '.' + suffix : row.cursor
     const reviewed = row.reviewed || row.point_reviews?.[cursor] || ''
     // Clients use original as the editable text. Never prefill a sibling decision.
     return makePoint(cursor, reviewed, line, multiple ? line : question, notes)
@@ -39,7 +47,7 @@ export function discussionPoint(row: Speech, notes: NotebookEntry[] = []) {
 }
 
 function makePoint(cursor: string, reviewed: Speech['reviewed'], line: string, original: string, notes: NotebookEntry[]): DiscussionPoint {
-  const label = uncertain.test(line) ? '待解问题' : correction.test(line) ? '修正' : decision.test(line) ? '决定' : '想法'
+  const label = uncertain.test(line) ? '待解问题' : correction.test(line) || reconsider.test(line) ? '修正' : decision.test(line) ? '决定' : '想法'
   const matches = notes.filter(({ data }) => data.kind !== '参考' && data.kind !== '临时试写' && original.includes(data.title))
   const target = matches.length === 1 ? matches[0] : undefined
   const kind =

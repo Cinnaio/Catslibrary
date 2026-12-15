@@ -117,7 +117,11 @@ export async function notebookContext(db: DbClient, access: Access, session: str
   const currentVersions = { ...versions }
   for (const { id, revision, data } of eligible) if (data.kind !== '参考') currentVersions[id] = revision
   const unlinkedReferences = [...selected.keys()].filter((e) => e.data.kind === '参考' && !e.data.source).length
-  return { materials: [...selected.values()], unlinkedReferences, versions, currentVersions, dependencies, restricted, omitted: eligible.length - selected.size, project, log }
+  const missingReferences = eligible.filter((e) => e.data.kind === '参考' && question.includes(e.data.title) && !selected.has(e)).length
+  return {
+    materials: [...selected.values()], unlinkedReferences, missingReferences, versions, currentVersions, dependencies, restricted,
+    omitted: eligible.length - selected.size, project, log,
+  }
 }
 
 async function parseData(db: DbClient, access: Access, session: string, b: Input, old?: NotebookData): Promise<NotebookData> {

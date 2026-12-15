@@ -2357,6 +2357,22 @@ describe('library chat', () => {
     expect(inputs().map((r) => r.max_tokens)).toEqual([4096, 4096])
     expect(inputs().every((r) => !r.thinking)).toBe(true)
   })
+  it('orders character evidence by chapter and excludes scenes about only the other person', async () => {
+    const { libraryReader } = await import('../services/ai/library-reading')
+    const scenes = ['时青替叶弦交了伞，没留名字。', '叶弦独自在店里等雨停。', '时青没替店主解释。', '叶弦递来收条，时青这回签了名。']
+    try {
+      for (const [i, content] of scenes.entries())
+        await t.db.query('INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES($1,$2,$3,$4,$5,1)', ['rain-' + i, 'novel', '雨' + i, content, 310 + i])
+      const reader = libraryReader(t.db, { userId: 'admin', restricted: true }, pair)
+      const result = await reader.execute('read_book', JSON.stringify({ novelId: 'novel', mode: 'scenes', query: '时青', related: '叶弦' }))
+      expect(result).toMatchObject({ evidence: [
+        { excerpt: scenes[0], relatedHits: ['叶弦'] }, { excerpt: scenes[2], relatedHits: [] }, { excerpt: scenes[3], relatedHits: ['叶弦'] },
+      ] })
+      expect(reader.sources.map((s) => s.chapterId)).toEqual(['rain-0', 'rain-2', 'rain-3'])
+    } finally {
+      await t.db.query("DELETE FROM chapters WHERE id=ANY($1::text[])", [scenes.map((_, i) => 'rain-' + i)])
+    }
+  })
   it('quotes author corrections and only resolves them alongside a successful revision', async () => {
     const path = await create()
     const url = path + '/notebook'

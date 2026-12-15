@@ -21,6 +21,46 @@ function context(entries: NotebookEntry[], question: string) {
 }
 
 describe('library chat project context', () => {
+  it('keeps a pause and a later revival in order without reassigning earlier review IDs', () => {
+    const question = '先搁置夜航。阿乔改成住在山里。白灯改成停航。'
+    const earlier = { cursor: '7', question, reviewed: '' as const, point_reviews: { '7.1': 'saved' as const } }
+    const later = { cursor: '8', question: '重新启用夜航。灯塔线暂时搁置。', reviewed: '' as const }
+    expect(discussionPoints(earlier).find((p) => p.cursor === '7.1')).toMatchObject({ original: '阿乔改成住在山里。', reviewed: 'saved' })
+    expect(olderPoints([later, earlier]).map((p) => p.excerpt)).toEqual(['先搁置夜航。', '白灯改成停航。', '重新启用夜航。', '灯塔线暂时搁置。'])
+    expect(discussionPoint({ ...later, question: '要不要恢复原案？' })?.label).toBe('待解问题')
+    expect(olderPoints([{ ...later, reviewed: 'ignored' }])).toEqual([])
+  })
+  it('reserves complete named references alongside a long draft, character and setting', async () => {
+    const cards = ['夜班', '旧桥', '失物'].map((title) => {
+      const card = note(title, '只借叙述距离。'.repeat(60), '参考', '已确定')
+      card.data.avoid = '不要移植' + title + '的结局'
+      card.data.scope = '限本次对话'
+      return card
+    })
+    const entries = [note('渡口', '风'.repeat(8000) + '她收起了伞。'), note('阿乔', '怕黑'.repeat(900), '人物', '已确定'),
+      note('灯号', '白灯停航'.repeat(500), '世界观', '已确定'), ...cards]
+    const result = await context(entries, '参考夜班、旧桥和失物，接着《渡口》写。')
+    const text = result.materials.join('\n')
+    expect(text.length).toBeLessThanOrEqual(5600)
+    for (const card of cards) expect(text).toContain(card.data.avoid)
+    for (const word of ['她收起了伞。', '怕黑', '白灯停航']) expect(text).toContain(word)
+    expect(result.omitted).toBe(0)
+  })
+  it('reports omitted named cards without exposing partial exclusions or disabled material', async () => {
+    const cards = ['抄表人', '河埠', '夏至', '回信'].map((title) => {
+      const card = note(title, title.repeat(400), '参考', '已确定')
+      card.data.avoid = '禁用'.repeat(300)
+      return card
+    })
+    const question = '按抄表人、河埠、夏至、回信的参考卡试写一场。'
+    const result = await context(cards, question)
+    expect(result.missingReferences).toBeGreaterThan(0)
+    expect(result.missingReferences + result.materials.length).toBe(cards.length)
+    for (const line of result.materials) expect(JSON.parse(line).avoid).toBe('禁用'.repeat(300))
+    const db = { query: async <T>() => ({ rows: cards as T[], rowCount: cards.length }) }
+    const off = await notebookContext(db, { userId: 'author', restricted: false }, 'session', 'workspace', false, question)
+    expect(off).toMatchObject({ materials: [], missingReferences: 0 })
+  })
   it('keeps both changes in order and skips only the reviewed sentence in long chats', () => {
     const person = '阿乔改成在山里长大，怕黑仍保留。'
     const rule = '白灯也改成两下停航，三下开船。'
