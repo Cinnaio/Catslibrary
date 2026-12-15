@@ -13,6 +13,7 @@ struct AdminWorkspaceList<Content: View>: View {
     var body: some View {
         List {
             content
+                .tint(AppTheme.primary)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 8, leading: 24, bottom: 8, trailing: 24))

@@ -165,6 +165,40 @@ struct AppThemedToggleStyle: ToggleStyle {
     }
 }
 
+/// 创作与阅读面板共用原生按钮。语义角色和禁用状态保留系统反馈。
+struct AppPanelButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    var prominent = false
+    var usesThemeColor = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        let themed = usesThemeColor && configuration.role == nil
+        let button = Button(role: configuration.role, action: configuration.trigger) {
+            Group {
+                if themed && isEnabled {
+                    configuration.label.foregroundStyle(prominent ? AppTheme.onPrimary : AppTheme.primaryDeep)
+                } else {
+                    configuration.label
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 24)
+        }
+        return Group {
+            if prominent {
+                button.buttonStyle(.borderedProminent)
+            } else {
+                button.buttonStyle(.bordered)
+            }
+        }
+        .tint(themed ? AppTheme.primary : nil)
+        .controlSize(.large)
+    }
+}
+
 extension View {
     /// 浏览页与设置页共用同一入口；设置页在宽屏下独立收窄，不再拉到全宽。
     func appListStyle(

@@ -19,6 +19,7 @@ struct ReaderPanelPage<Content: View>: View {
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity)
         }
+        .tint(AppTheme.primary)
         .background(ReadingSpace.profilePaper)
         .readingSpaceNavigation(prefersSoftTopEdgeOnIPad: prefersSoftTopEdgeOnIPad)
     }
@@ -177,44 +178,7 @@ struct ReaderPanelFact: View {
     }
 }
 
-/// 面板操作共用原生按钮，内容主操作可选陶土色。
-struct ReaderPanelButtonStyle: PrimitiveButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    var prominent = false
-    var usesThemeColor = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        Group {
-            if prominent && usesThemeColor && configuration.role == nil {
-                nativeButton(configuration, labelColor: isEnabled ? AppTheme.onPrimary : nil)
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.primary)
-            } else if prominent {
-                nativeButton(configuration).buttonStyle(.borderedProminent)
-            } else {
-                nativeButton(configuration).buttonStyle(.bordered)
-            }
-        }
-        .controlSize(.large)
-    }
-
-    private func nativeButton(_ configuration: Configuration, labelColor: Color? = nil) -> some View {
-        Button(role: configuration.role, action: configuration.trigger) {
-            Group {
-                if let labelColor {
-                    configuration.label.foregroundStyle(labelColor)
-                } else {
-                    configuration.label
-                }
-            }
-            .font(.subheadline.weight(.medium))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 24)
-        }
-    }
-}
+typealias ReaderPanelButtonStyle = AppPanelButtonStyle
 
 /// 纸面行内操作的文字和符号共用内容强调色。
 struct ReaderPanelInlineButtonStyle: ButtonStyle {

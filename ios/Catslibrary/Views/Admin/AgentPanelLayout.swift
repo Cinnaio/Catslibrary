@@ -142,35 +142,12 @@ struct AgentPanelField<Content: View>: View {
     }
 }
 
-/// 保留原操作与角色，由系统绘制按钮配色及交互状态。
-struct AgentPanelButtonStyle: PrimitiveButtonStyle {
-    var prominent = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        Group {
-            if prominent {
-                nativeButton(configuration).buttonStyle(.borderedProminent)
-            } else {
-                nativeButton(configuration).buttonStyle(.bordered)
-            }
-        }
-        .controlSize(.large)
-    }
-
-    private func nativeButton(_ configuration: Configuration) -> some View {
-        Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label
-                .font(.subheadline.weight(.medium))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 24)
-        }
-    }
-}
+typealias AgentPanelButtonStyle = AppPanelButtonStyle
 
 private struct AgentPanelSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
+            .tint(AppTheme.primary)
             .background(ReadingSpace.profilePaper)
             .readingSpaceNavigation()
     }

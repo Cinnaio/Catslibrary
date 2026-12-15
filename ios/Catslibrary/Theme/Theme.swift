@@ -354,7 +354,7 @@ extension View {
             .background(Color(uiColor: .tertiarySystemFill), in: shape)
             .overlay {
                 shape.strokeBorder(
-                    isFocused ? Color.accentColor : Color(uiColor: .separator),
+                    isFocused ? AppTheme.primary : Color(uiColor: .separator),
                     lineWidth: isFocused ? 1.5 : 0.75
                 )
                 .allowsHitTesting(false)

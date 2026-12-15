@@ -360,7 +360,7 @@ struct AdminDiscoverView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.body.weight(.medium))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(.tint)
                     .frame(width: 44, height: 44)
             }
             .padding(.top, 14)
