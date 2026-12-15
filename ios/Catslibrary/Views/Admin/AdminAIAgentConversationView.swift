@@ -772,7 +772,6 @@ private struct AgentComposerView: View {
     let showChapterPlan: () -> Void
     let showWritingReferences: () -> Void
     let showWritingStudio: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showDiscard = false
 
     private var modelName: String {
@@ -788,6 +787,7 @@ private struct AgentComposerView: View {
                 pendingMessage(pending)
             }
             VStack(alignment: .leading, spacing: 0) {
+                contextBar
                 TextField("和创作助手聊聊…", text: $model.localDraft.input, axis: .vertical)
                     .lineLimit(1...6)
                     .foregroundStyle(ReadingSpace.ink)
@@ -795,23 +795,16 @@ private struct AgentComposerView: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .accessibilityLabel("消息")
                     .accessibilityIdentifier("agent.composer")
-                if dynamicTypeSize >= .xxxLarge {
-                    expandedControls
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) {
-                            composerTools
-                            modelMenu.fixedSize(horizontal: true, vertical: false)
-                            Spacer(minLength: 0)
-                            messageAction
-                        }
-                        expandedControls
-                    }
+                HStack(spacing: 6) {
+                    toolsMenu
+                    modelMenu
+                    Spacer(minLength: 0)
+                    messageAction
                 }
             }
-            .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
+            .padding(.horizontal, 10).padding(.vertical, 4)
             .appGlassEffect(.regular, fallback: ReadingSpace.paper,
-                            in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             if model.localDraft.input.utf16.count > 8_000 {
                 Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(.red)
             }
@@ -826,56 +819,80 @@ private struct AgentComposerView: View {
         } message: { Text("服务器可能已接收此消息。结束重试不会停止任务，再次发送会创建新的一轮。") }
     }
 
-    @ViewBuilder private var composerTools: some View {
-        memoryButton
-        chapterPlanButton
-        referencesButton
-        studioButton
-    }
-
-    private var expandedControls: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            modelMenu
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    composerTools
-                    Spacer(minLength: 0)
-                    messageAction
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 10) {
-                        memoryButton
-                        chapterPlanButton
-                        Spacer(minLength: 0)
-                    }
-                    HStack(spacing: 10) {
-                        referencesButton
-                        studioButton
-                        Spacer(minLength: 0)
-                        messageAction
-                    }
-                }
+    private var toolsMenu: some View {
+        Menu {
+            Button("作品记忆", systemImage: "bookmark", action: showMemory)
+                .accessibilityValue(model.pendingMemoryCount > 0 ? "\(model.pendingMemoryCount) 条待确认" : "无待确认提议")
+            if model.supportsChapterPlan {
+                Button("章节计划", systemImage: "list.bullet.rectangle", action: showChapterPlan)
+                    .accessibilityValue(model.chapterPlan.map { "第 \($0.revision) 版" } ?? "尚未保存")
+                    .accessibilityIdentifier("agent.chapterPlan")
             }
+            if model.supportsWritingReferences {
+                Button("写作参考", systemImage: "books.vertical", action: showWritingReferences)
+                    .disabled(!model.canChangeChapterPlan)
+                    .accessibilityValue(referenceSummary)
+                    .accessibilityIdentifier("agent.writingReferences")
+            }
+            if model.supportsWritingStudio {
+                Button("写作工坊", systemImage: "square.and.pencil", action: showWritingStudio)
+                    .accessibilityIdentifier("agent.writingStudio")
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(ReadingSpace.ink)
+                .frame(width: 36, height: 36)
+                .background(AppTheme.textSecondary.opacity(0.08), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("创作工具")
+        .accessibilityIdentifier("agent.tools")
     }
 
-    @ViewBuilder private var referencesButton: some View {
-        if model.supportsWritingReferences {
-            Button(action: showWritingReferences) {
-                Label(model.selectedReferences.isEmpty ? "参考" : "参考 \(model.selectedReferences.count)",
-                      systemImage: "books.vertical")
-                    .labelStyle(AgentComposerToolLabelStyle())
-                    .font(.caption).foregroundStyle(AppTheme.primary)
-                    .frame(minWidth: 44, minHeight: AppLayout.minimumTouchTarget)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .contentShape(Rectangle())
+    @ViewBuilder private var contextBar: some View {
+        let hasReferences = model.supportsWritingReferences && !model.selectedReferences.isEmpty
+        if hasReferences || (model.supportsChapterPlan && model.chapterPlan != nil) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    if hasReferences {
+                        HStack(spacing: 0) {
+                            Button(action: showWritingReferences) {
+                                Label("参考 \(model.selectedReferences.count) 份", systemImage: "books.vertical")
+                                    .padding(.leading, 12)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityValue(referenceSummary)
+                            Button {
+                                model.selectReferences([], scope: "turn")
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("本轮不使用参考")
+                        }
+                        .disabled(!model.canChangeChapterPlan)
+                        .background(AppTheme.primaryLight, in: Capsule())
+                    }
+                    if model.supportsChapterPlan, let plan = model.chapterPlan {
+                        Button(action: showChapterPlan) {
+                            Label("章节计划 · 第 \(plan.revision) 版", systemImage: "list.bullet.rectangle")
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(AppTheme.primaryLight, in: Capsule())
+                        }
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(AppTheme.primaryDeep)
+                .buttonStyle(.plain)
+                .padding(.top, 4)
             }
-            .buttonStyle(.plain)
-            .disabled(!model.canChangeChapterPlan)
-            .accessibilityLabel("写作参考")
-            .accessibilityValue(referenceSummary)
-            .accessibilityHint("查看、选择写作参考及使用范围")
-            .accessibilityIdentifier("agent.writingReferences")
+            .scrollIndicators(.hidden)
         }
     }
 
@@ -889,29 +906,29 @@ private struct AgentComposerView: View {
     @ViewBuilder private var messageAction: some View {
         if model.replying, let taskID = model.activeTask?.id {
             Button { Task { await model.stop(taskID) } } label: {
-                actionIcon("stop.fill")
+                actionIcon("stop.fill", enabled: !model.working)
             }
             .accessibilityLabel("停止回复")
             .disabled(model.working)
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.circle)
+            .buttonStyle(.plain)
         } else {
             Button { Task { await model.send() } } label: {
-                actionIcon("arrow.up")
+                actionIcon("arrow.up", enabled: model.canSend)
             }
             .accessibilityLabel(model.sending ? "正在发送" : "发送消息")
             .accessibilityIdentifier("agent.send")
             .disabled(!model.canSend)
             .keyboardShortcut(.return, modifiers: .command)
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.circle)
+            .buttonStyle(.plain)
         }
     }
 
-    private func actionIcon(_ symbol: String) -> some View {
+    private func actionIcon(_ symbol: String, enabled: Bool) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 16, weight: .semibold))
-            .frame(width: 34, height: 34)
+            .foregroundStyle(enabled ? AppTheme.background : AppTheme.textSecondary)
+            .frame(width: 36, height: 36)
+            .background(enabled ? AppTheme.primaryDeep : AppTheme.textSecondary.opacity(0.12), in: Circle())
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
     }
@@ -931,56 +948,17 @@ private struct AgentComposerView: View {
             if let error = model.presetError { Text(error) }
         } label: {
             HStack(spacing: 5) {
-                Text(modelName).appTextLineLimit(1)
+                Text(modelName).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
             }
-            .font(.caption).foregroundStyle(AppTheme.primary)
+            .font(.subheadline).foregroundStyle(AppTheme.textSecondary)
             .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .disabled(model.replying || model.sending || model.localDraft.pending != nil)
         .accessibilityLabel("切换文本模型")
         .accessibilityValue(modelName)
-    }
-
-    private var memoryButton: some View {
-        Button(action: showMemory) {
-            Label("记忆", systemImage: "bookmark")
-                .labelStyle(AgentComposerToolLabelStyle())
-                .font(.caption).foregroundStyle(AppTheme.primary)
-                .frame(minWidth: 44, minHeight: AppLayout.minimumTouchTarget)
-                .fixedSize(horizontal: true, vertical: false)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("作品记忆")
-        .accessibilityValue(model.pendingMemoryCount > 0 ? "\(model.pendingMemoryCount) 条待确认" : "无待确认提议")
-    }
-
-    @ViewBuilder private var studioButton: some View {
-        if model.supportsWritingStudio {
-            Button("工坊", systemImage: "square.and.pencil", action: showWritingStudio)
-                .font(.caption).foregroundStyle(AppTheme.primary)
-                .frame(minHeight: 44).accessibilityLabel("写作工坊")
-                .accessibilityIdentifier("agent.writingStudio")
-        }
-    }
-
-    @ViewBuilder private var chapterPlanButton: some View {
-        if model.supportsChapterPlan {
-            Button(action: showChapterPlan) {
-                Label("计划", systemImage: "list.bullet.rectangle")
-                    .labelStyle(AgentComposerToolLabelStyle())
-                    .font(.caption).foregroundStyle(AppTheme.primary)
-                    .frame(minWidth: 44, minHeight: AppLayout.minimumTouchTarget)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("章节计划")
-            .accessibilityValue(model.chapterPlan.map { "第 \($0.revision) 版" } ?? "尚未保存")
-            .accessibilityIdentifier("agent.chapterPlan")
-        }
     }
 
     private func pendingMessage(_ pending: AIAgentPendingMessage) -> some View {
@@ -1005,17 +983,6 @@ private struct AgentComposerView: View {
         }
         Button(model.localDraft.pending?.chapterPlanIntent == nil ? "取回文字" : "结束重试") { showDiscard = true }
             .font(.caption).frame(minHeight: 44)
-    }
-}
-
-private struct AgentComposerToolLabelStyle: LabelStyle {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.icon
-            if !dynamicTypeSize.isAccessibilitySize { configuration.title }
-        }
     }
 }
 
