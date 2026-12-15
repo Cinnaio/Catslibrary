@@ -5,6 +5,7 @@ import { newId } from '../auth'
 import { novelVisibilitySql } from '../novel-visibility'
 import { AiError } from './client'
 import { chapterEvidence } from './agent-retrieval'
+import { projectReader, selectMaterials } from './library-materials'
 import type { Access } from './library-reading'
 
 type Input = Record<string, unknown>
@@ -91,39 +92,21 @@ export async function notebookContext(db: DbClient, access: Access, session: str
   const { entries, sources } = await inspect(db, access, session, workspace, true, allow)
   const dependencies = new Set<string>()
   const versions: Record<string, number> = {}
-  const materials: string[] = []
-  let restricted = false,
-    remaining = 5600,
-    omitted = 0
-  // Let the author recall an older item by name without resending the entire project.
-  const priority = (e: NotebookEntry) =>
-    question.includes(e.data.title) ? -1 : e.data.state === '已否决' ? 0 : e.data.kind === '临时试写' ? 4 : e.data.state === '已确定' ? 1 : 2
-  for (const { id, data, warning, revision } of entries.sort((a, b) => priority(a) - priority(b))) {
-    if (warning || (data.kind === '参考' && (!allow || data.state !== '已确定'))) continue
-    const { kind, state, title, content, avoid, scope, source } = data
-    const limit = question.includes(title) ? 3000 : kind === '临时试写' ? 800 : 1400
-    const line = JSON.stringify({
-      kind,
-      state,
-      title,
-      content: content.length > limit ? content.slice(0, limit) + '…（节选）' : content,
-      avoid: avoid || undefined,
-      scope: scope || undefined,
-      source: source?.label,
-    })
-    if (line.length > remaining) {
-      omitted++
-      continue
-    }
-    remaining -= line.length
-    materials.push(line)
+  let restricted = false
+  const eligible = entries.filter(({ warning, data }) => !warning && (data.kind !== '参考' || (allow && data.state === '已确定')))
+  const selected = selectMaterials(eligible, question)
+  for (const { id, data: { source }, revision } of selected.keys()) {
     versions[id] = revision
     if (source) {
       dependencies.add(source.novelId)
       restricted ||= !!sources.get(source.chapterId)?.restricted
     }
   }
-  return { materials, versions, dependencies, restricted, omitted }
+  const project = workspace ? projectReader(eligible, versions) : undefined
+  // A project note read by tool can be absent from this turn's excerpts and still be current.
+  const currentVersions = { ...versions }
+  for (const { id, revision, data } of eligible) if (data.kind !== '参考') currentVersions[id] = revision
+  return { materials: [...selected.values()], versions, currentVersions, dependencies, restricted, omitted: eligible.length - selected.size, project }
 }
 
 async function parseData(db: DbClient, access: Access, session: string, b: Input, old?: NotebookData): Promise<NotebookData> {

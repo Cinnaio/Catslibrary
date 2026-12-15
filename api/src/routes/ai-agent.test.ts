@@ -2328,6 +2328,62 @@ describe('library chat', () => {
     expect((await request(other + '/notebook', 'POST', { action: 'history', id: v.id })).status).toBe(404)
     expect(await (await request(other + '/notebook')).json()).toMatchObject({ entries: [] })
   })
+  it('continues a long draft across sessions and reads the full project revision with book lookup off', async () => {
+    const url = (await create()) + '/notebook'
+    const { id: workspaceId } = (await (await request(url, 'POST', { action: 'attach', title: '雨季' })).json()) as { id: string }
+    const middle = '船家已经把钱退给她。'
+    const content = ('她买了票。' + '雨'.repeat(7500) + middle).padEnd(15994, '风') + '她撕了船票。'
+    expect(content.length).toBe(16000)
+    const data = { kind: '临时试写', title: '渡口', state: '待讨论', content }
+    const save = { action: 'save', workspaceId, revision: 0, data }
+    const note = (await (await request(url, 'POST', save)).json()) as { id: string; revision: number }
+    const next = root + '/' + ((await (await request(root, 'POST', { workspaceId })).json()) as { id: string }).id
+    const ask = async (requestId: string, question: string) => {
+      const body = { content: question, requestId, useLibrary: false }
+      const { taskId } = (await (await request(next + '/messages', 'POST', body)).json()) as { taskId: string }
+      expect((await waitTask(taskId)).status).toBe('completed')
+      return JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))
+    }
+    fetchMock.mockResolvedValueOnce(completion('', [call('read_project', { title: '渡口' })])).mockResolvedValueOnce(completion('旧稿中她拿回了钱。'))
+    const full = await ask('full-draft', '通读《渡口》再接着写')
+    const initial = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))
+    expect(initial.tools.map((t: { function: { name: string } }) => t.function.name)).toEqual(['read_project'])
+    expect(JSON.stringify(initial.messages)).toContain('她撕了船票。')
+    expect(JSON.stringify(initial.messages)).not.toContain(middle)
+    expect(JSON.parse(full.messages.at(-1).content)).toMatchObject({ ...note, content, remaining: 0 })
+    expect((await request(url, 'POST', { ...save, ...note, data: { ...data, content: '她把票交给了妹妹。' } })).status).toBe(200)
+    const updated = JSON.stringify((await ask('edited-draft', '继续写')).messages)
+    expect(updated).toContain('她把票交给了妹妹。')
+    expect(updated).not.toContain('旧稿中她拿回了钱。')
+    expect(updated).not.toContain('她撕了船票。')
+  })
+  it('keeps tool-only facts during follow-ups and retires derived answers when the note changes', async () => {
+    const path = await create()
+    const url = path + '/notebook'
+    const { id: workspaceId } = (await (await request(url, 'POST', { action: 'attach', title: '候船室' })).json()) as { id: string }
+    const save = { action: 'save', workspaceId, revision: 0 }
+    const data = { kind: '情节', title: '暗号', state: '待讨论', content: '蓝纸船' + '水'.repeat(400) }
+    const note = (await (await request(url, 'POST', { ...save, data })).json()) as { id: string; revision: number }
+    for (let i = 0; i < 5; i++) {
+      const fact = { kind: '人物', title: '乘客' + i, state: '已确定', content: '雾'.repeat(1400) }
+      expect((await request(url, 'POST', { ...save, data: fact })).status).toBe(200)
+    }
+    const ask = async (requestId: string) => {
+      const body = { content: '继续讨论', requestId }
+      const { taskId } = (await (await request(path + '/messages', 'POST', body)).json()) as { taskId: string }
+      expect((await waitTask(taskId)).status).toBe('completed')
+      return String(fetchMock.mock.calls.at(-1)?.[1]?.body)
+    }
+    fetchMock.mockResolvedValueOnce(completion('', [call('read_project', { id: note.id })])).mockResolvedValueOnce(completion('第一轮推断'))
+    expect(await ask('read-hidden')).toContain('蓝纸船')
+    expect(String(fetchMock.mock.calls[0]?.[1]?.body)).not.toContain('蓝纸船')
+    fetchMock.mockResolvedValueOnce(completion('沿用上轮推断'))
+    expect(await ask('recall-note')).toContain('第一轮推断')
+    expect((await request(url, 'POST', { ...save, ...note, data: { ...data, content: '红色信封' } })).status).toBe(200)
+    const next = await ask('after-revision')
+    expect(next).not.toContain('第一轮推断')
+    expect(next).not.toContain('沿用上轮推断')
+  })
   it('reuses references by opt-in and stops replaying dependent replies after chapter changes', async () => {
     const path = await create()
     async function ask(base: string, requestId: string, selection: any[] = []) {
