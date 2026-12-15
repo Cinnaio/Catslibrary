@@ -71,6 +71,7 @@ struct AdminAIAgentConversationView: View {
                 Button { panel = .outputs } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "doc.on.doc")
+                            .scaleEffect(AppNavigationIconStyle.symbolScale)
                         if model.pendingActionCount > 0 {
                             Text(model.pendingActionCount, format: .number).font(.caption.weight(.semibold))
                         }
@@ -97,7 +98,7 @@ struct AdminAIAgentConversationView: View {
                         Button("会话设置", systemImage: "slider.horizontal.3") { panel = .settings }
                     }
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(AppNavigationIconStyle())
                 .accessibilityHint("查看作品、续写起点、故事星图、作品记忆和会话设置")
                 .disabled(!model.hasLoaded)
             }

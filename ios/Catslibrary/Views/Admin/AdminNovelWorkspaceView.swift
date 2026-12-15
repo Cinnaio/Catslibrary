@@ -80,7 +80,7 @@ struct AdminNovelWorkspaceView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("修改作品资料", systemImage: "pencil") { showEditor = true }
-                    .labelStyle(.iconOnly)
+                    .labelStyle(AppNavigationIconStyle())
             }
         }
         .refreshable { await refresh() }

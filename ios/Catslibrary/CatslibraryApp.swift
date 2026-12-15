@@ -16,6 +16,7 @@ struct CatslibraryApp: App {
         defaults.removeObject(forKey: "zhizhou.telemetry.consent.v1")
         defaults.removeObject(forKey: "zhizhou.telemetry.install-id.v1")
         defaults.removeObject(forKey: "zhizhou.telemetry.queue.v1")
+        AppNavigationIconStyle.installBackIndicator()
         fontStore.registerCachedFonts()
     }
 

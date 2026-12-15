@@ -124,7 +124,7 @@ private struct StoryGraphWorkspace: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("刷新星图", systemImage: "arrow.clockwise") { Task { await refresh() } }
-                    .labelStyle(.iconOnly)
+                    .labelStyle(AppNavigationIconStyle())
                     .disabled(model.busy)
                     .accessibilityIdentifier("storyGraph.refresh")
             }

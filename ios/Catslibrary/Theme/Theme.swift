@@ -1,6 +1,34 @@
 import SwiftUI
 import UIKit
 
+/// 仅缩放符号，保留原始布局尺寸和系统导航栏的点击范围。
+struct AppNavigationIconStyle: LabelStyle {
+    static let symbolScale: CGFloat = 0.8
+
+    func makeBody(configuration: Configuration) -> some View {
+        Label {
+            configuration.title
+        } icon: {
+            configuration.icon.scaleEffect(Self.symbolScale)
+        }
+        .labelStyle(.iconOnly)
+    }
+
+    // 系统返回按钮不使用 SwiftUI Label，保留原生返回手势和历史菜单。
+    @MainActor static func installBackIndicator() {
+        let configuration = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+        guard let arrow = UIImage(systemName: "chevron.left", withConfiguration: configuration) else { return }
+        let bounds = CGRect(origin: .zero, size: arrow.size)
+        let image = UIGraphicsImageRenderer(size: bounds.size).image { _ in
+            let inset = (1 - symbolScale) / 2
+            arrow.draw(in: bounds.insetBy(dx: bounds.width * inset, dy: bounds.height * inset))
+        }.withRenderingMode(.alwaysTemplate).imageFlippedForRightToLeftLayoutDirection()
+        let bar = UINavigationBar.appearance()
+        bar.backIndicatorImage = image
+        bar.backIndicatorTransitionMaskImage = image
+    }
+}
+
 extension Color {
     /// 从 "#RRGGBB" 十六进制字符串创建颜色
     init(hex: String) {

@@ -128,7 +128,7 @@ struct AdminRootView: View {
                 Button("刷新工作台", systemImage: "arrow.clockwise") {
                     Task { await overview.load(forceMetadata: true) }
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(AppNavigationIconStyle())
                 .disabled(overview.loading)
             }
         }

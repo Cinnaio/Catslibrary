@@ -73,17 +73,17 @@ struct NovelDetailView: View {
             if appState.user != nil && !isShowingOffline {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("合上书以后", systemImage: "book.closed") { showKeepsakes = true }
-                        .labelStyle(.iconOnly)
+                        .labelStyle(AppNavigationIconStyle())
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button(isShowingOffline ? "离线正文搜索" : "正文搜索", systemImage: "text.magnifyingglass") { showBodySearch = true }
-                    .labelStyle(.iconOnly)
+                    .labelStyle(AppNavigationIconStyle())
             }
             if appState.user?.isAdmin == true {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("管理这本书", systemImage: "slider.horizontal.3") { showAdminWorkspace = true }
-                        .labelStyle(.iconOnly)
+                        .labelStyle(AppNavigationIconStyle())
                         .accessibilityIdentifier("detail.manage")
                 }
             }
@@ -96,7 +96,7 @@ struct NovelDetailView: View {
                 Button("离线下载", systemImage: "arrow.down.circle") {
                     showOfflineOptions = true
                 }
-                .labelStyle(.iconOnly)
+                .labelStyle(AppNavigationIconStyle())
                 .disabled(chapters.isEmpty || isSelectingOffline || currentNovel.isRestricted)
                 .help(currentNovel.isRestricted ? "限制级作品暂不提供离线下载" : "离线下载")
             }
@@ -388,7 +388,7 @@ struct NovelDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("关闭", systemImage: "xmark") { showOfflineOptions = false }
-                        .labelStyle(.iconOnly)
+                        .labelStyle(AppNavigationIconStyle())
                         .help("关闭下载面板")
                 }
             }
@@ -1301,7 +1301,7 @@ private struct NovelDetailCloseButton: View {
 
     var body: some View {
         Button("关闭", systemImage: "xmark") { dismiss() }
-            .labelStyle(.iconOnly)
+            .labelStyle(AppNavigationIconStyle())
             .help("关闭详情")
     }
 }
