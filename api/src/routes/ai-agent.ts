@@ -148,7 +148,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
       storyThreadPlansAvailable: true,
       writingReferencesAvailable: true,
       writingStudioAvailable: true,
-      writingReferences: await snapshotWritingReferences(db, c.get('user').id, session.writingReferenceIds || [], false, false),
+      writingReferences: await snapshotWritingReferences(db, c.get('user').id, session.writingReferenceIds || [], false, false, session.novelId),
       messageReceipt: messageReceipt || null,
       ...history,
       activeTask,
@@ -180,7 +180,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
     const plan = snapshotChapterPlan(await readChapterPlan(db, userId, session.id), body.revision)
     if (!plan) throw new AiError('invalid', '请先保存本章计划', 422)
     const selection = referenceSelection(body.referenceSelection)
-    const references = await snapshotWritingReferences(db, userId, selection?.ids ?? session.writingReferenceIds ?? [], !!selection)
+    const references = await snapshotWritingReferences(db, userId, selection?.ids ?? session.writingReferenceIds ?? [], !!selection, true, session.novelId)
     return c.json((await reviewAgentPlanInputs(db, userId, session, plan, references)).preview)
   })
   routes.post('/sessions/:id/artifacts/:taskId/focus-rewrite', async c => {

@@ -111,15 +111,15 @@ const projection = `SELECT n.id,n.revision,n.data,n.updated_at::float8 AS "updat
  CASE WHEN n.workspace_id IS NOT NULL OR EXISTS(SELECT 1 FROM ai_library_uses u WHERE u.note_id=n.id AND u.workspace_id=$2) THEN '项目'
  WHEN EXISTS(SELECT 1 FROM ai_library_uses u WHERE u.note_id=n.id AND u.session_id=$3) THEN '对话' ELSE '停用' END AS usage
  FROM ai_library_notes n WHERE n.user_id=$1 AND (n.workspace_id=$2 OR n.workspace_id IS NULL)`
-async function inspect(db: DbClient, access: Access, session: string, workspace: string | null, forPrompt = false, allowReferences = true) {
+export async function inspectLibraryNotes(db: DbClient, access: Access, session: string, workspace: string | null, forPrompt = false, allowReferences = true, only?: string[]) {
   const rows = await all<Row>(
     db,
     projection +
-      (forPrompt
+      (only ? ' AND n.id=ANY($4::text[])' : forPrompt
         ? ` AND (n.workspace_id IS NOT NULL OR ($4 AND n.data->>'state'='已确定' AND EXISTS(SELECT 1 FROM ai_library_uses u WHERE u.note_id=n.id AND (u.session_id=$3 OR u.workspace_id=$2))))`
         : '') +
       ' ORDER BY n.updated_at DESC,n.id',
-    forPrompt ? [access.userId, workspace, session, allowReferences] : [access.userId, workspace, session],
+    only ? [access.userId, workspace, session, only] : forPrompt ? [access.userId, workspace, session, allowReferences] : [access.userId, workspace, session],
   )
   const sources = await currentSources(
     db,
@@ -143,7 +143,7 @@ async function inspect(db: DbClient, access: Access, session: string, workspace:
   return { entries, sources }
 }
 export async function notebook(db: DbClient, access: Access, session: string, workspaceId: string | null): Promise<Notebook> {
-  const { entries } = await inspect(db, access, session, workspaceId)
+  const { entries } = await inspectLibraryNotes(db, access, session, workspaceId)
   const reviews = materialReviews(entries)
   const checked = entries.map((entry) => ({ ...entry, review: reviews.get(entry.id) }))
   return {
@@ -162,7 +162,7 @@ export async function notebookContext(
   question: string,
   plan?: Parameters<typeof materialReviews>[1],
 ) {
-  const { entries, sources } = await inspect(db, access, session, workspace, true, allow)
+  const { entries, sources } = await inspectLibraryNotes(db, access, session, workspace, true, allow)
   const dependencies = new Set<string>()
   const versions: Record<string, number> = {}
   let restricted = false

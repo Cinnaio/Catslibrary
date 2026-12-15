@@ -2861,4 +2861,68 @@ describe('library chat', () => {
     expect((await request(path + '/messages', 'POST', { content: '再试', requestId: 'no-library' })).status).toBe(409)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+  it('launches a project from a fixed preview, rolls back failures and reopens across conversations', async () => {
+    const path = await create()
+    const url = path + '/notebook'
+    const { id: workspaceId } = await (await request(url, 'POST', { action: 'attach', title: '渡船' })).json() as any
+    async function save(kind: string, content: string, state = '已确定', old = {}) {
+      const r = await request(url, 'POST', { action: 'save', workspaceId, revision: 0, ...old, usage: '项目', data: { kind, title: kind, content, state } })
+      expect(r.status).toBe(200)
+      return await r.json() as { id: string; revision: number }
+    }
+    const fact = await save('人物', '乔是船长')
+    const rejected = await save('情节', '沉船', '已否决')
+    const draft = await save('临时试写', '风起。', '待讨论')
+    const later = await save('临时试写', '落雨。', '待讨论', draft)
+    const ref = await save('参考', '短句留白')
+    const launch = (action: string, input = {}, from = path) => request(from + '/launch', 'POST', { workspaceId, action, ...input })
+    const catalog = await (await launch('list')).json() as any
+    expect(catalog.options).toHaveLength(3)
+    expect(catalog.options.find((o: any) => o.id === draft.id).versions).toEqual([2, 1])
+    const input = { title: '渡船初稿', author: '阿乔', description: '河岸', picks: [fact, { ...later, version: 1 }, ref] }
+    expect((await launch('preview', { ...input, picks: [rejected] })).status).toBe(409)
+    const stale = await (await launch('preview', input)).json() as any
+    expect(stale.brief).toContain('乔是船长')
+    const updated = await save('人物', '乔是大副', '已确定', fact)
+    expect((await launch('confirm', { token: stale.token })).status).toBe(409)
+    input.picks[0] = updated
+    const preview = await (await launch('preview', { ...input, brief: '长'.repeat(4000) })).json() as any
+    expect(preview.items.map((i: any) => i.content)).toEqual(['乔是大副', '风起。', '短句留白'])
+    const receipt = { token: preview.token }
+    expect((await request(path + '/launch', 'POST', { workspaceId, action: 'confirm', ...receipt }, otherToken)).status).toBe(404)
+    await t.db.query('ALTER TABLE ai_agent_artifacts ADD CONSTRAINT simulate_launch_failure CHECK (false) NOT VALID')
+    try {
+      expect((await launch('confirm', receipt)).status).toBe(500)
+      expect((await t.db.query('SELECT id FROM novels WHERE title=$1', [input.title])).rows).toHaveLength(0)
+    } finally {
+      await t.db.query('ALTER TABLE ai_agent_artifacts DROP CONSTRAINT simulate_launch_failure')
+    }
+    const result = await launch('confirm', receipt)
+    expect(result.status).toBe(200)
+    const { session } = await result.json() as any
+    const book = '/api/ai/agent/sessions/' + session.id
+    expect(await (await request(book)).json()).toMatchObject({ writingReferences: [{ content: '短句留白' }], artifacts: [expect.anything()] })
+    expect((await t.db.query('SELECT description,visibility,chapter_count FROM novels WHERE id=$1', [session.novelId])).rows).toEqual([
+      { description: '河岸', visibility: 'admin', chapter_count: 0 },
+    ])
+    expect((await t.db.query('SELECT content FROM ai_agent_memories WHERE novel_id=$1', [session.novelId])).rows).toEqual([{ content: '乔是大副' }])
+    expect((await t.db.query('SELECT status,result FROM ai_generations WHERE novel_id=$1', [session.novelId])).rows).toEqual([{ status: 'draft', result: '风起。' }])
+    const next = root + '/' + ((await (await request(root, 'POST', { workspaceId })).json()) as any).id
+    expect((await request(path, 'DELETE')).status).toBe(200)
+    expect(await (await launch('confirm', receipt, next)).json()).toMatchObject({ session: { id: session.id } })
+    expect((await launch('preview', input, next)).status).toBe(409)
+    const second = await (await launch('preview', { ...input, title: '另一个渡口' }, next)).json() as any
+    expect((await launch('confirm', { token: second.token }, next)).status).toBe(200)
+    const fresh = await createAgentSession(t.db, 'admin', { novelId: session.novelId })
+    expect(fresh.writingReferenceIds).toEqual(session.writingReferenceIds)
+    const selection = { ids: session.writingReferenceIds, scope: 'session' as const }
+    const foreign = await createAgentSession(t.db, 'admin', { novelId: 'novel' })
+    await expect(beginAgentTurn(t.db, 'admin', foreign.id, '跨书', 'wrong-book', undefined, '', selection)).rejects.toThrow('不可用')
+    const turn = await beginAgentTurn(t.db, 'admin', fresh.id, '接着写', 'launch-writing', undefined, '', selection)
+    const task = await t.db.query('SELECT params FROM ai_tasks WHERE id=$1', [turn.taskId])
+    expect(JSON.parse((task.rows[0] as { params: string }).params).writingReferences).toMatchObject([{ content: '短句留白' }])
+    await t.db.query('DELETE FROM ai_library_uses WHERE note_id=$1', [ref.id])
+    expect(await (await request(book)).json()).toMatchObject({ writingReferences: [] })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })

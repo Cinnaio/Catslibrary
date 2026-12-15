@@ -1,3 +1,4 @@
+import { projectReferences } from './library-links'
 import { AGENT_REFERENCE_BUDGET, AGENT_REFERENCE_LIMIT } from '@shared/ai-agent'
 import type { AgentReferenceSelection, AgentWritingReference, AgentWritingReferenceSnapshot } from '@shared/ai-agent'
 import type { Db, DbClient } from '../../db/pool'
@@ -112,9 +113,11 @@ export async function snapshotWritingReferences(
   ids: string[],
   strict = true,
   enforceBudget = true,
+  novelId = '',
 ): Promise<AgentWritingReferenceSnapshot[]> {
   if (!ids.length) return []
   const rows = await all<ReferenceRow>(db, 'SELECT * FROM ai_agent_writing_references WHERE user_id=$1 AND id=ANY($2::text[]) AND deleted_at=0', [userId, ids])
+  if (novelId && ids.some(id => id.startsWith('lref_'))) rows.push(...await projectReferences(db, userId, novelId, ids))
   const references = ids
     .map((id) => {
       const row = rows.find((item) => item.id === id)

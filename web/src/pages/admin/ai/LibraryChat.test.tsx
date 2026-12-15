@@ -1,3 +1,4 @@
+import LibraryLaunch from './LibraryLaunch'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { it, expect, vi } from 'vitest'
 import LibraryChat from './LibraryChat'
@@ -141,4 +142,54 @@ it('starts without a book and submits a chapter reference with a stable request 
     expect.objectContaining({ action: 'save', workspaceId: 'w', data: expect.objectContaining({ state: '备选', content: '先聊人物', title: '相识' }) }),
     true,
   )
+})
+
+it('previews a chosen historical draft before explicit project launch', async () => {
+  const enter = vi.fn()
+  const preview = {
+    token: 'verified',
+    title: '夜渡',
+    author: '乔',
+    brief: '',
+    items: [{ destination: '未发布草稿', title: '风', revision: 1, content: '风起。' }],
+    warnings: [],
+  }
+  request
+    .mockReset()
+    .mockResolvedValueOnce({ books: [], options: [{ id: 'n', kind: '临时试写', title: '风', revision: 2, versions: [2, 1] }] })
+    .mockResolvedValueOnce(preview)
+    .mockResolvedValueOnce(preview)
+    .mockResolvedValueOnce({ session: { id: 's2', novelId: 'novel' } })
+  render(<LibraryLaunch session="s" workspaceId="w" disabled={false} enter={enter} />)
+  fireEvent.click(screen.getByText('从项目正式建书'))
+  fireEvent.change(await screen.findByLabelText('书名'), { target: { value: '夜渡' } })
+  fireEvent.change(screen.getByLabelText('作者'), { target: { value: '乔' } })
+  fireEvent.click(screen.getByLabelText('临时试写 · 风'))
+  fireEvent.change(screen.getByLabelText('风版本'), { target: { value: '1' } })
+  fireEvent.click(screen.getByText('预览建书内容'))
+  await screen.findByText('风起。')
+  expect(request.mock.calls[1]?.[2]).toMatchObject({ action: 'preview', picks: [{ id: 'n', revision: 2, version: 1 }] })
+  fireEvent.click(screen.getByText('返回修改'))
+  expect(request).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByText('预览建书内容'))
+  fireEvent.click(await screen.findByText('确认建书并进入作品助手'))
+  await waitFor(() => expect(enter).toHaveBeenCalledWith('novel', 's2'))
+  expect(request.mock.calls[3]?.[2]).toEqual({ action: 'confirm', workspaceId: 'w', token: 'verified' })
+})
+
+it('opens the project picker locally for a direct launch request without sending or confirming', async () => {
+  const session = { id: 's', workspaceId: 'w', title: '相遇', plan: null }
+  request.mockReset().mockImplementation(async (_method, path) => {
+    if (path.endsWith('/sessions')) return { sessions: [session] }
+    if (path.endsWith('/launch')) return { options: [], books: [] }
+    return { session, turns: [], more: false }
+  })
+  render(<LibraryChat close={() => {}} enter={vi.fn()} />)
+  await screen.findByText(/相遇/)
+  fireEvent.change(screen.getByLabelText('书库对话历史'), { target: { value: 's' } })
+  await screen.findByText('从项目正式建书')
+  fireEvent.change(screen.getByPlaceholderText('聊聊你的想法…'), { target: { value: '好啦，我们就用这个故事，正式开始写书吧。' } })
+  fireEvent.click(screen.getByText('发送'))
+  await screen.findByText('预览建书内容')
+  expect(request.mock.calls.filter((c) => c[0] === 'POST').map((c) => c[2])).toEqual([{ workspaceId: 'w', action: 'list' }])
 })

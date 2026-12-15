@@ -1,3 +1,4 @@
+import { launchLibrary } from '../services/ai/library-launch'
 import { Hono, type Context } from 'hono'
 import type { AuthEnv } from '../middlewares/auth'
 import { getDb } from '../db/pool'
@@ -45,6 +46,10 @@ routes.get('/sessions/:id/notebook', async (c) => {
 routes.post('/sessions/:id/notebook', async (c) => {
   return c.json(await mutateNotebook(getDb(), await access(c), c.req.param('id'), await c.req.json().catch(() => null)))
 })
+routes.post('/sessions/:id/launch', async (c) => {
+  return c.json(await launchLibrary(getDb(), await access(c), c.req.param('id'), await c.req.json().catch(() => null)))
+})
+
 routes.post('/sessions/:id/project', async (c) => {
   const body = await c.req.json().catch(() => null)
   return c.json(await changeLibraryProject(getDb(), c.get('user').id, c.req.param('id'), body))

@@ -77,6 +77,7 @@ struct LibraryChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sessions: [LibrarySession] = []
     @State private var workspaces: [LibraryWorkspace] = []
+    @State private var showingLaunch = false
     @State private var showingNotebook = false
     @State private var reviewing = false
     @State private var current: LibrarySession?
@@ -127,6 +128,14 @@ struct LibraryChatView: View {
             }
             .sheet(isPresented: $showingNotebook, onDismiss: { Task { await refresh() } }) {
                 LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips, sources: notebookSources, reviewing: reviewing)
+            }
+            .sheet(isPresented: $showingLaunch) {
+                if let workspace = current?.workspaceId {
+                    LibraryLaunchView(token: token, path: path + "/launch", workspace: workspace) { session in
+                        showingLaunch = false
+                        enter(session)
+                    }
+                }
             }
             .sheet(isPresented: $editingProject) { projectEditor }
             .sheet(isPresented: $editingPlan) { planEditor }
@@ -182,6 +191,9 @@ struct LibraryChatView: View {
             }
             if current != nil {
                 Button("创作项目与参考库") { reviewing = false; showingNotebook = true }.disabled(active || !planReady)
+                if current?.workspaceId != nil {
+                    Button("从项目正式建书") { showingLaunch = true }.disabled(active || !planReady)
+                }
                 Button(project.sessionId == nil ? "新书草案" : "继续创作《\(project.title)》") {
                     working = project
                     excerpt = ""
@@ -488,6 +500,13 @@ struct LibraryChatView: View {
 
     private func send() async {
         guard !busy, !active else { return }
+        let command = input.filter { !$0.isWhitespace }
+        if current?.workspaceId != nil, planReady,
+           command.range(of: #"^(?:好(?:了|啦|的)?[，,]?)?(?:我们)?(?:就用这个故事[，,]?)?(?:正式开始写书|正式建书|从项目正式建书)(?:吧|啦)?[。！!]*$"#, options: .regularExpression) != nil {
+            showingLaunch = true
+            input = ""
+            return
+        }
         busy = true
         defer { busy = false }
         do {
@@ -524,6 +543,156 @@ struct LibraryChatView: View {
                 body: delete ? nil : ["title": title], token: token)
             if delete { switchTo(nil) }
             await refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct LibraryLaunchView: View {
+    private struct Choice: Decodable, Identifiable {
+        let id, kind, title: String
+        let revision: Int
+        let versions: [Int]
+    }
+    private struct Receipt: Decodable { let token, title: String }
+    private struct Catalog: Decodable { let options: [Choice]; let books: [Receipt] }
+    private struct Material: Decodable {
+        let destination, title, content, usage: String
+        let revision: Int
+    }
+    private struct Preview: Decodable {
+        let token, title, author, description, rating, brief: String
+        let warnings: [String]
+        let items: [Material]
+    }
+    private struct Created: Decodable { let session: AIAgentSession }
+
+    let token: String
+    let path: String
+    let workspace: String
+    let enter: (AIAgentSession) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var catalog: Catalog?
+    @State private var preview: Preview?
+    @State private var versions: [String: Int] = [:]
+    @State private var title = ""
+    @State private var author = ""
+    @State private var summary = ""
+    @State private var brief = ""
+    @State private var busy = false
+    @State private var error = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if busy { ProgressView() }
+                if !error.isEmpty {
+                    Section {
+                        Text(error)
+                        Button("重新选择资料") { Task { await run("list") } }
+                    }
+                }
+                if let preview { verification(preview) }
+                else if let catalog { editor(catalog) }
+            }
+            .disabled(busy)
+            .navigationTitle(preview == nil ? "从项目正式建书" : "确认建书内容")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }.disabled(busy)
+                }
+            }
+            .interactiveDismissDisabled(busy)
+            .task { await run("list") }
+        }
+    }
+
+    @ViewBuilder private func editor(_ page: Catalog) -> some View {
+        if !page.books.isEmpty {
+            Section("已有作品") {
+                ForEach(page.books, id: \.token) { book in
+                    Button("继续创作《\(book.title)》") { Task { await run("open", book.token) } }
+                }
+            }
+        }
+        Section("仅管理员可见，保留项目和讨论") {
+            TextField("书名", text: $title)
+            TextField("作者", text: $author)
+            TextField("简介", text: $summary, axis: .vertical)
+            TextField("补充创作约定", text: $brief, axis: .vertical)
+        }
+        Section("选择项目资料") {
+            Text("已确定的设定写入创作约定，放不下的转为作品记忆。试写仅存草稿。长期参考改版或停用后停止引用。")
+                .font(.footnote).foregroundStyle(.secondary)
+            ForEach(page.options) { item in
+                Toggle(item.kind + " · " + item.title, isOn: Binding(
+                    get: { versions[item.id] != nil },
+                    set: { versions[item.id] = $0 ? item.revision : nil }
+                ))
+                if versions[item.id] != nil && item.versions.count > 1 {
+                    Picker("试写版本", selection: Binding(
+                        get: { versions[item.id] ?? item.revision },
+                        set: { versions[item.id] = $0 }
+                    )) {
+                        ForEach(item.versions, id: \.self) { v in Text("第 \(v) 版").tag(v) }
+                    }
+                }
+            }
+        }
+        Button("预览建书内容") { Task { await run("preview") } }
+            .disabled(title.isEmpty || author.isEmpty || (brief.isEmpty && versions.isEmpty))
+    }
+
+    @ViewBuilder private func verification(_ value: Preview) -> some View {
+        Section("《\(value.title)》 · \(value.author)") {
+            Text(value.rating == "restricted" ? "限制级 · 仅管理员可见" : "未分级 · 仅管理员可见")
+            Text(value.description.isEmpty ? "暂无简介" : value.description)
+            ForEach(value.warnings, id: \.self) { warning in Text(warning) }
+        }
+        if !value.brief.isEmpty { Section("创作约定") { Text(value.brief) } }
+        ForEach(value.items.indices, id: \.self) { index in
+            let item = value.items[index]
+            Section("\(item.destination) · \(item.title) · 第 \(item.revision) 版") {
+                Text(item.content)
+                if !item.usage.isEmpty { Text(item.usage).font(.footnote) }
+            }
+        }
+        Section("保留原项目，不发布章节") {
+            Button("返回修改") { preview = nil; error = "" }
+            Button("确认建书并进入作品助手") { Task { await run("confirm", value.token) } }
+        }
+    }
+
+    @MainActor private func run(_ action: String, _ receipt: String = "") async {
+        guard !busy else { return }
+        busy = true
+        error = ""
+        defer { busy = false }
+        var body: [String: Any] = ["action": action, "workspaceId": workspace]
+        do {
+            switch action {
+            case "list":
+                versions = [:]
+                preview = nil
+                catalog = nil
+                let page: Catalog = try await AdminAPI.parityRequest("POST", path, body: body, token: token)
+                catalog = page
+            case "preview":
+                body["title"] = title
+                body["author"] = author
+                body["description"] = summary
+                body["brief"] = brief
+                let picks: [[String: Any]] = (catalog?.options ?? []).compactMap { item in
+                    guard let v = versions[item.id] else { return nil }
+                    return ["id": item.id, "revision": item.revision, "version": v]
+                }
+                body["picks"] = picks
+                let value: Preview = try await AdminAPI.parityRequest("POST", path, body: body, token: token)
+                preview = value
+            default:
+                body["token"] = receipt
+                let created: Created = try await AdminAPI.parityRequest("POST", path, body: body, token: token)
+                enter(created.session)
+            }
         } catch { self.error = error.localizedDescription }
     }
 }

@@ -1,3 +1,4 @@
+import LibraryLaunch from './LibraryLaunch'
 import LibraryNotebook from './LibraryNotebook'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -30,7 +31,7 @@ type Plan = { keep: string; avoid: string; scope: string; days: number; expiresA
 const emptyDraft = { title: '', author: '', characters: '', world: '', plot: '', preferences: '' }
 type Project = typeof emptyDraft & { revision: number; novelId?: string; sessionId?: string }
 type Enter = (novel: string, session: string) => void
-type Page = { session?: { plan: Plan | null; project?: Project | null }; turns: Turn[]; more: boolean }
+type Page = { session?: { workspaceId?: string | null; plan: Plan | null; project?: Project | null }; turns: Turn[]; more: boolean }
 const message = (e: unknown) => (e instanceof Error ? e.message : '读取失败，请重试')
 
 export default function LibraryChat({ close, enter }: { close: () => void; enter?: Enter }) {
@@ -234,8 +235,18 @@ function Thread({
       lock(false)
     }
   }
+  const launchButton = useRef<HTMLButtonElement>(null)
   async function send() {
     if (busy || active || !text.trim()) return
+    if (
+      launchButton.current &&
+      !launchButton.current.disabled &&
+      /^(?:好(?:了|啦|的)?[，,]?)?(?:我们)?(?:就用这个故事[，,]?)?(?:正式开始写书|正式建书|从项目正式建书)(?:吧|啦)?[。！!]*$/u.test(text.replace(/\s+/gu, ''))
+    ) {
+      launchButton.current.click()
+      write('')
+      return
+    }
     lock(true)
     try {
       if (!session.current) session.current = (await api<Session>('/sessions', 'POST', {})).id
@@ -258,11 +269,24 @@ function Thread({
   }
   return (
     <>
+      {initial && page.session?.workspaceId && enter && (
+        <LibraryLaunch
+          buttonRef={launchButton}
+          key={page.session.workspaceId}
+          session={initial}
+          workspaceId={page.session.workspaceId}
+          disabled={busy || !!active}
+          enter={enter}
+        />
+      )}
       {initial && page.session && (
         <LibraryNotebook
           session={initial}
           disabled={busy || !!active}
-          refresh={() => saved(initial)}
+          refresh={() => {
+            saved(initial)
+            void read()
+          }}
           reviewed={() => void read()}
           clips={[
             ...page.turns.flatMap((t) => [t.question, t.answer ?? '']),
@@ -282,7 +306,7 @@ function Thread({
             lock(true)
             try {
               const result = await api<{ project: Project }>(path() + '/project', 'POST', { action, revision: page.session?.project?.revision ?? 0, draft })
-              show((prev) => ({ ...prev, session: { plan: prev.session?.plan ?? null, project: result.project } }))
+              show((prev) => ({ ...prev, session: { ...prev.session, plan: prev.session?.plan ?? null, project: result.project } }))
               fail('')
               if (result.project.novelId && result.project.sessionId) enter?.(result.project.novelId, result.project.sessionId)
             } catch (e) {
@@ -352,7 +376,10 @@ function Thread({
                 session={initial}
                 disabled={busy || !!active}
                 trigger={'核对' + t.hint}
-                refresh={() => saved(initial)}
+                refresh={() => {
+                  saved(initial)
+                  void read()
+                }}
                 reviewed={() => void read()}
                 clips={[t.question, t.answer ?? ''].filter(Boolean)}
                 sources={t.sources}

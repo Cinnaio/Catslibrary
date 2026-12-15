@@ -118,7 +118,9 @@ export async function createAgentSession(
   const id = newId('agent')
   await run(
     db,
-    `INSERT INTO ai_agent_sessions(id,user_id,novel_id,after_chapter_id,brief,content_preferences,continuation_notes,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8)`,
+    `INSERT INTO ai_agent_sessions(id,user_id,novel_id,after_chapter_id,brief,content_preferences,continuation_notes,created_at,updated_at,writing_reference_ids)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8,(SELECT COALESCE(jsonb_agg(id ORDER BY position),'[]'::jsonb)
+    FROM ai_library_book_references WHERE user_id=$2 AND novel_id=$3))`,
     [
       id,
       userId,
@@ -282,7 +284,7 @@ export async function beginAgentTurn(
     if (Number(running?.count) >= 2) throw new AiError('conflict', '已有两个创作对话在处理，请等待完成', 429)
     const recoveryParams = recoveryFromTaskId ? await first<{ params: string }>(scoped, 'SELECT params FROM ai_tasks WHERE id=$1', [recoveryFromTaskId]) : undefined
     const writingReferences = recoveryFromTaskId ? agentTaskParams(recoveryParams).writingReferences || []
-      : await snapshotWritingReferences(scoped, userId, selection?.ids ?? session.writing_reference_ids ?? [], !!selection)
+      : await snapshotWritingReferences(scoped, userId, selection?.ids ?? session.writing_reference_ids ?? [], !!selection, true, session.novel_id)
     const reviewed = chapterPlan && planInputsVersion ? await reviewAgentPlanInputs(scoped, userId,
       { id: sessionId, novelId: session.novel_id, afterChapterId: session.after_chapter_id, brief: session.brief }, chapterPlan, writingReferences) : undefined
     if (reviewed && reviewed.preview.version !== planInputsVersion)
