@@ -221,7 +221,7 @@ export async function searchAgentStory(
   kind: 'all' | 'chapter' | 'analysis' = 'all',
   chapterOffset = 0,
   literalPhrase = false,
-  options: { related?: string; order?: 'relevance' | 'earliest' } = {},
+  options: { related?: string; order?: 'relevance' | 'earliest' | 'contrast' } = {},
 ) {
   const terms = literalPhrase ? [query.trim()].filter(Boolean) : splitTerms(query)
   if (!terms.length || terms.length > 6 || query.length > 160) throw new AiError('invalid', '请用 1–6 个关键词检索，用空格分开，总长不超过 160 字', 422)
@@ -237,7 +237,7 @@ export async function searchAgentStory(
     ...aliasTerms.map(term => ({ term, textWeight: 4, titleWeight: 6, context: false })),
     ...contextTerms.map(term => ({ term, textWeight: 2, titleWeight: 3, context: true })),
   ]
-  const byChapter = options.order === 'earliest' && !literalPhrase && kind !== 'analysis'
+  const byChapter = (options.order === 'earliest' || options.order === 'contrast') && !literalPhrase && kind !== 'analysis'
   const chapterRanks = new Map<string, number>()
   const candidates: Array<{ source: AgentEvidence } & PassageRank> = []
   const analyses: Array<{ id: string; kind: string; revision: number }> = []
@@ -309,7 +309,12 @@ export async function searchAgentStory(
     const focusRanking = contextMatches.length
       ? `((${subjectMatches.join(' OR ')}) AND (${contextMatches.join(' OR ')})) DESC,`
       : ''
-    const order = byChapter ? 'sort_order ASC,id ASC' : `${focusRanking}(${ranking}) DESC,sort_order DESC,id DESC`
+    // Secondary library sample only. A chapter without the related term can
+    // challenge a relationship hypothesis, but its absence is not proof.
+    const contrast = options.order === 'contrast' && contextMatches.length
+      ? `((${subjectMatches.join(' OR ')}) AND NOT (${contextMatches.join(' OR ')})) DESC,`
+      : ''
+    const order = byChapter ? contrast + 'sort_order ASC,id ASC' : `${focusRanking}(${ranking}) DESC,sort_order DESC,id DESC`
     const rows = await all<Chapter & { total: number }>(
       db,
       `SELECT id,title,content,sort_order,COUNT(*) OVER()::int AS total FROM chapters
@@ -365,7 +370,7 @@ export async function searchAgentStory(
     omittedPassages: omittedPassages + Math.max(0, candidates.length - resultCount),
     limited: true,
     method: aliases.length || contextTerms.length ? 'expanded_keywords' : 'literal_keywords',
-    ...(byChapter ? { order: 'earliest' as const } : {}),
+    ...(byChapter ? { order: options.order } : {}),
     ...(contextTerms.length ? { relatedTerms: contextTerms } : {}),
     ...(aliases.length ? { aliases: aliases.map(({ name, alias, quote, source }) => ({
       name, alias, quote, chapterId: source.chapterId, revision: source.revision, offset: source.offset,

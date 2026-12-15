@@ -21,6 +21,30 @@ function context(entries: NotebookEntry[], question: string) {
 }
 
 describe('library chat project context', () => {
+  it('keeps the attraction and the limit in the author’s words without promoting them to canon', () => {
+    const like = '我喜欢他替人留台阶，又装作没看见的样子。'
+    const avoid = '不想借他替别人撒谎这一点。'
+    const row = { cursor: '41', question: like + avoid, reviewed: '' as const }
+    expect(discussionPoints(row)).toMatchObject([{ label: '想法', original: like }, { label: '想法', original: avoid }])
+    const filler = Array.from({ length: 22 }, (_, i) => ({ cursor: String(70 - i), question: '我觉得今晚会下雨。', answer: '他一定爱她。', reviewed: '' as const }))
+    const summary = libraryHistory([...filler, { ...row, answer: '他一定爱她。' }])[0]!.content
+    expect(olderPoints([...filler, row])).toHaveLength(10)
+    const premise = '男主在车站工作。'
+    expect(olderPoints([{ ...row, question: premise + like }]).map((p) => p.excerpt)).toEqual([premise, like])
+    expect(summary).toContain(like)
+    expect(summary).toContain(avoid)
+    expect(summary).not.toContain('他一定爱她')
+    expect(olderPoints([{ ...row, question: '不要记录。' + like }])).toEqual([])
+    expect(discussionPoint({ ...row, question: '我喜欢的是这种反差吗？' })?.label).toBe('待解问题')
+  })
+  it('does not move a reviewed pause or correction when a preference is newly extracted', () => {
+    const question = '我喜欢她给人留余地。先搁置旧桥。阿乔改成住在城里。只借她的分寸感。'
+    const points = discussionPoints({ cursor: '42', question, reviewed: '', point_reviews: { '42.1': 'ignored', '42.2': 'saved' } })
+    expect(points.map((p) => [p.original, p.reviewed])).toEqual([
+      ['我喜欢她给人留余地。', ''], ['先搁置旧桥。', 'ignored'], ['阿乔改成住在城里。', 'saved'], ['只借她的分寸感。', ''],
+    ])
+    expect(new Set(points.map((p) => p.cursor)).size).toBe(4)
+  })
   it('keeps a pause and a later revival in order without reassigning earlier review IDs', () => {
     const question = '先搁置夜航。阿乔改成住在山里。白灯改成停航。'
     const earlier = { cursor: '7', question, reviewed: '' as const, point_reviews: { '7.1': 'saved' as const } }

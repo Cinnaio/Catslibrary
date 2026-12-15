@@ -108,30 +108,35 @@ export function libraryReader(db: Db, access: Access, selected: Selection[]) {
     if (mode === 'scenes') {
       const result = await searchAgentStory(db, scope, query, 'chapter', 0, false, { related })
       const seen = new Set(sources.filter((s) => s.novelId === book.id).map((s) => s.chapterId))
-      // Relevance alone can put every sample in the last few chapters.
-      const early =
-        result.matchingChapters > result.examinedChapters && characters < 5100
-          ? (await searchAgentStory(db, scope, query, 'chapter', 0, false, { order: 'earliest' })).sources.slice(0, 1)
-          : []
+      // A heavily represented pair can occupy the whole relevance batch.
+      // Use the existing second read to look for a different context as well.
+      const compare = !!result.relatedTerms?.length
+      const extra = result.matchingChapters > result.examinedChapters && characters < 5100
+        ? (await searchAgentStory(db, scope, query, 'chapter', 0, false,
+            compare ? { related, order: 'contrast' } : { order: 'earliest' })).sources
+        : []
       const subjects = [...result.terms, ...(result.aliases ?? []).flatMap(({ name, alias }) => [name, alias])]
       relatedTerms = result.relatedTerms ?? []
-      const candidates = [...result.sources.slice(0, 1), ...early, ...result.sources.slice(1)].filter((s) => {
+      const candidates = [...result.sources, ...extra].filter((s) => {
         if (!s.chapterId || seen.has(s.chapterId) || !subjects.some((term) => s.excerpt.toLowerCase().includes(term.toLowerCase()))) return false
         seen.add(s.chapterId)
         return true
       })
-      // Relevance and evidence IDs carry no chronology. Choose a strong match and
-      // the available endpoints, then return them in the book's actual directory order.
+      // Sample both contexts where possible, then restore directory order.
       const ordered = candidates.length > 1
         ? await all<{ id: string }>(db, 'SELECT id FROM chapters WHERE novel_id=$1 AND id=ANY($2::text[]) ORDER BY sort_order,id',
             [book.id, candidates.map((s) => s.chapterId)])
         : []
       const rank = new Map(ordered.map(({ id }, i) => [id, i]))
       const byChapter = [...candidates].sort((a, b) => (rank.get(a.chapterId!) ?? 0) - (rank.get(b.chapterId!) ?? 0))
-      const chosen = new Set([candidates[0], byChapter[0], byChapter.at(-1)])
-      for (const candidate of candidates) {
-        if (chosen.size >= 3) break
-        chosen.add(candidate)
+      const mentionsRelated = (s: AgentEvidence) => relatedTerms.some((term) => s.excerpt.toLowerCase().includes(term.toLowerCase()))
+      const chosen = new Set<AgentEvidence>()
+      const choices = compare
+        ? [[...byChapter].reverse().find(mentionsRelated), candidates.find((s) => !mentionsRelated(s)), byChapter[0], byChapter.at(-1)]
+        : [candidates[0], byChapter[0], byChapter.at(-1)]
+      for (const choice of [...choices, ...candidates]) {
+        if (chosen.size === 3) break
+        if (choice) chosen.add(choice)
       }
       hits = byChapter.filter((s) => chosen.has(s))
     } else if (ordinal) {

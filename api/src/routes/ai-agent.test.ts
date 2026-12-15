@@ -2357,6 +2357,42 @@ describe('library chat', () => {
     expect(inputs().map((r) => r.max_tokens)).toEqual([4096, 4096])
     expect(inputs().every((r) => !r.thinking)).toBe(true)
   })
+  it('flags wrong quote numbers and fabricated actions in materials without changing the answer', async () => {
+    const path = await create()
+    const response = '原文[1]「看都没看」。原文[1]「捏着工牌」。原文[2]「推回信封」。试写里她说「你走吧」。'
+    const ids = ['letter-first', 'letter-later']
+    try {
+      for (const [i, line] of ['陆苇看都没看，拉开领班的门。', '她捏着工牌站了很久。'].entries())
+        await t.db.query('INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES($1,$2,$3,$4,$5,1)', [ids[i], 'empty-novel', '信' + i, line, i + 1])
+      fetchMock.mockResolvedValueOnce(completion(response))
+      const selection = [1, 2].map((ordinal) => ({ novelId: 'empty-novel', ordinal }))
+      const sent = await request(path + '/messages', 'POST', { requestId: 'check-quote', content: '分析陆苇为什么这样做。', selection })
+      expect(await waitTask(((await sent.json()) as { taskId: string }).taskId)).toMatchObject({ status: 'completed' })
+      expect(await (await request(path)).json()).toMatchObject({
+        turns: [{ answer: response, materials: ['引文待核对 · [1] 中未匹配「捏着工牌」，可对照 [2]', '引文待核对 · [2] 中未匹配「推回信封」'] }],
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      await t.db.query('DELETE FROM chapters WHERE id=ANY($1::text[])', [ids])
+    }
+  })
+  it('finds a contrasting choice even when the first and most relevant chapters all show the same pair', async () => {
+    const { libraryReader } = await import('../services/ai/library-reading')
+    const scenes = Array.from({ length: 9 }, (_, i) => i === 2 ? '闻笙也替陌生学徒留了台阶。' : '闻笙没揭穿桑宁，给她留了台阶。')
+    const ids = scenes.map((_, i) => 'porch-' + i)
+    try {
+      for (const [i, content] of scenes.entries())
+        await t.db.query('INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at) VALUES($1,$2,$3,$4,$5,1)', [ids[i], 'novel', '廊下' + i, content, 330 + i])
+      const reader = libraryReader(t.db, { userId: 'admin', restricted: true }, pair)
+      const result = await reader.execute('read_book', JSON.stringify({ novelId: 'novel', mode: 'scenes', query: '闻笙', related: '桑宁' }))
+      expect(result).toMatchObject({ evidence: [
+        { chapterId: ids[0], relatedHits: ['桑宁'] }, { chapterId: ids[2], relatedHits: [] }, { chapterId: ids[8], relatedHits: ['桑宁'] },
+      ] })
+      expect(reader.sources).toHaveLength(3)
+    } finally {
+      await t.db.query('DELETE FROM chapters WHERE id=ANY($1::text[])', [ids])
+    }
+  })
   it('orders character evidence by chapter and excludes scenes about only the other person', async () => {
     const { libraryReader } = await import('../services/ai/library-reading')
     const scenes = ['时青替叶弦交了伞，没留名字。', '叶弦独自在店里等雨停。', '时青没替店主解释。', '叶弦递来收条，时青这回签了名。']

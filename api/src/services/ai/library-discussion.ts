@@ -11,6 +11,7 @@ export type Speech = {
 const correction = /改成|改为|改一下|推翻|改主意|取消|删掉|去掉|作废|否决|不要再|不再是|不对|不是.{1,60}而是|还是让|重新设定/
 const reconsider = /搁置|暂缓|暂时放下|先放一放|重新启用|重新采用|恢复原案|恢复原设定|改回|沿用原案|回到原方案/
 const decision = /就这么定|确定|决定|就用|就让|定为|设定为|保留|记住|敲定/
+const preference = /我(?:最|更|很|特别|就|不)?喜欢|我欣赏|吸引我|打动我|我在意的是|只借|只想借|只参考|不想借|不要借|别借|不想照搬|不要照搬|不想学|不想带入|不要带入/
 const idea = /我想|我觉得|我希望|不如|可以让|设定|主角|男主|女主|世界观|背景|结局|伏笔|性格|身世|情节|动机|相识|从小|人物|故事发生/
 const uncertain = /[?？]|要不要|是不是|能不能|可不可以|怎么|为什么|或许|也许|考虑一下|没确定|不确定|没决定|未决定|还没定/
 
@@ -22,18 +23,26 @@ export function discussionPoints(row: Speech, notes: NotebookEntry[] = []): Disc
     .split(/(?<=[。！？!?；;\n])/u)
     .map((line) => line.trim())
     .filter(Boolean)
-  const decisions = lines.filter((s) => correction.test(s) || decision.test(s))
-  const selected = lines.filter((s) => correction.test(s) || decision.test(s) || reconsider.test(s))
+  // Preserve the two existing numbering schemes for decisions and pauses. New
+  // preferences get unused suffixes even if they precede a previously reviewed line.
+  const legacy = (s: string) => correction.test(s) || decision.test(s)
+  const decisions = lines.filter(legacy)
+  const prior = lines.filter((s) => legacy(s) || reconsider.test(s))
+  const fallback = prior.length ? -1 : lines.findIndex((s) => idea.test(s))
+  const selected = lines.filter((s, i) => i === fallback || legacy(s) || reconsider.test(s) || preference.test(s))
   if (!selected.length) {
-    const fallback = lines.find((s) => idea.test(s)) ?? lines.find((s) => uncertain.test(s))
-    if (fallback) selected.push(fallback)
+    const question = lines.find((s) => uncertain.test(s))
+    if (question) selected.push(question)
   }
-  // Keep stored .1, .2 decisions attached to their original wording when recognising new phrases.
-  let previous = 0, added = decisions.length
+  let decisionId = 0, pauseId = decisions.length, preferenceId = prior.length
   return selected.map((line, i) => {
     const multiple = selected.length > 1
-    const legacy = correction.test(line) || decision.test(line)
-    const suffix = decisions.length < 2 ? i + 1 : legacy ? ++previous : ++added
+    let suffix = i + 1
+    if (prior.length > 1) {
+      if (!legacy(line) && !reconsider.test(line)) suffix = ++preferenceId
+      else if (decisions.length < 2 || legacy(line)) suffix = ++decisionId
+      else suffix = ++pauseId
+    }
     const cursor = multiple ? row.cursor + '.' + suffix : row.cursor
     const reviewed = row.reviewed || row.point_reviews?.[cursor] || ''
     // Clients use original as the editable text. Never prefill a sibling decision.
@@ -82,7 +91,9 @@ export function olderPoints(rows: Speech[]) {
   // Rows arrive newest first. Reverse within each turn too before taking the latest ten.
   const points = rows.flatMap((r) => discussionPoints(r).reverse()).filter((p) => !p.reviewed)
   const key = (p: DiscussionPoint) => p.label === '修正' || p.label === '决定'
-  const selected = new Set([...points.filter(key), ...points.filter((p) => !key(p))].slice(0, 10))
+  const other = points.filter((p) => !key(p))
+  const preferred = (p: DiscussionPoint) => p.label === '想法' && preference.test(p.excerpt)
+  const selected = new Set([...points.filter(key), ...other.filter(preferred), ...other.filter((p) => !preferred(p))].slice(0, 10))
   return points
     .filter((p) => selected.has(p))
     .reverse()
