@@ -468,3 +468,89 @@ describe('scene references', () => {
     expect((await select(true))?.[0]?.map(s => s.chapterId)).toEqual(['c5', 'c1'])
   })
 })
+
+describe('original style in literary review and selection polish', () => {
+  const line = '林舟把钥匙交给沈月，约定三日后重逢。'
+  async function prepare(mode = 'off', rating = 'general') {
+    await t.db.query("UPDATE novels SET content_rating=$1 WHERE id='book'", [rating])
+    await t.db.query("UPDATE chapters SET content=$1 WHERE id='c1'", [line + '天色渐晚。'.repeat(1400)])
+    const sceneReferences = await retrieveSceneReferences(t.db, 'book', snapshot.anchor, { count: 1, outlines: ['重逢'] }, brief)
+    const frozen = { ...snapshot, version: 2 as const, contextPolicyVersion: 2 as const, sceneReferences }
+    await t.db.query("UPDATE ai_generations SET params_json=$1 WHERE id='d1'", [JSON.stringify({
+      promptPipelineVersion: 2, contentPreferences: { adultContentMode: mode }, continuationSnapshot: frozen,
+    })])
+    const row = await draft()
+    const opts = { userId: 'test', expectedRevision: generationContentRevision(row.result), literary: true, taskInstruction: '保留原文的长段议论' }
+    return { row, frozen, opts }
+  }
+  const finding = { category: 'voice', description: '与原作叙述语气不合', direction: '保留叙述者的判断',
+    basis: 'original', evidence: [{ sourceId: 'scene:c1', quote: line }] }
+  it('recovers a verified scene outside the recent tails and passes the quote to the rewrite', async () => {
+    const { row, frozen, opts } = await prepare()
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: [{ ...finding, draftQuote: row.result }] }) })
+    const review = await reviewWritingDraft(t.db, row, frozen, opts)
+    const request = vi.mocked(chat).mock.calls[0]![0]
+    expect(request.messages[0]?.content).toContain('保留原有句式')
+    const data = JSON.parse(String(request.messages[1]?.content))
+    expect(data.sceneMatches).toEqual([{ sourceId: 'scene:c1', start: 0, end: 420 }])
+    expect(data.sources).toContainEqual(expect.objectContaining({ text: opts.taskInstruction }))
+    const selection = await reviewRewriteSelection(t.db, row, { inputHash: review.inputHash, index: 0 })
+    expect(selection.reviewEvidence?.[0]?.quote).toBe(line)
+    const params = buildRewriteTaskParams(row.id, row.result, { ...selection, baseRevision: opts.expectedRevision })
+    const task = await createAiTask(t.db, { userId: 'test', novelId: 'book', kind: 'rewrite_selection' })
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: '钥匙归林舟管，他还不知门外是谁。' })
+    await runRewriteTask(t.db, { taskId: task.id, userId: 'test', params })
+    const edit = vi.mocked(chat).mock.calls[1]![0]
+    expect(edit.messages[0]?.content).toContain('不强加动作')
+    expect(edit.messages[1]?.content).toContain(line)
+    expect(edit.messages[1]?.content).not.toContain('STYLE_EXAMPLES')
+    expect((await draft()).result).toBe(row.result)
+    expect(chat).toHaveBeenCalledTimes(2)
+    await t.db.query("UPDATE chapters SET content='原文已改。' WHERE id='c1'")
+    await expect(reviewRewriteSelection(t.db, row, { inputHash: review.inputHash, index: 0 })).rejects.toMatchObject({ status: 409 })
+  })
+  it('does not review against a later chapter or import future samples into a fresh work', async () => {
+    const { row, frozen, opts } = await prepare()
+    await expect(reviewWritingDraft(t.db, row, { ...frozen, anchor: { chapterId: 'c6', title: '未来', sortOrder: 6 } }, opts))
+      .rejects.toMatchObject({ status: 409 })
+    expect(chat).not.toHaveBeenCalled()
+    await t.db.query("UPDATE ai_generations SET params_json=$1 WHERE id='d1'", [JSON.stringify({
+      promptPipelineVersion: 2, contentPreferences: { adultContentMode: 'off' },
+    })])
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: '{"findings":[]}' })
+    const report = await reviewWritingDraft(t.db, await draft(), frozen, opts)
+    expect(report.sources.map(source => source.id)).toEqual(['task-instruction'])
+  })
+  it('omits outdated samples on manual polish', async () => {
+    const { row, opts } = await prepare()
+    const params = buildRewriteTaskParams(row.id, row.result, { mode: 'polish', instruction: '', selectedText: row.result,
+      startUTF16: 0, endUTF16: row.result.length, baseRevision: opts.expectedRevision })
+    for (const changed of [false, true]) {
+      if (changed) await t.db.query("UPDATE chapters SET content='修订。' WHERE id='c1'")
+      const task = await createAiTask(t.db, { userId: 'test', novelId: 'book', kind: 'rewrite_selection' })
+      vi.mocked(chat).mockResolvedValueOnce({ ...response, text: '钥匙归林舟管，他还不知门外是谁。' })
+      await runRewriteTask(t.db, { taskId: task.id, userId: 'test', params })
+      const input = String(vi.mocked(chat).mock.calls.at(-1)![0].messages[1]?.content)
+      expect(input.includes(line)).toBe(!changed)
+      expect(input).toContain('只改影响阅读的部分')
+    }
+  })
+  it('filters unsupported comparisons without losing local suggestions', () => {
+    const quote = '她心里难受极了。'
+    const unsupported = { ...finding, draftQuote: quote, evidence: [] }
+    const report = { id: 'analysis', reportId: 'a', text: line, title: '分析', fingerprint: 'x' }
+    const items = [unsupported, { ...unsupported, basis: 'local' },
+      { ...unsupported, evidence: [{ sourceId: 'analysis', quote: line }] },
+      { ...unsupported, basis: 'local', description: '同一句误印了两次' }]
+    expect(parseReview(JSON.stringify({ findings: items }), quote, [report], false, true, true))
+      .toMatchObject({ completeness: 'partial', rejectedFindings: 3, findings: [{ description: '同一句误印了两次' }] })
+  })
+  it.each([['explicit', 'general'], ['off', 'restricted'], ['off', 'unknown']])('preserves prior review for %s / %s', async (mode, rating) => {
+    const { row, frozen, opts } = await prepare(mode, rating)
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: '{"findings":[]}' })
+    await reviewWritingDraft(t.db, row, frozen, opts)
+    const request = vi.mocked(chat).mock.calls[0]![0]
+    expect(request.messages[0]?.content).toContain('保留有意的克制')
+    expect(request.messages[1]?.content).not.toContain('sceneMatches')
+  })
+})

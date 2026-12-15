@@ -1,0 +1,54 @@
+import { createHash } from 'node:crypto'
+import type { Db } from '../../db/pool'
+import { all, first } from '../../db/query'
+import { cleanStoryText } from './story-memory'
+import type { ContinuationSnapshotV1 } from './writing'
+
+interface DraftMetadata {
+  promptPipelineVersion?: number
+  contentPreferences?: { adultContentMode?: string }
+  continuationSnapshot?: ContinuationSnapshotV1
+  batchIndex?: number
+}
+
+// Recheck both the book and the frozen preferences. Never transfer samples across books.
+export async function literaryContext(db: Db, draftId: string, novelId?: string) {
+  const row = await first<{ novel_id: string; params_json: string }>(db,
+    `SELECT g.novel_id,g.params_json FROM ai_generations g JOIN novels n ON n.id=g.novel_id
+     WHERE g.id=$1 AND g.status='draft' AND g.deleted_at=0 AND g.association_revision=0 AND n.content_rating='general'`, [draftId])
+  if (!row || (novelId && row.novel_id !== novelId)) return
+  let meta: DraftMetadata
+  try { meta = JSON.parse(row.params_json) } catch { return }
+  if (meta?.promptPipelineVersion !== 2 || meta.contentPreferences?.adultContentMode !== 'off') return
+  const snapshot = meta.continuationSnapshot
+  if (snapshot && (snapshot.version !== 2 || snapshot.contentPreferences?.adultContentMode === 'explicit')) return
+  return { novelId: row.novel_id, snapshot, index: meta.batchIndex ?? 1 }
+}
+
+export async function checkedScenes(db: Db, context: NonNullable<Awaited<ReturnType<typeof literaryContext>>>) {
+  const { snapshot, index, novelId } = context
+  const picks = snapshot?.sceneReferences?.[index - 1]
+  if (!snapshot?.anchor?.chapterId || !Array.isArray(picks) || !picks.length || picks.length > 2) return []
+  const rows = await all<{ id: string; title: string; content: string; sort_order: number }>(db,
+    `SELECT c.id,c.title,c.content,c.sort_order FROM chapters c JOIN chapters a ON a.novel_id=c.novel_id
+     WHERE c.novel_id=$1 AND a.id=$2 AND a.sort_order=$3 AND c.id=ANY($4::text[])
+       AND (c.sort_order,c.id)<=(a.sort_order,a.id)`,
+    [novelId, snapshot.anchor.chapterId, snapshot.anchor.sortOrder, picks.map(p => p.chapterId)])
+  return picks.flatMap(p => {
+    const row = rows.find(r => r.id === p.chapterId)
+    if (!row || !p.text || p.text.length > 420 || p.start < 0 || p.end - p.start !== p.text.length) return []
+    const content = cleanStoryText(row.content)
+    if (content.slice(p.start, p.end) !== p.text || createHash('sha256').update(content).digest('hex') !== p.fingerprint) return []
+    return [{ id: 'scene:' + row.id, chapterId: row.id, title: row.title, text: p.text,
+      sortOrder: row.sort_order, fingerprint: p.fingerprint }]
+  })
+}
+
+export const originalStyleRules = [
+  '只提零至五条真正影响阅读的局部意见。先看作者本轮要求，再对照同一人物、交流对象与关系阶段的正式正文。sceneMatches 是写章时选中的旧章片段，先判断情境是否相当。报告和统计仅供参考，样本之间有分歧时保留差异。',
+  'voice 分清叙述者的褒贬、观察习惯和人物对白。emotion 对照原作的直述、心理独白、旁白或省略。pacing 对照同类场景的分段、详略、转场和收尾。setting 允许闲笔。repetition 看反复是否带来新的意思，保留原有句式、习惯性复沓、称呼和口头禅。',
+  '只有具体写法妨碍理解、抹平人物区别或破坏已有语气时才提意见。不要把直说、整齐问答、议论、长段、短句或固定收尾本身判成缺点。机械感要指出哪处照搬同一反应、逐项播报或重复解释造成了什么影响，不给作品贴生成来源标签。',
+  '每条意见增加 basis 字段。与原作比较用 original，evidence 须逐字引用带 chapterId 的正式章节原句，不可引用报告或任务要求充当原文。仅在本段内即可确认的问题用 local，evidence 为空，不推断原作者的习惯。无法判断则略过。',
+].join('\n')
+
+export const preserveStyle = '按作者本次要求润色，保留叙述者的判断、人物对特定对象的称呼、原有句式和段落节奏。参考原句只用于辨认语气，不能搬入旧情节。保留有意的直说、心理独白、议论、复沓或省略，不强加动作、潜台词或转折。只改影响阅读的部分。'

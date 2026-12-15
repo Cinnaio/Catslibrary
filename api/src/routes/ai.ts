@@ -67,6 +67,7 @@ import {
 import { WRITING_PROMPT_PIPELINE_VERSION } from '../services/ai/writing-prompt'
 import { resolveAgentWritingContext, type AgentWritingContext } from '../services/ai/agent-writing'
 import { COVER_PROMPT_PIPELINE_VERSION } from '../services/ai/cover-brief'
+import { literaryContext } from '../services/ai/literary-style'
 import { reviewWritingDraft, getWritingReview, reviewRewriteSelection, reviewChapterSourceCurrent } from '../services/ai/writing-review'
 import { scopedAgentDraft } from '../services/ai/agent-actions'
 import { getAgentSession, trackAgentArtifact } from '../services/ai/agent-store'
@@ -1440,7 +1441,9 @@ aiRoutes.post('/writing/drafts/:id/:reviewKind{review|literary-review}', require
     } catch {
       /* legacy task */
     }
-    const frozen = parseContinuationSnapshot(taskParams.continuationSnapshot)
+    const frozen = parseContinuationSnapshot(taskParams.continuationSnapshot) ??
+      (c.req.param('reviewKind') === 'literary-review' && !draft.association_revision
+        ? (await literaryContext(db, draft.id, draft.novel_id))?.snapshot : undefined)
     const brief = validateWritingBrief(taskParams.writingBrief, Number(taskParams.chapterCount) || 1).brief
     const snapshot = !draft.association_revision && taskParams.analysisContextVersion === 2 && taskParams.afterChapterId === null ? undefined : await buildContinuationSnapshot(
       db,
@@ -1454,6 +1457,8 @@ aiRoutes.post('/writing/drafts/:id/:reviewKind{review|literary-review}', require
     )
     const report = await reviewWritingDraft(db, draft, snapshot, {
       literary: c.req.param('reviewKind') === 'literary-review',
+      taskInstruction: [taskParams.instruction, brief?.viewpoint, brief?.pace, brief?.objective,
+        brief?.chapterGoals.find(goal => goal.index === (params.batchIndex || 1))?.goal].filter(Boolean).join('\n'),
       userId: c.get('user').id,
       expectedRevision: String(body.expectedRevision || ''),
       ...(taskParams.agentContext ? {
