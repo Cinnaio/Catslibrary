@@ -573,6 +573,39 @@ describe('original style in literary review and selection polish', () => {
       expect(input).toContain('不要把心声挪成对白')
     }
   })
+  it('keeps pattern matches advisory even for deliberate question and answer sequences', async () => {
+    const { frozen, opts } = await prepare()
+    const result = '“回来了？”\n“嗯。”\n“吃了？”\n“吃了。”'
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [result])
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: '{"findings":[]}' })
+    const report = await reviewWritingDraft(t.db, await draft(), frozen, { ...opts,
+      expectedRevision: generationContentRevision(result), taskInstruction: '保留刻意的短问答。' })
+    const messages = vi.mocked(chat).mock.calls[0]![0].messages
+    expect(JSON.parse(String(messages[1]?.content)).narrativePatterns).toEqual([
+      { pattern: '连续短问答', excerpts: result.split('\n') },
+    ])
+    expect(messages[0]?.content).toContain('不得按出现次数挑错')
+    expect(report.findings).toEqual([])
+    expect(report.completeness).toBe('complete')
+    expect(chat).toHaveBeenCalledTimes(1)
+  })
+  it('drops suggestions crossing a confirmed final action but retains earlier actionable advice', async () => {
+    const { frozen, opts } = await prepare()
+    const before = '她站起身，走到门口，打开门。'
+    const ending = '乔宁接过白饭盒。'
+    const result = before + '\n' + ending
+    await t.db.query("UPDATE ai_generations SET result=$1 WHERE id='d1'", [result])
+    const items = ['接过白饭盒。', before].map(draftQuote => ({ basis: 'local', category: 'pacing',
+      description: '重复交代动作打断对话', direction: '合并这段的连续动作', draftQuote, evidence: [] }))
+    vi.mocked(chat).mockResolvedValueOnce({ ...response, text: JSON.stringify({ findings: items }) })
+    const report = await reviewWritingDraft(t.db, await draft(), frozen, { ...opts, expectedRevision: generationContentRevision(result),
+      authorRequest: { context: { sessionId: 'plan', brief: '', authorMessages: [], sources: [],
+        chapterPlan: { title: '饭盒', version: 1, revision: 1, updatedAt: 1, goal: '送别', characters: '乔宁', beats: '递饭盒',
+          ending: '停在乔宁接过白饭盒的一刻。', constraints: '', targetWords: 800 } }, instruction: '', outline: '' } })
+    expect(JSON.parse(String(vi.mocked(chat).mock.calls[0]![0].messages[1]?.content)).lockedEnding).toBe('乔宁接过白饭盒')
+    expect(report).toMatchObject({ completeness: 'partial', rejectedFindings: 1, findings: [{ draftQuote: before }] })
+    expect((await draft()).result).toBe(result)
+  })
   it('filters unsupported comparisons without losing local suggestions', () => {
     const quote = '她心里难受极了。'
     const unsupported = { ...finding, draftQuote: quote, evidence: [] }
@@ -590,6 +623,7 @@ describe('original style in literary review and selection polish', () => {
     const request = vi.mocked(chat).mock.calls[0]![0]
     expect(request.messages[0]?.content).toContain('保留有意的克制')
     expect(request.messages[1]?.content).not.toContain('sceneMatches')
+    expect(JSON.stringify(request.messages)).not.toContain('narrativePatterns')
     expect(request.messages[0]?.content).not.toContain('未明说动机不算缺陷')
   })
 })
