@@ -888,11 +888,11 @@ struct NovelDetailView: View {
             }
         }
         .multilineTextAlignment(.leading)
-        .foregroundStyle(enabled ? Color.white : Color(uiColor: .secondaryLabel))
+        .foregroundStyle(enabled ? AppTheme.onPrimary : Color(uiColor: .secondaryLabel))
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
         .frame(minHeight: AppLayout.minimumTouchTarget)
-        .background(enabled ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .background(enabled ? AppTheme.primary : Color(uiColor: .tertiarySystemFill), in: Capsule())
         .contentShape(Capsule())
         .accessibilityElement(children: .combine)
     }
@@ -913,7 +913,7 @@ struct NovelDetailView: View {
                 } else {
                     Image(systemName: bookshelfStatus == true ? "bookmark.fill" : bookshelfStatus == false ? "bookmark" : "arrow.clockwise")
                         .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(AppTheme.primary)
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace.downUp))
                 }
             }

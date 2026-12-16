@@ -423,6 +423,7 @@ struct ThoughtPanelView: View {
                 composerLayout {
                     TextField("写下你的想法…", text: $draft, axis: .vertical)
                         .focused($composerFocused)
+                        .tint(AppTheme.primary)
                         .font(.body)
                         .lineLimit(1...4)
                         .foregroundStyle(ReadingSpace.ink)
@@ -448,19 +449,19 @@ struct ThoughtPanelView: View {
                     } label: {
                         Group {
                             if isSubmitting {
-                                ProgressView().controlSize(.small)
+                                ProgressView().controlSize(.small).tint(Color.secondary)
                             } else {
                                 Image(systemName: "arrow.up")
                                     .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(canSubmit ? Color.white : Color.secondary)
+                                    .foregroundStyle(canSubmit ? AppTheme.onPrimary : Color.secondary)
                             }
                         }
                         .frame(width: controlSize, height: controlSize)
                         .contentShape(Circle())
                     }
                     .buttonStyle(AppGlassButtonStyle(
-                        glass: canSubmit ? .regular.tint(Color.accentColor).interactive() : AppTheme.glass,
-                        fallback: canSubmit ? .accentColor : Color(uiColor: .secondarySystemBackground)
+                        glass: canSubmit ? .regular.tint(AppTheme.primary).interactive() : AppTheme.glass,
+                        fallback: canSubmit ? AppTheme.primary : Color(uiColor: .secondarySystemBackground)
                     ))
                     .disabled(!canSubmit)
                     .accessibilityLabel(isSubmitting ? "正在发布到本站" : "发布到本站")
