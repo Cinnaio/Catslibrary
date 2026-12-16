@@ -1,5 +1,11 @@
 # 发布与版本管理
 
+## iOS 1.13.0（60）fast #127 包验收（2026-12-16）
+
+- [工作流 #127](https://github.com/Cinnaio/Catslibrary/actions/runs/49684327988) 使用 `8b6ff86494f901f7bd3c3a959b828b21bcae3bc7`。核心库 148 项测试全通过，Xcode 编译、Release 包检查与打包成功。fast 关闭 Swift 优化，未运行 App 界面测试或真机验收。
+- [未签名归档](https://github.com/Cinnaio/Catslibrary/actions/runs/49684327988/artifacts/16947818039) SHA-256 `cce7f5ccd3e409ac79367c21c01591d9eab2042b5e29d1259fe6f24b5809599b` 与 GitHub 一致。归档及 IPA 完整，主应用和小组件均为 1.13.0（60），最低 iOS 26.0，SDK 为 iphoneos27.1。可执行文件、隐私清单及网络配置已核对。
+- 本地文件 `.tmp/ios-fast-127/Catslibrary-1.13.0-60-fast.ipa`，SHA-256 `7c0552aab8829a625d9d2e856c912f15e54a080510fbca973af8fc8600f68eaa`。未部署服务端。
+
 ## iOS 创作首页与统一历史（2026-12-16，源码候选）
 
 - 沿用 API 1.28.0 与 iOS 1.13.0（59），无新增迁移。先更新 API，确认书库会话列表含毫秒级 updatedAt。回退 API 后旧记录仍能打开，缺少时间的记录排在有时间的记录之后。
