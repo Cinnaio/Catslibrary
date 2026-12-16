@@ -81,6 +81,12 @@ struct LibraryHistory: Decodable {
 
 // Owned by the account-scoped workspace, so popping or replacing a chat keeps its draft.
 @Observable final class LibraryChatDraft {
+    enum HomeAction { case references, send }
+    var homeAction: HomeAction?
+    var referenceLabel: String {
+        guard allowSearch, !selection.isEmpty else { return "选择作品" }
+        return "已引用 \(selection.count) 部作品"
+    }
     var current: LibrarySession?
     var input = ""
     fileprivate var selection: [LibrarySelection] = []
@@ -176,7 +182,17 @@ struct LibraryChatView: View {
             .task {
                 if !appeared {
                     appeared = true
-                    if startSearch && searchAvailable { searchingLibrary = true }
+                    // Consume once, even if SwiftUI rebuilds the destination during navigation.
+                    let action = message.homeAction
+                    message.homeAction = nil
+                    if action == .send && current == nil {
+                        guard !message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                        Task { await send() }
+                        return
+                    } else if action == .references {
+                        message.allowSearch = true
+                        picking = message.selection.count < 3
+                    } else if startSearch && searchAvailable { searchingLibrary = true }
                     else if startNotebook && current != nil { showingNotebook = true }
                     else if current == nil { inputFocus = .message }
                 }

@@ -10,6 +10,8 @@ struct AdminAIAgentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var chatTransition
+    @FocusState private var homeFocused: Bool
+    @Environment(\.colorSchemeContrast) private var homeContrast
     @State private var selectedID = ""
     @State private var books: [AdminNovelSummary] = []
     @State private var sessions: [AIAgentSession] = []
@@ -312,7 +314,7 @@ struct AdminAIAgentView: View {
     ) -> some View {
         if isTabRoot {
             NavigationStack {
-                creationHome(showsCreationPortrait: showsCreationPortrait, isWide: isWide)
+                creationHome(showsCreationPortrait: showsCreationPortrait)
                     .background(ReadingSpace.profilePaper)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
@@ -345,7 +347,7 @@ struct AdminAIAgentView: View {
         } else {
             Group {
                 if destination == nil {
-                    creationHome(showsCreationPortrait: showsCreationPortrait, isWide: isWide)
+                    creationHome(showsCreationPortrait: showsCreationPortrait)
                 } else {
                     conversation(historyPresented: drawerOpen)
                 }
@@ -435,33 +437,50 @@ struct AdminAIAgentView: View {
         }
     }
 
-    private func creationHome(showsCreationPortrait: Bool, isWide: Bool) -> some View {
+    private func creationHome(showsCreationPortrait: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                if showsCreationPortrait {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            creationTitle
-                                .fixedSize(horizontal: true, vertical: false)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                if isTabRoot {
+                    VStack(spacing: 0) {
+                        if showsCreationPortrait && !homeFocused {
                             Image(decorative: "CreationPortrait")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 86, height: 122)
-                                .allowsHitTesting(false)
+                                .resizable().scaledToFit()
+                                .frame(height: 182)
+                                .phaseAnimator(reduceMotion ? [false] : [false, true]) { portrait, raised in
+                                    portrait.offset(y: raised ? -3 : 0)
+                                } animation: { _ in .easeInOut(duration: 2.6) }
                                 .accessibilityHidden(true)
+                                .padding(.bottom, 16)
                         }
-                        creationTitle
+                        Text("今天想写点什么？")
+                            .font(serifFont(.title, .medium))
+                            .foregroundStyle(ReadingSpace.ink)
+                            .multilineTextAlignment(.center)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.bottom, 24)
+                        homeComposer
+                        shortcuts.padding(.top, 12)
                     }
                 } else {
-                    creationTitle
-                }
-
-                chatEntry
-                if isTabRoot {
-                    shortcuts
-                    recentConversations(isWide: isWide)
-                } else {
+                    if showsCreationPortrait {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) {
+                                creationTitle
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Image(decorative: "CreationPortrait")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 86, height: 122)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                            creationTitle
+                        }
+                    } else {
+                        creationTitle
+                    }
+                    chatEntry
                     creationPanel
                 }
 
@@ -473,7 +492,7 @@ struct AdminAIAgentView: View {
                 }
             }
             .padding(.horizontal, 22)
-            .padding(.top, 32)
+            .padding(.top, isTabRoot && showsCreationPortrait && !homeFocused ? 64 : 32)
             .padding(.bottom, 32)
             .frame(maxWidth: ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpaceWindowLayout.creationWidth : 560)
             .frame(maxWidth: .infinity, alignment: .top)
@@ -485,7 +504,7 @@ struct AdminAIAgentView: View {
 
     private var creationTitle: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(isTabRoot ? "今天想写点什么？" : "继续你的故事")
+            Text("继续你的故事")
                 .font(serifFont(.title, .medium))
                 .foregroundStyle(ReadingSpace.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -520,6 +539,57 @@ struct AdminAIAgentView: View {
         .accessibilityIdentifier("agent.home.chat")
     }
 
+    private var homeComposer: some View {
+        let draft = libraryDrafts[""]
+        let input = Binding<String>(
+            get: { libraryDrafts[""]?.input ?? "" },
+            set: { value in
+                let unsent = libraryDrafts[""] ?? LibraryChatDraft(nil)
+                if libraryDrafts[""] == nil { libraryDrafts[""] = unsent }
+                unsent.input = value
+            }
+        )
+        return VStack(spacing: 6) {
+            TextField("和我聊聊你的想法…", text: input,
+                      prompt: Text("和我聊聊你的想法…").foregroundColor(ReadingSpace.profileMuted),
+                      axis: .vertical)
+                .lineLimit(3...6)
+                .focused($homeFocused)
+                .foregroundStyle(ReadingSpace.ink)
+                .accessibilityIdentifier("agent.home.chat")
+            HStack(spacing: 8) {
+                Button {
+                    openLibrary(nil, fromEntry: true, homeAction: .references)
+                } label: {
+                    Label(draft?.referenceLabel ?? "选择作品", systemImage: "book")
+                        .font(.subheadline)
+                        .foregroundStyle(ReadingSpace.profileMuted)
+                        .frame(minHeight: 44)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    openLibrary(nil, fromEntry: true, homeAction: .send)
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.largeTitle).frame(width: 44, height: 44)
+                }
+                .tint(AppTheme.primary)
+                .accessibilityLabel("发送")
+                .disabled(input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .disabled(draft?.busy == true)
+        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
+        .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 22))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22)
+                .strokeBorder(homeFocused ? AppTheme.primary : homeContrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
+                              lineWidth: homeFocused || homeContrast == .increased ? 1.5 : 0.75)
+        }
+        .matchedTransitionSource(id: "newChat", in: chatTransition)
+        .onChange(of: showHistory) { _, open in if open { homeFocused = false } }
+    }
+
     private var shortcuts: some View {
         let stacked = dynamicTypeSize >= .xxLarge
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
@@ -536,68 +606,20 @@ struct AdminAIAgentView: View {
     }
 
     private func shortcut(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        let stacked = dynamicTypeSize >= .xxLarge
-        let layout = stacked ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 8))
-        return Button(action: action) {
-            layout {
-                Image(systemName: symbol).font(.title3).foregroundStyle(AppTheme.primary)
-                Text(title).font(.subheadline).foregroundStyle(ReadingSpace.ink)
+        Button {
+            homeFocused = false
+            action()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                Text(title)
             }
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: stacked ? .leading : .center)
+            .font(.footnote)
+            .foregroundStyle(ReadingSpace.profileMuted)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: dynamicTypeSize >= .xxLarge ? .leading : .center)
             .contentShape(Rectangle())
         }
         .buttonStyle(ScaleButtonStyle())
-    }
-
-    private func recentConversations(isWide: Bool) -> some View {
-        let recent = Array(historyItems.prefix(3))
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("最近对话").font(serifFont(.headline, .medium)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button {
-                    historySearch = ""
-                    filterByBook = false
-                    if isWide { sidebarExpanded = true } else { setHistoryVisible(true) }
-                    Task { await refreshHistory() }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("全部")
-                        Image(systemName: "chevron.right").font(.caption2)
-                    }
-                    .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
-                    .frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel("全部对话")
-            }
-            if let error {
-                LoadErrorNotice(message: error, isLoading: loadingSessions) { Task { await loadSessions() } }
-            }
-            if recent.isEmpty && error == nil && libraryError == nil {
-                if loadingSessions || loadingLibrary {
-                    ProgressView().accessibilityLabel("正在读取最近对话")
-                } else {
-                    Text("聊过的故事会出现在这里。").font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
-                }
-            }
-            ForEach(Array(recent.enumerated()), id: \.element.id) { index, item in
-                Button { openHistoryItem(item) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title.isEmpty ? "新的对话" : item.title)
-                            .font(.body).appTextLineLimit(1)
-                        Text(item.subtitle).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                            .appTextLineLimit(1)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .readingSpaceEntrance(index)
-            }
-        }
-        .foregroundStyle(ReadingSpace.ink)
     }
 
     private var creationPanel: some View {
@@ -728,10 +750,14 @@ struct AdminAIAgentView: View {
         }
     }
 
-    private func openLibrary(_ session: LibrarySession?, search: Bool = false, notebook: Bool = false, fromEntry: Bool = false) {
+    private func openLibrary(_ session: LibrarySession?, search: Bool = false, notebook: Bool = false, fromEntry: Bool = false,
+                             homeAction: LibraryChatDraft.HomeAction? = nil) {
         guard appState.user?.isAdmin == true, APIClient.shared.token != nil else { return }
         let key = session?.id ?? ""
         let draft = libraryDrafts[key] ?? LibraryChatDraft(session)
+        guard destination == nil || homeAction == nil else { return }
+        homeFocused = false
+        draft.homeAction = homeAction
         libraryDrafts[key] = draft
         filterByBook = false
         if destination == nil { zoomFromEntry = fromEntry && !reduceMotion }
