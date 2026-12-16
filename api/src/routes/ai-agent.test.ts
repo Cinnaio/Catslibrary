@@ -2579,6 +2579,14 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('returns numeric update times for merging library and writing history', async () => {
+    const path = await create()
+    const id = path.split('/').pop()
+    const history = await (await request(root)).json()
+    expect(history).toMatchObject({ sessions: expect.arrayContaining([
+      expect.objectContaining({ id, updatedAt: expect.any(Number) }),
+    ]) })
+  })
   it('searches by description without model cost, locks index controls and saves verified tool evidence', async () => {
     const api = '/api/ai/agent/library'
     const index = api + '/index'

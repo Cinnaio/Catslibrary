@@ -37,7 +37,7 @@ routes.get('/books', async (c) => {
   return c.json({ books: books.map(({ id, title, author }) => ({ id, title, author })) })
 })
 routes.get('/sessions', async (c) => {
-  const sessions = await all(getDb(), 'SELECT id,title,workspace_id AS "workspaceId" FROM ai_library_sessions WHERE user_id=$1 ORDER BY updated_at DESC,id', [
+  const sessions = await all(getDb(), 'SELECT id,title,updated_at AS "updatedAt",workspace_id AS "workspaceId" FROM ai_library_sessions WHERE user_id=$1 ORDER BY updated_at DESC,id', [
     c.get('user').id,
   ])
   return c.json({ sessions, librarySearchAvailable: true, workspaces: await workspaces(getDb(), c.get('user').id) })

@@ -9,10 +9,52 @@ struct AdminAIAgentView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var chatTransition
     @State private var selectedID = ""
     @State private var books: [AdminNovelSummary] = []
     @State private var sessions: [AIAgentSession] = []
-    @State private var activeSession: AIAgentSession?
+    private enum Destination {
+        case book(AIAgentSession)
+        case library(LibraryChatDraft, search: Bool, notebook: Bool)
+    }
+
+    @State private var zoomFromEntry = false
+    @State private var destination: Destination?
+    @State private var library: LibraryHistory?
+    @State private var libraryRequest = UUID()
+    @State private var libraryError: String?
+    // The empty key is reserved for the one unsent, unbound conversation.
+    @State private var libraryDrafts: [String: LibraryChatDraft] = [:]
+    @State private var showProjects = false
+    @State private var projectSelection: LibrarySession?
+    @State private var openNotebook = false
+    @State private var selectedForCreation = false
+    @State private var loadingLibrary = true
+    private var activeSession: AIAgentSession? {
+        if case .book(let session) = destination { return session }
+        return nil
+    }
+    private var selectedHistoryID: String? {
+        if let activeSession { return CreationHistoryItem.book(activeSession).id }
+        if case .library(let draft, _, _) = destination, let session = draft.current {
+            return CreationHistoryItem.library(session, "").id
+        }
+        return nil
+    }
+    private var inConversation: Binding<Bool> {
+        Binding(get: { destination != nil }, set: { if !$0 { returnHome() } })
+    }
+    private var historyItems: [CreationHistoryItem] {
+        let books = listNovelID == historyNovelID ? sessions.map(CreationHistoryItem.book) : []
+        guard !filterByBook, let library else { return books }
+        let titles = Dictionary((library.workspaces ?? []).map { ($0.id, $0.title) },
+                                uniquingKeysWith: { first, _ in first })
+        let chats = library.sessions.map { session in
+            CreationHistoryItem.library(session, session.workspaceId.map { titles[$0] ?? "创作项目" } ?? "书库对话")
+        }
+        // Old servers already order library sessions but do not return timestamps.
+        return (books + chats).sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
+    }
     @State private var showHistory = false
     @State private var sidebarExpanded = true
     @State private var historySearch = ""
@@ -21,7 +63,6 @@ struct AdminAIAgentView: View {
     @State private var loadingSessions = true
     @State private var error: String?
     @State private var booksError: String?
-    @State private var showLibrary = false
     @State private var showPicker = false
     @State private var showCreate = false
     @State private var created: AIAgentSession?
@@ -34,7 +75,7 @@ struct AdminAIAgentView: View {
     @State private var deleting = false
     @State private var deleteError: String?
 
-    private var currentNovelID: String { activeSession?.novelId ?? selectedID }
+    private var currentNovelID: String { activeSession?.novelId ?? (isTabRoot ? "" : selectedID) }
     private var historyNovelID: String { filterByBook ? currentNovelID : "" }
 
     private var bookTitle: String {
@@ -49,26 +90,38 @@ struct AdminAIAgentView: View {
                     .readingSpaceNavigation(softTopEdge: false)
             }
         }
-        // 历史抽屉开合时保持底部安全区高度。
-        .toolbarVisibility(isTabRoot ? (activeSession == nil ? .visible : .hidden) : .automatic, for: .tabBar)
+        .toolbarVisibility(isTabRoot ? (showHistory || destination != nil ? .hidden : .visible) : .automatic, for: .tabBar)
         .task {
             if selectedID.isEmpty, let initialNovel { selectedID = initialNovel.id }
             await loadBooks()
         }
         .task(id: historyNovelID) { await loadSessions() }
-        .sheet(isPresented: $showLibrary) {
-            if appState.user?.isAdmin == true, let token = APIClient.shared.token {
-                LibraryChatView(token: token) { session in
-                    guard token == APIClient.shared.token else { return }
-                    showLibrary = false
-                    selectedID = session.novelId
-                    openSession(session)
-                    Task { await loadBooks(); await loadSessions() }
-                }.id(token)
+        .task { await loadLibrary() }
+        .sheet(isPresented: $showProjects, onDismiss: {
+            if let session = projectSelection {
+                openLibrary(session, notebook: openNotebook)
+                projectSelection = nil
+                Task { await loadLibrary() }
+            }
+        }) {
+            if let token = APIClient.shared.token {
+                CreationProjectsSheet(index: library, token: token) { session, notebook in
+                    projectSelection = session
+                    openNotebook = notebook
+                    showProjects = false
+                }
             }
         }
-        .sheet(isPresented: $showPicker) {
-            AdminNovelPickerSheet(options: books, selectedId: selectedID) { selectedID = $0 }
+        .sheet(isPresented: $showPicker, onDismiss: {
+            if selectedForCreation {
+                selectedForCreation = false
+                showCreate = true
+            }
+        }) {
+            AdminNovelPickerSheet(options: books, selectedId: selectedID) {
+                selectedID = $0
+                selectedForCreation = isTabRoot
+            }
         }
         .sheet(isPresented: $showCreate, onDismiss: {
             if let created {
@@ -259,22 +312,54 @@ struct AdminAIAgentView: View {
     ) -> some View {
         if isTabRoot {
             NavigationStack {
-                mainWorkspace(historyPresented: drawerOpen, showsCreationPortrait: showsCreationPortrait)
+                creationHome(showsCreationPortrait: showsCreationPortrait, isWide: isWide)
                     .background(ReadingSpace.profilePaper)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
                             historyToggle(isWide: isWide, historyVisible: historyVisible)
                         }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(action: beginNewConversation) {
+                                Image(systemName: "square.and.pencil").scaleEffect(AppNavigationIconStyle.symbolScale)
+                            }.accessibilityLabel("新建对话")
+                        }
+                    }
+                    // Only the presence of a conversation changes the stack depth.
+                    .navigationDestination(isPresented: inConversation) {
+                        Group {
+                            if zoomFromEntry {
+                                conversation(historyPresented: drawerOpen)
+                                    .navigationTransition(.zoom(sourceID: "newChat", in: chatTransition))
+                            } else {
+                                conversation(historyPresented: drawerOpen)
+                            }
+                        }
+                        .toolbarVisibility(.hidden, for: .tabBar)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                historyToggle(isWide: isWide, historyVisible: historyVisible)
+                            }
+                        }
                     }
             }
         } else {
-            mainWorkspace(historyPresented: drawerOpen,
-                          showsCreationPortrait: ReadingSpaceWindowLayout.usesIPadLayout && showsCreationPortrait)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        historyToggle(isWide: isWide, historyVisible: historyVisible)
+            Group {
+                if destination == nil {
+                    creationHome(showsCreationPortrait: showsCreationPortrait, isWide: isWide)
+                } else {
+                    conversation(historyPresented: drawerOpen)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    historyToggle(isWide: isWide, historyVisible: historyVisible)
+                }
+                if destination != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("创作首页", systemImage: "house", action: returnHome)
                     }
                 }
+            }
         }
     }
 
@@ -290,93 +375,229 @@ struct AdminAIAgentView: View {
     private func historySidebar(isPresented: Bool) -> some View {
         AdminAgentHistorySidebar(
             isPresented: isPresented,
-            sessions: listNovelID == historyNovelID ? sessions : [],
-            selectedSessionID: activeSession?.id,
+            sessions: historyItems,
+            selectedSessionID: selectedHistoryID,
             currentNovelTitle: activeSession?.novelTitle ?? bookTitle,
             hasCurrentNovel: !currentNovelID.isEmpty,
             filterByBook: $filterByBook,
             search: $historySearch,
-            loading: loadingSessions || listNovelID != historyNovelID,
+            loading: loadingSessions || loadingLibrary || listNovelID != historyNovelID,
             hasMore: listNovelID == historyNovelID && hasMore,
             deleting: deleting,
-            error: error,
+            error: error ?? libraryError,
             deleteError: deleteError,
             onNewConversation: beginNewConversation,
-            onOpen: openSession,
+            onProjects: { showProjects = true },
+            projectsAvailable: library != nil,
+            onOpen: openHistoryItem,
             onDelete: { session in
                 deleteTarget = session
                 showDelete = true
             },
-            onRefresh: { await loadSessions() },
+            onRefresh: { await refreshHistory() },
             onLoadMore: { await loadSessions(more: true) }
         )
     }
 
-    @ViewBuilder private func mainWorkspace(historyPresented: Bool, showsCreationPortrait: Bool = false) -> some View {
-        if let activeSession, let user = appState.user, let token = APIClient.shared.token {
-            AdminAIAgentConversationView(session: activeSession, userID: user.id, token: token,
-                                         historyPresented: historyPresented, usesWorkspaceSurface: true) { next in
-                openSession(next)
-                Task { await loadSessions() }
+    @ViewBuilder private func conversation(historyPresented: Bool) -> some View {
+        if let user = appState.user, user.isAdmin, let token = APIClient.shared.token {
+            switch destination {
+            case .book(let session):
+                AdminAIAgentConversationView(session: session, userID: user.id, token: token,
+                                             historyPresented: historyPresented, usesWorkspaceSurface: true) { next in
+                    guard activeSession?.id == session.id else { return }
+                    openSession(next)
+                    Task { await loadSessions() }
+                }
+                .id(session.id)
+            case .library(let draft, let search, let notebook):
+                LibraryChatView(message: draft, startSearch: search, startNotebook: notebook,
+                    historyPresented: historyPresented, index: library, reload: { await loadLibrary() },
+                    didCreate: { session in
+                        guard APIClient.shared.token == token else { return }
+                        if libraryDrafts[""] === draft { libraryDrafts[""] = nil }
+                        libraryDrafts[session.id] = draft
+                        Task { await loadLibrary() }
+                    }, didDelete: { id in
+                        libraryDrafts[id] = nil
+                        if case .library(let visible, _, _) = destination, visible === draft { returnHome() }
+                        Task { await loadLibrary() }
+                    }, token: token) { session in
+                        guard APIClient.shared.token == token, case .library(let visible, _, _) = destination,
+                              visible === draft else { return }
+                        openSession(session)
+                        Task { await loadBooks(); await refreshHistory() }
+                    }
+                .id(ObjectIdentifier(draft))
+            case nil:
+                EmptyView()
             }
-                .id(activeSession.id)
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    if showsCreationPortrait {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 12) {
-                                creationTitle
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                Image(decorative: "CreationPortrait")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 100, height: 132)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
-                            }
+        }
+    }
+
+    private func creationHome(showsCreationPortrait: Bool, isWide: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                if showsCreationPortrait {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
                             creationTitle
+                                .fixedSize(horizontal: true, vertical: false)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(decorative: "CreationPortrait")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 86, height: 122)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                         }
-                    } else {
                         creationTitle
                     }
-
-                    Button { showLibrary = true } label: {
-                        Label("书库对话 · 不选书也能聊创作", systemImage: "books.vertical")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                    .buttonStyle(ScaleButtonStyle())
-                    creationPanel
-
-                    if let booksError {
-                        LoadErrorNotice(message: booksError, isLoading: loadingBooks) { Task { await loadBooks() } }
-                    }
+                } else {
+                    creationTitle
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 32)
-                .padding(.bottom, 32)
-                .frame(maxWidth: ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpaceWindowLayout.creationWidth : 560)
-                .frame(maxWidth: .infinity, alignment: .top)
+
+                chatEntry
+                if isTabRoot {
+                    shortcuts
+                    recentConversations(isWide: isWide)
+                } else {
+                    creationPanel
+                }
+
+                if let libraryError {
+                    LoadErrorNotice(message: libraryError, isLoading: loadingLibrary) { Task { await loadLibrary() } }
+                }
+                if let booksError {
+                    LoadErrorNotice(message: booksError, isLoading: loadingBooks) { Task { await loadBooks() } }
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .readingSpaceNavigation()
-            .refreshable { await loadBooks() }
+            .padding(.horizontal, 22)
+            .padding(.top, 32)
+            .padding(.bottom, 32)
+            .frame(maxWidth: ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpaceWindowLayout.creationWidth : 560)
+            .frame(maxWidth: .infinity, alignment: .top)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .readingSpaceNavigation(title: isTabRoot ? "创作" : "")
+        .refreshable { await refreshHistory(); await loadBooks() }
     }
 
     private var creationTitle: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("继续你的故事")
-                .font(serifFont(.largeTitle, .medium))
+            Text(isTabRoot ? "今天想写点什么？" : "继续你的故事")
+                .font(serifFont(.title, .medium))
                 .foregroundStyle(ReadingSpace.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text("聊聊下一幕，或一起推敲文字。")
+            Text("聊聊灵感，或一起推敲文字。")
                 .font(.subheadline)
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var chatEntry: some View {
+        Button {
+            openLibrary(nil, fromEntry: true)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").foregroundStyle(AppTheme.primary)
+                Text(libraryDrafts[""]?.input.isEmpty == false ? "继续编辑未发送的想法…" : "和我聊聊你的想法…")
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.up.right").foregroundStyle(ReadingSpace.profileMuted)
+            }
+            .foregroundStyle(ReadingSpace.ink)
+            .padding(.horizontal, 18).padding(.vertical, 16)
+            .frame(minHeight: 62)
+            .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 20))
+            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(ReadingSpace.profileLine, lineWidth: 0.5) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ScaleButtonStyle())
+        .matchedTransitionSource(id: "newChat", in: chatTransition)
+        .accessibilityIdentifier("agent.home.chat")
+    }
+
+    private var shortcuts: some View {
+        let stacked = dynamicTypeSize >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            if library?.librarySearchAvailable == true {
+                shortcut("书库检索", symbol: "text.magnifyingglass") { openLibrary(nil, search: true) }
+            }
+            shortcut("续写作品", symbol: "pencil.line") { showPicker = true }
+                .disabled(loadingBooks && books.isEmpty)
+                .accessibilityIdentifier("agent.novelPicker")
+            shortcut("创作项目", symbol: "folder") { showProjects = true }
+                .disabled(library == nil)
+        }
+    }
+
+    private func shortcut(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        let stacked = dynamicTypeSize >= .xxLarge
+        let layout = stacked ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 8))
+        return Button(action: action) {
+            layout {
+                Image(systemName: symbol).font(.title3).foregroundStyle(AppTheme.primary)
+                Text(title).font(.subheadline).foregroundStyle(ReadingSpace.ink)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: stacked ? .leading : .center)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ScaleButtonStyle())
+    }
+
+    private func recentConversations(isWide: Bool) -> some View {
+        let recent = Array(historyItems.prefix(3))
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("最近对话").font(serifFont(.headline, .medium)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    historySearch = ""
+                    filterByBook = false
+                    if isWide { sidebarExpanded = true } else { setHistoryVisible(true) }
+                    Task { await refreshHistory() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("全部")
+                        Image(systemName: "chevron.right").font(.caption2)
+                    }
+                    .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("全部对话")
+            }
+            if let error {
+                LoadErrorNotice(message: error, isLoading: loadingSessions) { Task { await loadSessions() } }
+            }
+            if recent.isEmpty && error == nil && libraryError == nil {
+                if loadingSessions || loadingLibrary {
+                    ProgressView().accessibilityLabel("正在读取最近对话")
+                } else {
+                    Text("聊过的故事会出现在这里。").font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                }
+            }
+            ForEach(Array(recent.enumerated()), id: \.element.id) { index, item in
+                Button { openHistoryItem(item) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title.isEmpty ? "新的对话" : item.title)
+                            .font(.body).appTextLineLimit(1)
+                        Text(item.subtitle).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                            .appTextLineLimit(1)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .readingSpaceEntrance(index)
+            }
+        }
+        .foregroundStyle(ReadingSpace.ink)
     }
 
     private var creationPanel: some View {
@@ -488,22 +709,66 @@ struct AdminAIAgentView: View {
         let opens = isWide ? !sidebarExpanded : !showHistory
         if isWide { sidebarExpanded = opens }
         else { showHistory = opens }
-        if opens { Task { await loadSessions() } }
+        if opens { Task { await refreshHistory() } }
     }
 
     private func openSession(_ session: AIAgentSession) {
         guard appState.user?.isAdmin == true, APIClient.shared.token != nil else { return }
-        activeSession = session
+        if destination == nil { zoomFromEntry = false }
+        destination = .book(session)
         setHistoryVisible(false)
     }
 
-    private func beginNewConversation() {
-        if let activeSession, books.contains(where: { $0.id == activeSession.novelId }) {
-            selectedID = activeSession.novelId
+    private func beginNewConversation() { openLibrary(nil) }
+
+    private func openHistoryItem(_ item: CreationHistoryItem) {
+        switch item {
+        case .book(let book): openSession(book)
+        case .library(let session, _): openLibrary(session)
         }
-        activeSession = nil
-        created = nil
+    }
+
+    private func openLibrary(_ session: LibrarySession?, search: Bool = false, notebook: Bool = false, fromEntry: Bool = false) {
+        guard appState.user?.isAdmin == true, APIClient.shared.token != nil else { return }
+        let key = session?.id ?? ""
+        let draft = libraryDrafts[key] ?? LibraryChatDraft(session)
+        libraryDrafts[key] = draft
+        filterByBook = false
+        if destination == nil { zoomFromEntry = fromEntry && !reduceMotion }
+        destination = .library(draft, search: search, notebook: notebook)
         setHistoryVisible(false)
+    }
+
+    private func returnHome() {
+        guard destination != nil else { return }
+        destination = nil
+        showHistory = false
+        historySearch = ""
+        filterByBook = false
+        Task { await refreshHistory() }
+    }
+
+    private func refreshHistory() async {
+        async let books: Void = loadSessions()
+        await loadLibrary()
+        await books
+    }
+
+    private func loadLibrary() async {
+        guard appState.user?.isAdmin == true, let token = APIClient.shared.token else { return }
+        let ticket = UUID()
+        libraryRequest = ticket
+        loadingLibrary = true
+        defer { if ticket == libraryRequest { loadingLibrary = false } }
+        do {
+            let result: LibraryHistory = try await AdminAPI.parityRequest("GET", "/api/ai/agent/library/sessions", token: token)
+            guard ticket == libraryRequest, !Task.isCancelled, token == APIClient.shared.token else { return }
+            library = result
+            libraryError = nil
+        } catch {
+            guard ticket == libraryRequest, !Task.isCancelled, token == APIClient.shared.token else { return }
+            libraryError = AppCopy.friendlyError(error)
+        }
     }
 
     private func loadBooks() async {
@@ -573,7 +838,7 @@ struct AdminAIAgentView: View {
             AIAgentDraftStore().remove(site: site, userID: user.id, sessionID: session.id)
             guard APIClient.shared.token == token else { return }
             sessions.removeAll { $0.id == session.id }
-            if activeSession?.id == session.id { activeSession = nil }
+            if activeSession?.id == session.id { returnHome() }
             await loadSessions()
         } catch {
             if APIClient.shared.token == token { deleteError = AppCopy.friendlyError(error) }
@@ -581,6 +846,64 @@ struct AdminAIAgentView: View {
     }
 }
 
+
+private struct CreationProjectsSheet: View {
+    let index: LibraryHistory?
+    let token: String
+    let onSelect: (LibrarySession, Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var starting = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button("新建项目对话", systemImage: "plus") { Task { await start(nil) } }
+                    if starting { ProgressView("正在创建对话…") }
+                    if let error { Text(error).foregroundStyle(AppTheme.danger) }
+                } footer: {
+                    Text("新建对话后，在「创作项目与参考库」里为项目命名。也可以从已有书库对话中建立项目。")
+                }
+                ForEach(index?.workspaces ?? []) { project in
+                    Section(project.title) {
+                        Button("在此项目中新开对话", systemImage: "square.and.pencil") {
+                            Task { await start(project) }
+                        }
+                        ForEach(index?.sessions.filter { $0.workspaceId == project.id } ?? []) { session in
+                            Button { onSelect(session, false) } label: {
+                                Text(session.title.isEmpty ? "未命名对话" : session.title)
+                                    .foregroundStyle(ReadingSpace.ink)
+                            }
+                        }
+                    }
+                }
+            }
+            .disabled(starting)
+            .scrollContentBackground(.hidden)
+            .background(ReadingSpace.profilePaper)
+            .readingSpaceNavigation(title: "创作项目")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(starting) }
+            }
+        }
+        .interactiveDismissDisabled(starting)
+    }
+
+    private func start(_ project: LibraryWorkspace?) async {
+        guard !starting, token == APIClient.shared.token else { return }
+        starting = true
+        defer { starting = false }
+        do {
+            var body: [String: Any] = [:]
+            if let project { body["workspaceId"] = project.id }
+            let session: LibrarySession = try await AdminAPI.parityRequest("POST",
+                "/api/ai/agent/library/sessions", body: body, token: token)
+            guard token == APIClient.shared.token else { return }
+            onSelect(session, project == nil)
+        } catch { self.error = AppCopy.friendlyError(error) }
+    }
+}
 
 private struct AgentNovelIndexPage: Decodable {
     let novels: [AdminNovelSummary]

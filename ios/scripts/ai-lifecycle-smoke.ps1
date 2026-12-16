@@ -10,6 +10,8 @@ function Read-Utf8 {
 $writing = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIWritingView.swift")
 $cover = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAICoverView.swift")
 $conversation = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIAgentConversationView.swift")
+$workspace = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIAgentView.swift")
+$libraryChat = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/LibraryChatView.swift")
 $taskCoordinator = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Services/AdminAITaskCoordinator.swift")
 $adminApi = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Networking/AdminAPI.swift")
 $apiClient = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Networking/APIClient.swift")
@@ -62,7 +64,25 @@ Require-LifecyclePattern "composer reference and studio panels pause transcript 
     $conversation.Contains('readingOverlay: historyPresented || panel != nil') -and
     $conversation.Contains('showWritingReferences: { panel = .writingReferences }') -and
     $conversation.Contains('showWritingStudio: { panel = .writingStudio }') -and
-    $conversation -match '(?s)Button\(action: showWritingReferences\).*?Button\("工坊", systemImage: "square.and.pencil", action: showWritingStudio\)'
+    $conversation.Contains('Button("写作参考", systemImage: "books.vertical", action: showWritingReferences)') -and
+    $conversation.Contains('Button("写作工坊", systemImage: "square.and.pencil", action: showWritingStudio)')
+)
+Require-LifecyclePattern "creation tab owns a single native conversation destination" (
+    $workspace.Contains('.navigationDestination(isPresented: inConversation)') -and
+    $workspace.Contains('get: { destination != nil }') -and
+    $workspace.Contains('.toolbarVisibility(.hidden, for: .tabBar)') -and
+    $workspace.Contains('historyItems.prefix(3)') -and
+    $workspace.Contains('case .book(let session):') -and
+    $workspace.Contains('case .library(let draft, let search, let notebook):') -and
+    -not $workspace.Contains('.sheet(isPresented: $showLibrary)')
+)
+Require-LifecyclePattern "library draft follows first send into its own session" (
+    $workspace.Contains('libraryDrafts[session.id] = draft') -and
+    $workspace.Contains('libraryDrafts[""] === draft') -and
+    $libraryChat.Contains('text: $message.input') -and
+    $libraryChat.Contains('ForEach($message.selection)') -and
+    $libraryChat.Contains('message.current = created') -and
+    $libraryChat.Contains('didCreate(created)')
 )
 
 # Profile model calls can exceed the generic CRUD timeout; the client must make

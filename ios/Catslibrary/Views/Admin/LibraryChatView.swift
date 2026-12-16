@@ -27,11 +27,12 @@ private struct LibraryPlan: Decodable {
     var days = 0
     var expiresAt: Double = 0
 }
-private struct LibrarySession: Decodable, Identifiable {
+struct LibrarySession: Decodable, Identifiable {
     let id, title: String
     let workspaceId: String?
-    let plan: LibraryPlan?
-    let project: LibraryProject?
+    let updatedAt: Int64?
+    fileprivate let plan: LibraryPlan?
+    fileprivate let project: LibraryProject?
 }
 private struct LibraryBook: Decodable, Identifiable {
     let id, title, author: String
@@ -67,12 +68,44 @@ private struct LibraryTurn: Decodable, Identifiable {
     var active: Bool { status == "queued" || status == "running" }
 }
 
-struct LibraryChatView: View {
-    private struct Sessions: Decodable {
-        let sessions: [LibrarySession]
-        let workspaces: [LibraryWorkspace]?
-        let librarySearchAvailable: Bool?
+struct LibraryHistory: Decodable {
+    let sessions: [LibrarySession]
+    let workspaces: [LibraryWorkspace]?
+    let librarySearchAvailable: Bool?
+
+    func context(for session: LibrarySession) -> String {
+        guard let id = session.workspaceId else { return "书库对话" }
+        return workspaces?.first { $0.id == id }?.title ?? "创作项目"
     }
+}
+
+// Owned by the account-scoped workspace, so popping or replacing a chat keeps its draft.
+@Observable final class LibraryChatDraft {
+    var current: LibrarySession?
+    var input = ""
+    fileprivate var selection: [LibrarySelection] = []
+    var allowSearch = true
+    var busy = false
+    var requestID = UUID()
+    var pending: Data?
+
+    init(_ session: LibrarySession?) { current = session }
+}
+
+struct LibraryChatView: View {
+    @Bindable var message: LibraryChatDraft
+    let startSearch: Bool
+    let startNotebook: Bool
+    let historyPresented: Bool
+    let index: LibraryHistory?
+    let reload: () async -> Void
+    let didCreate: (LibrarySession) -> Void
+    let didDelete: (String) -> Void
+    @FocusState private var focused: Bool
+    @State private var appeared = false
+    private var current: LibrarySession? { message.current }
+    private var busy: Bool { message.busy }
+    private var searchAvailable: Bool { index?.librarySearchAvailable == true }
     private struct Books: Decodable { let books: [LibraryBook] }
     private struct Page: Decodable { let session: LibrarySession; let turns: [LibraryTurn]; let more: Bool }
     private let root = "/api/ai/agent/library"
@@ -84,39 +117,28 @@ struct LibraryChatView: View {
     @State private var confirmBook = false
     @State private var excerpt = ""
     @State private var category = 0
-    @Environment(\.dismiss) private var dismiss
-    @State private var sessions: [LibrarySession] = []
-    @State private var workspaces: [LibraryWorkspace] = []
     @State private var showingLaunch = false
     @State private var showingNotebook = false
     @State private var reviewing = false
-    @State private var current: LibrarySession?
     @State private var turns: [LibraryTurn] = []
     @State private var more = false
-    @State private var input = ""
     @State private var query = ""
     @State private var books: [LibraryBook] = []
-    @State private var selection: [LibrarySelection] = []
-    @State private var allowSearch = true
     @State private var plan: LibraryPlan?
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
     @State private var planReady = false
-    @State private var searchAvailable = false
     @State private var searchingLibrary = false
     @State private var picking = false
-    @State private var busy = false
     @State private var error = ""
     @State private var title = ""
     @State private var rename = false
     @State private var remove = false
-    @State private var requestID = UUID()
-    @State private var pending: Data?
     private var active: Bool { turns.last?.active == true }
     private var path: String { root + "/sessions/" + (current?.id ?? "") }
 
     var body: some View {
-        NavigationStack {
+        Group {
             VStack(spacing: 8) {
                 transcript
                 if !error.isEmpty {
@@ -125,17 +147,36 @@ struct LibraryChatView: View {
                 }
                 composer
             }
-            .navigationTitle(current?.title.isEmpty == false ? current?.title ?? "" : "书库对话")
-            .navigationBarTitleDisplayMode(.inline)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .background(ReadingSpace.profilePaper)
+            .readingSpaceNavigation(title: current.map { item in
+                item.workspaceId == nil ? (item.title.isEmpty ? "书库对话" : item.title)
+                    : (index?.context(for: item) ?? "创作项目")
+            } ?? "新对话")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { history.disabled(busy) }
+                if current != nil {
+                    ToolbarItem(placement: .topBarTrailing) { conversationMenu.disabled(busy) }
+                }
             }
-            .task { await refresh() }
-            .task(id: turns.last?.taskId) {
+            .onChange(of: historyPresented) { _, visible in if visible { focused = false } }
+            .task {
+                if !appeared {
+                    appeared = true
+                    if startSearch && searchAvailable { searchingLibrary = true }
+                    else if startNotebook && current != nil { showingNotebook = true }
+                    else if current == nil { focused = true }
+                }
+                // A send may have begun in a previous presentation of this draft.
+                while busy && !Task.isCancelled {
+                    do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                }
+                if !Task.isCancelled { await read() }
+            }
+            .task(id: error.isEmpty ? turns.last?.taskId : nil) {
                 while active && !Task.isCancelled && error.isEmpty {
                     do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                    if !busy { await read() }
+                    if !busy && !Task.isCancelled { await read() }
                 }
             }
             .sheet(isPresented: $showingNotebook, onDismiss: { Task { await refresh() } }) {
@@ -153,8 +194,9 @@ struct LibraryChatView: View {
             .sheet(isPresented: $editingPlan) { planEditor }
             .sheet(isPresented: $picking) { picker }
             .sheet(isPresented: $searchingLibrary) {
-                LibrarySearchView(token: token, selected: selection.map(\.id)) { hit in
-                    selection.append(LibrarySelection(id: hit.novelId, title: hit.book + " · " + hit.title,
+                LibrarySearchView(token: token, selected: message.selection.map(\.id)) { hit in
+                    message.allowSearch = true
+                    message.selection.append(LibrarySelection(id: hit.novelId, title: hit.book + " · " + hit.title,
                         pin: LibraryPin(chapterId: hit.chapterId, revision: hit.revision, offset: hit.offset)))
                     searchingLibrary = false
                 }
@@ -188,31 +230,8 @@ struct LibraryChatView: View {
         }
     }
 
-    private func startDiscussion(_ workspace: LibraryWorkspace) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let conversation: LibrarySession = try await AdminAPI.parityRequest("POST", root + "/sessions",
-                body: ["workspaceId": workspace.id], token: token)
-            sessions.insert(conversation, at: 0)
-            switchTo(conversation)
-        } catch { self.error = error.localizedDescription }
-    }
-
-    private func sessionLabel(_ item: LibrarySession) -> String {
-        let prefix = workspaces.first(where: { $0.id == item.workspaceId }).map { "〔" + $0.title + "〕" } ?? ""
-        return prefix + (item.title.isEmpty ? "未命名对话" : item.title)
-    }
-
-    private var history: some View {
+    private var conversationMenu: some View {
         Menu {
-            Button("新对话") { switchTo(nil) }
-            if !workspaces.isEmpty {
-                Menu("在项目中新开对话") {
-                    ForEach(workspaces) { w in Button(w.title) { Task { await startDiscussion(w) } } }
-                }
-            }
             if current != nil {
                 Button("创作项目与参考库") { reviewing = false; showingNotebook = true }.disabled(active || !planReady)
                 if current?.workspaceId != nil {
@@ -232,12 +251,8 @@ struct LibraryChatView: View {
                 Button("重命名") { title = current?.title ?? ""; rename = true }
                 Button("删除", role: .destructive) { remove = true }
             }
-            Section("历史对话") {
-                ForEach(sessions) { item in
-                    Button(sessionLabel(item)) { switchTo(item) }
-                }
-            }
-        } label: { Label("管理对话", systemImage: "clock.arrow.circlepath") }
+        } label: { Label("管理对话", systemImage: "ellipsis") }
+        .labelStyle(AppNavigationIconStyle())
     }
 
     private var transcript: some View {
@@ -256,8 +271,8 @@ struct LibraryChatView: View {
                 }.padding(.horizontal)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: turns.last?.taskId) { _, _ in proxy.scrollTo("end") }
-            .onChange(of: turns.last?.status) { _, _ in proxy.scrollTo("end") }
+            .onChange(of: turns.last?.taskId) { _, _ in if !historyPresented { proxy.scrollTo("end") } }
+            .onChange(of: turns.last?.status) { _, _ in if !historyPresented { proxy.scrollTo("end") } }
         }
     }
 
@@ -272,9 +287,9 @@ struct LibraryChatView: View {
             } else {
                 Text(turn.status == "cancelled" ? "已停止" : turn.error ?? "回复未完成")
                 Button("恢复到输入框") {
-                    input = turn.question
-                    allowSearch = turn.selection.useLibrary
-                    selection = turn.selection.selection.map { ref in
+                    message.input = turn.question
+                    message.allowSearch = turn.selection.useLibrary
+                    message.selection = turn.selection.selection.map { ref in
                         LibrarySelection(id: ref.novelId, title: turn.sources.first { $0.novelId == ref.novelId }?.book ?? "原引用",
                             ordinal: ref.ordinal > 0 ? String(ref.ordinal) : "", pin: ref.pin)
                     }
@@ -376,8 +391,8 @@ struct LibraryChatView: View {
 
     private func changeProject(confirm: Bool) async {
         guard !busy, !active else { return }
-        busy = true
-        defer { busy = false }
+        message.busy = true
+        defer { message.busy = false }
         var body: [String: Any] = ["action": confirm ? "confirm" : "save", "revision": working.revision]
         if !confirm { body["draft"] = working.fields }
         do {
@@ -425,8 +440,8 @@ struct LibraryChatView: View {
 
     private func updatePlan(clear: Bool) async {
         guard !busy, !active else { return }
-        busy = true
-        defer { busy = false }
+        message.busy = true
+        defer { message.busy = false }
         var body: [String: Any] = ["plan": NSNull()]
         if !clear {
             let values: [String: Any] = ["keep": draft.keep, "avoid": draft.avoid, "scope": draft.scope, "days": draft.days]
@@ -441,51 +456,84 @@ struct LibraryChatView: View {
 
     private var composer: some View {
         VStack(spacing: 10) {
-            if allowSearch {
-                ForEach($selection) { $item in
-                    HStack {
-                        Text(item.title).lineLimit(1)
+            if message.allowSearch {
+                ForEach($message.selection) { $item in
+                    AppAdaptiveRow {
+                        Text(item.title).appTextLineLimit(1)
                         if item.pin != nil {
                             Text("已固定原文").font(.caption).foregroundStyle(.secondary)
                         } else {
                             TextField("目录序号（可选）", text: $item.ordinal).keyboardType(.numberPad).frame(width: 145)
                         }
-                        Button("移除") { selection.removeAll { $0.id == item.id } }
+                        Button("移除") { message.selection.removeAll { $0.id == item.id } }.frame(minWidth: 44, minHeight: 44)
                     }.font(.subheadline)
                 }
             }
-            TextField("聊聊你的想法…", text: $input, axis: .vertical)
-                .lineLimit(1...5).textFieldStyle(.roundedBorder)
-                .onChange(of: input) { _, value in
-                    if allowSearch && value.hasSuffix("@") { input = String(value.dropLast()); picking = true }
+            TextField("聊聊你的想法…", text: $message.input, axis: .vertical)
+                .lineLimit(1...5)
+                .focused($focused)
+                .frame(minHeight: 36)
+                .accessibilityIdentifier("agent.library.input")
+                .onChange(of: message.input) { _, value in
+                    if message.allowSearch && message.selection.count < 3 && value.hasSuffix("@") { message.input = String(value.dropLast()); picking = true }
                 }
-            AppAdaptiveRow {
-                Button("@ 引用") { picking = true }.disabled(!allowSearch || selection.count >= 3)
-                if searchAvailable {
-                    Button("全库检索") { searchingLibrary = true }.disabled(!allowSearch || active)
+            HStack(spacing: 4) {
+                Menu {
+                    Button("引用作品", systemImage: "at") { picking = true }
+                        .disabled(!message.allowSearch || message.selection.count >= 3)
+                    if searchAvailable {
+                        Button("全库检索", systemImage: "magnifyingglass") { searchingLibrary = true }
+                            .disabled(!message.allowSearch || active || message.selection.count >= 3)
+                    }
+                    if current != nil {
+                        Button("创作项目与参考库", systemImage: "folder") { reviewing = false; showingNotebook = true }
+                            .disabled(active || !planReady)
+                    }
+                } label: {
+                    Image(systemName: "plus").frame(width: 44, height: 44)
                 }
-                Spacer()
+                .accessibilityLabel("添加引用或资料")
+                Button { picking = true } label: {
+                    Image(systemName: "at").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("引用作品")
+                .disabled(!message.allowSearch || message.selection.count >= 3)
+                Spacer(minLength: 0)
+                Toggle(isOn: $message.allowSearch) {
+                    ViewThatFits(in: .horizontal) {
+                        Text("允许查书").font(.subheadline).fixedSize()
+                        Image(systemName: message.allowSearch ? "books.vertical.fill" : "books.vertical")
+                    }
+                }
+                .toggleStyle(.button)
+                .accessibilityLabel("允许查书")
+                .frame(minHeight: 44)
+                .accessibilityValue(message.allowSearch ? "已开启" : "已关闭")
+                Button {
+                    if active { Task { await cancel() } }
+                    else { Task { await send() } }
+                } label: {
+                    Image(systemName: active ? "stop.circle.fill" : "arrow.up.circle.fill")
+                        .font(.title).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(active ? "停止" : "发送")
+                .disabled(!active && message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            AppAdaptiveRow {
-                Toggle("允许查书", isOn: $allowSearch).fixedSize()
-                Spacer()
-                if active {
-                    Button("停止") { Task { await cancel() } }
-                } else {
-                    Button("发送") { Task { await send() } }
-                        .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-        }.padding().disabled(busy)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 22))
+        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(ReadingSpace.profileLine, lineWidth: 0.5) }
+        .padding(.horizontal, 14).padding(.bottom, 8)
+        .disabled(busy || (current != nil && !planReady && error.isEmpty))
     }
 
     private var picker: some View {
         NavigationStack {
             List(books) { book in
                 Button(book.title + " · " + book.author) {
-                    selection.append(LibrarySelection(id: book.id, title: book.title))
+                    message.selection.append(LibrarySelection(id: book.id, title: book.title))
                     picking = false
-                }.disabled(selection.count >= 3 || selection.contains { $0.id == book.id })
+                }.disabled(message.selection.count >= 3 || message.selection.contains { $0.id == book.id })
             }
             .searchable(text: $query, prompt: "书名、作者或简介")
             .navigationTitle("引用书库作品")
@@ -501,23 +549,9 @@ struct LibraryChatView: View {
         }
     }
 
-    private func switchTo(_ item: LibrarySession?) {
-        project = LibraryProject(); plan = nil; planReady = false
-        current = item
-        turns = []; more = false; input = ""; selection = []; error = ""; pending = nil
-        if item != nil { Task { await read() } }
-    }
-
     private func refresh() async {
-        do {
-            let result: Sessions = try await AdminAPI.parityRequest("GET", root + "/sessions", token: token)
-            searchAvailable = result.librarySearchAvailable == true
-            sessions = result.sessions
-            workspaces = result.workspaces ?? []
-            current = sessions.first { $0.id == current?.id } ?? current
-            error = ""
-            await read()
-        } catch { self.error = error.localizedDescription }
+        await reload()
+        await read()
     }
 
     private func read(older: Bool = false) async {
@@ -526,7 +560,12 @@ struct LibraryChatView: View {
         do {
             let page: Page = try await AdminAPI.parityRequest("GET", path + suffix, token: token)
             guard !Task.isCancelled, current?.id == id else { return }
-            if !older { plan = page.session.plan; project = page.session.project ?? LibraryProject(); planReady = true }
+            if !older {
+                message.current = page.session
+                plan = page.session.plan
+                project = page.session.project ?? LibraryProject()
+                planReady = true
+            }
             turns = page.turns + (older ? turns : [])
             more = page.more
             error = ""
@@ -535,17 +574,17 @@ struct LibraryChatView: View {
 
     private func send() async {
         guard !busy, !active else { return }
-        let command = input.filter { !$0.isWhitespace }
+        let command = message.input.filter { !$0.isWhitespace }
         if current?.workspaceId != nil, planReady,
            command.range(of: #"^(?:好(?:了|啦|的)?[，,]?)?(?:我们)?(?:就用这个故事[，,]?)?(?:正式开始写书|正式建书|从项目正式建书)(?:吧|啦)?[。！!]*$"#, options: .regularExpression) != nil {
             showingLaunch = true
-            input = ""
+            message.input = ""
             return
         }
-        busy = true
-        defer { busy = false }
+        message.busy = true
+        defer { message.busy = false }
         do {
-            let refs: [[String: Any]] = (allowSearch ? selection : []).map { item in
+            let refs: [[String: Any]] = (message.allowSearch ? message.selection : []).map { item in
                 var ref: [String: Any] = ["novelId": item.id, "ordinal": item.ordinal.isEmpty ? 0 : Int(item.ordinal) ?? -1]
                 if let pin = item.pin {
                     let value: [String: Any] = ["chapterId": pin.chapterId, "revision": pin.revision, "offset": pin.offset]
@@ -553,16 +592,17 @@ struct LibraryChatView: View {
                 }
                 return ref
             }
-            var body: [String: Any] = ["content": input, "selection": refs, "useLibrary": allowSearch]
+            var body: [String: Any] = ["content": message.input, "selection": refs, "useLibrary": message.allowSearch]
             let fingerprint = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
-            if pending != fingerprint { pending = fingerprint; requestID = UUID() }
-            body["requestId"] = requestID.uuidString
+            if message.pending != fingerprint { message.pending = fingerprint; message.requestID = UUID() }
+            body["requestId"] = message.requestID.uuidString
             if current == nil {
                 let created: LibrarySession = try await AdminAPI.parityRequest("POST", root + "/sessions", body: [:], token: token)
-                current = created
+                message.current = created
+                didCreate(created)
             }
             let _: EmptyResponse = try await AdminAPI.parityRequest("POST", path + "/messages", body: body, token: token)
-            input = ""; selection = []; pending = nil
+            message.input = ""; message.selection = []; message.pending = nil
             await refresh()
         } catch { self.error = error.localizedDescription }
     }
@@ -576,12 +616,12 @@ struct LibraryChatView: View {
     }
 
     private func mutate(delete: Bool) async {
-        busy = true
-        defer { busy = false }
+        message.busy = true
+        defer { message.busy = false }
         do {
             let _: EmptyResponse = try await AdminAPI.parityRequest(delete ? "DELETE" : "PATCH", path,
                 body: delete ? nil : ["title": title], token: token)
-            if delete { switchTo(nil) }
+            if delete, let id = current?.id { didDelete(id); return }
             await refresh()
         } catch { self.error = error.localizedDescription }
     }

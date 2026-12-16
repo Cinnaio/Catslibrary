@@ -61,7 +61,7 @@ struct AdminAIAgentConversationView: View {
             }
         }
         .background(usesWorkspaceSurface ? Color.clear : ReadingSpace.profilePaper)
-        .readingSpaceNavigation()
+        .readingSpaceNavigation(title: usesWorkspaceSurface ? model.session.novelTitle : "")
         .toolbar(.visible, for: .navigationBar)
         .navigationDestination(item: $chapterLink) { link in
             SavedChapterDestination(novelID: link.novelID, chapterID: link.chapterID)
