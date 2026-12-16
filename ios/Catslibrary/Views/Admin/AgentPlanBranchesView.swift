@@ -155,7 +155,7 @@ struct AgentPlanBranchesView: View {
             .buttonStyle(AgentPanelButtonStyle(prominent: true))
             .disabled(blocked || same)
             Button("移除分支", role: .destructive) { confirmRemoval = branch }
-                .buttonStyle(.plain).foregroundStyle(.red)
+                .buttonStyle(.plain).foregroundStyle(AppTheme.danger)
                 .frame(minHeight: AppLayout.minimumTouchTarget)
                 .disabled(blocked)
         }

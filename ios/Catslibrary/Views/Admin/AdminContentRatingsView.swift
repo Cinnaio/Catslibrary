@@ -1131,7 +1131,7 @@ private struct AdminContentRatingRuleCandidateReviewSheet: View {
                         Button("批准并应用", systemImage: "checkmark.circle") {
                             decision = "approve"
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(AppProminentButtonStyle())
                     }
                     .padding(.horizontal, AppLayout.pageInset)
                     .padding(.vertical, 8)
@@ -1386,7 +1386,7 @@ private struct AdminContentRatingAISuggestionsView: View {
                 Button(isScanning ? "提交中…" : "开始 LLM 分析", systemImage: "sparkles") {
                     Task { await startScan() }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppProminentButtonStyle())
                 .disabled(isScanning || task?.isRunning == true)
 
                 if let task, task.isRunning {
@@ -1804,7 +1804,7 @@ private struct AdminContentRatingAISuggestionReviewSheet: View {
                             .buttonStyle(.bordered)
                         Spacer()
                         Button("批准建议", systemImage: "checkmark.circle") { decision = "approve" }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(AppProminentButtonStyle())
                     }
                     .padding(.horizontal, AppLayout.pageInset)
                     .padding(.vertical, 8)

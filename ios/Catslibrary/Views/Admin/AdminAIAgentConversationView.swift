@@ -950,7 +950,7 @@ private struct AgentComposerView: View {
     private func actionIcon(_ symbol: String, enabled: Bool) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(enabled ? AppTheme.background : AppTheme.textSecondary)
+            .foregroundStyle(enabled ? AppTheme.onPrimary : AppTheme.textSecondary)
             .frame(width: 36, height: 36)
             .background(enabled ? AppTheme.primaryDeep : AppTheme.textSecondary.opacity(0.12), in: Circle())
             .frame(width: 44, height: 44)

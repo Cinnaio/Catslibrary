@@ -152,7 +152,7 @@ struct AdminUsersView: View {
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if !invite.isUsed && !invite.isDisabled {
                                 Button("禁用") { Task { await disableInvite(invite) } }
-                                    .tint(Color(uiColor: .systemOrange))
+                                    .tint(AppTheme.warning)
                             }
                         }
                 }
