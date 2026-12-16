@@ -445,10 +445,14 @@ struct AdminAIAgentView: View {
                         if showsCreationPortrait && !homeFocused {
                             Image(decorative: "CreationPortrait")
                                 .resizable().scaledToFit()
-                                .frame(height: 182)
-                                .phaseAnimator(reduceMotion ? [false] : [false, true]) { portrait, raised in
-                                    portrait.offset(y: raised ? -3 : 0)
-                                } animation: { _ in .easeInOut(duration: 2.6) }
+                                .frame(width: 136.5, height: 182)
+                                .keyframeAnimator(initialValue: CGFloat.zero, repeating: !reduceMotion) { portrait, lift in
+                                    portrait.offset(y: reduceMotion ? 0 : lift)
+                                } keyframes: { _ in
+                                    CubicKeyframe(CGFloat(-3), duration: 2.6)
+                                    CubicKeyframe(CGFloat.zero, duration: 2.6)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .center)
                                 .accessibilityHidden(true)
                                 .padding(.bottom, 16)
                         }
