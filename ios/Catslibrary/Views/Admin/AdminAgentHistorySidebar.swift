@@ -284,6 +284,7 @@ struct AdminAgentHistorySidebar: View {
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .accessibilityHidden(true)
             TextField("搜索已载入的对话", text: $search)
+                .textFieldStyle(.roundedBorder)
                 .font(.subheadline)
                 .foregroundStyle(ReadingSpace.ink)
                 .textInputAutocapitalization(.never)
@@ -301,9 +302,7 @@ struct AdminAgentHistorySidebar: View {
             .frame(minWidth: 44, minHeight: 44)
             .buttonStyle(.plain)
         }
-        .padding(.leading, 12)
         .frame(minHeight: 48)
-        .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func sessionButton(_ session: CreationHistoryItem) -> some View {

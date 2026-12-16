@@ -1007,7 +1007,7 @@ private struct GenerationDetailSheet: View {
     private var draftBody: some View {
         AgentPanelSection("正文") {
             if isEditing {
-                AgentPanelField("草稿正文", isFocused: editorIsFocused) {
+                AgentPanelField("草稿正文", isFocused: editorIsFocused, isEditor: true) {
                     DraftSelectionTextView(text: $editorText, selectedRange: $selectedRange, isFocused: $editorIsFocused)
                         .frame(minHeight: 340)
                 }

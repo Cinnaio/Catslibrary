@@ -2076,7 +2076,7 @@ private struct AdminCoverPromptEditorSheet: View {
         NavigationStack {
             AgentPanelPage {
                 AgentPanelHeading("编辑提示词", detail: "完整描述词")
-                AgentPanelField("描述词正文", isFocused: editorFocused) {
+                AgentPanelField("描述词正文", isFocused: editorFocused, isEditor: true) {
                     TextEditor(text: $draft)
                         .focused($editorFocused)
                         .font(.body)

@@ -214,7 +214,7 @@ struct AdminAIWritingView: View {
             NavigationStack {
                 AgentPanelPage {
                     AgentPanelHeading("创作要求")
-                    AgentPanelField("完整要求", isFocused: instructionEditorFocused) {
+                    AgentPanelField("完整要求", isFocused: instructionEditorFocused, isEditor: true) {
                         TextEditor(text: $instruction)
                             .font(.body)
                             .scrollContentBackground(.hidden)

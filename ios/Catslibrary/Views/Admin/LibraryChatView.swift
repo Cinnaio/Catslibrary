@@ -112,7 +112,6 @@ struct LibraryChatView: View {
         case ordinal(String)
     }
     @FocusState private var inputFocus: InputFocus?
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSize
     @State private var appeared = false
@@ -542,12 +541,8 @@ struct LibraryChatView: View {
                     referenceRows
                 }
             }
-            TextField("聊聊你的想法…", text: $message.input,
-                      prompt: Text("聊聊你的想法…").foregroundColor(ReadingSpace.profileMuted), axis: .vertical)
-                .foregroundStyle(ReadingSpace.ink)
-                .lineLimit(1...6)
+            AgentMessageField(placeholder: "聊聊你的想法…", text: $message.input)
                 .focused($inputFocus, equals: .message)
-                .frame(minHeight: 44)
                 .accessibilityLabel("消息")
                 .accessibilityIdentifier("agent.library.input")
                 .onChange(of: message.input) { _, value in
@@ -596,14 +591,7 @@ struct LibraryChatView: View {
                 .disabled(!active && message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 22))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22)
-                .strokeBorder(inputFocus != nil ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
-                              lineWidth: inputFocus != nil || contrast == .increased ? 1.5 : 0.75)
-                .allowsHitTesting(false)
-        }
+        .agentComposerPanel(focused: inputFocus != nil)
         .padding(.horizontal, 14).padding(.bottom, 8)
         .disabled(busy || (current != nil && !planReady && error.isEmpty))
     }

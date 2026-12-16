@@ -111,33 +111,73 @@ struct AgentPanelFact: View {
     }
 }
 
+struct AgentMessageField: View {
+    let placeholder: LocalizedStringKey
+    @Binding var text: String
+    var minimumLines = 1
+
+    var body: some View {
+        TextField(placeholder, text: $text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(minimumLines...6)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .tint(AppTheme.primary)
+    }
+}
+
+extension View {
+    func agentComposerPanel(focused: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return self
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .appGlassEffect(.regular, fallback: ReadingSpace.paper, in: shape)
+            .overlay {
+                if focused {
+                    shape.strokeBorder(AppTheme.primary, lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
 struct AgentPanelField<Content: View>: View {
     let title: String
     let isFocused: Bool
+    let isEditor: Bool
     private let content: Content
     @Environment(\.colorSchemeContrast) private var contrast
 
-    init(_ title: String, isFocused: Bool = false, @ViewBuilder content: () -> Content) {
+    init(_ title: String, isFocused: Bool = false, isEditor: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.isEditor = isEditor
         self.isFocused = isFocused
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(ReadingSpace.ink)
-            content
-                .font(.body).foregroundStyle(ReadingSpace.ink)
-                .textFieldStyle(.plain)
-                .padding(16)
-                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 16))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(isFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
-                                      lineWidth: isFocused || contrast == .increased ? 1.5 : 0.75)
-                        .allowsHitTesting(false)
-                }
+            Text(title).font(.subheadline.weight(.medium))
+                .foregroundStyle(isFocused ? AppTheme.primary : ReadingSpace.ink)
+            if isEditor {
+                content
+                    .font(.body).foregroundStyle(ReadingSpace.ink)
+                    .textFieldStyle(.plain)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(isFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
+                                          lineWidth: isFocused || contrast == .increased ? 1.5 : 0.75)
+                            .allowsHitTesting(false)
+                    }
+            } else {
+                content
+                    .font(.body)
+                    .textFieldStyle(.roundedBorder)
+                    .tint(AppTheme.primary)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
         }
     }
 }

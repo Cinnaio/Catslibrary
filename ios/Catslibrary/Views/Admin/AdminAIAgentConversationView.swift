@@ -790,6 +790,7 @@ private struct AgentComposerView: View {
     let showChapterPlan: () -> Void
     let showWritingReferences: () -> Void
     let showWritingStudio: () -> Void
+    @FocusState private var messageFocused: Bool
     @State private var showDiscard = false
 
     private var modelName: String {
@@ -806,13 +807,8 @@ private struct AgentComposerView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 contextBar
-                TextField("和创作助手聊聊…", text: $model.localDraft.input,
-                          prompt: Text("和创作助手聊聊…").foregroundColor(ReadingSpace.profileMuted), axis: .vertical)
-                    .tint(AppTheme.primary)
-                    .lineLimit(1...6)
-                    .foregroundStyle(ReadingSpace.ink)
-                    .padding(.horizontal, 4)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                AgentMessageField(placeholder: "和创作助手聊聊…", text: $model.localDraft.input)
+                    .focused($messageFocused)
                     .accessibilityLabel("消息")
                     .accessibilityIdentifier("agent.composer")
                 HStack(spacing: 6) {
@@ -822,9 +818,7 @@ private struct AgentComposerView: View {
                     messageAction
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .appGlassEffect(.regular, fallback: ReadingSpace.paper,
-                            in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .agentComposerPanel(focused: messageFocused)
             if model.localDraft.input.utf16.count > 8_000 {
                 Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
             }

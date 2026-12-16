@@ -11,7 +11,6 @@ struct AdminAIAgentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var chatTransition
     @FocusState private var homeFocused: Bool
-    @Environment(\.colorSchemeContrast) private var homeContrast
     @State private var selectedID = ""
     @State private var books: [AdminNovelSummary] = []
     @State private var sessions: [AIAgentSession] = []
@@ -554,12 +553,8 @@ struct AdminAIAgentView: View {
             }
         )
         return VStack(spacing: 6) {
-            TextField("和我聊聊你的想法…", text: input,
-                      prompt: Text("和我聊聊你的想法…").foregroundColor(ReadingSpace.profileMuted),
-                      axis: .vertical)
-                .lineLimit(3...6)
+            AgentMessageField(placeholder: "和我聊聊你的想法…", text: input, minimumLines: 3)
                 .focused($homeFocused)
-                .foregroundStyle(ReadingSpace.ink)
                 .accessibilityIdentifier("agent.home.chat")
             HStack(spacing: 8) {
                 Button {
@@ -583,13 +578,7 @@ struct AdminAIAgentView: View {
             }
         }
         .disabled(draft?.busy == true)
-        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
-        .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 22))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22)
-                .strokeBorder(homeFocused ? AppTheme.primary : homeContrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
-                              lineWidth: homeFocused || homeContrast == .increased ? 1.5 : 0.75)
-        }
+        .agentComposerPanel(focused: homeFocused)
         .matchedTransitionSource(id: "newChat", in: chatTransition)
         .onChange(of: showHistory) { _, open in if open { homeFocused = false } }
     }
