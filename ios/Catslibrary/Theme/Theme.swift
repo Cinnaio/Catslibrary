@@ -468,6 +468,7 @@ enum AppCopy {
 
 /// 暖纸微光扫光效果，用于封面及列表骨架占位
 struct PaperShimmerModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
     @State private var phase: CGFloat = -1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -481,7 +482,7 @@ struct PaperShimmerModifier: ViewModifier {
                         LinearGradient(
                             colors: [
                                 Color.clear,
-                                AppTheme.primaryLight.opacity(0.55),
+                                AppTheme.primaryLight.opacity(colorScheme == .dark ? 0.32 : 0.55),
                                 Color.clear
                             ],
                             startPoint: .leading,
@@ -492,7 +493,7 @@ struct PaperShimmerModifier: ViewModifier {
                     .mask(content)
                 }
                 .onAppear {
-                    withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) {
+                    withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false).delay(0.15)) {
                         phase = 1
                     }
                 }

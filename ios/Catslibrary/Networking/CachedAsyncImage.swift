@@ -65,7 +65,7 @@ enum ImageCache {
     }
 
     static func data(for url: URL) async -> Data? {
-        await ImageRequestCache.shared.data(for: url)
+        await ImageRequestCache.shared.data(for: url)?.data
     }
 
     static func thumbnailKey(for url: URL?, targetSize: CGSize, scale: CGFloat, preview: Bool = false) -> String {
@@ -77,16 +77,21 @@ enum ImageCache {
     }
 
     static func loadThumbnail(for url: URL, targetSize: CGSize, scale: CGFloat, preview: Bool = false) async -> UIImage? {
+        await thumbnail(for: url, targetSize: targetSize, scale: scale, preview: preview)?.image
+    }
+
+    static func thumbnail(for url: URL, targetSize: CGSize, scale: CGFloat, preview: Bool) async
+        -> (image: UIImage, cached: Bool)? {
         guard !Task.isCancelled else { return nil }
         let key = thumbnailKey(for: url, targetSize: targetSize, scale: scale, preview: preview)
-        if let cached = decodedImageCache.object(forKey: key as NSString) { return cached }
+        if let cached = decodedImageCache.object(forKey: key as NSString) { return (cached, true) }
         let maxPixel = preview ? 2400 : max(targetSize.width, targetSize.height) * scale
-        guard let data = await self.data(for: url), !Task.isCancelled,
-              let image = downsample(data: data, maxPixel: maxPixel), !Task.isCancelled,
+        guard let result = await ImageRequestCache.shared.data(for: url), !Task.isCancelled,
+              let image = downsample(data: result.data, maxPixel: maxPixel), !Task.isCancelled,
               key == thumbnailKey(for: url, targetSize: targetSize, scale: scale, preview: preview) else { return nil }
         let cost = image.cgImage.map { max(1, $0.bytesPerRow * $0.height) } ?? 1
         decodedImageCache.setObject(image, forKey: key as NSString, cost: cost)
-        return image
+        return (image, result.cached)
     }
 
     private static func downsample(data: Data, maxPixel: CGFloat) -> UIImage? {
@@ -123,25 +128,38 @@ enum ImageCache {
     }
 }
 
+/// 使用实际请求的最终响应来源，避免为了判断磁盘命中再读取一份图片。
+private final class ImageFetchMetrics: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var local = false
+    var cached: Bool { lock.withLock { local } }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        lock.withLock { local = metrics.transactionMetrics.last?.resourceFetchType == .localCache }
+    }
+}
+
 /// 合并同一封面的并发请求：列表行被回收时，不让它的取消动作中断其他行正在等待的下载。
 private actor ImageRequestCache {
     static let shared = ImageRequestCache()
 
-    private var inFlight: [String: Task<Data?, Never>] = [:]
+    typealias Result = (data: Data, cached: Bool)
+    private var inFlight: [String: Task<Result?, Never>] = [:]
 
-    func data(for url: URL) async -> Data? {
+    func data(for url: URL) async -> Result? {
         let key = ImageCache.cacheKey(for: url)
         if let task = inFlight[key] {
             return await task.value
         }
 
-        let task: Task<Data?, Never> = Task {
+        let task: Task<Result?, Never> = Task {
             do {
-                let (data, response) = try await ImageCache.session.data(for: ImageCache.request(for: url))
+                let metrics = ImageFetchMetrics()
+                let (data, response) = try await ImageCache.session.data(for: ImageCache.request(for: url), delegate: metrics)
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                     return nil
                 }
-                return data
+                return (data, metrics.cached)
             } catch {
                 return nil
             }
@@ -200,14 +218,31 @@ actor CoverPrefetcher {
     }
 }
 
+enum CoverFade {
+    static let duration = 0.22
+
+    static func delay(index: Int, cached: Bool, reduceMotion: Bool) -> Double? {
+        guard !cached, !reduceMotion else { return nil }
+        return Double(min(4, max(0, index))) * 0.05
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var coverEntranceIndex: Int = 0
+}
+
 /// 带持久缓存的图片加载视图：后台按显示尺寸解码缩略图。
 struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     @State private var image: UIImage?
     @State private var loadedKey: String?
-    @State private var loadFailed = false
+    @State private var failedKey: String?
+    @State private var pendingKey: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.coverEntranceIndex) private var coverIndex
     @State private var retryToken = 0
     @Environment(\.displayScale) private var displayScale
 
+    let isCover: Bool
     let url: URL?
     let targetSize: CGSize
     let showsRetry: Bool
@@ -217,6 +252,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     let placeholder: () -> Placeholder
 
     init(
+        isCover: Bool = false,
         url: URL?,
         targetSize: CGSize = CGSize(width: 120, height: 168),
         showsRetry: Bool = true,
@@ -225,6 +261,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         @ViewBuilder content: @escaping (Image) -> Content,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
+        self.isCover = isCover
         self.url = url
         self.targetSize = targetSize
         self.showsRetry = showsRetry
@@ -235,9 +272,14 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     }
 
     var body: some View {
+        let key = taskKey
+        let loadFailed = failedKey == key
+        // 等待当前行自己的完成回调，避免其他行写入内存缓存时抢先显示。
+        let cached = preparedImage == nil && loadedKey != key && pendingKey != key
+            ? ImageCache.decodedImageCache.object(forKey: key as NSString) : nil
+        let displayed = preparedImage ?? (loadedKey == key ? image : nil) ?? cached
         Group {
-            if let displayedImage = preparedImage ?? (loadedKey == taskKey ? image : nil)
-                ?? ImageCache.decodedImageCache.object(forKey: taskKey as NSString) {
+            if let displayedImage = displayed {
                 let image = Image(uiImage: displayedImage)
                 if let previewTitle {
                     let accessRevision = ContentAccessStore.shared.revision
@@ -249,13 +291,18 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                     ) {
                         content(image)
                     }
-                    .id("\(taskKey)-\(accessRevision)")
+                    .id("\(key)-\(accessRevision)")
+                    .transition(.opacity)
                 } else {
-                    content(image)
+                    content(image).transition(.opacity)
                 }
             } else {
                 ZStack {
-                    placeholder()
+                    if isCover && url != nil && !loadFailed && !reduceMotion {
+                        placeholder().paperShimmer()
+                    } else {
+                        placeholder()
+                    }
                     if loadFailed && showsRetry {
                         Button {
                             retryToken &+= 1
@@ -271,30 +318,46 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                         .accessibilityLabel("封面加载失败，重试")
                     }
                 }
+                .transition(.opacity)
             }
         }
-        .task(id: "\(taskKey)-\(retryToken)-\(preparedImage == nil)") {
+        .id(key)
+        .task(id: "\(key)-\(retryToken)-\(preparedImage == nil)") {
             guard preparedImage == nil else { return }
             guard let url else {
                 image = nil
                 loadedKey = nil
-                loadFailed = false
+                pendingKey = nil
+                failedKey = nil
                 return
             }
-            let key = taskKey
             if loadedKey == key, image != nil { return }
-            if loadedKey != nil && loadedKey != key {
-                // URL 或访问凭证变化时，不把上一张图短暂显示在新资源位置。
+            if loadedKey != key {
                 image = nil
                 loadedKey = nil
             }
-            loadFailed = false
-            if let img = await ImageCache.loadThumbnail(for: url, targetSize: targetSize, scale: displayScale, preview: previewTitle != nil) {
-                guard !Task.isCancelled, key == taskKey else { return }
-                image = img
+            failedKey = nil
+            if let cached {
+                image = cached
                 loadedKey = key
-            } else if !Task.isCancelled, key == taskKey {
-                loadFailed = true
+                pendingKey = nil
+                return
+            }
+            pendingKey = key
+            let result = await ImageCache.thumbnail(for: url, targetSize: targetSize, scale: displayScale,
+                                                    preview: previewTitle != nil)
+            guard !Task.isCancelled, key == taskKey else { return }
+            guard let result else {
+                pendingKey = nil
+                failedKey = key
+                return
+            }
+            let delay = CoverFade.delay(index: coverIndex, cached: result.cached, reduceMotion: reduceMotion)
+            let animation: Animation? = isCover ? delay.map { .easeOut(duration: CoverFade.duration).delay($0) } : nil
+            withAnimation(animation) {
+                image = result.image
+                loadedKey = key
+                pendingKey = nil
             }
         }
     }
