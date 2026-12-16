@@ -326,7 +326,7 @@ struct LoginView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 28)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(AppProminentButtonStyle())
         .controlSize(.large)
         .disabled(!canSubmit)
         .accessibilityLabel(mode == .login ? "登录" : "注册")
@@ -402,7 +402,7 @@ struct LoginView: View {
                             )
                         }
                         .fontWeight(.semibold)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(AppTheme.primary)
                         .buttonStyle(.bordered)
                     }
                 }
@@ -455,7 +455,7 @@ struct LoginView: View {
                     Task { await fetchRegisterStatus() }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(AppTheme.primary)
                 .buttonStyle(.bordered)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

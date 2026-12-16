@@ -73,7 +73,7 @@ struct AccountEmailView: View {
                         symbol: "envelope", isWorking: busy, prominent: true
                     )
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppProminentButtonStyle())
                 .controlSize(.large)
                 .disabled(!canSend)
                 .accessibilityIdentifier("account.email.send")

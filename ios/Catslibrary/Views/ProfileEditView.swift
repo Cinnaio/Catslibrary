@@ -171,7 +171,7 @@ private struct ProfileAvatarEditor: View {
                 Button { showPhotoPicker = true } label: {
                     AccountSettingsActionLabel(title: "选择照片", symbol: "photo.on.rectangle", prominent: true)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppProminentButtonStyle())
                 .controlSize(.large)
                 .accessibilityIdentifier("profile.avatar.choose")
 

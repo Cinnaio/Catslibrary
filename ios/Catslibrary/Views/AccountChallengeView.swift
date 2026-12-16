@@ -82,7 +82,7 @@ struct AccountChallengeSheet: View {
                 Button { finish(token) } label: {
                     AccountSettingsActionLabel(title: "验证并继续", symbol: "checkmark", prominent: true)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppProminentButtonStyle())
                 .controlSize(.large)
                 .disabled(token.isEmpty)
             }

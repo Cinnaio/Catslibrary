@@ -232,7 +232,7 @@ private struct AdultReaderUnlockView: View {
                     } label: {
                         AccountSettingsActionLabel(title: "确认并开启", symbol: "checkmark", isWorking: access.isBusy, prominent: true)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AppProminentButtonStyle())
                     .controlSize(.large)
                     .disabled(!confirmed || challengeToken.isEmpty || access.isBusy)
                     .accessibilityIdentifier("content-mode.unlock")

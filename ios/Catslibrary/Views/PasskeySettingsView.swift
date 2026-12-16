@@ -150,7 +150,7 @@ struct PasskeySettingsView: View {
                         isWorking: isBusy && workingPasskeyID == nil, prominent: true
                     )
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AppProminentButtonStyle())
                 .controlSize(.large)
                 .disabled(currentPassword.isEmpty || isBusy)
                 .accessibilityIdentifier("passkey.register")

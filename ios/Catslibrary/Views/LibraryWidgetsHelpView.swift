@@ -20,7 +20,7 @@ struct LibraryWidgetsHelpView: View {
                         if let date = store.updatedAt {
                             Text("内容更新于 \(date.formatted(date: .omitted, time: .shortened))").font(.subheadline)
                         } else { Text("打开一本书或留下一则划句后，在这里同步。") }
-                        if let error = store.lastError { Text(error).foregroundStyle(.red).font(.subheadline) }
+                        if let error = store.lastError { Text(error).foregroundStyle(AppTheme.danger).font(.subheadline) }
                         Button { store.refresh(force: true) } label: {
                             Label(store.isRefreshing ? "正在同步…" : "更新小组件内容", systemImage: "arrow.clockwise")
                         }.buttonStyle(.bordered).disabled(store.isRefreshing)

@@ -165,6 +165,23 @@ struct AppThemedToggleStyle: ToggleStyle {
     }
 }
 
+/// 沿用原生主按钮的布局与禁用反馈，启用时配对主题底色和前景色。
+struct AppProminentButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            if isEnabled && configuration.role == nil {
+                configuration.label.foregroundStyle(AppTheme.onPrimary)
+            } else {
+                configuration.label
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(configuration.role == nil ? AppTheme.primary : nil)
+    }
+}
+
 /// 创作与阅读面板共用原生按钮。语义角色和禁用状态保留系统反馈。
 struct AppPanelButtonStyle: PrimitiveButtonStyle {
     @Environment(\.isEnabled) private var isEnabled

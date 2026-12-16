@@ -397,7 +397,7 @@ struct ProfileView: View {
 }
 
 extension View {
-    /// 书房首页隐藏标题栏；子页面恢复原生返回导航及其系统配色。
+    /// 书房首页隐藏标题栏；子页面恢复原生返回导航并继承应用强调色。
     func profileDestinationNavigation() -> some View {
         toolbar(.visible, for: .navigationBar)
             .toolbarColorScheme(nil, for: .navigationBar)
