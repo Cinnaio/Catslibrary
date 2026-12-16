@@ -90,7 +90,7 @@ struct AgentPanelNotice: View {
             Image(systemName: isError ? "exclamationmark.circle" : "info.circle").accessibilityHidden(true)
         }
         .font(.footnote)
-        .foregroundStyle(isError ? Color.red : ReadingSpace.profileMuted)
+        .foregroundStyle(isError ? AppTheme.danger : ReadingSpace.profileMuted)
         .lineSpacing(3)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -155,4 +155,50 @@ private struct AgentPanelSurface: ViewModifier {
 
 extension View {
     func agentPanelSurface() -> some View { modifier(AgentPanelSurface()) }
+}
+
+/// 保留原生表单的字段、菜单和危险操作语义，只在内容区应用主题。
+struct AgentPanelForm<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View {
+        Form {
+            content
+                .listRowBackground(ReadingSpace.paper)
+                .listRowSeparatorTint(ReadingSpace.profileLine)
+        }
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .tint(AppTheme.primary)
+        .background(ReadingSpace.profilePaper)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct AgentPanelEmptyState: View {
+    let title: String
+    let symbol: String
+    var detail: String = ""
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.largeTitle)
+                .foregroundStyle(AppTheme.primary)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(serifFont(.title2, .medium))
+                .foregroundStyle(ReadingSpace.ink)
+                .accessibilityAddTraits(.isHeader)
+            if !detail.isEmpty {
+                Text(detail).font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 32)
+        .frame(maxWidth: .infinity)
+    }
 }

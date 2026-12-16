@@ -124,6 +124,10 @@ struct LibraryChatView: View {
     @State private var more = false
     @State private var query = ""
     @State private var books: [LibraryBook] = []
+    @State private var loadedQuery: String?
+    @State private var loadingBooks = false
+    @State private var searchError: String?
+    @State private var searchRetry = 0
     @State private var plan: LibraryPlan?
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
@@ -142,13 +146,14 @@ struct LibraryChatView: View {
             VStack(spacing: 8) {
                 transcript
                 if !error.isEmpty {
-                    Button(error + " · 刷新") { Task { await refresh() } }
-                        .foregroundStyle(.red).font(.footnote)
+                    AgentPanelNotice(error, isError: true)
+                    Button("刷新") { Task { await refresh() } }.buttonStyle(AgentPanelButtonStyle())
                 }
                 composer
             }
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
+            .tint(AppTheme.primary)
             .background(ReadingSpace.profilePaper)
             .readingSpaceNavigation(title: current.map { item in
                 item.workspaceId == nil ? (item.title.isEmpty ? "书库对话" : item.title)
@@ -261,8 +266,8 @@ struct LibraryChatView: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     if more { Button("查看更早消息") { Task { await read(older: true) } }.disabled(active || busy) }
                     if turns.isEmpty {
-                        ContentUnavailableView("想写一个怎样的故事？", systemImage: "books.vertical",
-                            description: Text("直接聊灵感，或用 @ 选书，比较人物和情节。"))
+                        AgentPanelEmptyState(title: "想写一个怎样的故事？", symbol: "books.vertical",
+                            detail: "直接聊灵感，或用 @ 选书，比较人物和情节。")
                     }
                     ForEach(turns) { turn in
                         exchange(turn)
@@ -278,10 +283,11 @@ struct LibraryChatView: View {
 
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(turn.question).padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
+            Text(turn.question).foregroundStyle(ReadingSpace.ink)
+                .padding(12).background(ReadingSpace.userMessage, in: RoundedRectangle(cornerRadius: 16))
                 .frame(maxWidth: .infinity, alignment: .trailing)
             if let answer = turn.answer {
-                Text(answer).textSelection(.enabled)
+                Text(answer).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
             } else if turn.active {
                 ProgressView(turn.step ?? "正在准备回复")
             } else {
@@ -313,13 +319,13 @@ struct LibraryChatView: View {
                     ForEach(list.indices, id: \.self) { index in Text(list[index]).font(.caption) }
                 }
             }
-            if turn.tokens != "0" { Text("本轮 \(turn.tokens) tokens").font(.caption).foregroundStyle(.secondary) }
+            if turn.tokens != "0" { Text("本轮 \(turn.tokens) tokens").font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
         }
     }
 
     private var projectEditor: some View {
         NavigationStack {
-            Form {
+            AgentPanelForm {
                 Section("摘录后可以先改写，再加入草案") {
                     Menu("从对话摘录") {
                         if let plan, plan.expiresAt == 0 || plan.expiresAt > Date().timeIntervalSince1970 * 1000 {
@@ -342,7 +348,7 @@ struct LibraryChatView: View {
                             Text("世界观").tag(1)
                             Text("情节").tag(2)
                             Text("参考偏好").tag(3)
-                        }
+                        }.themedMenuPicker()
                         Button("加入草案") {
                             let fields = [$working.characters, $working.world, $working.plot, $working.preferences]
                             let field = fields[category]
@@ -369,7 +375,7 @@ struct LibraryChatView: View {
                         ![project.characters, project.world, project.plot, project.preferences].allSatisfy({ $0.isEmpty }) {
                         Button("确认建书") { confirmBook = true }.disabled(!excerpt.isEmpty)
                     }
-                    if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                    if !error.isEmpty { Text(error).foregroundStyle(AppTheme.danger) }
                 }
             }
             .disabled(busy)
@@ -384,7 +390,7 @@ struct LibraryChatView: View {
 
     private func projectField(_ label: String, _ value: Binding<String>) -> some View {
         VStack(alignment: .leading) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
             TextField(label, text: value, axis: .vertical)
         }
     }
@@ -409,7 +415,7 @@ struct LibraryChatView: View {
 
     private var planEditor: some View {
         NavigationStack {
-            Form {
+            AgentPanelForm {
                 Section("仅限本对话 · 可按书名分别填写") {
                     TextField("适用范围，如男主与妹妹相处时", text: $draft.scope)
                     TextField("借鉴，如嘴硬却会悄悄帮忙", text: $draft.keep, axis: .vertical)
@@ -423,13 +429,13 @@ struct LibraryChatView: View {
                     Picker("从保存时起", selection: $draft.days) {
                         Text("长期").tag(0)
                         ForEach([1, 7, 30], id: \.self) { days in Text("\(days) 天").tag(days) }
-                    }
+                    }.themedMenuPicker()
                     Button("保存档案") { Task { await updatePlan(clear: false) } }
                     if plan != nil {
                         Button("撤销档案（保留聊天记录）", role: .destructive) { Task { await updatePlan(clear: true) } }
                     }
                 }
-                if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                if !error.isEmpty { Text(error).foregroundStyle(AppTheme.danger) }
             }
             .disabled(busy)
             .navigationTitle("参考档案")
@@ -461,7 +467,7 @@ struct LibraryChatView: View {
                     AppAdaptiveRow {
                         Text(item.title).appTextLineLimit(1)
                         if item.pin != nil {
-                            Text("已固定原文").font(.caption).foregroundStyle(.secondary)
+                            Text("已固定原文").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
                         } else {
                             TextField("目录序号（可选）", text: $item.ordinal).keyboardType(.numberPad).frame(width: 145)
                         }
@@ -469,10 +475,12 @@ struct LibraryChatView: View {
                     }.font(.subheadline)
                 }
             }
-            TextField("聊聊你的想法…", text: $message.input, axis: .vertical)
+            TextField("聊聊你的想法…", text: $message.input,
+                      prompt: Text("聊聊你的想法…").foregroundColor(ReadingSpace.profileMuted), axis: .vertical)
+                .foregroundStyle(ReadingSpace.ink)
                 .lineLimit(1...5)
                 .focused($focused)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("agent.library.input")
                 .onChange(of: message.input) { _, value in
                     if message.allowSearch && message.selection.count < 3 && value.hasSuffix("@") { message.input = String(value.dropLast()); picking = true }
@@ -522,31 +530,89 @@ struct LibraryChatView: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 22))
-        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(ReadingSpace.profileLine, lineWidth: 0.5) }
+        .overlay {
+            RoundedRectangle(cornerRadius: 22)
+                .strokeBorder(focused ? AppTheme.primary : ReadingSpace.profileLine, lineWidth: focused ? 1.5 : 0.75)
+                .allowsHitTesting(false)
+        }
         .padding(.horizontal, 14).padding(.bottom, 8)
         .disabled(busy || (current != nil && !planReady && error.isEmpty))
     }
 
     private var picker: some View {
         NavigationStack {
-            List(books) { book in
-                Button(book.title + " · " + book.author) {
-                    message.selection.append(LibrarySelection(id: book.id, title: book.title))
-                    picking = false
-                }.disabled(message.selection.count >= 3 || message.selection.contains { $0.id == book.id })
+            List {
+                Group {
+                    AgentPanelHeading("引用书库作品")
+                    if let searchError {
+                        AgentPanelNotice(searchError, isError: true)
+                        Button("重试") { searchRetry += 1 }.buttonStyle(AgentPanelButtonStyle())
+                    } else if loadingBooks || loadedQuery != query {
+                        ProgressView("正在查找作品…")
+                    } else if books.isEmpty {
+                        AgentPanelNotice(query.isEmpty ? "书库里还没有作品。" : "没有找到作品，换个关键词试试。")
+                    }
+                    ForEach(Array(books.enumerated()), id: \.element.id) { index, book in
+                        bookRow(book)
+                            .readingSpaceEntrance(index)
+                            .disabled(loadingBooks || loadedQuery != query || searchError != nil)
+                    }
+                    .id(loadedQuery)
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
+            .modifier(ReadingSpaceRoomListStyle())
+            .readingSpaceNavigation()
             .searchable(text: $query, prompt: "书名、作者或简介")
-            .navigationTitle("引用书库作品")
+            .tint(AppTheme.primary)
             .toolbar { Button("完成") { picking = false } }
-            .task(id: query) {
-                books = []
-                do {
-                    try await Task.sleep(for: .milliseconds(250))
-                    let result: Books = try await AdminAPI.parityRequest("GET", root + "/books?" + HomeView.query(["q": query]), token: token)
-                    if !Task.isCancelled { books = result.books }
-                } catch { if !Task.isCancelled { self.error = error.localizedDescription; picking = false } }
-            }
+            .task(id: [query, String(searchRetry)]) { await searchBooks(query) }
         }
+    }
+
+    private func bookRow(_ book: LibraryBook) -> some View {
+        let selected = message.selection.contains { $0.id == book.id }
+        return Button {
+            message.selection.append(LibrarySelection(id: book.id, title: book.title))
+            picking = false
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(book.title).font(serifFont(.headline, .medium)).foregroundStyle(ReadingSpace.ink)
+                    if !book.author.isEmpty {
+                        Text(book.author).font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                    }
+                }
+                Spacer(minLength: 0)
+                if selected {
+                    Image(systemName: "checkmark").foregroundStyle(AppTheme.primary).accessibilityHidden(true)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .disabled(selected || message.selection.count >= 3)
+    }
+
+    private func searchBooks(_ keyword: String) async {
+        loadingBooks = true
+        searchError = nil
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+            let result: Books = try await AdminAPI.parityRequest("GET",
+                root + "/books?" + HomeView.query(["q": keyword]), token: token)
+            guard !Task.isCancelled, query == keyword else { return }
+            books = result.books
+            loadedQuery = keyword
+        } catch {
+            guard !Task.isCancelled, query == keyword else { return }
+            searchError = AppCopy.friendlyError(error)
+        }
+        loadingBooks = false
     }
 
     private func refresh() async {
@@ -663,7 +729,7 @@ private struct LibraryLaunchView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AgentPanelForm {
                 if busy { ProgressView() }
                 if !error.isEmpty {
                     Section {
@@ -702,7 +768,7 @@ private struct LibraryLaunchView: View {
         }
         Section("选择项目资料") {
             Text("已确定的设定写入创作约定，放不下的转为作品记忆。试写仅存草稿。长期参考改版或停用后停止引用。")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
             ForEach(page.options) { item in
                 Toggle(item.kind + " · " + item.title, isOn: Binding(
                     get: { versions[item.id] != nil },
@@ -714,7 +780,7 @@ private struct LibraryLaunchView: View {
                         set: { versions[item.id] = $0 }
                     )) {
                         ForEach(item.versions, id: \.self) { v in Text("第 \(v) 版").tag(v) }
-                    }
+                    }.themedMenuPicker()
                 }
             }
         }
@@ -795,6 +861,7 @@ private struct LibrarySearchHit: Decodable, Identifiable {
 }
 
 private struct LibrarySearchView: View {
+    @FocusState private var queryFocused: Bool
     private struct Status: Decodable {
         let enabled, paused, scanning, canManage: Bool
         let total, indexed, skipped, queued, passages, batchSize, budgetMiB: Int
@@ -919,9 +986,11 @@ private struct LibrarySearchView: View {
         AgentPanelSection("查找片段") {
             Picker("检索侧重", selection: $facet) {
                 ForEach(Facet.allCases, id: \.self) { item in Text(item.label).tag(item) }
-            }.pickerStyle(.menu)
-            TextField("描述人物、情节、情绪或输入原句", text: $query, axis: .vertical)
-                .textFieldStyle(.roundedBorder).lineLimit(1...5)
+            }.themedMenuPicker()
+            AgentPanelField("检索内容", isFocused: queryFocused) {
+                TextField("描述人物、情节、情绪或输入原句", text: $query, axis: .vertical)
+                    .lineLimit(1...5).focused($queryFocused)
+            }
             Button("查找片段") { Task { await search() } }
                 .disabled(!(2...160).contains(query.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count))
             if query.isEmpty {

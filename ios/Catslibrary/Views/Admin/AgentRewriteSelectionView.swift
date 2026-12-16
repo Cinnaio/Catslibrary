@@ -2,6 +2,7 @@ import SwiftUI
 import CatslibraryCore
 
 struct AgentRewriteSelectionView: View {
+    @FocusState private var instructionFocused: Bool
     let model: AdminAIAgentConversationModel
     let artifactID: String
     let kind: AIAgentActionKind
@@ -122,10 +123,11 @@ struct AgentRewriteSelectionView: View {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let canRefine = !trimmed.isEmpty && trimmed.unicodeScalars.count <= 6000
         if target == index {
-            TextField("这一处想怎么改", text: $instruction, axis: .vertical)
-                .lineLimit(3...6)
-                .textFieldStyle(.roundedBorder)
-                .disabled(model.working)
+            AgentPanelField("这一处想怎么改", isFocused: instructionFocused) {
+                TextField("输入修改要求", text: $instruction, axis: .vertical)
+                    .lineLimit(3...6).focused($instructionFocused)
+                    .disabled(model.working)
+            }
             if let focusError { AgentPanelNotice(focusError, isError: true) }
             AppAdaptiveRow(spacing: 12) {
                 Button("取消调整") { target = nil }

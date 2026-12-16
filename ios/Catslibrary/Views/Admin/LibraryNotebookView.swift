@@ -76,10 +76,11 @@ struct LibraryNotebookView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AgentPanelForm {
                 if busy { ProgressView("正在同步资料…") }
                 if !error.isEmpty {
-                    Button(error + " · 刷新") { Task { await run() } }.foregroundStyle(.red)
+                    AgentPanelNotice(error, isError: true)
+                    Button("刷新") { Task { await run() } }.buttonStyle(AgentPanelButtonStyle())
                 }
                 if editing { editor }
                 else if let page { contents(page) }
@@ -141,7 +142,7 @@ struct LibraryNotebookView: View {
             Picker("筛选", selection: $filter) {
                 Text("全部资料").tag("")
                 ForEach(kinds + ["参考"] + states, id: \.self) { Text($0).tag($0) }
-            }
+            }.themedMenuPicker()
             ForEach(page.entries.filter { filter.isEmpty || $0.data.kind == filter || $0.data.state == filter }) { entry in
                 entryRow(entry)
             }
@@ -150,12 +151,12 @@ struct LibraryNotebookView: View {
 
     private func entryRow(_ entry: NotebookItem) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(entry.data.kind) · \(entry.data.state) · 第 \(entry.revision) 版").font(.caption).foregroundStyle(.secondary)
+            Text("\(entry.data.kind) · \(entry.data.state) · 第 \(entry.revision) 版").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
             Text(entry.data.title).font(.headline)
             Text(entry.data.content).lineLimit(4)
             if let source = entry.data.source { Text(source.label).font(.caption) }
-            if let review = entry.review { Text("待核对 · " + review).font(.caption).foregroundStyle(.secondary) }
-            if !entry.warning.isEmpty { Text(entry.warning + " · 已暂停").foregroundStyle(.orange) }
+            if let review = entry.review { Text("待核对 · " + review).font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
+            if !entry.warning.isEmpty { Text(entry.warning + " · 已暂停").foregroundStyle(AppTheme.warning) }
             if entry.data.kind == "参考" {
                 Menu("使用范围 · " + entry.usage) {
                     ForEach(choices, id: \.self) { choice in
@@ -173,7 +174,7 @@ struct LibraryNotebookView: View {
 
     private func discussionRow(_ point: DiscussionPoint, _ entries: [NotebookItem]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(point.label) · #\(point.cursor)").font(.caption).foregroundStyle(.secondary)
+            Text("\(point.label) · #\(point.cursor)").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
             Text(point.excerpt)
             if point.original != point.excerpt {
                 DisclosureGroup("展开原话") { Text(point.original).textSelection(.enabled) }
@@ -197,7 +198,7 @@ struct LibraryNotebookView: View {
                 }
                 Button("忽略") { Task { await run(["action":"ignore","origin":point.cursor]) } }
             } else {
-                Text(point.reviewed == "saved" ? "已保存" : "已忽略").font(.caption).foregroundStyle(.secondary)
+                Text(point.reviewed == "saved" ? "已保存" : "已忽略").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
             }
         }.buttonStyle(.borderless)
     }
@@ -230,11 +231,11 @@ struct LibraryNotebookView: View {
             if draft.kind != "参考" {
                 Picker("资料分类", selection: $draft.kind) {
                     ForEach(kinds, id: \.self) { Text($0).tag($0) }
-                }
+                }.themedMenuPicker()
             }
             Picker("资料状态", selection: $draft.state) {
                 ForEach(states, id: \.self) { Text($0).tag($0) }
-            }
+            }.themedMenuPicker()
             TextField("资料标题", text: $draft.title)
             Menu("从对话或草案追加") {
                 ForEach(clips.indices, id: \.self) { i in
@@ -278,14 +279,14 @@ struct LibraryNotebookView: View {
             Picker("原章依据", selection: $evidence) {
                 Text(draft.source?.label ?? "未绑定原章").tag("")
                 ForEach(sources) { Text($0.title).tag($0.id) }
-            }
+            }.themedMenuPicker()
             Picker("参考期限", selection: $days) {
                 Text(draft.expiresAt > 0 ? "保留至 " + Date(timeIntervalSince1970: draft.expiresAt / 1000).formatted() : "长期").tag(-1)
                 Text("设为长期").tag(0)
                 ForEach([1,7,30], id: \.self) { Text("\($0) 天").tag($0) }
-            }
+            }.themedMenuPicker()
             if item == nil {
-                Picker("启用范围", selection: $usage) { ForEach(choices, id: \.self) { Text($0).tag($0) } }
+                Picker("启用范围", selection: $usage) { ForEach(choices, id: \.self) { Text($0).tag($0) } }.themedMenuPicker()
             }
         }
     }

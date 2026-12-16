@@ -21,7 +21,7 @@ struct AdminStoryGraphView: View {
                     .id(Scope(novelID: novelID, anchor: afterChapterID, account: ContentAccessStore.shared.accountRevision,
                               server: ServerConfig.shared.baseURL))
             } else {
-                ContentUnavailableView("需要管理员权限", systemImage: "lock.shield")
+                AgentPanelEmptyState(title: "需要管理员权限", symbol: "lock.shield")
             }
         }
         .background(ReadingSpace.profilePaper)
@@ -109,9 +109,11 @@ private struct StoryGraphWorkspace: View {
                 } else {
                     ContentUnavailableView {
                         Label(response.status == "ready" ? "暂不支持这份星图" : response.status == "outdated" ? "星图需要更新" : response.status == "unavailable" ? "先准备所选范围的分析报告" : "从一个名字开始", systemImage: "point.3.connected.trianglepath.dotted")
+                            .foregroundStyle(ReadingSpace.ink)
                     } description: {
                         Text(response.status == "ready" ? "星图格式已更新，请更新客户端后重试；当前仍可查看文字报告。" : response.status == "outdated" ? "正文、报告或章节范围已变化。重新生成后再展开人物关系。" :
                              "用当前章节范围内的分析报告，整理人物、关系与还未解开的线索。")
+                            .foregroundStyle(ReadingSpace.profileMuted)
                     }
                     if response.status != "ready" && !response.canGenerate {
                         AccountSettingsNote("当前范围没有可用的人物、关系或情节报告。无需分析到最新章，可先分析已读范围，再回来生成星图；超出所选章节的报告不会用于当前星图。")

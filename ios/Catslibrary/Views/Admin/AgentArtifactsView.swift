@@ -95,8 +95,8 @@ private struct AgentArtifactsView: View {
                 }
             }
             if model.artifacts.isEmpty, model.actions.isEmpty, model.loadError == nil {
-                ContentUnavailableView("还没有产出", systemImage: "doc.on.doc",
-                    description: Text("生成的草稿、改写建议和封面候选会出现在这里。"))
+                AgentPanelEmptyState(title: "还没有产出", symbol: "doc.on.doc",
+                    detail: "生成的草稿、改写建议和封面候选会出现在这里。")
             }
         }
         .toolbar {
@@ -197,10 +197,11 @@ struct AgentArtifactDetail: View {
             } else {
                 ContentUnavailableView {
                     Label("暂时无法读取这项产出", systemImage: "doc.text.magnifyingglass")
+                        .foregroundStyle(ReadingSpace.ink)
                 } description: {
-                    if let error = model.artifactErrors[artifactID] { Text(error) }
+                    if let error = model.artifactErrors[artifactID] { Text(error).foregroundStyle(ReadingSpace.profileMuted) }
                 } actions: {
-                    Button("重试") { Task { await load() } }.frame(minHeight: AppLayout.minimumTouchTarget)
+                    Button("重试") { Task { await load() } }.buttonStyle(AgentPanelButtonStyle())
                 }
             }
         }

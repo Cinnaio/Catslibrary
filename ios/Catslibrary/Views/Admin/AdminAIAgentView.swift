@@ -86,7 +86,7 @@ struct AdminAIAgentView: View {
         Group {
             if appState.user?.isAdmin == true { workspace }
             else {
-                ContentUnavailableView("需要管理员权限", systemImage: "lock.shield")
+                AgentPanelEmptyState(title: "需要管理员权限", symbol: "lock.shield")
                     .readingSpaceNavigation(softTopEdge: false)
             }
         }
@@ -857,32 +857,35 @@ private struct CreationProjectsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            AgentPanelPage {
+                AgentPanelHeading("创作项目")
+                VStack(alignment: .leading, spacing: 12) {
                     Button("新建项目对话", systemImage: "plus") { Task { await start(nil) } }
+                        .buttonStyle(AgentPanelButtonStyle(prominent: true))
                     if starting { ProgressView("正在创建对话…") }
-                    if let error { Text(error).foregroundStyle(AppTheme.danger) }
-                } footer: {
-                    Text("新建对话后，在「创作项目与参考库」里为项目命名。也可以从已有书库对话中建立项目。")
+                    if let error { AgentPanelNotice(error, isError: true) }
+                    AgentPanelNotice("新建对话后，在「创作项目与参考库」里为项目命名。也可以从已有书库对话中建立项目。")
                 }
                 ForEach(index?.workspaces ?? []) { project in
-                    Section(project.title) {
+                    AgentPanelSection(project.title) {
                         Button("在此项目中新开对话", systemImage: "square.and.pencil") {
                             Task { await start(project) }
                         }
+                        .buttonStyle(AgentPanelButtonStyle())
                         ForEach(index?.sessions.filter { $0.workspaceId == project.id } ?? []) { session in
                             Button { onSelect(session, false) } label: {
                                 Text(session.title.isEmpty ? "未命名对话" : session.title)
                                     .foregroundStyle(ReadingSpace.ink)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
             .disabled(starting)
-            .scrollContentBackground(.hidden)
-            .background(ReadingSpace.profilePaper)
-            .readingSpaceNavigation(title: "创作项目")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(starting) }
             }

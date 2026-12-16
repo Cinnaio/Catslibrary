@@ -54,7 +54,10 @@ struct AdminAIAgentConversationView: View {
             } else if let error = model.loadError {
                 ContentUnavailableView {
                     Label("暂时无法读取对话", systemImage: "bubble.left.and.exclamationmark.bubble.right")
-                } description: { Text(error) } actions: { Button("重试") { Task { await model.refresh() } } }
+                        .foregroundStyle(ReadingSpace.ink)
+                } description: { Text(error).foregroundStyle(ReadingSpace.profileMuted) } actions: {
+                    Button("重试") { Task { await model.refresh() } }.buttonStyle(AgentPanelButtonStyle())
+                }
             } else {
                 AppLoadingState("正在读取对话…")
                     .frame(maxHeight: .infinity)
