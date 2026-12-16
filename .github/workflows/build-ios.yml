@@ -168,6 +168,7 @@ jobs:
           fi
 
       - name: Package unsigned .ipa
+        id: package
         run: |
           APP_PATH=$(find DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" -print -quit)
           if [ -z "$APP_PATH" ]; then
@@ -177,14 +178,16 @@ jobs:
           rm -rf Payload
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          zip -qry Catslibrary-unsigned.ipa Payload
-          ls -lh Catslibrary-unsigned.ipa
+          IPA="Catslibrary-unsigned-${IOS_BUILD_MODE}-${GITHUB_SHA:0:8}.ipa"
+          zip -qry "$IPA" Payload
+          echo "path=ios/$IPA" >> "$GITHUB_OUTPUT"
+          ls -lh "$IPA"
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload unsigned IPA directly
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.IOS_BUILD_MODE == 'fast' && 'Catslibrary-unsigned-ipa-fast' || 'Catslibrary-unsigned-ipa' }}
-          path: ios/Catslibrary-unsigned.ipa
+          path: ${{ steps.package.outputs.path }}
+          archive: false
           if-no-files-found: error
 
       - name: Record build input timestamps
