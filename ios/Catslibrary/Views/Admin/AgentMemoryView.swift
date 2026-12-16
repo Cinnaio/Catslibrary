@@ -307,7 +307,7 @@ private struct AgentMemoryEditor: View {
                     }
                     Text("\(title.unicodeScalars.count) / 100")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(title.unicodeScalars.count > 100 ? Color.red : ReadingSpace.profileMuted)
+                        .foregroundStyle(title.unicodeScalars.count > 100 ? AppTheme.danger : ReadingSpace.profileMuted)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 VStack(alignment: .leading, spacing: 10) {
@@ -317,7 +317,7 @@ private struct AgentMemoryEditor: View {
                     }
                     Text("\(content.unicodeScalars.count) / 1000")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(content.unicodeScalars.count > 1000 ? Color.red : ReadingSpace.profileMuted)
+                        .foregroundStyle(content.unicodeScalars.count > 1000 ? AppTheme.danger : ReadingSpace.profileMuted)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 if let error { AgentPanelNotice(error, isError: true) }

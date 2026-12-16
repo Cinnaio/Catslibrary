@@ -528,7 +528,7 @@ private struct AgentDraftReviewContent: View {
         VStack(alignment: .leading, spacing: 20) {
             Group {
                 if dynamicTypeSize.isAccessibilitySize {
-                    reviewType.pickerStyle(.menu).frame(minHeight: AppLayout.minimumTouchTarget)
+                    reviewType.themedMenuPicker().frame(minHeight: AppLayout.minimumTouchTarget)
                 } else {
                     reviewType.pickerStyle(.segmented)
                 }

@@ -122,7 +122,9 @@ struct LibraryNotebookView: View {
             TextField("项目代号，不必是书名", text: $name)
             Button(current == nil ? "从本对话建立项目" : "修改项目名") {
                 Task { await run(["action":current == nil ? "attach" : "rename","title":name]) }
-            }.disabled(name.isEmpty)
+            }
+            .buttonStyle(AgentPanelButtonStyle())
+            .disabled(name.isEmpty)
             if current == nil && !page.workspaces.isEmpty {
                 Menu("加入已有项目") {
                     ForEach(page.workspaces) { w in Button(w.title) { target = w } }
@@ -143,9 +145,14 @@ struct LibraryNotebookView: View {
                 Text("全部资料").tag("")
                 ForEach(kinds + ["参考"] + states, id: \.self) { Text($0).tag($0) }
             }.themedMenuPicker()
-            ForEach(page.entries.filter { filter.isEmpty || $0.data.kind == filter || $0.data.state == filter }) { entry in
-                entryRow(entry)
+            let entries = page.entries.filter { filter.isEmpty || $0.data.kind == filter || $0.data.state == filter }
+            if entries.isEmpty {
+                AgentPanelNotice(filter.isEmpty ? "还没有资料。" : "没有符合筛选条件的资料。")
             }
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                entryRow(entry).readingSpaceEntrance(index)
+            }
+            .id(filter)
         }
     }
 
@@ -248,7 +255,9 @@ struct LibraryNotebookView: View {
         }
         if draft.kind == "参考" { referenceFields }
         Section {
-            Button(origin == nil ? "保存新版本" : "确认保存") { Task { await save() } }.disabled(draft.title.isEmpty || draft.content.isEmpty)
+            Button(origin == nil ? "保存新版本" : "确认保存") { Task { await save() } }
+                .buttonStyle(AgentPanelButtonStyle(prominent: true))
+                .disabled(draft.title.isEmpty || draft.content.isEmpty)
             if let item {
                 Button("查看历史") { Task { await run(["action":"history","id":item.id]) } }
                 ForEach(versions) { version in

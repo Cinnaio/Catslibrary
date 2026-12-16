@@ -40,14 +40,14 @@ struct AgentSettingsSheet: View {
                     }
                     Text("\(brief.utf16.count) / 4000")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(brief.utf16.count > 4000 ? Color.red : ReadingSpace.profileMuted)
+                        .foregroundStyle(brief.utf16.count > 4000 ? AppTheme.danger : ReadingSpace.profileMuted)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 AgentPanelSection("内容偏好") {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("内容尺度").font(.subheadline.weight(.medium))
                         if dynamicTypeSize >= .xxxLarge {
-                            contentModePicker.pickerStyle(.menu)
+                            contentModePicker.themedMenuPicker()
                                 .frame(minHeight: 44).labelsHidden().accessibilityLabel("内容尺度")
                         } else {
                             contentModePicker.pickerStyle(.segmented).frame(minHeight: 44)

@@ -283,7 +283,7 @@ struct AgentChapterPlanSheet: View {
                 if focusedField == field.id || count > field.limit {
                     Text("\(count) / \(field.limit)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(count > field.limit ? Color.red : ReadingSpace.profileMuted)
+                        .foregroundStyle(count > field.limit ? AppTheme.danger : ReadingSpace.profileMuted)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }

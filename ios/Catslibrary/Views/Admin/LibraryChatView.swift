@@ -125,6 +125,7 @@ struct LibraryChatView: View {
     @State private var query = ""
     @State private var books: [LibraryBook] = []
     @State private var loadedQuery: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loadingBooks = false
     @State private var searchError: String?
     @State private var searchRetry = 0
@@ -370,10 +371,13 @@ struct LibraryChatView: View {
                 }
                 Section("仅管理员可见，不发布正文") {
                     Button("保存草案") { Task { await changeProject(confirm: false) } }
+                        .buttonStyle(AgentPanelButtonStyle(prominent: true))
                         .disabled(working == project || !excerpt.isEmpty)
                     if working == project && project.revision > 0 && !project.title.isEmpty && !project.author.isEmpty &&
                         ![project.characters, project.world, project.plot, project.preferences].allSatisfy({ $0.isEmpty }) {
-                        Button("确认建书") { confirmBook = true }.disabled(!excerpt.isEmpty)
+                        Button("确认建书") { confirmBook = true }
+                            .buttonStyle(AgentPanelButtonStyle(prominent: true))
+                            .disabled(!excerpt.isEmpty)
                     }
                     if !error.isEmpty { Text(error).foregroundStyle(AppTheme.danger) }
                 }
@@ -431,6 +435,7 @@ struct LibraryChatView: View {
                         ForEach([1, 7, 30], id: \.self) { days in Text("\(days) 天").tag(days) }
                     }.themedMenuPicker()
                     Button("保存档案") { Task { await updatePlan(clear: false) } }
+                        .buttonStyle(AgentPanelButtonStyle(prominent: true))
                     if plan != nil {
                         Button("撤销档案（保留聊天记录）", role: .destructive) { Task { await updatePlan(clear: true) } }
                     }
@@ -540,14 +545,17 @@ struct LibraryChatView: View {
     }
 
     private var picker: some View {
-        NavigationStack {
+        let keyword = query
+        let pending = loadingBooks || loadedQuery != keyword
+        let stale = pending || searchError != nil
+        return NavigationStack {
             List {
                 Group {
                     AgentPanelHeading("引用书库作品")
                     if let searchError {
                         AgentPanelNotice(searchError, isError: true)
                         Button("重试") { searchRetry += 1 }.buttonStyle(AgentPanelButtonStyle())
-                    } else if loadingBooks || loadedQuery != query {
+                    } else if pending {
                         ProgressView("正在查找作品…")
                     } else if books.isEmpty {
                         AgentPanelNotice(query.isEmpty ? "书库里还没有作品。" : "没有找到作品，换个关键词试试。")
@@ -555,7 +563,9 @@ struct LibraryChatView: View {
                     ForEach(Array(books.enumerated()), id: \.element.id) { index, book in
                         bookRow(book)
                             .readingSpaceEntrance(index)
-                            .disabled(loadingBooks || loadedQuery != query || searchError != nil)
+                            .disabled(stale)
+                            .opacity(stale ? 0.65 : 1)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: stale)
                     }
                     .id(loadedQuery)
                 }
@@ -567,13 +577,15 @@ struct LibraryChatView: View {
             .searchable(text: $query, prompt: "书名、作者或简介")
             .tint(AppTheme.primary)
             .toolbar { Button("完成") { picking = false } }
-            .task(id: [query, String(searchRetry)]) { await searchBooks(query) }
+            .task(id: [keyword, String(searchRetry)]) { await searchBooks(keyword) }
         }
     }
 
     private func bookRow(_ book: LibraryBook) -> some View {
         let selected = message.selection.contains { $0.id == book.id }
         return Button {
+            guard !loadingBooks, loadedQuery == query, searchError == nil,
+                  message.selection.count < 3, !message.selection.contains(where: { $0.id == book.id }) else { return }
             message.selection.append(LibrarySelection(id: book.id, title: book.title))
             picking = false
         } label: {
@@ -599,6 +611,7 @@ struct LibraryChatView: View {
     }
 
     private func searchBooks(_ keyword: String) async {
+        guard !Task.isCancelled, query == keyword else { return }
         loadingBooks = true
         searchError = nil
         do {
@@ -735,6 +748,7 @@ private struct LibraryLaunchView: View {
                     Section {
                         Text(error)
                         Button("重新选择资料") { Task { await run("list") } }
+                            .buttonStyle(AgentPanelButtonStyle())
                     }
                 }
                 if let preview { verification(preview) }
@@ -785,6 +799,7 @@ private struct LibraryLaunchView: View {
             }
         }
         Button("预览建书内容") { Task { await run("preview") } }
+            .buttonStyle(AgentPanelButtonStyle(prominent: true))
             .disabled(title.isEmpty || author.isEmpty || (brief.isEmpty && versions.isEmpty))
     }
 
@@ -804,7 +819,9 @@ private struct LibraryLaunchView: View {
         }
         Section("保留原项目，不发布章节") {
             Button("返回修改") { preview = nil; error = "" }
+                .buttonStyle(AgentPanelButtonStyle())
             Button("确认建书并进入作品助手") { Task { await run("confirm", value.token) } }
+                .buttonStyle(AgentPanelButtonStyle(prominent: true))
         }
     }
 
