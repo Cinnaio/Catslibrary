@@ -799,14 +799,16 @@ private struct AgentComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let error = model.operationError { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-            if let error = model.messageError { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let error = model.operationError { Text(error).font(.caption).foregroundStyle(AppTheme.danger).textSelection(.enabled) }
+            if let error = model.messageError { Text(error).font(.caption).foregroundStyle(AppTheme.danger).textSelection(.enabled) }
             if let pending = model.localDraft.pending {
                 pendingMessage(pending)
             }
             VStack(alignment: .leading, spacing: 0) {
                 contextBar
-                TextField("和创作助手聊聊…", text: $model.localDraft.input, axis: .vertical)
+                TextField("和创作助手聊聊…", text: $model.localDraft.input,
+                          prompt: Text("和创作助手聊聊…").foregroundColor(ReadingSpace.profileMuted), axis: .vertical)
+                    .tint(AppTheme.primary)
                     .lineLimit(1...6)
                     .foregroundStyle(ReadingSpace.ink)
                     .padding(.horizontal, 4)
@@ -824,7 +826,7 @@ private struct AgentComposerView: View {
             .appGlassEffect(.regular, fallback: ReadingSpace.paper,
                             in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             if model.localDraft.input.utf16.count > 8_000 {
-                Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(.red)
+                Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
             }
         }
         .padding(.horizontal, 16).padding(.bottom, 12)
@@ -1027,7 +1029,7 @@ struct AgentTaskStatusView: View {
                 Text(progress.phase == "thinking" ? "正在构思…" : "已输出 \(progress.generatedCharacters) 字")
                     .font(.caption).foregroundStyle(AppTheme.textSecondary)
             }
-            if !task.error.isEmpty { Text(verbatim: task.error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if !task.error.isEmpty { Text(verbatim: task.error).font(.caption).foregroundStyle(AppTheme.danger).textSelection(.enabled) }
         }
     }
 }

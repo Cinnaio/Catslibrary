@@ -101,7 +101,14 @@ struct LibraryChatView: View {
     let reload: () async -> Void
     let didCreate: (LibrarySession) -> Void
     let didDelete: (String) -> Void
-    @FocusState private var focused: Bool
+    private enum InputFocus: Hashable {
+        case message
+        case ordinal(String)
+    }
+    @FocusState private var inputFocus: InputFocus?
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
     @State private var appeared = false
     private var current: LibrarySession? { message.current }
     private var busy: Bool { message.busy }
@@ -165,13 +172,13 @@ struct LibraryChatView: View {
                     ToolbarItem(placement: .topBarTrailing) { conversationMenu.disabled(busy) }
                 }
             }
-            .onChange(of: historyPresented) { _, visible in if visible { focused = false } }
+            .onChange(of: historyPresented) { _, visible in if visible { inputFocus = nil } }
             .task {
                 if !appeared {
                     appeared = true
                     if startSearch && searchAvailable { searchingLibrary = true }
                     else if startNotebook && current != nil { showingNotebook = true }
-                    else if current == nil { focused = true }
+                    else if current == nil { inputFocus = .message }
                 }
                 // A send may have begun in a previous presentation of this draft.
                 while busy && !Task.isCancelled {
@@ -265,7 +272,11 @@ struct LibraryChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    if more { Button("查看更早消息") { Task { await read(older: true) } }.disabled(active || busy) }
+                    if more {
+                        Button("查看更早消息") { Task { await read(older: true) } }
+                            .buttonStyle(ReaderPanelInlineButtonStyle())
+                            .disabled(active || busy)
+                    }
                     if turns.isEmpty {
                         AgentPanelEmptyState(title: "想写一个怎样的故事？", symbol: "books.vertical",
                             detail: "直接聊灵感，或用 @ 选书，比较人物和情节。")
@@ -293,6 +304,7 @@ struct LibraryChatView: View {
                 ProgressView(turn.step ?? "正在准备回复")
             } else {
                 Text(turn.status == "cancelled" ? "已停止" : turn.error ?? "回复未完成")
+                    .foregroundStyle(turn.status == "cancelled" ? ReadingSpace.profileMuted : AppTheme.danger)
                 Button("恢复到输入框") {
                     message.input = turn.question
                     message.allowSearch = turn.selection.useLibrary
@@ -300,20 +312,25 @@ struct LibraryChatView: View {
                         LibrarySelection(id: ref.novelId, title: turn.sources.first { $0.novelId == ref.novelId }?.book ?? "原引用",
                             ordinal: ref.ordinal > 0 ? String(ref.ordinal) : "", pin: ref.pin)
                     }
-                }.disabled(busy)
+                }
+                .buttonStyle(ReaderPanelInlineButtonStyle())
+                .disabled(busy)
             }
             ForEach(turn.sources) { source in
                 DisclosureGroup("[\(source.number)] 《\(source.book)》 · \(source.title)") {
-                    Text(source.excerpt).textSelection(.enabled)
+                    Text(source.excerpt).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
                     if let chapter = source.chapterId {
                         NavigationLink("阅读原章") {
                             SavedChapterDestination(novelID: source.novelId, chapterID: chapter)
                         }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
                     }
                 }.font(.subheadline)
             }
             if let hint = turn.hint, turn.cursor == turns.last?.cursor {
-                Button("核对" + hint) { reviewing = true; showingNotebook = true }.disabled(active || !planReady)
+                Button("核对" + hint) { reviewing = true; showingNotebook = true }
+                    .buttonStyle(ReaderPanelInlineButtonStyle())
+                    .disabled(active || !planReady)
             }
             if let list = turn.materials, !list.isEmpty {
                 DisclosureGroup("本轮资料 · \(list.count)") {
@@ -465,27 +482,57 @@ struct LibraryChatView: View {
         } catch { self.error = error.localizedDescription }
     }
 
+    private var referenceRows: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach($message.selection) { $item in
+                AppAdaptiveRow {
+                    Text(item.title)
+                        .foregroundStyle(ReadingSpace.ink)
+                        .appTextLineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if item.pin != nil {
+                        Text("已固定原文").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                    } else {
+                        TextField("目录序号（可选）", text: $item.ordinal)
+                            .keyboardType(.numberPad)
+                            .focused($inputFocus, equals: .ordinal(item.id))
+                            .foregroundStyle(ReadingSpace.ink)
+                            .frame(maxWidth: typeSize >= .xxxLarge ? .infinity : 145, minHeight: 44)
+                            .accessibilityLabel("《\(item.title)》目录序号（可选）")
+                    }
+                    Button {
+                        let id = item.id
+                        if inputFocus == .ordinal(id) { inputFocus = nil }
+                        message.selection.removeAll { $0.id == id }
+                    } label: {
+                        Text("移除").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(ReaderPanelInlineButtonStyle())
+                    .accessibilityLabel("移除《\(item.title)》的引用")
+                }
+                .font(.subheadline)
+            }
+        }
+    }
+
     private var composer: some View {
         VStack(spacing: 10) {
-            if message.allowSearch {
-                ForEach($message.selection) { $item in
-                    AppAdaptiveRow {
-                        Text(item.title).appTextLineLimit(1)
-                        if item.pin != nil {
-                            Text("已固定原文").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                        } else {
-                            TextField("目录序号（可选）", text: $item.ordinal).keyboardType(.numberPad).frame(width: 145)
-                        }
-                        Button("移除") { message.selection.removeAll { $0.id == item.id } }.frame(minWidth: 44, minHeight: 44)
-                    }.font(.subheadline)
+            if message.allowSearch && !message.selection.isEmpty {
+                if typeSize >= .xxxLarge || verticalSize == .compact {
+                    ScrollView { referenceRows }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(maxHeight: verticalSize == .compact ? 88 : 160)
+                } else {
+                    referenceRows
                 }
             }
             TextField("聊聊你的想法…", text: $message.input,
                       prompt: Text("聊聊你的想法…").foregroundColor(ReadingSpace.profileMuted), axis: .vertical)
                 .foregroundStyle(ReadingSpace.ink)
-                .lineLimit(1...5)
-                .focused($focused)
+                .lineLimit(1...6)
+                .focused($inputFocus, equals: .message)
                 .frame(minHeight: 44)
+                .accessibilityLabel("消息")
                 .accessibilityIdentifier("agent.library.input")
                 .onChange(of: message.input) { _, value in
                     if message.allowSearch && message.selection.count < 3 && value.hasSuffix("@") { message.input = String(value.dropLast()); picking = true }
@@ -537,7 +584,8 @@ struct LibraryChatView: View {
         .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 22))
         .overlay {
             RoundedRectangle(cornerRadius: 22)
-                .strokeBorder(focused ? AppTheme.primary : ReadingSpace.profileLine, lineWidth: focused ? 1.5 : 0.75)
+                .strokeBorder(inputFocus != nil ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
+                              lineWidth: inputFocus != nil || contrast == .increased ? 1.5 : 0.75)
                 .allowsHitTesting(false)
         }
         .padding(.horizontal, 14).padding(.bottom, 8)
