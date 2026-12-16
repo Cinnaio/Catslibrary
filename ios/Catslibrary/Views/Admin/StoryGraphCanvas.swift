@@ -63,7 +63,7 @@ struct StoryGraphCanvas: View {
                                         .font(serifFont(.title3, .medium))
                                         .frame(width: 44, height: 44)
                                         .background(focus.contains(person.id) ? AppTheme.primary : ReadingSpace.profilePaper, in: Circle())
-                                        .foregroundStyle(focus.contains(person.id) ? Color.white : ReadingSpace.ink)
+                                        .foregroundStyle(focus.contains(person.id) ? AppTheme.onPrimary : ReadingSpace.ink)
                                         .overlay(Circle().strokeBorder(AppTheme.primary.opacity(focus.contains(person.id) ? 1 : 0.35), lineWidth: 1))
                                     Text(person.name)
                                         .font(.caption)

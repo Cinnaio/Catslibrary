@@ -979,6 +979,7 @@ private struct LibrarySearchView: View {
                 if !error.isEmpty {
                     AgentPanelNotice(error, isError: true)
                     Button("刷新状态") { Task { await update() } }
+                        .buttonStyle(AgentPanelButtonStyle())
                 }
                 if let status {
                     resources(status)
@@ -1057,10 +1058,13 @@ private struct LibrarySearchView: View {
                     .lineLimit(1...5).focused($queryFocused)
             }
             Button("查找片段") { Task { await search() } }
+                .buttonStyle(AgentPanelButtonStyle(prominent: true))
                 .disabled(!(2...160).contains(query.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count))
             if query.isEmpty {
                 ForEach(["表面高冷，实际很黏人，又不肯承认", "彼此喜欢却没说出口，意外暴露感情", "温馨日常中隐约有些悲伤"], id: \.self) { phrase in
-                    Button(phrase) { query = phrase; facet = .all }.multilineTextAlignment(.leading)
+                    Button(phrase) { query = phrase; facet = .all }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
+                        .multilineTextAlignment(.leading)
                 }
             }
         }
@@ -1070,19 +1074,21 @@ private struct LibrarySearchView: View {
 
     private func evidence(_ hit: LibrarySearchHit) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("《\(hit.book)》 · \(hit.author)").font(.headline)
+            Text("《\(hit.book)》 · \(hit.author)").font(.headline).foregroundStyle(ReadingSpace.ink)
             if let link = hit.link { Link(hit.title + " ↗", destination: link) } else { Text(hit.title) }
-            Text(hit.reasons.joined(separator: " · ")).font(.footnote)
+            Text(hit.reasons.joined(separator: " · ")).font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
             if !hit.people.isEmpty {
                 AgentPanelNotice("可能的人名 " + hit.people.joined(separator: "、"))
             }
-            Text(hit.excerpt).lineSpacing(5).textSelection(.enabled)
+            Text(hit.excerpt).foregroundStyle(ReadingSpace.ink).lineSpacing(5).textSelection(.enabled)
             let included = selected.contains(hit.novelId)
             Button(included ? "已引用这本书" : selected.count >= 3 ? "已选三本书" : "引用这段原文") {
                 guard APIClient.shared.token == token else { return }
                 choose(hit)
-            }.disabled(included || selected.count >= 3)
-            Divider()
+            }
+            .buttonStyle(AgentPanelButtonStyle())
+            .disabled(included || selected.count >= 3)
+            Divider().overlay(ReadingSpace.profileLine)
         }
     }
 
