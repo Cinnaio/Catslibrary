@@ -313,6 +313,7 @@ struct OfflineReadingView: View {
         let metadata = bookMetadata(for: book.novel)
         return HStack(alignment: .top, spacing: 12) {
             CachedAsyncImage(
+                isCover: true,
                 url: APIClient.shared.coverURL(
                     novelId: book.novel.id,
                     updatedAt: book.novel.updatedAt

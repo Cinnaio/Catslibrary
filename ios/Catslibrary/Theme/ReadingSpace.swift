@@ -96,6 +96,7 @@ extension View {
 
     func readingSpaceEntrance(_ index: Int = 0) -> some View {
         modifier(ReadingSpaceEntrance(index: index))
+            .environment(\.coverEntranceIndex, index)
     }
 
     /// 只在同书同章内过渡进度；更换阅读位置时直接呈现新值。

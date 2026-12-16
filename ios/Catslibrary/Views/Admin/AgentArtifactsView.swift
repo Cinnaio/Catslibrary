@@ -702,7 +702,7 @@ struct AgentCoverPreview: View {
     let candidateID: String
 
     var body: some View {
-        CachedAsyncImage(url: AdminAgentAPI.coverURL(sessionID: sessionID, candidateID: candidateID),
+        CachedAsyncImage(isCover: true, url: AdminAgentAPI.coverURL(sessionID: sessionID, candidateID: candidateID),
                          targetSize: CGSize(width: 300, height: 420)) { image in
             image.resizable().scaledToFit()
         } placeholder: {

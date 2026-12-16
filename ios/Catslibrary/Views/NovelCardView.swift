@@ -90,6 +90,7 @@ struct NovelCoverView: View {
 
     var body: some View {
         CachedAsyncImage(
+            isCover: true,
             url: updatedAt.flatMap { APIClient.shared.coverURL(novelId: novelID, updatedAt: $0) },
             targetSize: size,
             preparedImage: preparedImage
@@ -101,7 +102,6 @@ struct NovelCoverView: View {
                 Image(systemName: "book.closed")
                     .foregroundStyle(AppTheme.primary.opacity(0.6))
             }
-            .paperShimmer()
         }
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

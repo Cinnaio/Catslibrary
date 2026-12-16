@@ -142,6 +142,7 @@ struct PrivateBookshelfView: View {
                 .padding(.bottom, 8)
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, book in
                 bookRow(book, index: index, entries: entries)
+                    .environment(\.coverEntranceIndex, index)
                     .modifier(ShelfRowEntrance(identity: groupID, index: index))
                 if index < entries.count - 1 {
                     ReadingSpace.profileLine.frame(height: 0.5)

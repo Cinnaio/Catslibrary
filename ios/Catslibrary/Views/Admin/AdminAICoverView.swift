@@ -386,6 +386,7 @@ struct AdminAICoverView: View {
 
                 historyRowLayout {
                     CachedAsyncImage(
+                        isCover: true,
                         url: APIClient.shared.coverURL(novelId: novel.id, updatedAt: novel.updatedAt),
                         targetSize: AppLayout.coverCurrentPreview
                     ) { image in
@@ -805,6 +806,7 @@ struct AdminAICoverView: View {
     private var currentCoverComparisonCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             CachedAsyncImage(
+                isCover: true,
                 url: selectedNovel.flatMap { APIClient.shared.coverURL(novelId: $0.id, updatedAt: $0.updatedAt) },
                 targetSize: CGSize(width: 360, height: 540)
             ) { image in

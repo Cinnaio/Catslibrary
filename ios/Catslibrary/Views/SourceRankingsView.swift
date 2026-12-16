@@ -361,7 +361,7 @@ private struct SourceRankingCover: View {
     }
 
     var body: some View {
-        CachedAsyncImage(url: url, targetSize: size, showsRetry: false) { image in
+        CachedAsyncImage(isCover: true, url: url, targetSize: size, showsRetry: false) { image in
             image.resizable().scaledToFill()
         } placeholder: {
             ZStack {

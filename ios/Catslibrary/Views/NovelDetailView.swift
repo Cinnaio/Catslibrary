@@ -709,6 +709,7 @@ struct NovelDetailView: View {
 
     private func bookCover(size: CGSize) -> some View {
         CachedAsyncImage(
+            isCover: true,
             url: APIClient.shared.coverURL(novelId: currentNovel.id, updatedAt: currentNovel.updatedAt),
             targetSize: size,
             previewTitle: currentNovel.title

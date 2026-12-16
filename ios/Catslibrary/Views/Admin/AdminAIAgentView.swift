@@ -706,6 +706,7 @@ struct AdminAIAgentView: View {
         let book = books.first(where: { $0.id == selectedID })
         let updatedAt = book?.updatedAt ?? initialNovel?.updatedAt ?? 0
         return CachedAsyncImage(
+            isCover: true,
             url: selectedID.isEmpty ? nil : APIClient.shared.coverURL(novelId: selectedID, updatedAt: updatedAt),
             targetSize: CGSize(width: 44, height: 64),
             showsRetry: false

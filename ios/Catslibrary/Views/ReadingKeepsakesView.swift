@@ -147,7 +147,7 @@ struct ReadingKeepsakesView: View {
             Text(draft ? "待留存 · 藏书票预览" : "我的藏书票")
                 .font(.caption).tracking(2).foregroundStyle(AppTheme.primary)
             HStack(alignment: .center, spacing: 18) {
-                CachedAsyncImage(url: APIClient.shared.coverURL(novelId: novelId, updatedAt: 0), targetSize: CGSize(width: 64, height: 90)) { image in
+                CachedAsyncImage(isCover: true, url: APIClient.shared.coverURL(novelId: novelId, updatedAt: 0), targetSize: CGSize(width: 64, height: 90)) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
                     Image(systemName: "book.closed").font(.title).foregroundStyle(AppTheme.primary)

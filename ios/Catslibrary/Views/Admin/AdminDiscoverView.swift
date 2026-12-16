@@ -412,7 +412,7 @@ struct AdminDiscoverView: View {
     private func coverThumb(_ novel: DiscoverNovel) -> some View {
         let size = AppLayout.coverDiscoverThumbnail
         if let url = novel.coverUrl, !url.isEmpty, let remote = URL(string: url) {
-            CachedAsyncImage(url: remote, targetSize: size) { image in
+            CachedAsyncImage(isCover: true, url: remote, targetSize: size) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
                 coverPlaceholder

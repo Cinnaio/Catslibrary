@@ -215,6 +215,7 @@ struct AdminNovelsView: View {
             Button { workspaceNovel = novel } label: {
                 HStack(alignment: .top, spacing: 14) {
                     CachedAsyncImage(
+                        isCover: true,
                         url: APIClient.shared.coverURL(novelId: novel.id, updatedAt: novel.updatedAt),
                         targetSize: AppLayout.coverListThumbnail
                     ) { image in

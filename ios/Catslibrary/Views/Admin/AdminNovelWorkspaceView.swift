@@ -93,6 +93,7 @@ struct AdminNovelWorkspaceView: View {
 
         return layout {
             CachedAsyncImage(
+                isCover: true,
                 url: APIClient.shared.coverURL(novelId: book.id, updatedAt: book.updatedAt),
                 targetSize: AppLayout.coverListThumbnail
             ) { image in

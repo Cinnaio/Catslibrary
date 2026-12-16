@@ -620,6 +620,7 @@ struct BookshelfView: View {
 
         return HStack(spacing: featured ? 16 : 12) {
             CachedAsyncImage(
+                isCover: true,
                 url: APIClient.shared.coverURL(novelId: item.novelId, updatedAt: version),
                 targetSize: recentCoverSize,
                 preparedImage: image
@@ -709,6 +710,7 @@ struct BookshelfView: View {
             .aspectRatio(BookshelfContextMenuShape.coverAspectRatio, contentMode: .fit)
             .overlay {
                 CachedAsyncImage(
+                    isCover: true,
                     url: APIClient.shared.coverURL(novelId: novelID, updatedAt: updatedAt),
                     targetSize: Self.gridCoverSize,
                     preparedImage: preparedImage
@@ -735,6 +737,7 @@ struct BookshelfView: View {
     private func favoriteRow(_ favorite: FavoriteItem) -> some View {
         HStack(spacing: 10) {
             CachedAsyncImage(
+                isCover: true,
                 url: APIClient.shared.coverURL(novelId: favorite.novelId, updatedAt: favorite.novelUpdatedAt),
                 targetSize: CGSize(width: 60, height: 86)
             ) { image in
