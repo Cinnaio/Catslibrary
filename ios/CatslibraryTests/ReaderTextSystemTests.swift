@@ -88,6 +88,32 @@ final class ReaderTextSystemTests: XCTestCase {
     }
 
     @MainActor
+    func testThoughtMarkerFitsTightLineOrWrapsWithText() throws {
+        let font = UIFont.systemFont(ofSize: 24)
+        let body = NSAttributedString(string: "她站在窗前", attributes: [.font: font])
+        let view = ThoughtSelectableTextView()
+        view.setBodyText(body, thoughtCount: 82, markerColor: .systemOrange)
+        let marker = try XCTUnwrap(view.thoughtMarkerRange)
+        let attachment = try XCTUnwrap(view.attributedText.attribute(
+            .attachment, at: marker.location, effectiveRange: nil
+        ) as? NSTextAttachment)
+        let tightWidth = ceil(body.size().width + attachment.bounds.width) + 1
+        for width in [tightWidth, tightWidth - font.pointSize] {
+            let fitting = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+            view.frame = CGRect(x: 0, y: 0, width: width, height: fitting.height)
+            view.layoutIfNeeded()
+            let manager = view.layoutManager
+            let glyph = manager.glyphIndexForCharacter(at: marker.location)
+            var line = NSRange()
+            _ = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
+            let last = manager.glyphIndexForCharacter(at: body.length - 1)
+            XCTAssertTrue(NSLocationInRange(last, line))
+            XCTAssertEqual(line.location == 0, width == tightWidth)
+            XCTAssertLessThanOrEqual(view.thoughtMarkerButton.frame.maxX, width + 1)
+        }
+    }
+
+    @MainActor
     func testInlineMarkerNeverEntersQuotedTextAndCanBeRemoved() {
         let view = ThoughtSelectableTextView()
         let body = NSAttributedString(string: "引用文字🌊", attributes: [.font: UIFont.systemFont(ofSize: 22)])

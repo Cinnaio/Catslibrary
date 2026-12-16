@@ -176,8 +176,8 @@ final class ThoughtSelectableTextView: UITextView, UITextViewDelegate {
             configuration.image = UIImage(systemName: "text.bubble")
             configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .caption1)
             configuration.title = "\(thoughtCount)"
-            configuration.imagePadding = 4
-            configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+            configuration.imagePadding = 2
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 1)
             configuration.baseForegroundColor = markerColor
             configuration.background = .clear()
             configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
@@ -205,7 +205,14 @@ final class ThoughtSelectableTextView: UITextView, UITextViewDelegate {
             if let style = body.attribute(.paragraphStyle, at: body.length - 1, effectiveRange: nil) {
                 attributes[.paragraphStyle] = style
             }
-            rendered.append(NSAttributedString(string: " ", attributes: attributes))
+            // Keep the last word and the attachment together without paying for a
+            // body-sized space. The button already supplies its own leading gap.
+            // A full-width Chinese stop also has empty space on its right.
+            if body.string.hasSuffix("。") {
+                rendered.addAttribute(.kern, value: -min(6, font.pointSize * 0.25),
+                                      range: NSRange(location: body.length - 1, length: 1))
+            }
+            rendered.append(NSAttributedString(string: "\u{2060}", attributes: attributes))
             thoughtMarkerRange = NSRange(location: rendered.length, length: 1)
             let placeholder = NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
             placeholder.addAttributes(attributes, range: NSRange(location: 0, length: 1))
