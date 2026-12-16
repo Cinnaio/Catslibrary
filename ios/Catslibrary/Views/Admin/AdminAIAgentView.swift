@@ -176,8 +176,7 @@ struct AdminAIAgentView: View {
                             .accessibilityHidden(!sidebarExpanded)
                     }
                     navigationPane(
-                        isWide: isWide, historyVisible: historyVisible, drawerOpen: drawerOpen,
-                        showsCreationPortrait: geometry.size.height >= 540 && !dynamicTypeSize.isAccessibilitySize
+                        isWide: isWide, historyVisible: historyVisible, drawerOpen: drawerOpen
                     )
                         .disabled(drawerOpen)
                         .allowsHitTesting(!drawerOpen)
@@ -254,8 +253,7 @@ struct AdminAIAgentView: View {
                     }
 
                 navigationPane(
-                    isWide: isWide, historyVisible: historyVisible, drawerOpen: drawerOpen,
-                    showsCreationPortrait: geometry.size.height >= 540 && !dynamicTypeSize.isAccessibilitySize
+                    isWide: isWide, historyVisible: historyVisible, drawerOpen: drawerOpen
                 )
                     .disabled(drawerOpen)
                     .allowsHitTesting(!drawerOpen)
@@ -309,11 +307,11 @@ struct AdminAIAgentView: View {
 
     // The tab owns its navigation inside the moving pane. Pushed entries retain their parent stack and back button.
     @ViewBuilder private func navigationPane(
-        isWide: Bool, historyVisible: Bool, drawerOpen: Bool, showsCreationPortrait: Bool
+        isWide: Bool, historyVisible: Bool, drawerOpen: Bool
     ) -> some View {
         if isTabRoot {
             NavigationStack {
-                creationHome(showsCreationPortrait: showsCreationPortrait)
+                creationHome
                     .background(ReadingSpace.profilePaper)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
@@ -346,7 +344,7 @@ struct AdminAIAgentView: View {
         } else {
             Group {
                 if destination == nil {
-                    creationHome(showsCreationPortrait: showsCreationPortrait)
+                    creationHome
                 } else {
                     conversation(historyPresented: drawerOpen)
                 }
@@ -436,25 +434,11 @@ struct AdminAIAgentView: View {
         }
     }
 
-    private func creationHome(showsCreationPortrait: Bool) -> some View {
+    private var creationHome: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if isTabRoot {
                     VStack(spacing: 0) {
-                        if showsCreationPortrait && !homeFocused {
-                            Image(decorative: "CreationPortrait")
-                                .resizable().scaledToFit()
-                                .frame(width: 136.5, height: 182)
-                                .keyframeAnimator(initialValue: CGFloat.zero, repeating: !reduceMotion) { portrait, lift in
-                                    portrait.offset(y: reduceMotion ? 0 : lift)
-                                } keyframes: { _ in
-                                    CubicKeyframe(CGFloat(-3), duration: 2.6)
-                                    CubicKeyframe(CGFloat.zero, duration: 2.6)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .accessibilityHidden(true)
-                                .padding(.bottom, 16)
-                        }
                         Text("今天想写点什么？")
                             .font(serifFont(.title, .medium))
                             .foregroundStyle(ReadingSpace.ink)
@@ -465,24 +449,7 @@ struct AdminAIAgentView: View {
                         shortcuts.padding(.top, 12)
                     }
                 } else {
-                    if showsCreationPortrait {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 12) {
-                                creationTitle
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                Image(decorative: "CreationPortrait")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 86, height: 122)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
-                            }
-                            creationTitle
-                        }
-                    } else {
-                        creationTitle
-                    }
+                    creationTitle
                     chatEntry
                     creationPanel
                 }
@@ -495,7 +462,7 @@ struct AdminAIAgentView: View {
                 }
             }
             .padding(.horizontal, 22)
-            .padding(.top, isTabRoot && showsCreationPortrait && !homeFocused ? 64 : 32)
+            .padding(.top, 32)
             .padding(.bottom, 32)
             .frame(maxWidth: ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpaceWindowLayout.creationWidth : 560)
             .frame(maxWidth: .infinity, alignment: .top)
