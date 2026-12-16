@@ -435,37 +435,38 @@ struct AdminAIAgentView: View {
     }
 
     private var creationHome: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                if isTabRoot {
-                    VStack(spacing: 0) {
-                        Text("今天想写点什么？")
-                            .font(serifFont(.title, .medium))
-                            .foregroundStyle(ReadingSpace.ink)
-                            .multilineTextAlignment(.center)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.bottom, 24)
-                        homeComposer
-                        shortcuts.padding(.top, 12)
+        GeometryReader { viewport in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    if isTabRoot {
+                        VStack(spacing: 0) {
+                            Text("今天想写点什么？")
+                                .font(serifFont(.title, .medium))
+                                .foregroundStyle(ReadingSpace.ink)
+                                .multilineTextAlignment(.center)
+                                .accessibilityAddTraits(.isHeader)
+                                .padding(.bottom, 24)
+                            homeComposer
+                            shortcuts.padding(.top, 12)
+                        }
+                    } else {
+                        creationTitle
+                        chatEntry
+                        creationPanel
                     }
-                } else {
-                    creationTitle
-                    chatEntry
-                    creationPanel
-                }
 
-                if let libraryError {
-                    LoadErrorNotice(message: libraryError, isLoading: loadingLibrary) { Task { await loadLibrary() } }
+                    if let libraryError {
+                        LoadErrorNotice(message: libraryError, isLoading: loadingLibrary) { Task { await loadLibrary() } }
+                    }
+                    if let booksError {
+                        LoadErrorNotice(message: booksError, isLoading: loadingBooks) { Task { await loadBooks() } }
+                    }
                 }
-                if let booksError {
-                    LoadErrorNotice(message: booksError, isLoading: loadingBooks) { Task { await loadBooks() } }
-                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 32)
+                .frame(maxWidth: ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpaceWindowLayout.creationWidth : 560)
+                .frame(maxWidth: .infinity, minHeight: isTabRoot ? viewport.size.height : nil, alignment: .center)
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 32)
-            .padding(.bottom, 32)
-            .frame(maxWidth: ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpaceWindowLayout.creationWidth : 560)
-            .frame(maxWidth: .infinity, alignment: .top)
         }
         .scrollDismissesKeyboard(.interactively)
         .readingSpaceNavigation(title: isTabRoot ? "创作" : "")
@@ -521,6 +522,8 @@ struct AdminAIAgentView: View {
         )
         return VStack(spacing: 6) {
             AgentMessageField(placeholder: "和我聊聊你的想法…", text: input, minimumLines: 3)
+                .padding(.horizontal, 6)
+                .padding(.top, 10)
                 .focused($homeFocused)
                 .accessibilityIdentifier("agent.home.chat")
             HStack(spacing: 8) {
