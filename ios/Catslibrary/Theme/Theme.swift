@@ -63,7 +63,7 @@ extension UIColor {
 /// Cat’s Library设计系统：浏览、编辑与阅读纸面分别管理，语义色跟随系统外观。
 /// 阅读器纸面由 ReaderSettingsStore 独立管理（可选中夜间/护眼等）。
 enum AppTheme {
-    // MARK: 内容强调色（陶土橙：仅用于纸面内容、图表与品牌展示）
+    // MARK: 应用强调色（与主应用 AccentColor 资源的浅色和深色值同步）
     static let primary = Color(light: "B45535", dark: "E09B80")
     static let primaryDeep = Color(light: "934329", dark: "E9B199")
     static let primaryLight = Color(light: "F3E4DC", dark: "3C2C26")
