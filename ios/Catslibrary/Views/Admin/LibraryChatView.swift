@@ -34,9 +34,6 @@ struct LibrarySession: Decodable, Identifiable {
     fileprivate let plan: LibraryPlan?
     fileprivate let project: LibraryProject?
 }
-private struct LibraryBook: Decodable, Identifiable {
-    let id, title, author: String
-}
 private struct LibrarySelection: Identifiable {
     let id, title: String
     var ordinal = ""
@@ -105,6 +102,10 @@ struct LibraryChatView: View {
     let historyPresented: Bool
     let index: LibraryHistory?
     let reload: () async -> Void
+    let books: [AdminNovelSummary]
+    let loadingBooks: Bool
+    let booksError: String?
+    let retryBooks: () -> Void
     let didCreate: (LibrarySession) -> Void
     let didDelete: (String) -> Void
     private enum InputFocus: Hashable {
@@ -118,7 +119,6 @@ struct LibraryChatView: View {
     private var current: LibrarySession? { message.current }
     private var busy: Bool { message.busy }
     private var searchAvailable: Bool { index?.librarySearchAvailable == true }
-    private struct Books: Decodable { let books: [LibraryBook] }
     private struct Page: Decodable { let session: LibrarySession; let turns: [LibraryTurn]; let more: Bool }
     private let root = "/api/ai/agent/library"
     let token: String
@@ -134,13 +134,6 @@ struct LibraryChatView: View {
     @State private var reviewing = false
     @State private var turns: [LibraryTurn] = []
     @State private var more = false
-    @State private var query = ""
-    @State private var books: [LibraryBook] = []
-    @State private var loadedQuery: String?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var loadingBooks = false
-    @State private var searchError: String?
-    @State private var searchRetry = 0
     @State private var plan: LibraryPlan?
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
@@ -597,87 +590,17 @@ struct LibraryChatView: View {
     }
 
     private var picker: some View {
-        let keyword = query
-        let pending = loadingBooks || loadedQuery != keyword
-        let stale = pending || searchError != nil
-        return NavigationStack {
-            List {
-                Group {
-                    AgentPanelHeading("引用书库作品")
-                    if let searchError {
-                        AgentPanelNotice(searchError, isError: true)
-                        Button("重试") { searchRetry += 1 }.buttonStyle(AgentPanelButtonStyle())
-                    } else if pending {
-                        ProgressView("正在查找作品…")
-                    } else if books.isEmpty {
-                        AgentPanelNotice(query.isEmpty ? "书库里还没有作品。" : "没有找到作品，换个关键词试试。")
-                    }
-                    ForEach(Array(books.enumerated()), id: \.element.id) { index, book in
-                        bookRow(book)
-                            .readingSpaceEntrance(index)
-                            .disabled(stale)
-                            .opacity(stale ? 0.65 : 1)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: stale)
-                    }
-                    .id(loadedQuery)
-                }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
-            .modifier(ReadingSpaceRoomListStyle())
-            .readingSpaceNavigation()
-            .searchable(text: $query, prompt: "书名、作者或简介")
-            .tint(AppTheme.primary)
-            .toolbar { Button("完成") { picking = false } }
-            .task(id: [keyword, String(searchRetry)]) { await searchBooks(keyword) }
-        }
-    }
-
-    private func bookRow(_ book: LibraryBook) -> some View {
-        let selected = message.selection.contains { $0.id == book.id }
-        return Button {
-            guard !loadingBooks, loadedQuery == query, searchError == nil,
-                  message.selection.count < 3, !message.selection.contains(where: { $0.id == book.id }) else { return }
+        AdminNovelPickerSheet(
+            options: books,
+            selection: .reference(Set(message.selection.map(\.id))),
+            loading: loadingBooks,
+            loadError: booksError,
+            retry: retryBooks
+        ) { book in
+            guard message.allowSearch, message.selection.count < 3,
+                  !message.selection.contains(where: { $0.id == book.id }) else { return }
             message.selection.append(LibrarySelection(id: book.id, title: book.title))
-            picking = false
-        } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(book.title).font(serifFont(.headline, .medium)).foregroundStyle(ReadingSpace.ink)
-                    if !book.author.isEmpty {
-                        Text(book.author).font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
-                    }
-                }
-                Spacer(minLength: 0)
-                if selected {
-                    Image(systemName: "checkmark").foregroundStyle(AppTheme.primary).accessibilityHidden(true)
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .disabled(selected || message.selection.count >= 3)
-    }
-
-    private func searchBooks(_ keyword: String) async {
-        guard !Task.isCancelled, query == keyword else { return }
-        loadingBooks = true
-        searchError = nil
-        do {
-            try await Task.sleep(for: .milliseconds(250))
-            let result: Books = try await AdminAPI.parityRequest("GET",
-                root + "/books?" + HomeView.query(["q": keyword]), token: token)
-            guard !Task.isCancelled, query == keyword else { return }
-            books = result.books
-            loadedQuery = keyword
-        } catch {
-            guard !Task.isCancelled, query == keyword else { return }
-            searchError = AppCopy.friendlyError(error)
-        }
-        loadingBooks = false
     }
 
     private func refresh() async {

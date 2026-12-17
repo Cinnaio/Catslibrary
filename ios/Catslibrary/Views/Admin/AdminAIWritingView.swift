@@ -236,11 +236,11 @@ struct AdminAIWritingView: View {
         .sheet(isPresented: $showNovelPicker) {
             AdminNovelPickerSheet(
                 options: novelOptions,
-                selectedId: novelId,
-                onSelect: { id in
-                    novelId = id
+                selection: .creation(novelId),
+                onSelect: { novel in
+                    novelId = novel.id
                     showNovelPicker = false
-                    Task { await onNovelSelected(id) }
+                    Task { await onNovelSelected(novel.id) }
                 }
             )
         }
@@ -1528,9 +1528,24 @@ struct AdminAIWritingView: View {
 // MARK: - 创作选书面板
 
 struct AdminNovelPickerSheet: View {
+    enum Selection {
+        case creation(String)
+        case reference(Set<String>)
+
+        var detail: String {
+            switch self {
+            case .creation: return "选择要继续创作的作品。"
+            case .reference(let ids): return "选择要引用的作品。已选 \(ids.count) 本，最多 3 本。"
+            }
+        }
+    }
+
     let options: [AdminNovelSummary]
-    let selectedId: String
-    let onSelect: (String) -> Void
+    let selection: Selection
+    var loading = false
+    var loadError: String? = nil
+    var retry: (() -> Void)? = nil
+    let onSelect: (AdminNovelSummary) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1545,23 +1560,32 @@ struct AdminNovelPickerSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        let results = filtered
+        let stale = loading || loadError != nil
+        return NavigationStack {
             AdminWorkspaceList(maximumWidth: 760) {
-                AgentPanelHeading("选择小说", detail: "选择要继续创作的作品。")
+                AgentPanelHeading("选择小说", detail: selection.detail)
                     .padding(.top, 12)
                     .padding(.bottom, 8)
-                if options.isEmpty {
+                if let loadError, let retry {
+                    LoadErrorNotice(message: loadError, isLoading: loading, retry: retry)
+                } else if loading {
+                    ProgressView("正在加载书目…")
+                }
+                if !stale && options.isEmpty {
                     AgentPanelSection("暂无可用作品") {
                         AgentPanelNotice("当前没有可以选择的作品。")
                     }
-                } else if filtered.isEmpty {
+                } else if !stale && results.isEmpty {
                     AgentPanelSection("没有匹配的作品") {
                         AgentPanelNotice("试试其他书名或作者。")
                     }
                 } else {
-                    ForEach(Array(filtered.enumerated()), id: \.element.id) { index, novel in
+                    ForEach(Array(results.enumerated()), id: \.element.id) { index, novel in
                         novelRow(novel)
                             .readingSpaceEntrance(index)
+                            .disabled(stale)
+                            .opacity(stale ? 0.65 : 1)
                     }
                 }
             }
@@ -1579,11 +1603,22 @@ struct AdminNovelPickerSheet: View {
     }
 
     private func novelRow(_ novel: AdminNovelSummary) -> some View {
-        Button {
-            onSelect(novel.id)
+        let selected: Bool
+        let unavailable: Bool
+        switch selection {
+        case .creation(let id):
+            selected = novel.id == id
+            unavailable = false
+        case .reference(let ids):
+            selected = ids.contains(novel.id)
+            unavailable = selected || ids.count >= 3
+        }
+        return Button {
+            onSelect(novel)
             dismiss()
         } label: {
             HStack(spacing: 14) {
+                NovelCoverView(novelID: novel.id, updatedAt: novel.updatedAt, size: CGSize(width: 40, height: 56))
                 VStack(alignment: .leading, spacing: 8) {
                     Text(novel.title)
                         .font(serifFont(.headline, .medium))
@@ -1598,7 +1633,7 @@ struct AdminNovelPickerSheet: View {
                 Image(systemName: "checkmark")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(AppTheme.primary)
-                    .opacity(novel.id == selectedId ? 1 : 0)
+                    .opacity(selected ? 1 : 0)
                     .accessibilityHidden(true)
             }
             .padding(.vertical, 8)
@@ -1606,11 +1641,12 @@ struct AdminNovelPickerSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(unavailable)
         .listRowBackground(
             RoundedRectangle(cornerRadius: 16)
-                .fill(novel.id == selectedId ? ReadingSpace.profileFill : Color.clear)
+                .fill(selected ? ReadingSpace.profileFill : Color.clear)
                 .padding(.horizontal, 12)
         )
-        .accessibilityAddTraits(novel.id == selectedId ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

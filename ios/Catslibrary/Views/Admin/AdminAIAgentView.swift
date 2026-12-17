@@ -119,8 +119,8 @@ struct AdminAIAgentView: View {
                 showCreate = true
             }
         }) {
-            AdminNovelPickerSheet(options: books, selectedId: selectedID) {
-                selectedID = $0
+            AdminNovelPickerSheet(options: books, selection: .creation(selectedID)) {
+                selectedID = $0.id
                 selectedForCreation = isTabRoot
             }
         }
@@ -412,6 +412,8 @@ struct AdminAIAgentView: View {
             case .library(let draft, let search, let notebook):
                 LibraryChatView(message: draft, startSearch: search, startNotebook: notebook,
                     historyPresented: historyPresented, index: library, reload: { await loadLibrary() },
+                    books: books, loadingBooks: loadingBooks, booksError: booksError,
+                    retryBooks: { Task { await loadBooks() } },
                     didCreate: { session in
                         guard APIClient.shared.token == token else { return }
                         if libraryDrafts[""] === draft { libraryDrafts[""] = nil }
