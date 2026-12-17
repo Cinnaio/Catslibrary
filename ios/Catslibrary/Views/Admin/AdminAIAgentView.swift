@@ -9,8 +9,8 @@ struct AdminAIAgentView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var chatTransition
-    @FocusState private var homeFocused: Bool
+    @FocusState private var homeFocus: LibraryInputFocus?
+    @State private var showHomeReferences = false
     @State private var selectedID = ""
     @State private var books: [AdminNovelSummary] = []
     @State private var sessions: [AIAgentSession] = []
@@ -19,7 +19,6 @@ struct AdminAIAgentView: View {
         case library(LibraryChatDraft, search: Bool, notebook: Bool)
     }
 
-    @State private var zoomFromEntry = false
     @State private var destination: Destination?
     @State private var library: LibraryHistory?
     @State private var libraryRequest = UUID()
@@ -325,20 +324,13 @@ struct AdminAIAgentView: View {
                     }
                     // Only the presence of a conversation changes the stack depth.
                     .navigationDestination(isPresented: inConversation) {
-                        Group {
-                            if zoomFromEntry {
-                                conversation(historyPresented: drawerOpen)
-                                    .navigationTransition(.zoom(sourceID: "newChat", in: chatTransition))
-                            } else {
-                                conversation(historyPresented: drawerOpen)
+                        conversation(historyPresented: drawerOpen)
+                            .toolbarVisibility(.hidden, for: .tabBar)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    historyToggle(isWide: isWide, historyVisible: historyVisible)
+                                }
                             }
-                        }
-                        .toolbarVisibility(.hidden, for: .tabBar)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                historyToggle(isWide: isWide, historyVisible: historyVisible)
-                            }
-                        }
                     }
             }
         } else {
@@ -491,7 +483,7 @@ struct AdminAIAgentView: View {
 
     private var chatEntry: some View {
         Button {
-            openLibrary(nil, fromEntry: true)
+            openLibrary(nil)
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "sparkles").foregroundStyle(AppTheme.primary)
@@ -508,38 +500,50 @@ struct AdminAIAgentView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ScaleButtonStyle())
-        .matchedTransitionSource(id: "newChat", in: chatTransition)
         .accessibilityIdentifier("agent.home.chat")
+    }
+
+    private func homeDraft() -> LibraryChatDraft {
+        if let draft = libraryDrafts[""] { return draft }
+        let draft = LibraryChatDraft(nil)
+        libraryDrafts[""] = draft
+        return draft
     }
 
     private var homeComposer: some View {
         let draft = libraryDrafts[""]
         let input = Binding<String>(
             get: { libraryDrafts[""]?.input ?? "" },
-            set: { value in
-                let unsent = libraryDrafts[""] ?? LibraryChatDraft(nil)
-                if libraryDrafts[""] == nil { libraryDrafts[""] = unsent }
-                unsent.input = value
-            }
+            set: { homeDraft().input = $0 }
         )
         return VStack(spacing: 6) {
+            if let draft {
+                LibraryReferenceRows(message: draft, inputFocus: $homeFocus)
+            }
             AgentMessageField(placeholder: "和我聊聊你的想法…", text: input, minimumLines: 3)
                 .padding(.horizontal, 6)
                 .padding(.top, 10)
-                .focused($homeFocused)
+                .focused($homeFocus, equals: .message)
                 .accessibilityIdentifier("agent.home.chat")
             HStack(spacing: 8) {
                 Button {
-                    openLibrary(nil, fromEntry: true, homeAction: .references)
+                    homeFocus = nil
+                    let unsent = homeDraft()
+                    if unsent.canAddReference {
+                        showHomeReferences = true
+                    } else {
+                        unsent.allowSearch = true
+                    }
                 } label: {
                     Label(draft?.referenceLabel ?? "选择作品", systemImage: "book")
                         .font(.subheadline)
                         .foregroundStyle(ReadingSpace.profileMuted)
                         .frame(minHeight: 44)
                 }
+                .disabled(draft?.allowSearch == true && draft?.canAddReference == false)
                 Spacer(minLength: 0)
                 Button {
-                    openLibrary(nil, fromEntry: true, homeAction: .send)
+                    openLibrary(nil, sendOnOpen: true)
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.largeTitle).frame(width: 44, height: 44)
@@ -550,9 +554,14 @@ struct AdminAIAgentView: View {
             }
         }
         .disabled(draft?.busy == true)
-        .agentComposerPanel(focused: homeFocused)
-        .matchedTransitionSource(id: "newChat", in: chatTransition)
-        .onChange(of: showHistory) { _, open in if open { homeFocused = false } }
+        .agentComposerPanel(focused: homeFocus != nil)
+        .sheet(isPresented: $showHomeReferences) {
+            if let draft = libraryDrafts[""] {
+                LibraryReferencePicker(message: draft, books: books, loadingBooks: loadingBooks,
+                                       booksError: booksError, retryBooks: { Task { await loadBooks() } })
+            }
+        }
+        .onChange(of: showHistory) { _, open in if open { homeFocus = nil } }
     }
 
     private var shortcuts: some View {
@@ -572,7 +581,7 @@ struct AdminAIAgentView: View {
 
     private func shortcut(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button {
-            homeFocused = false
+            homeFocus = nil
             action()
         } label: {
             HStack(spacing: 5) {
@@ -702,7 +711,6 @@ struct AdminAIAgentView: View {
 
     private func openSession(_ session: AIAgentSession) {
         guard appState.user?.isAdmin == true, APIClient.shared.token != nil else { return }
-        if destination == nil { zoomFromEntry = false }
         destination = .book(session)
         setHistoryVisible(false)
     }
@@ -716,17 +724,16 @@ struct AdminAIAgentView: View {
         }
     }
 
-    private func openLibrary(_ session: LibrarySession?, search: Bool = false, notebook: Bool = false, fromEntry: Bool = false,
-                             homeAction: LibraryChatDraft.HomeAction? = nil) {
+    private func openLibrary(_ session: LibrarySession?, search: Bool = false, notebook: Bool = false,
+                             sendOnOpen: Bool = false) {
         guard appState.user?.isAdmin == true, APIClient.shared.token != nil else { return }
         let key = session?.id ?? ""
         let draft = libraryDrafts[key] ?? LibraryChatDraft(session)
-        guard destination == nil || homeAction == nil else { return }
-        homeFocused = false
-        draft.homeAction = homeAction
+        guard destination == nil || !sendOnOpen else { return }
+        homeFocus = nil
+        draft.sendOnOpen = sendOnOpen
         libraryDrafts[key] = draft
         filterByBook = false
-        if destination == nil { zoomFromEntry = fromEntry && !reduceMotion }
         destination = .library(draft, search: search, notebook: notebook)
         setHistoryVisible(false)
     }

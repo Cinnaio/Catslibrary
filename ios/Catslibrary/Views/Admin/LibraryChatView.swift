@@ -78,8 +78,8 @@ struct LibraryHistory: Decodable {
 
 // Owned by the account-scoped workspace, so popping or replacing a chat keeps its draft.
 @Observable final class LibraryChatDraft {
-    enum HomeAction { case references, send }
-    var homeAction: HomeAction?
+    var sendOnOpen = false
+    var canAddReference: Bool { selection.count < 3 }
     var referenceLabel: String {
         guard allowSearch, !selection.isEmpty else { return "选择作品" }
         return "已引用 \(selection.count) 部作品"
@@ -95,6 +95,86 @@ struct LibraryHistory: Decodable {
     init(_ session: LibrarySession?) { current = session }
 }
 
+enum LibraryInputFocus: Hashable {
+    case message
+    case ordinal(String)
+}
+
+struct LibraryReferenceRows: View {
+    @Bindable var message: LibraryChatDraft
+    @FocusState.Binding var inputFocus: LibraryInputFocus?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    var body: some View {
+        if message.allowSearch && !message.selection.isEmpty {
+            if typeSize >= .xxxLarge || verticalSize == .compact {
+                ScrollView { referenceRows }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: verticalSize == .compact ? 88 : 160)
+            } else {
+                referenceRows
+            }
+        }
+    }
+
+    private var referenceRows: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach($message.selection) { $item in
+                AppAdaptiveRow {
+                    Text(item.title)
+                        .foregroundStyle(ReadingSpace.ink)
+                        .appTextLineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if item.pin != nil {
+                        Text("已固定原文").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                    } else {
+                        TextField("目录序号（可选）", text: $item.ordinal)
+                            .keyboardType(.numberPad)
+                            .focused($inputFocus, equals: .ordinal(item.id))
+                            .foregroundStyle(ReadingSpace.ink)
+                            .frame(maxWidth: typeSize >= .xxxLarge ? .infinity : 145, minHeight: 44)
+                            .accessibilityLabel("《\(item.title)》目录序号（可选）")
+                    }
+                    Button {
+                        let id = item.id
+                        if inputFocus == .ordinal(id) { inputFocus = nil }
+                        message.selection.removeAll { $0.id == id }
+                    } label: {
+                        Text("移除").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(ReaderPanelInlineButtonStyle())
+                    .accessibilityLabel("移除《\(item.title)》的引用")
+                }
+                .font(.subheadline)
+            }
+        }
+    }
+}
+
+struct LibraryReferencePicker: View {
+    let message: LibraryChatDraft
+    let books: [AdminNovelSummary]
+    let loadingBooks: Bool
+    let booksError: String?
+    let retryBooks: () -> Void
+
+    var body: some View {
+        AdminNovelPickerSheet(
+            options: books,
+            selection: .reference(Set(message.selection.map(\.id))),
+            loading: loadingBooks,
+            loadError: booksError,
+            retry: retryBooks
+        ) { book in
+            guard !message.busy, message.canAddReference,
+                  !message.selection.contains(where: { $0.id == book.id }) else { return }
+            message.allowSearch = true
+            message.selection.append(LibrarySelection(id: book.id, title: book.title))
+        }
+    }
+}
+
 struct LibraryChatView: View {
     @Bindable var message: LibraryChatDraft
     let startSearch: Bool
@@ -108,13 +188,7 @@ struct LibraryChatView: View {
     let retryBooks: () -> Void
     let didCreate: (LibrarySession) -> Void
     let didDelete: (String) -> Void
-    private enum InputFocus: Hashable {
-        case message
-        case ordinal(String)
-    }
-    @FocusState private var inputFocus: InputFocus?
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.verticalSizeClass) private var verticalSize
+    @FocusState private var inputFocus: LibraryInputFocus?
     @State private var appeared = false
     private var current: LibrarySession? { message.current }
     private var busy: Bool { message.busy }
@@ -175,15 +249,12 @@ struct LibraryChatView: View {
                 if !appeared {
                     appeared = true
                     // Consume once, even if SwiftUI rebuilds the destination during navigation.
-                    let action = message.homeAction
-                    message.homeAction = nil
-                    if action == .send && current == nil {
+                    let sendOnOpen = message.sendOnOpen
+                    message.sendOnOpen = false
+                    if sendOnOpen && current == nil {
                         guard !message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                         Task { await send() }
                         return
-                    } else if action == .references {
-                        message.allowSearch = true
-                        picking = message.selection.count < 3
                     } else if startSearch && searchAvailable { searchingLibrary = true }
                     else if startNotebook && current != nil { showingNotebook = true }
                     else if current == nil { inputFocus = .message }
@@ -213,7 +284,10 @@ struct LibraryChatView: View {
             }
             .sheet(isPresented: $editingProject) { projectEditor }
             .sheet(isPresented: $editingPlan) { planEditor }
-            .sheet(isPresented: $picking) { picker }
+            .sheet(isPresented: $picking) {
+                LibraryReferencePicker(message: message, books: books, loadingBooks: loadingBooks,
+                                       booksError: booksError, retryBooks: retryBooks)
+            }
             .sheet(isPresented: $searchingLibrary) {
                 LibrarySearchView(token: token, selected: message.selection.map(\.id)) { hit in
                     message.allowSearch = true
@@ -490,64 +564,23 @@ struct LibraryChatView: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    private var referenceRows: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach($message.selection) { $item in
-                AppAdaptiveRow {
-                    Text(item.title)
-                        .foregroundStyle(ReadingSpace.ink)
-                        .appTextLineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if item.pin != nil {
-                        Text("已固定原文").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                    } else {
-                        TextField("目录序号（可选）", text: $item.ordinal)
-                            .keyboardType(.numberPad)
-                            .focused($inputFocus, equals: .ordinal(item.id))
-                            .foregroundStyle(ReadingSpace.ink)
-                            .frame(maxWidth: typeSize >= .xxxLarge ? .infinity : 145, minHeight: 44)
-                            .accessibilityLabel("《\(item.title)》目录序号（可选）")
-                    }
-                    Button {
-                        let id = item.id
-                        if inputFocus == .ordinal(id) { inputFocus = nil }
-                        message.selection.removeAll { $0.id == id }
-                    } label: {
-                        Text("移除").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(ReaderPanelInlineButtonStyle())
-                    .accessibilityLabel("移除《\(item.title)》的引用")
-                }
-                .font(.subheadline)
-            }
-        }
-    }
-
     private var composer: some View {
         VStack(spacing: 10) {
-            if message.allowSearch && !message.selection.isEmpty {
-                if typeSize >= .xxxLarge || verticalSize == .compact {
-                    ScrollView { referenceRows }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxHeight: verticalSize == .compact ? 88 : 160)
-                } else {
-                    referenceRows
-                }
-            }
+            LibraryReferenceRows(message: message, inputFocus: $inputFocus)
             AgentMessageField(placeholder: "聊聊你的想法…", text: $message.input)
                 .focused($inputFocus, equals: .message)
                 .accessibilityLabel("消息")
                 .accessibilityIdentifier("agent.library.input")
                 .onChange(of: message.input) { _, value in
-                    if message.allowSearch && message.selection.count < 3 && value.hasSuffix("@") { message.input = String(value.dropLast()); picking = true }
+                    if message.allowSearch && message.canAddReference && value.hasSuffix("@") { message.input = String(value.dropLast()); picking = true }
                 }
             HStack(spacing: 4) {
                 Menu {
                     Button("引用作品", systemImage: "at") { picking = true }
-                        .disabled(!message.allowSearch || message.selection.count >= 3)
+                        .disabled(!message.allowSearch || !message.canAddReference)
                     if searchAvailable {
                         Button("全库检索", systemImage: "magnifyingglass") { searchingLibrary = true }
-                            .disabled(!message.allowSearch || active || message.selection.count >= 3)
+                            .disabled(!message.allowSearch || active || !message.canAddReference)
                     }
                     if current != nil {
                         Button("创作项目与参考库", systemImage: "folder") { reviewing = false; showingNotebook = true }
@@ -561,7 +594,7 @@ struct LibraryChatView: View {
                     Image(systemName: "at").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("引用作品")
-                .disabled(!message.allowSearch || message.selection.count >= 3)
+                .disabled(!message.allowSearch || !message.canAddReference)
                 Spacer(minLength: 0)
                 Toggle(isOn: $message.allowSearch) {
                     ViewThatFits(in: .horizontal) {
@@ -587,20 +620,6 @@ struct LibraryChatView: View {
         .agentComposerPanel(focused: inputFocus != nil)
         .padding(.horizontal, 14).padding(.bottom, 8)
         .disabled(busy || (current != nil && !planReady && error.isEmpty))
-    }
-
-    private var picker: some View {
-        AdminNovelPickerSheet(
-            options: books,
-            selection: .reference(Set(message.selection.map(\.id))),
-            loading: loadingBooks,
-            loadError: booksError,
-            retry: retryBooks
-        ) { book in
-            guard message.allowSearch, message.selection.count < 3,
-                  !message.selection.contains(where: { $0.id == book.id }) else { return }
-            message.selection.append(LibrarySelection(id: book.id, title: book.title))
-        }
     }
 
     private func refresh() async {
