@@ -8,22 +8,28 @@ enum ThoughtsAPI {
         )
     }
 
-    static func create(payload: ThoughtCreatePayload) async throws -> Thought {
+    @MainActor static func create(payload: ThoughtCreatePayload) async throws -> Thought {
+        let cache = ReaderSnapshot()
         let response: ThoughtResponse = try await APIClient.shared.post(
             "/api/thoughts",
             body: try APIClient.shared.jsonBody(payload),
             auth: true
         )
-        await MainActor.run { LibraryWidgetStore.shared.refresh(force: true) }
+        await cache?.invalidateLibrary(ReaderSnapshot.thoughtsKey)
+        LibraryChanges.thoughts.didChange()
+        LibraryWidgetStore.shared.refresh(force: true)
         return response.thought
     }
 
-    static func remove(id: String) async throws {
+    @MainActor static func remove(id: String) async throws {
+        let cache = ReaderSnapshot()
         let _: OkEnvelope = try await APIClient.shared.delete(
             "/api/thoughts?id=\(encodeQueryValue(id))",
             auth: true
         )
-        await MainActor.run { LibraryWidgetStore.shared.invalidateQuotes() }
+        await cache?.invalidateLibrary(ReaderSnapshot.thoughtsKey)
+        LibraryChanges.thoughts.didChange()
+        LibraryWidgetStore.shared.invalidateQuotes()
     }
 
     private static func encodeQueryValue(_ value: String) -> String {

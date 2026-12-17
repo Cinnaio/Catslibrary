@@ -4,20 +4,20 @@ struct ProfileExcerpts: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
             ExcerptSection(title: "最近的想法", route: .thoughts, identifier: "profile.thoughts",
-                           empty: "还没有写下想法") {
-                let response: BookshelfResponse = try await APIClient.shared.getReader(
-                    "/api/bookshelf?limit=3&offset=0", auth: true
-                )
-                return Array(response.thoughts.prefix(3))
+                           empty: "还没有写下想法", changes: LibraryChanges.thoughts, cached: { cache in
+                await cache.read(ThoughtHistory.self, key: ReaderSnapshot.thoughtsKey)?.items
+            }) {
+                try await ReaderLibraryAPI.recentThoughts()
             } row: { item in
                 excerpt(novelID: item.novelId, chapterID: item.chapterId, book: item.novelTitle ?? "作品",
                         chapter: item.chapterTitle ?? "章节", date: item.createdAt,
                         passage: item.selectedText, note: item.thoughtText, hasImage: item.imageUrl?.isEmpty == false)
             }
             ExcerptSection(title: "最近的书签", route: .bookmarks, identifier: "profile.bookmarks",
-                           empty: "还没有保存书签") {
-                let bookmarks = try await ReaderLibraryAPI.bookmarks()
-                return Array(bookmarks.prefix(3))
+                           empty: "还没有保存书签", changes: LibraryChanges.bookmarks, cached: { cache in
+                await cache.read([ReaderBookmark].self, key: ReaderSnapshot.bookmarksKey)
+            }) {
+                try await ReaderLibraryAPI.bookmarks()
             } row: { item in
                 excerpt(novelID: item.novelId, chapterID: item.chapterId, book: item.novelTitle,
                         chapter: item.chapterTitle, date: item.timestamp, passage: "", note: item.note)
@@ -58,12 +58,15 @@ private struct ExcerptSection<Item: Identifiable, Row: View>: View {
     let route: ProfileRoute
     let identifier: String
     let empty: String
+    let changes: LibraryChanges
+    let cached: @MainActor (ReaderSnapshot) async -> [Item]?
     let load: @MainActor () async throws -> [Item]
     let row: (Item) -> Row
     @State private var items: [Item]?
     @State private var error: String?
     @State private var loading = false
-    @State private var attempt = 0
+    @State private var attempt = UUID()
+    @State private var visibleScope: [UUID]?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -81,10 +84,10 @@ private struct ExcerptSection<Item: Identifiable, Row: View>: View {
                 .frame(minHeight: AppLayout.minimumTouchTarget).contentShape(Rectangle())
             }
             .accessibilityIdentifier(identifier)
-            if let error {
-                LoadErrorNotice(message: error, isLoading: loading) { attempt += 1 }
+            if let error, visibleScope == changes.scope {
+                LoadErrorNotice(message: error, isLoading: loading) { attempt = UUID() }
             }
-            if let items {
+            if let items, visibleScope == changes.scope {
                 if items.isEmpty && error == nil {
                     Text(empty).font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
                 }
@@ -96,17 +99,32 @@ private struct ExcerptSection<Item: Identifiable, Row: View>: View {
                 AppLoadingState("正在读取\(title)…", placement: .inline)
             }
         }
-        .task(id: attempt) {
-            let scope = RecentReadingPresentation.scope
+        .task(id: changes.scope + [attempt]) {
+            let scope = changes.scope
+            let cache = ReaderSnapshot()
+            if visibleScope != scope {
+                items = nil
+                error = nil
+                visibleScope = scope
+            }
+            @MainActor func current() -> Bool {
+                !Task.isCancelled && scope == changes.scope && cache?.isCurrent != false
+            }
             loading = true
             defer { if !Task.isCancelled { loading = false } }
+            if items == nil, let cache, let saved = await cached(cache) {
+                guard current() else { return }
+                items = Array(saved.prefix(3))
+            }
+            guard current() else { return }
             do {
                 let result = try await load()
-                guard !Task.isCancelled, scope == RecentReadingPresentation.scope else { return }
-                items = result
+                guard current() else { return }
+                items = Array(result.prefix(3))
                 error = nil
             } catch {
-                guard !Task.isCancelled, scope == RecentReadingPresentation.scope else { return }
+                guard current() else { return }
+                if ReaderSnapshot.accessDenied(error) { items = nil }
                 self.error = AppCopy.friendlyError(error)
             }
         }

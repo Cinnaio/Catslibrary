@@ -275,7 +275,7 @@ struct ProfileReadingOverview: View {
         defer { if statsRequest == ticket { loadingStats = false } }
         let cache = ReaderSnapshot()
         let week = ReadingStatPeriod.week.range().start
-        let key = "week-\(week)"
+        let key = ReaderSnapshot.statsKey(.week, start: week)
         if statsScope != captured || stats?.start != week {
             let saved = await cache?.read(ReadingStats.self, key: key)
             guard !Task.isCancelled, scope == captured, statsRequest == ticket else { return }
@@ -292,7 +292,7 @@ struct ProfileReadingOverview: View {
             guard !Task.isCancelled, scope == captured, statsRequest == ticket else { return }
             stats = result
             statsScope = captured
-            await cache?.save(result, key: "week-\(range.start)")
+            await cache?.save(result, key: ReaderSnapshot.statsKey(.week, start: range.start))
         } catch {
             guard !Task.isCancelled, scope == captured, statsRequest == ticket else { return }
             if ReaderSnapshot.accessDenied(error) {

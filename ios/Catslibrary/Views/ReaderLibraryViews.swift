@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Saved entries resolve current chapter metadata instead of trusting an old chapter order.
+/// 使用章节 ID 定位，避免目录重排后按旧章序打开其他章节。
 struct SavedChapterDestination: View {
     let novelID: String
     let chapterID: String
@@ -30,35 +30,71 @@ struct SavedChapterDestination: View {
             launch = nil
             error = nil
             let revision = ContentAccessStore.shared.revision
+            let cache = ReaderSnapshot()
+            let directory = "/api/chapters?" + HomeView.query(["novelId": novelID])
+            let detailKey = "detail-" + novelID
+            if let cache, let saved = await cachedLaunch(cache, detailKey: detailKey, directory: directory),
+               !Task.isCancelled, cache.isCurrent {
+                launch = saved
+                return
+            }
+            guard !Task.isCancelled, revision == ContentAccessStore.shared.revision, cache?.isCurrent != false else { return }
             do {
-                async let detail: Detail = APIClient.shared.getReader("/api/novels/\(novelID)")
-                async let list: ChaptersResponse = APIClient.shared.getReader("/api/chapters?" + HomeView.query(["novelId": novelID]))
+                async let detail: Detail = APIClient.shared.getReader("/api/novels/\(novelID)", timeout: ReaderSnapshot.refreshTimeout)
+                async let list: ChaptersResponse = APIClient.shared.getReader(directory, timeout: ReaderSnapshot.refreshTimeout)
                 let (book, chapters) = try await (detail, list)
                 guard !Task.isCancelled, revision == ContentAccessStore.shared.revision else { return }
-                guard let chapter = chapters.chapters.first(where: { $0.id == chapterID }) else {
+                guard book.novel.id == novelID, chapters.chapters.allSatisfy({ $0.novelId == novelID }),
+                      let chapter = chapters.chapters.first(where: { $0.id == chapterID }) else {
                     error = "该章节已移除或暂不可访问。"
+                    await cache?.remove(key: detailKey)
                     return
                 }
                 launch = ReaderLaunch(novel: book.novel, chapterOrder: chapter.order, preloadedChapters: chapters.chapters)
+                await cache?.save(book.novel, key: detailKey)
             } catch {
                 guard !Task.isCancelled, revision == ContentAccessStore.shared.revision else { return }
                 self.error = AppCopy.friendlyError(error)
+                if ReaderSnapshot.deniesBook(error) { await cache?.remove(key: detailKey) }
             }
         }
+    }
+
+    private func cachedLaunch(_ cache: ReaderSnapshot, detailKey: String, directory: String) async -> ReaderLaunch? {
+        var saved = await cache.read(Novel.self, key: detailKey)
+        if saved == nil {
+            let recent = await cache.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey)
+            saved = recent?.visible.first { $0.novelId == novelID }?.asNovel
+        }
+        let safe = ContentAccessStore.shared.mode == "safe"
+        let download = safe ? OfflineReadingStore.shared.books.first { $0.id == novelID } : nil
+        guard let book = saved ?? download?.novel, book.id == novelID, !safe || !book.isRestricted,
+              let body: ChapterResponse = await APIClient.shared.cachedReaderChapter("/api/chapters/\(chapterID)"),
+              body.chapter.id == chapterID, body.chapter.novelId == novelID else { return nil }
+        let list: ChaptersResponse? = await APIClient.shared.cachedReaderChapter(directory)
+        let c = body.chapter
+        let chapters = list?.chapters ?? download?.chapters ?? [
+            ChapterMeta(id: c.id, novelId: c.novelId, title: c.title, order: c.order, wordCount: c.wordCount,
+                        sourceUrl: c.sourceUrl, createdAt: c.createdAt, contentRevision: c.contentRevision)
+        ]
+        guard chapters.allSatisfy({ $0.novelId == novelID }),
+              let chapter = chapters.first(where: { $0.id == chapterID }) else { return nil }
+        // 已有完整目录时交给阅读器复用并后台刷新；仅有下载记录时传入本机目录。
+        return ReaderLaunch(novel: book, chapterOrder: chapter.order, preloadedChapters: list == nil ? chapters : [])
     }
 }
 
 struct ReaderBookmarksView: View {
     @State private var items: [ReaderBookmark] = []
-    @State private var itemsRevision: UUID?
+    @State private var itemsRevision: [UUID]?
     @State private var loading = false
     @State private var error: String?
     @State private var editing: ReaderBookmark?
-    @State private var attempt = 0
+    @State private var attempt = UUID()
     @State private var requestID = UUID()
 
     var body: some View {
-        let isCurrent = itemsRevision == ContentAccessStore.shared.revision
+        let isCurrent = itemsRevision?.first == ContentAccessStore.shared.revision
         let items = isCurrent ? self.items : []
         List {
             ReaderPanelHeading("我的书签")
@@ -67,7 +103,7 @@ struct ReaderBookmarksView: View {
                 .listRowSeparator(.hidden)
 
             if let error, isCurrent {
-                LoadErrorNotice(message: error, isLoading: loading) { attempt += 1 }
+                LoadErrorNotice(message: error, isLoading: loading) { attempt = UUID() }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
@@ -121,9 +157,9 @@ struct ReaderBookmarksView: View {
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
         .readingSpaceNavigation()
-        .task(id: "\(ContentAccessStore.shared.revision):\(attempt)") { await load() }
+        .task(id: LibraryChanges.bookmarks.scope + [attempt]) { await load() }
         .refreshable { await load() }
-        .sheet(item: $editing, onDismiss: { attempt += 1 }) { item in
+        .sheet(item: $editing) { item in
             BookmarkEditorView(novelID: item.novelId, chapterID: item.chapterId, chapterTitle: item.chapterTitle)
         }
     }
@@ -131,22 +167,35 @@ struct ReaderBookmarksView: View {
     private func load() async {
         let id = UUID()
         requestID = id
-        let revision = ContentAccessStore.shared.revision
-        if itemsRevision != revision {
+        let revision = LibraryChanges.bookmarks.scope
+        let changed = itemsRevision != revision
+        if itemsRevision?.first != revision.first {
             items = []
-            error = nil
             editing = nil
-            itemsRevision = revision
         }
+        if changed { error = nil }
+        itemsRevision = revision
         loading = true
         defer { if requestID == id { loading = false } }
+        let cache = ReaderSnapshot()
+        @MainActor func current() -> Bool {
+            !Task.isCancelled && requestID == id && revision == LibraryChanges.bookmarks.scope && cache?.isCurrent != false
+        }
+        if changed || items.isEmpty {
+            let saved = await cache?.read([ReaderBookmark].self, key: ReaderSnapshot.bookmarksKey)
+            guard current() else { return }
+            if let saved { items = saved }
+            else if changed { items = [] }
+        }
+        guard current() else { return }
         do {
             let result = try await ReaderLibraryAPI.bookmarks()
-            guard !Task.isCancelled, requestID == id, revision == ContentAccessStore.shared.revision else { return }
+            guard current() else { return }
             items = result
             error = nil
         } catch {
-            guard !Task.isCancelled, requestID == id, revision == ContentAccessStore.shared.revision else { return }
+            guard current() else { return }
+            if ReaderSnapshot.accessDenied(error) { items = [] }
             self.error = AppCopy.friendlyError(error)
         }
     }
@@ -222,8 +271,11 @@ struct BookmarkEditorView: View {
                         }
                     }
                 }
-                if !loaded && error == nil { AppLoadingState("正在读取书签…", placement: .inline) }
-                if existing != nil {
+                if !loaded && error == nil {
+                    if existing == nil { AppLoadingState("正在读取书签…", placement: .inline) }
+                    else { ReaderPanelNote("正在核对书签，联网确认后可编辑。") }
+                }
+                if loaded && existing != nil {
                     Button("删除书签", role: .destructive) { confirmDelete = true }
                         .buttonStyle(ReaderPanelButtonStyle())
                         .disabled(busy)
@@ -256,6 +308,11 @@ struct BookmarkEditorView: View {
         note = ""
         error = nil
         let revision = ContentAccessStore.shared.revision
+        let cache = ReaderSnapshot()
+        let saved = await cache?.read([ReaderBookmark].self, key: ReaderSnapshot.bookmarksKey)
+        guard !Task.isCancelled, revision == ContentAccessStore.shared.revision, cache?.isCurrent != false else { return }
+        existing = saved?.first { $0.novelId == novelID && $0.chapterId == chapterID }
+        note = existing?.note ?? ""
         do {
             let items = try await ReaderLibraryAPI.bookmarks()
             guard !Task.isCancelled, revision == ContentAccessStore.shared.revision else { return }
@@ -265,6 +322,7 @@ struct BookmarkEditorView: View {
             loaded = true
         } catch {
             guard !Task.isCancelled, revision == ContentAccessStore.shared.revision else { return }
+            if ReaderSnapshot.accessDenied(error) { existing = nil; note = "" }
             self.error = AppCopy.friendlyError(error)
         }
     }
@@ -287,10 +345,8 @@ struct BookmarkEditorView: View {
 }
 
 struct MyThoughtsView: View {
-    @State private var items: [ThoughtItem] = []
-    @State private var itemsRevision: UUID?
-    @State private var offset = 0
-    @State private var hasMore = true
+    @State private var history = ThoughtHistory()
+    @State private var itemsRevision: [UUID]?
     @State private var loading = false
     @State private var loadingMore = false
     @State private var retryResets = true
@@ -298,8 +354,8 @@ struct MyThoughtsView: View {
     @State private var requestID = UUID()
 
     var body: some View {
-        let isCurrent = itemsRevision == ContentAccessStore.shared.revision
-        let items = isCurrent ? self.items : []
+        let isCurrent = itemsRevision == LibraryChanges.thoughts.scope
+        let items = isCurrent ? history.items : []
         List {
             ReaderPanelHeading("我的想法")
                 .listRowInsets(EdgeInsets(top: 20, leading: 22, bottom: 20, trailing: 22))
@@ -363,7 +419,7 @@ struct MyThoughtsView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
-            else if isCurrent && hasMore && error == nil {
+            else if isCurrent && history.hasMore && error == nil {
                 Button("加载更多") { Task { await load(reset: false) } }
                     .disabled(loading)
                     .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
@@ -377,7 +433,7 @@ struct MyThoughtsView: View {
         .frame(maxWidth: .infinity)
         .background(ReadingSpace.profilePaper)
         .readingSpaceNavigation()
-        .task(id: ContentAccessStore.shared.revision) { await load(reset: true) }
+        .task(id: LibraryChanges.thoughts.scope) { await load(reset: true) }
         .refreshable { await load(reset: true) }
     }
 
@@ -385,41 +441,44 @@ struct MyThoughtsView: View {
         if !reset && loading { return }
         let id = UUID()
         requestID = id
-        let revision = ContentAccessStore.shared.revision
+        let revision = LibraryChanges.thoughts.scope
         let scopeChanged = itemsRevision != revision
         if scopeChanged {
-            items = []; offset = 0; hasMore = true; error = nil
+            history = ThoughtHistory()
+            error = nil
             itemsRevision = revision
         }
         let replacesItems = reset || scopeChanged
-        // 刷新已浏览的全部页，收到完整结果前保留原列表与分页位置。
-        let targetCount = replacesItems ? max(50, offset) : offset + 50
-        var nextOffset = replacesItems ? 0 : offset
-        var refreshed: [ThoughtItem] = []
-        var more = true
         loading = true
         loadingMore = !replacesItems
         defer { if requestID == id { loading = false; loadingMore = false } }
+        let cache = ReaderSnapshot()
+        let key = ReaderSnapshot.thoughtsKey
+        @MainActor func current() -> Bool {
+            !Task.isCancelled && requestID == id && revision == LibraryChanges.thoughts.scope && cache?.isCurrent != false
+        }
+        if history.items.isEmpty, let saved = await cache?.read(ThoughtHistory.self, key: key) {
+            guard current() else { return }
+            history = saved
+        }
+        guard current() else { return }
+        // 已浏览的分页一次恢复。刷新中途失败时保留整份列表和原始偏移。
+        let targetCount = replacesItems ? max(50, history.offset) : history.offset + 50
+        var updated = replacesItems ? ThoughtHistory() : history
         do {
             repeat {
-                let result: BookshelfResponse = try await APIClient.shared.getReader(
-                    "/api/bookshelf?" + HomeView.query(["limit": "50", "offset": String(nextOffset)]), auth: true
-                )
-                guard !Task.isCancelled, requestID == id, revision == ContentAccessStore.shared.revision else { return }
-                refreshed += result.thoughts
-                nextOffset += result.thoughts.count
-                more = !result.thoughts.isEmpty &&
-                    (result.totals.map { nextOffset < $0.thoughts } ?? (result.thoughts.count == 50))
-            } while replacesItems && more && nextOffset < targetCount
-            var seen = Set(replacesItems ? [] : items.map(\.id))
-            let incoming = refreshed.filter { seen.insert($0.id).inserted }
-            items = replacesItems ? incoming : items + incoming
-            offset = nextOffset
-            hasMore = more
+                let result = try await ReaderLibraryAPI.thoughts(limit: 50, offset: updated.offset)
+                guard current() else { return }
+                updated.append(result, limit: 50)
+            } while replacesItems && updated.hasMore && updated.offset < targetCount
+            history = updated
             error = nil
+            await cache?.save(updated, key: key)
         } catch {
-            guard !Task.isCancelled, requestID == id, revision == ContentAccessStore.shared.revision else { return }
-            retryResets = replacesItems
+            if ReaderSnapshot.accessDenied(error) { await cache?.invalidateLibrary(key) }
+            guard current() else { return }
+            if ReaderSnapshot.accessDenied(error) { history = ThoughtHistory() }
+            retryResets = replacesItems || ReaderSnapshot.accessDenied(error)
             self.error = AppCopy.friendlyError(error)
         }
     }

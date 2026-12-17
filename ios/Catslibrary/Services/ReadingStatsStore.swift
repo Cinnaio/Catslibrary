@@ -161,7 +161,7 @@ final class ReadingStatsStore {
                 let result: BatchAcknowledgement = try await APIClient.shared.request("POST",
                     "/api/reading-stats/events?contentMode=\(first.mode)",
                     body: try APIClient.shared.jsonBody(Body(userId: userID, events: batch.map(\.event))),
-                    auth: true, expectedToken: token)
+                    auth: true, expectedToken: token, timeout: ReaderSnapshot.refreshTimeout)
                 guard generation == context else { return }
                 guard result.success else { throw APIError.invalidResponse }
                 let acknowledged = result.acceptedIds.map { Set($0 + (result.rejectedIds ?? [])) } ?? ids

@@ -276,7 +276,7 @@ struct RecentItem: Codable, Hashable, Identifiable {
     }
 }
 
-struct ThoughtItem: Codable, Identifiable {
+struct ThoughtItem: Codable, Identifiable, Equatable {
     let id: String
     let novelId: String
     let chapterId: String

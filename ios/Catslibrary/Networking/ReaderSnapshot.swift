@@ -10,6 +10,7 @@ struct ReaderSnapshot: Sendable {
     )
 
     private let namespace: String
+    private let otherModeNamespace: String
     private let revision: UUID
     private let started: Date
 
@@ -22,8 +23,12 @@ struct ReaderSnapshot: Sendable {
     }
 
     init(site: String, account: String, token: String, mode: String, revision: UUID, started: Date = Date()) {
-        let identity = [site, account, token, mode].map { "\($0.utf8.count):\($0)" }.joined()
-        namespace = Data(SHA256.hash(data: Data(identity.utf8))).base64EncodedString()
+        func digest(_ mode: String) -> String {
+            let identity = [site, account, token, mode].map { "\($0.utf8.count):\($0)" }.joined()
+            return Data(SHA256.hash(data: Data(identity.utf8))).base64EncodedString()
+        }
+        namespace = digest(mode)
+        otherModeNamespace = digest(mode == "adult" ? "safe" : "adult")
         self.revision = revision
         self.started = started
     }
@@ -56,14 +61,55 @@ struct ReaderSnapshot: Sendable {
 
     static let refreshTimeout: TimeInterval = 8
     static let recentKey = "recent"
+    static let bookmarksKey = "bookmarks"
+    static let thoughtsKey = "my-thoughts"
+
+    // 同一条记录可能在两种模式中都可见。写入后不能将当前模式的完整列表复制给另一模式。
+    func invalidateLibrary(_ key: String, on disk: ChapterDiskCache = ReaderSnapshot.disk) async {
+        await disk.invalidateLibrary(key, namespaces: [namespace, otherModeNamespace], now: Date())
+    }
+
+    func updateBookmarks(novelID: String, chapterID: String, saved: ReaderBookmark?,
+                         on disk: ChapterDiskCache = ReaderSnapshot.disk) async {
+        await disk.updateBookmarks(namespace: namespace, other: otherModeNamespace,
+                                   novelID: novelID, chapterID: chapterID, saved: saved, now: Date())
+    }
+
+    static func statsKey(_ period: ReadingStatPeriod, start: Int64, customEnd: Date = Date()) -> String {
+        // 服务端查询的结束时间会被截到当前毫秒，不能直接用作当前周期的键。
+        let key = "\(period.rawValue)-\(start)"
+        guard period == .custom else { return key }
+        let day = ReadingStatPeriod.calendar.startOfDay(for: customEnd)
+        return "\(key)-\(Int64(day.timeIntervalSince1970))"
+    }
 }
 
 private struct SnapshotRecord<Value: Codable>: Codable {
     let started: Date
-    let value: Value
+    // 空值仅保留失效时间，防止变更前发出的请求重新写回旧内容。
+    let value: Value?
 }
 
 private extension ChapterDiskCache {
+    func invalidateLibrary(_ key: String, namespaces: [String], now: Date) {
+        guard let marker = try? JSONEncoder().encode(SnapshotRecord<String>(started: now, value: nil)) else { return }
+        for namespace in namespaces {
+            remove(key, scope: namespace)
+            store(marker, for: key, scope: namespace)
+        }
+    }
+
+    func updateBookmarks(namespace: String, other: String, novelID: String, chapterID: String,
+                         saved: ReaderBookmark?, now: Date) {
+        let key = ReaderSnapshot.bookmarksKey
+        let existing = readSnapshot([ReaderBookmark].self, key: key, namespace: namespace, now: now)
+        invalidateLibrary(key, namespaces: [namespace, other], now: now)
+        guard var items = existing else { return }
+        items.removeAll { $0.novelId == novelID && $0.chapterId == chapterID }
+        if let saved { items.insert(saved, at: 0) }
+        saveSnapshot(items, key: key, namespace: namespace, started: now)
+    }
+
     func readSnapshot<T: Codable>(_ type: T.Type, key: String, namespace: String, now: Date) -> T? {
         guard let bytes = data(for: key, scope: namespace) else { return nil }
         guard let record = try? JSONDecoder().decode(SnapshotRecord<T>.self, from: bytes),
@@ -80,7 +126,7 @@ private extension ChapterDiskCache {
         if let bytes = data(for: key, scope: namespace),
            let prior = try? JSONDecoder().decode(SnapshotRecord<T>.self, from: bytes),
            prior.started > started { return }
-        let record = SnapshotRecord(started: started, value: value)
+        let record = SnapshotRecord<T>(started: started, value: value)
         guard let bytes = try? JSONEncoder().encode(record) else { return }
         store(bytes, for: key, scope: namespace)
     }

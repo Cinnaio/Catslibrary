@@ -22,7 +22,8 @@ struct ReadingStatsView: View {
     @State private var requestID = UUID()
 
     private var queryID: String {
-        "\(appState.user?.id ?? ""):\(ContentAccessStore.shared.revision):\(period.rawValue):\(offset):\(customStart):\(customEnd)"
+        let key = ReaderSnapshot.statsKey(period, start: range.start, customEnd: customEnd)
+        return "\(appState.user?.id ?? ""):\(ContentAccessStore.shared.revision):\(key)"
     }
     private var range: (start: Int64, end: Int64) {
         period.range(offset: offset, customStart: customStart, customEnd: customEnd)
@@ -375,31 +376,37 @@ struct ReadingStatsView: View {
         }
         loading = true
         defer { if requestID == id { loading = false } }
-        let cache = selectedPeriod == .week ? ReaderSnapshot() : nil
-        let key = "week-\(selected.start)"
-        if statsQuery != query || stats?.start != selected.start,
+        let cache = ReaderSnapshot()
+        let key = ReaderSnapshot.statsKey(selectedPeriod, start: selected.start, customEnd: customEnd)
+        @MainActor func current() -> Bool {
+            !Task.isCancelled && requestID == id && queryID == query && appState.user?.id == userID
+                && APIClient.shared.token == token && cache?.isCurrent != false
+        }
+        // 累计统计的响应从首条记录开始，周期身份以查询键为准。
+        if statsQuery != query || stats == nil,
            let saved = await cache?.read(ReadingStats.self, key: key) {
-            guard !Task.isCancelled, queryID == query, requestID == id else { return }
+            guard current() else { return }
             stats = saved
             statsQuery = query
             loadedPeriod = selectedPeriod
         }
+        guard current() else { return }
         await ReadingStatsStore.shared.flush()
-        guard !Task.isCancelled, queryID == query, requestID == id else { return }
+        guard current() else { return }
         do {
             let mode = ContentAccessStore.shared.mode
             let result: ReadingStats = try await APIClient.shared.request("GET",
                 "/api/reading-stats?start=\(selected.start)&end=\(selected.end)&contentMode=\(mode)",
-                auth: true, expectedToken: token)
-            guard !Task.isCancelled, requestID == id, queryID == query,
-                  appState.user?.id == userID, APIClient.shared.token == token else { return }
+                auth: true, expectedToken: token, timeout: ReaderSnapshot.refreshTimeout)
+            guard current() else { return }
             stats = result
             statsQuery = query
             loadedPeriod = selectedPeriod
             await cache?.save(result, key: key)
         } catch {
-            guard !Task.isCancelled, requestID == id, queryID == query else { return }
-            self.error = error.localizedDescription
+            guard current() else { return }
+            if statsQuery != query { stats = nil }
+            self.error = AppCopy.friendlyError(error)
             if ReaderSnapshot.accessDenied(error) {
                 stats = nil
                 await cache?.clear()
