@@ -14,6 +14,21 @@ struct AdminAIAgentView: View {
     @State private var selectedID = ""
     @State private var books: [AdminNovelSummary] = []
     @State private var sessions: [AIAgentSession] = []
+    @State private var savedHistory: SavedBookHistory?
+    @State private var booksRequest = UUID()
+    @State private var openingRequest = UUID()
+    @State private var indexRevision: UUID?
+    @State private var sessionsRevision: UUID?
+    private static let booksKey = "creation-books"
+
+    private var indexScope: [String] {
+        [appState.user?.id ?? "", appState.user?.role ?? "", ServerConfig.serverURL, ContentAccessStore.shared.revision.uuidString]
+    }
+
+    private func accepts(_ token: String, _ cache: ReaderSnapshot?, _ scope: [String]) -> Bool {
+        !Task.isCancelled && appState.user?.isAdmin == true && APIClient.shared.token == token
+            && scope == indexScope && cache?.isCurrent != false
+    }
     private enum Destination {
         case book(AIAgentSession)
         case library(LibraryChatDraft, search: Bool, notebook: Bool)
@@ -45,8 +60,12 @@ struct AdminAIAgentView: View {
         Binding(get: { destination != nil }, set: { if !$0 { returnHome() } })
     }
     private var historyItems: [CreationHistoryItem] {
-        let books = listNovelID == historyNovelID ? sessions.map(CreationHistoryItem.book) : []
-        guard !filterByBook, let library else { return books }
+        let revision = ContentAccessStore.shared.revision
+        var books: [CreationHistoryItem] = []
+        if listNovelID == historyNovelID, sessionsRevision == revision {
+            books = savedHistory?.rows.map(CreationHistoryItem.saved) ?? sessions.map(CreationHistoryItem.book)
+        }
+        guard !filterByBook, indexRevision == revision, let library else { return books }
         let titles = Dictionary((library.workspaces ?? []).map { ($0.id, $0.title) },
                                 uniquingKeysWith: { first, _ in first })
         let chats = library.sessions.map { session in
@@ -91,12 +110,25 @@ struct AdminAIAgentView: View {
             }
         }
         .toolbarVisibility(isTabRoot ? (showHistory || destination != nil ? .hidden : .visible) : .automatic, for: .tabBar)
-        .task {
+        .task(id: indexScope) {
+            if indexRevision != ContentAccessStore.shared.revision || appState.user?.isAdmin != true {
+                library = nil
+                books = []
+                libraryError = nil
+                booksError = nil
+                showProjects = false
+                showCreate = false
+                showPicker = false
+                showHomeReferences = false
+                indexRevision = ContentAccessStore.shared.revision
+            }
+            guard appState.user?.isAdmin == true else { return }
             if selectedID.isEmpty, let initialNovel { selectedID = initialNovel.id }
-            await loadBooks()
+            async let index: Void = loadBooks()
+            await loadLibrary()
+            await index
         }
-        .task(id: historyNovelID) { await loadSessions() }
-        .task { await loadLibrary() }
+        .task(id: indexScope + [historyNovelID]) { await loadSessions() }
         .sheet(isPresented: $showProjects, onDismiss: {
             if let session = projectSelection {
                 openLibrary(session, notebook: openNotebook)
@@ -118,7 +150,8 @@ struct AdminAIAgentView: View {
                 showCreate = true
             }
         }) {
-            AdminNovelPickerSheet(options: books, selection: .creation(selectedID)) {
+            AdminNovelPickerSheet(options: books, selection: .creation(selectedID), loading: loadingBooks,
+                                  loadError: booksError, retry: { Task { await loadBooks() } }) {
                 selectedID = $0.id
                 selectedForCreation = isTabRoot
             }
@@ -412,6 +445,9 @@ struct AdminAIAgentView: View {
                         libraryDrafts[session.id] = draft
                         Task { await loadLibrary() }
                     }, didDelete: { id in
+                        guard APIClient.shared.token == token else { return }
+                        libraryRequest = UUID()
+                        library = nil
                         libraryDrafts[id] = nil
                         if case .library(let visible, _, _) = destination, visible === draft { returnHome() }
                         Task { await loadLibrary() }
@@ -622,8 +658,8 @@ struct AdminAIAgentView: View {
                     .background(ReadingSpace.summary, in: RoundedRectangle(cornerRadius: 16))
                 }
                 .buttonStyle(ScaleButtonStyle())
-                .disabled(selectedID.isEmpty && (loadingBooks || books.isEmpty))
-                .opacity(selectedID.isEmpty && (loadingBooks || books.isEmpty) ? 0.5 : 1)
+                .disabled(selectedID.isEmpty && books.isEmpty)
+                .opacity(selectedID.isEmpty && books.isEmpty ? 0.5 : 1)
                 .accessibilityIdentifier("agent.create")
 
                 Text(initialNovel?.id == selectedID && !(afterChapterID ?? "").isEmpty
@@ -657,7 +693,7 @@ struct AdminAIAgentView: View {
                         .appTextLineLimit(2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if loadingBooks {
+                if loadingBooks && books.isEmpty {
                     ProgressView().tint(ReadingSpace.ink).accessibilityLabel("正在加载作品")
                 } else {
                     Image(systemName: "chevron.down")
@@ -672,7 +708,7 @@ struct AdminAIAgentView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(loadingBooks || books.isEmpty)
+        .disabled(books.isEmpty)
         .accessibilityIdentifier("agent.novelPicker")
     }
 
@@ -699,6 +735,7 @@ struct AdminAIAgentView: View {
     }
 
     private func setHistoryVisible(_ visible: Bool) {
+        if !visible { openingRequest = UUID() }
         showHistory = visible
     }
 
@@ -707,6 +744,7 @@ struct AdminAIAgentView: View {
         if isWide { sidebarExpanded = opens }
         else { showHistory = opens }
         if opens { Task { await refreshHistory() } }
+        else { openingRequest = UUID() }
     }
 
     private func openSession(_ session: AIAgentSession) {
@@ -718,7 +756,30 @@ struct AdminAIAgentView: View {
     private func beginNewConversation() { openLibrary(nil) }
 
     private func openHistoryItem(_ item: CreationHistoryItem) {
+        let ticket = UUID()
+        openingRequest = ticket
         switch item {
+        case .saved(let row):
+            guard let token = APIClient.shared.token, appState.user?.isAdmin == true else { return }
+            let scope = indexScope
+            let novel = historyNovelID
+            let cache = ReaderSnapshot()
+            Task {
+                do {
+                    let detail: AIAgentDetail = try await AdminAPI.parityRequest("GET", AdminAgentAPI.path(row.id),
+                        token: token, timeout: ReaderSnapshot.refreshTimeout)
+                    guard ticket == openingRequest, accepts(token, cache, scope), historyNovelID == novel,
+                          detail.session.id == row.id else { return }
+                    openSession(detail.session)
+                } catch {
+                    guard ticket == openingRequest, accepts(token, cache, scope), historyNovelID == novel else { return }
+                    self.error = AppCopy.friendlyError(error)
+                    if ReaderSnapshot.deniesBook(error) {
+                        savedHistory = nil
+                        await cache?.invalidateLibrary(SavedBookHistory.key(novel))
+                    }
+                }
+            }
         case .book(let book): openSession(book)
         case .library(let session, _): openLibrary(session)
         }
@@ -727,6 +788,7 @@ struct AdminAIAgentView: View {
     private func openLibrary(_ session: LibrarySession?, search: Bool = false, notebook: Bool = false,
                              sendOnOpen: Bool = false) {
         guard appState.user?.isAdmin == true, APIClient.shared.token != nil else { return }
+        openingRequest = UUID()
         let key = session?.id ?? ""
         let draft = libraryDrafts[key] ?? LibraryChatDraft(session)
         guard destination == nil || !sendOnOpen else { return }
@@ -740,6 +802,7 @@ struct AdminAIAgentView: View {
 
     private func returnHome() {
         guard destination != nil else { return }
+        openingRequest = UUID()
         destination = nil
         showHistory = false
         historySearch = ""
@@ -756,31 +819,55 @@ struct AdminAIAgentView: View {
     private func loadLibrary() async {
         guard appState.user?.isAdmin == true, let token = APIClient.shared.token else { return }
         let ticket = UUID()
+        let scope = indexScope
+        let cache = ReaderSnapshot()
         libraryRequest = ticket
         loadingLibrary = true
         defer { if ticket == libraryRequest { loadingLibrary = false } }
+        if library == nil, let saved = await cache?.read(SavedLibraryIndex.self, key: SavedLibraryIndex.key) {
+            guard ticket == libraryRequest, accepts(token, cache, scope) else { return }
+            library = saved.index
+        }
+        guard ticket == libraryRequest, accepts(token, cache, scope) else { return }
         do {
-            let result: LibraryHistory = try await AdminAPI.parityRequest("GET", "/api/ai/agent/library/sessions", token: token)
-            guard ticket == libraryRequest, !Task.isCancelled, token == APIClient.shared.token else { return }
+            let result: LibraryHistory = try await AdminAPI.parityRequest(
+                "GET", "/api/ai/agent/library/sessions", token: token, timeout: ReaderSnapshot.refreshTimeout
+            )
+            guard ticket == libraryRequest, accepts(token, cache, scope) else { return }
             library = result
             libraryError = nil
+            await cache?.save(SavedLibraryIndex(result), key: SavedLibraryIndex.key)
         } catch {
-            guard ticket == libraryRequest, !Task.isCancelled, token == APIClient.shared.token else { return }
+            guard ticket == libraryRequest, accepts(token, cache, scope) else { return }
             libraryError = AppCopy.friendlyError(error)
+            if ReaderSnapshot.deniesBook(error) {
+                library = nil
+                showProjects = false
+                await cache?.invalidateLibrary(SavedLibraryIndex.key)
+            }
         }
     }
 
     private func loadBooks() async {
-        guard !loadingBooks, appState.user?.isAdmin == true, let token = APIClient.shared.token else { return }
+        guard appState.user?.isAdmin == true, let token = APIClient.shared.token else { return }
+        let ticket = UUID()
+        booksRequest = ticket
+        let scope = indexScope
+        let cache = ReaderSnapshot()
         loadingBooks = true
-        defer { loadingBooks = false }
+        defer { if booksRequest == ticket { loadingBooks = false } }
+        if books.isEmpty, let local = await cache?.read([AdminNovelSummary].self, key: Self.booksKey) {
+            guard ticket == booksRequest, accepts(token, cache, scope) else { return }
+            books = local
+        }
+        guard ticket == booksRequest, accepts(token, cache, scope) else { return }
         do {
             var all: [AdminNovelSummary] = []
             var offset = 0
             while true {
                 let page: AgentNovelIndexPage = try await AdminAPI.parityRequest("GET",
-                    "/api/admin/novel-index?limit=100&offset=\(offset)", token: token)
-                guard !Task.isCancelled, APIClient.shared.token == token else { return }
+                    "/api/admin/novel-index?limit=100&offset=\(offset)", token: token, timeout: ReaderSnapshot.refreshTimeout)
+                guard ticket == booksRequest, accepts(token, cache, scope) else { return }
                 all.append(contentsOf: page.novels)
                 if !page.hasMore { break }
                 guard !page.novels.isEmpty else { throw APIError.invalidResponse }
@@ -789,46 +876,82 @@ struct AdminAIAgentView: View {
             var seen = Set<String>()
             books = all.filter { seen.insert($0.id).inserted }
             booksError = nil
+            await cache?.save(books, key: Self.booksKey)
         } catch {
-            guard !Task.isCancelled, APIClient.shared.token == token else { return }
+            guard ticket == booksRequest, accepts(token, cache, scope) else { return }
             booksError = AppCopy.friendlyError(error)
+            if ReaderSnapshot.deniesBook(error) {
+                books = []
+                showPicker = false
+                showHomeReferences = false
+                await cache?.invalidateLibrary(Self.booksKey)
+            }
         }
     }
 
     private func loadSessions(more: Bool = false) async {
         let novelID = historyNovelID
         let ticket = UUID()
-        if more && loadingSessions { return }
+        if more && (loadingSessions || savedHistory != nil) { return }
         listRequest = ticket
-        if listNovelID != novelID {
-            sessions = []; hasMore = false; nextSessionOffset = 0; error = nil
+        if listNovelID != novelID || sessionsRevision != ContentAccessStore.shared.revision || appState.user?.isAdmin != true {
+            sessions = []; savedHistory = nil; hasMore = false; nextSessionOffset = 0; error = nil
             listNovelID = novelID
+            sessionsRevision = ContentAccessStore.shared.revision
+            openingRequest = UUID()
         }
         guard appState.user?.isAdmin == true, let token = APIClient.shared.token else {
             loadingSessions = false
             return
         }
+        let scope = indexScope
+        let cache = ReaderSnapshot()
+        let key = SavedBookHistory.key(novelID)
+        @MainActor func current() -> Bool {
+            listRequest == ticket && historyNovelID == novelID && accepts(token, cache, scope)
+        }
         loadingSessions = true
         defer { if listRequest == ticket { loadingSessions = false } }
+        if !more, sessions.isEmpty, savedHistory == nil, let local = await cache?.read(SavedBookHistory.self, key: key) {
+            guard current() else { return }
+            savedHistory = local
+        }
+        guard current() else { return }
         do {
-            let offset = more ? nextSessionOffset : 0
-            let result = try await AdminAgentAPI(token: token).sessions(novelID: novelID, offset: offset)
-            guard !Task.isCancelled, listRequest == ticket, historyNovelID == novelID, APIClient.shared.token == token else { return }
-            let old = more ? sessions : []
-            var seen = Set(old.map(\.id))
-            sessions = old + result.sessions.filter { seen.insert($0.id).inserted }
-            hasMore = result.hasMore
-            nextSessionOffset = offset + result.sessions.count
+            let target = savedHistory?.offset ?? nextSessionOffset
+            var offset = more ? nextSessionOffset : 0
+            var fresh = more ? sessions : []
+            var seen = Set(fresh.map(\.id))
+            var remaining = false
+            repeat {
+                let result = try await AdminAgentAPI(token: token).sessions(novelID: novelID, offset: offset)
+                guard current() else { return }
+                let incoming = result.sessions.filter { seen.insert($0.id).inserted }
+                fresh += incoming
+                offset += result.sessions.count
+                remaining = result.hasMore && !incoming.isEmpty
+            } while !more && remaining && offset < target
+            sessions = fresh
+            savedHistory = nil
+            hasMore = remaining
+            nextSessionOffset = offset
             error = nil
+            let saved = SavedBookHistory(rows: fresh.map(SavedBookSession.init), offset: offset)
+            await cache?.save(saved, key: key)
         } catch {
-            guard !Task.isCancelled, listRequest == ticket, APIClient.shared.token == token else { return }
+            guard current() else { return }
             self.error = AppCopy.friendlyError(error)
+            if ReaderSnapshot.deniesBook(error) {
+                sessions = []; savedHistory = nil; hasMore = false; nextSessionOffset = 0
+                await cache?.invalidateLibrary(key)
+            }
         }
     }
 
     private func remove(_ session: AIAgentSession) async {
         guard !deleting, let user = appState.user, user.isAdmin, let token = APIClient.shared.token else { return }
         let site = ServerConfig.shared.baseURL?.absoluteString ?? ""
+        let cache = ReaderSnapshot()
         deleting = true
         deleteError = nil
         defer { deleting = false; deleteTarget = nil }
@@ -836,7 +959,12 @@ struct AdminAIAgentView: View {
             try await AdminAgentAPI(token: token).remove(session.id)
             AIAgentDraftStore().remove(site: site, userID: user.id, sessionID: session.id)
             guard APIClient.shared.token == token else { return }
+            listRequest = UUID()
+            savedHistory = nil
             sessions.removeAll { $0.id == session.id }
+            await cache?.invalidateLibrary(SavedBookHistory.key(""))
+            await cache?.invalidateLibrary(SavedBookHistory.key(session.novelId))
+            guard APIClient.shared.token == token else { return }
             if activeSession?.id == session.id { returnHome() }
             await loadSessions()
         } catch {
@@ -927,7 +1055,7 @@ private struct AdminAIAgentCreateSheet: View {
     @State private var error: String?
 
     private var anchorTitle: String {
-        if !loaded { return loading ? "读取章节…" : "尚未读取章节" }
+        if !loaded && chapters.isEmpty { return loading ? "读取章节…" : "尚未读取章节" }
         if anchor.isEmpty { return chapters.isEmpty ? "从头创作" : "最新正式章节" }
         return chapters.first { $0.id == anchor }?.title ?? "请重新选择续写起点"
     }
@@ -964,7 +1092,8 @@ private struct AdminAIAgentCreateSheet: View {
                     .buttonStyle(AgentPanelButtonStyle())
                     .accessibilityLabel("续写起点")
                     .accessibilityValue(anchorTitle)
-                    .disabled(!loaded || creating)
+                    .disabled((!loaded && chapters.isEmpty) || creating)
+                    if !loaded && !chapters.isEmpty { AgentPanelNotice("正在显示本机目录，联网核对后可开始对话。") }
                     AgentPanelNotice("此起点用于本次对话取材；生成结果先保存为草稿。")
                     if let error { AgentPanelNotice(error, isError: true) }
                     if !loaded && !loading {
@@ -995,28 +1124,47 @@ private struct AdminAIAgentCreateSheet: View {
     }
 
     private func load() async {
-        guard !loading else { return }
+        guard !loading, AppState.shared.user?.isAdmin == true, APIClient.shared.token == token else { return }
         loading = true
         defer { loading = false }
+        let cache = ReaderSnapshot()
+        let key = "creation-directory-" + novelID
+        @MainActor func current() -> Bool {
+            !Task.isCancelled && cache?.isCurrent != false && APIClient.shared.token == token && AppState.shared.user?.isAdmin == true
+        }
+        if chapters.isEmpty, let saved = await cache?.read(ChaptersResponse.self, key: key),
+           current(), saved.chapters.allSatisfy({ $0.novelId == novelID }) {
+            chapters = saved.chapters
+        }
+        guard current() else { return }
         do {
             let value: ChaptersResponse = try await AdminAPI.parityRequest("GET",
-                "/api/chapters?" + HomeView.query(["novelId": novelID]), token: token)
-            guard !Task.isCancelled, APIClient.shared.token == token else { return }
+                "/api/chapters?" + HomeView.query(["novelId": novelID]), token: token, timeout: ReaderSnapshot.refreshTimeout)
+            guard current() else { return }
+            guard value.chapters.allSatisfy({ $0.novelId == novelID }) else { throw APIError.invalidResponse }
             chapters = value.chapters
             loaded = true
             error = !anchor.isEmpty && !chapters.contains { $0.id == anchor } ? "原章节已不在目录中，请重新选择续写起点。" : nil
+            await cache?.save(value, key: key)
         } catch {
-            guard !Task.isCancelled, APIClient.shared.token == token else { return }
+            guard current() else { return }
             self.error = AppCopy.friendlyError(error)
+            if ReaderSnapshot.deniesBook(error) {
+                chapters = []
+                await cache?.invalidateLibrary(key)
+            }
         }
     }
 
     private func create() async {
-        guard !creating else { return }
+        guard !creating, loaded, AppState.shared.user?.isAdmin == true, APIClient.shared.token == token else { return }
         creating = true
         defer { creating = false }
         do {
+            let cache = ReaderSnapshot()
             let value = try await AdminAgentAPI(token: token).create(novelID: novelID, afterChapterID: anchor)
+            await cache?.invalidateLibrary(SavedBookHistory.key(""))
+            await cache?.invalidateLibrary(SavedBookHistory.key(novelID))
             guard APIClient.shared.token == token else { return }
             onCreated(value)
             dismiss()

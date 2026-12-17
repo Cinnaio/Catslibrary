@@ -20,6 +20,7 @@ struct HomeView: View {
     @State private var isSearchOpen = false
     @State private var searchFieldFocused = false
     @State private var searchScope: SearchScope = .catalog
+    @State private var sourcesRequest = UUID()
     @State private var searchSources: [SourceSearchOptions.Source] = []
     @State private var sourceSearchSubmission: UUID?
     @State private var sourceSearchBook: SourceSearchBookPresentation?
@@ -344,6 +345,7 @@ struct HomeView: View {
         .onChange(of: ContentAccessStore.shared.revision) { _, _ in
             rankingsPresentation = nil
             sourceSearchBook = nil
+            searchSources = []
         }
         .sheet(item: $sourceSearchBook) { presentation in
             if presentation.revision == ContentAccessStore.shared.revision {
@@ -867,18 +869,38 @@ struct HomeView: View {
         let rankingID = rankingPreferenceKey.flatMap { UserDefaults.standard.string(forKey: $0) }
         let request = UUID()
         rankingPreviewRequest = request
+        let cache = ReaderSnapshot()
+        let key = SourceRankingResponse.key(rankingID, preview: true)
+        @MainActor func current() -> Bool {
+            !Task.isCancelled && request == rankingPreviewRequest && scope == contentScope && cache?.isCurrent != false
+        }
+        if rankingPreviewScope != scope || rankingPreview == nil || rankingPreview?.entries.isEmpty == true
+            || (rankingID != nil && rankingPreview?.selectedId != rankingID),
+           let saved = await cache?.read(SourceRankingResponse.self, key: key), current() {
+            setRankingPreview(saved.preview(), scope: scope)
+        }
+        guard current() else { return }
         do {
             var response = try await SourceRankingResponse.load(rankingID: rankingID, preview: true)
-            guard !Task.isCancelled, request == rankingPreviewRequest,
-                  scope == contentScope else { return }
-            if rankingID != nil, response.selectedId == nil {
+            guard current() else { return }
+            if let rankingID, response.selectedId == nil {
+                rankingPreview = nil
+                await cache?.invalidateLibrary(SourceRankingResponse.key(rankingID, preview: false))
+                await cache?.invalidateLibrary(key)
+                guard current() else { return }
                 response = try await SourceRankingResponse.load()
-                guard !Task.isCancelled, request == rankingPreviewRequest,
-                      scope == contentScope else { return }
+                guard current() else { return }
+                if let preference = rankingPreferenceKey { UserDefaults.standard.removeObject(forKey: preference) }
+                setRankingPreview(response.preview(), scope: scope)
+                await cache?.save(response.preview(), key: SourceRankingResponse.key(nil, preview: true))
+                return
             }
             setRankingPreview(response.preview(), scope: scope)
+            await cache?.save(response.preview(), key: key)
         } catch {
-            // The discovery catalog remains available on older servers and during ranking failures.
+            guard current(), ReaderSnapshot.deniesBook(error) else { return }
+            rankingPreview = nil
+            await cache?.invalidateLibrary(key)
         }
     }
 
@@ -894,13 +916,29 @@ struct HomeView: View {
 
     private func loadSearchSources() async {
         guard !waitingForInitialAccess else { return }
+        let scope = contentScope
+        let ticket = UUID()
+        sourcesRequest = ticket
+        let cache = ReaderSnapshot()
+        let key = "source-options"
+        @MainActor func current() -> Bool {
+            !Task.isCancelled && scope == contentScope && sourcesRequest == ticket && cache?.isCurrent != false
+        }
+        if searchSources.isEmpty, let saved = await cache?.read(SourceSearchOptions.self, key: key), current() {
+            searchSources = saved.sources
+        }
+        guard current() else { return }
         do {
             let options = try await SourceSearchOptions.load()
-            guard !Task.isCancelled else { return }
+            guard current() else { return }
             searchSources = options.sources
             if searchSources.isEmpty { searchScope = .catalog }
+            await cache?.save(options, key: key)
         } catch {
-            // The discovery catalog still works with a server that has no source search endpoint.
+            guard current(), ReaderSnapshot.deniesBook(error) else { return }
+            searchSources = []
+            searchScope = .catalog
+            await cache?.invalidateLibrary(key)
         }
     }
 

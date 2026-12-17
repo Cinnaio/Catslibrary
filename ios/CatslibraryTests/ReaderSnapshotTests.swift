@@ -127,4 +127,78 @@ final class ReaderSnapshotTests: XCTestCase {
         let hidden = await adult.read([ReaderBookmark].self, key: key, from: disk)
         XCTAssertNil(hidden)
     }
+
+    func testRankingPreviewNeverReplacesFullBoard() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let disk = ChapterDiskCache(directoryURL: root)
+        let entries = (1...5).map { rank in
+            SourceRankingEntry(rank: rank, title: "书\(rank)", author: "作者", novelId: "\(rank)",
+                               updatedAt: nil, sourceUrl: nil, description: nil, rankingId: nil, bookKey: nil, searchBookKey: nil)
+        }
+        let response = SourceRankingResponse(rankings: [], selectedId: "board", entries: entries)
+        let full = SourceRankingResponse.key("board", preview: false)
+        let preview = SourceRankingResponse.key("board", preview: true)
+        await scope().save(response, key: full, to: disk)
+        await scope().save(response.preview(), key: preview, to: disk)
+        let saved = await scope().read(SourceRankingResponse.self, key: full, from: disk)
+        let limited = await scope().read(SourceRankingResponse.self, key: preview, from: disk)
+        XCTAssertEqual(saved?.entries.count, 5)
+        XCTAssertEqual(limited?.entries.count, 3)
+        XCTAssertNotEqual(preview, SourceRankingResponse.key(nil, preview: true))
+    }
+
+    func testSearchEntryDropsTemporarySignatureOnDisk() throws {
+        let data = Data(#"{"rank":1,"title":"作品","author":"作者","sourceUrl":"https://example.org/a","searchBookKey":"temporary-signature"}"#.utf8)
+        let live = try JSONDecoder().decode(SourceRankingEntry.self, from: data)
+        XCTAssertNotNil(live.resourcePath("detail"))
+        let bytes = try JSONEncoder().encode(live)
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("temporary-signature"))
+        let saved = try JSONDecoder().decode(SourceRankingEntry.self, from: bytes)
+        XCTAssertEqual(saved.sourceUrl, live.sourceUrl)
+        XCTAssertNil(saved.resourcePath("detail"))
+    }
+
+    func testConfirmedReadUpdatesBothFiltersAndRejectsLateResponses() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let disk = ChapterDiskCache(directoryURL: root)
+        let old = scope(at: Date().timeIntervalSince1970 - 60)
+        let entries = ["a", "b"].map {
+            LibraryMessage(id: $0, kind: "reply", title: $0, body: "", createdAt: 100, readAt: nil)
+        }
+        let page = LibraryMessagePage(items: entries, unread: 2, hasMore: true)
+        let all = LibraryMessagePage.key(false)
+        let unread = LibraryMessagePage.key(true)
+        await old.save(page, key: all, to: disk)
+        await old.save(page, key: unread, to: disk)
+        await old.confirmMessagesRead(id: "a", count: 1, on: disk)
+        await old.save(page, key: unread, to: disk)
+        let current = scope(at: Date().timeIntervalSince1970)
+        let saved = await current.read(LibraryMessagePage.self, key: all, from: disk)
+        let filtered = await current.read(LibraryMessagePage.self, key: unread, from: disk)
+        let badge = await current.read(Int.self, key: LibraryMessagePage.badge, from: disk)
+        XCTAssertNotNil(saved?.items.first?.readAt)
+        XCTAssertEqual(saved?.items.count, 2)
+        XCTAssertEqual(filtered?.items.map(\.id), ["b"])
+        XCTAssertEqual(badge, 1)
+        await current.confirmMessagesRead(id: nil, count: 0, on: disk)
+        let empty = await current.read(LibraryMessagePage.self, key: unread, from: disk)
+        XCTAssertEqual(empty?.items.count, 0)
+        XCTAssertEqual(empty?.hasMore, false)
+    }
+
+    func testProjectIndexStoresOnlyDisplayMetadata() throws {
+        let data = Data(#"{"sessions":[{"id":"s","title":"对话","workspaceId":"p","project":{"title":"秘密","author":"","characters":"","world":"","plot":"","preferences":"","revision":1}}],"workspaces":[{"id":"p","title":"作品"}],"librarySearchAvailable":true}"#.utf8)
+        let result = try JSONDecoder().decode(LibraryHistory.self, from: data)
+        let encoded = try JSONEncoder().encode(SavedLibraryIndex(result))
+        let text = String(decoding: encoded, as: UTF8.self)
+        XCTAssertFalse(text.contains("秘密"))
+        XCTAssertFalse(text.contains("librarySearchAvailable"))
+        let restored = try JSONDecoder().decode(SavedLibraryIndex.self, from: encoded).index
+        XCTAssertNil(restored.librarySearchAvailable)
+        let item = try XCTUnwrap(restored.sessions.first)
+        XCTAssertEqual(restored.context(for: item), "作品")
+        XCTAssertNotEqual(SavedBookHistory.key(""), SavedBookHistory.key("n"))
+    }
 }

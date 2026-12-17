@@ -1,15 +1,38 @@
 import SwiftUI
 import CatslibraryCore
 
-struct LibraryMessage: Decodable, Identifiable {
+struct LibraryMessage: Codable, Identifiable {
     let id: String
     let kind: String
     let title: String
     let body: String
     let createdAt: Double
-    let readAt: Double?
+    var readAt: Double?
 }
-struct LibraryMessagePage: Decodable { let items: [LibraryMessage]; let unread: Int; let hasMore: Bool }
+struct LibraryMessagePage: Codable {
+    var items: [LibraryMessage]
+    var unread: Int
+    let hasMore: Bool
+
+    mutating func confirmRead(id: String?, onlyUnread: Bool, at time: Double) {
+        let changed = items.indices.filter { (id == nil || items[$0].id == id) && items[$0].readAt == nil }
+        for index in changed { items[index].readAt = time }
+        if onlyUnread { items.removeAll { $0.readAt != nil } }
+        unread = id == nil ? 0 : max(0, unread - changed.count)
+    }
+
+    static func key(_ onlyUnread: Bool) -> String { onlyUnread ? "inbox-unread" : "inbox-all" }
+    static let badge = "inbox-count"
+
+    static func invalidate(_ cache: ReaderSnapshot?) async {
+        for key in [key(false), key(true), badge] { await cache?.invalidateLibrary(key) }
+    }
+}
+
+private struct SavedMessageText: Codable {
+    let item: LibraryMessage
+    let text: String
+}
 private struct LibraryMessageDetail: Decodable {
     let item: LibraryMessage
     let text: String
@@ -18,12 +41,23 @@ private struct LibraryMessageDetail: Decodable {
     let novelId: String
     let taskId: String
 }
-private struct MessageRead: Encodable { var id: String? = nil; var all: Bool? = nil }
+private struct MessageRead: Encodable {
+    var id: String? = nil
+    var all: Bool? = nil
+
+    @MainActor func send() async throws {
+        guard let token = APIClient.shared.token else { throw APIError.unauthorized }
+        let _: EmptyResponse = try await APIClient.shared.request(
+            "POST", "/api/notifications/read", body: JSONEncoder().encode(self), auth: true,
+            expectedToken: token, timeout: ReaderSnapshot.refreshTimeout
+        )
+    }
+}
 
 struct MessageCenterView: View {
     @Environment(AppState.self) private var appState
     var body: some View {
-        MessageInboxView().id("\(appState.user?.id ?? "")|\(APIClient.shared.token ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.mode)")
+        MessageInboxView().id("\(appState.user?.id ?? "")|\(APIClient.shared.token ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.revision)")
     }
 }
 private struct MessageInboxView: View {
@@ -36,8 +70,9 @@ private struct MessageInboxView: View {
     @State private var requests = ListRequestGuard<Query>()
     @State private var displayedQuery: Query?
     @State private var isUpdating = false
+    @State private var retryMore = false
     @State private var error: String?
-    private var scope: String { "\(APIClient.shared.token ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.mode)" }
+    private var scope: String { "\(APIClient.shared.token ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.revision)" }
     private struct Query: Hashable {
         let scope: String
         let onlyUnread: Bool
@@ -45,7 +80,7 @@ private struct MessageInboxView: View {
     private var query: Query { Query(scope: scope, onlyUnread: onlyUnread) }
     private var busy: Bool { requests.isLoading || isUpdating }
     private var resultsCurrent: Bool { displayedQuery == query }
-    private var canUseResults: Bool { resultsCurrent && !busy }
+    private var canUseResults: Bool { resultsCurrent && !isUpdating }
     var body: some View {
         AccountSettingsList {
             AccountSettingsHeading("消息中心", detail: "评论回复、追更与任务进展，都收在这里。")
@@ -59,7 +94,7 @@ private struct MessageInboxView: View {
                 .padding(.bottom, 16)
                 .accessibilityIdentifier("messages.settings.entry")
             }
-            if requests.isLoading {
+            if requests.isLoading && (!resultsCurrent || items.isEmpty) {
                 AppLoadingState(items.isEmpty ? "正在读取消息…" : "正在更新消息…",
                                 placement: items.isEmpty ? .page : .inline)
             }
@@ -70,14 +105,16 @@ private struct MessageInboxView: View {
             }
             if let error {
                 AccountSettingsNote(error, isError: true)
-                Button { Task { await load() } } label: {
+                Button { Task { await load(more: retryMore && resultsCurrent) } } label: {
                     AccountSettingsActionLabel(title: "重试", symbol: "arrow.clockwise")
                 }
                 .disabled(busy).accessibilityIdentifier("messages.retry")
             }
             Section {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    NavigationLink { MessageDetailView(id: item.id) } label: {
+                    NavigationLink {
+                        MessageDetailView(id: item.id) { await confirmedRead(id: item.id) }
+                    } label: {
                         HStack(alignment: .top, spacing: 12) {
                             Circle().fill(item.readAt == nil ? AppTheme.primary : .clear).frame(width: 7, height: 7).padding(.top, 7)
                             VStack(alignment: .leading, spacing: 8) {
@@ -95,27 +132,33 @@ private struct MessageInboxView: View {
                         .disabled(!canUseResults)
                         .accessibilityIdentifier("messages.row.\(item.id)")
                 }
-                if items.isEmpty && resultsCurrent && !busy {
+                if items.isEmpty && resultsCurrent && !busy && error == nil && !hasMore {
                     Text(onlyUnread ? "暂时没有未读消息。" : "这里会收下新的评论回复和任务结果。")
                         .foregroundStyle(.secondary)
                 }
                 if hasMore {
                     Button { Task { await load(more: true) } } label: {
-                        AccountSettingsActionLabel(title: "加载更多", symbol: "arrow.down")
+                        AccountSettingsActionLabel(title: busy ? "正在加载…" : "加载更多", symbol: "arrow.down")
                     }
-                    .disabled(!canUseResults).accessibilityIdentifier("messages.more")
+                    .disabled(!canUseResults || busy).accessibilityIdentifier("messages.more")
                 }
             }
         }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("全部已读") { Task { await markAll() } }.disabled(busy || unread == 0) } }
         .refreshable { await load() }
-        .task(id: query) { await load() }
+        .task(id: query) {
+            // 返回未读列表后再移除已读行，避免在详情页内销毁所属的 NavigationLink。
+            if onlyUnread && resultsCurrent { items.removeAll { $0.readAt != nil } }
+            await load()
+        }
         .onChange(of: scenePhase) { _, value in if value == .active { Task { await load() } } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: onlyUnread)
         .onDisappear { requests.invalidate() }
     }
     private func load(more: Bool = false) async {
         let current = query
+        let cache = ReaderSnapshot()
+        let key = LibraryMessagePage.key(current.onlyUnread)
         let ticket: ListRequestGuard<Query>.Ticket
         if more {
             guard canUseResults, hasMore, let next = requests.beginNext(current) else { return }
@@ -124,24 +167,68 @@ private struct MessageInboxView: View {
             ticket = requests.begin(current)
         }
         error = nil
+        retryMore = false
         defer { requests.finish(ticket) }
-        var parameters = ["unread": current.onlyUnread ? "1" : "0"]
-        if more, let last = items.last {
-            parameters["before"] = String(Int64(last.createdAt))
-            parameters["beforeId"] = last.id
+        @MainActor func active() -> Bool {
+            requests.isLatest(ticket, query: query) && !Task.isCancelled && cache?.isCurrent != false
         }
-        do {
-            let result: LibraryMessagePage = try await APIClient.shared.get("/api/notifications?" + ReaderQuery.encode(parameters), auth: true)
-            guard requests.accepts(ticket, query: query), !Task.isCancelled else { return }
-            items = more ? items + result.items.filter { next in !items.contains { $0.id == next.id } } : result.items
-            unread = result.unread
-            hasMore = result.hasMore
-            displayedQuery = current
+        if !more, !resultsCurrent, let saved = await cache?.read(LibraryMessagePage.self, key: key) {
+            guard active() else { return }
+            display(saved, for: current)
             requests.finish(ticket, succeeded: true)
-        } catch {
-            guard requests.accepts(ticket, query: query), !Task.isCancelled else { return }
-            self.error = AppCopy.friendlyError(error)
         }
+        guard active() else { return }
+        let target = !more && resultsCurrent ? items.count : 0
+        var rows: [LibraryMessage] = more ? items : []
+        var seen = Set(rows.map(\.id))
+        do {
+            var updated: LibraryMessagePage
+            repeat {
+                var parameters = ["unread": current.onlyUnread ? "1" : "0"]
+                if let last = rows.last {
+                    parameters["before"] = String(Int64(last.createdAt))
+                    parameters["beforeId"] = last.id
+                }
+                let result: LibraryMessagePage = try await APIClient.shared.getReader(
+                    "/api/notifications?" + ReaderQuery.encode(parameters), auth: true, timeout: ReaderSnapshot.refreshTimeout
+                )
+                guard active() else { return }
+                let incoming = result.items.filter { seen.insert($0.id).inserted }
+                rows += incoming
+                updated = LibraryMessagePage(items: rows, unread: result.unread, hasMore: result.hasMore && !incoming.isEmpty)
+            } while updated.hasMore && rows.count < target
+            display(updated, for: current)
+            requests.finish(ticket, succeeded: true)
+            await cache?.save(updated, key: key)
+            await cache?.save(updated.unread, key: LibraryMessagePage.badge)
+        } catch {
+            guard active() else { return }
+            retryMore = more
+            self.error = AppCopy.friendlyError(error)
+            if ReaderSnapshot.accessDenied(error) {
+                items = []; unread = 0; hasMore = false; displayedQuery = nil
+                await LibraryMessagePage.invalidate(cache)
+            }
+        }
+    }
+
+    private func display(_ page: LibraryMessagePage, for current: Query) {
+        items = page.items
+        unread = page.unread
+        hasMore = page.hasMore
+        displayedQuery = current
+    }
+
+    private func confirmedRead(id: String?) async {
+        if let id, !items.contains(where: { $0.id == id && $0.readAt == nil }) { return }
+        requests.invalidate()
+        var page = LibraryMessagePage(items: items, unread: unread, hasMore: hasMore)
+        page.confirmRead(id: id, onlyUnread: id == nil && displayedQuery?.onlyUnread == true,
+                         at: Date().timeIntervalSince1970 * 1000)
+        items = page.items
+        unread = page.unread
+        if id == nil && displayedQuery?.onlyUnread == true { hasMore = false }
+        await ReaderSnapshot()?.confirmMessagesRead(id: id, count: unread)
     }
 
     private func markAll() async {
@@ -150,13 +237,18 @@ private struct MessageInboxView: View {
         isUpdating = true
         defer { if owner == scope { isUpdating = false } }
         do {
-            try await APIClient.shared.requestVoid("POST", "/api/notifications/read", body: JSONEncoder().encode(MessageRead(all: true)), auth: true)
-            guard owner == scope, !Task.isCancelled else { return }
-            unread = 0
-            displayedQuery = nil
-            await load()
+            try await MessageRead(all: true).send()
+            guard owner == scope else { return }
+            await confirmedRead(id: nil)
+            if owner == scope, !Task.isCancelled { await load() }
         } catch {
-            if owner == scope, !Task.isCancelled { self.error = AppCopy.friendlyError(error) }
+            guard owner == scope, !Task.isCancelled else { return }
+            self.error = AppCopy.friendlyError(error)
+            if ReaderSnapshot.accessDenied(error) {
+                requests.invalidate()
+                items = []; unread = 0; hasMore = false; displayedQuery = nil
+                await LibraryMessagePage.invalidate(ReaderSnapshot())
+            }
         }
     }
 }
@@ -175,14 +267,17 @@ struct MessageRowEntrance: ViewModifier {
 }
 private struct MessageDetailView: View {
     let id: String
+    let onRead: () async -> Void
     @Environment(AppState.self) private var appState
     @State private var detail: LibraryMessageDetail?
+    @State private var saved: SavedMessageText?
+    @State private var detailRevision: UUID?
     @State private var error: String?
     @State private var retry = 0
-    private var scope: String { "\(appState.user?.id ?? "")|\(APIClient.shared.token ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.mode)|\(retry)" }
+    private var scope: String { "\(appState.user?.id ?? "")|\(APIClient.shared.token ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.revision)|\(retry)" }
     var body: some View {
         AccountSettingsPage {
-            if let detail {
+            if detailRevision == ContentAccessStore.shared.revision, let detail {
                 AccountSettingsHeading(detail.item.title, detail: detail.item.body)
                 Text(detail.text).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -195,6 +290,10 @@ private struct MessageDetailView: View {
                     AdminWebLink(title: detail.linkLabel + "（网页）", path: detail.href)
                         .frame(minHeight: AppLayout.minimumTouchTarget)
                 }
+            } else if detailRevision == ContentAccessStore.shared.revision, let saved {
+                AccountSettingsHeading(saved.item.title, detail: saved.item.body)
+                Text(saved.text).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
+                Text("本机记录").font(.caption).foregroundStyle(.secondary)
             } else {
                 AccountSettingsHeading("消息详情")
                 if error == nil { AppLoadingState("正在读取消息详情…") }
@@ -206,13 +305,43 @@ private struct MessageDetailView: View {
                 }
             }
         }.task(id: scope) {
-            let owner = scope; detail = nil; error = nil
+            let owner = scope
+            if detailRevision != ContentAccessStore.shared.revision {
+                saved = nil
+                detail = nil
+                detailRevision = ContentAccessStore.shared.revision
+            }
+            error = nil
+            let cache = ReaderSnapshot()
+            let key = "message-detail-" + id
+            @MainActor func active() -> Bool { owner == scope && !Task.isCancelled && cache?.isCurrent != false }
+            if let local = await cache?.read(SavedMessageText.self, key: key), local.item.id == id, active() {
+                saved = local
+            }
+            guard active() else { return }
             do {
-                let result: LibraryMessageDetail = try await APIClient.shared.get("/api/notifications/" + ReaderMediaAPI.pathSegment(id), auth: true)
-                guard owner == scope, !Task.isCancelled else { return }
+                let result: LibraryMessageDetail = try await APIClient.shared.getReader(
+                    "/api/notifications/" + ReaderMediaAPI.pathSegment(id), auth: true, timeout: ReaderSnapshot.refreshTimeout
+                )
+                guard active() else { return }
+                guard result.item.id == id else { throw APIError.invalidResponse }
                 detail = result
-                try await APIClient.shared.requestVoid("POST", "/api/notifications/read", body: JSONEncoder().encode(MessageRead(id: id)), auth: true)
-            } catch { if owner == scope, !Task.isCancelled { self.error = AppCopy.friendlyError(error) } }
+                if result.item.kind != "task" {
+                    await cache?.save(SavedMessageText(item: result.item, text: result.text), key: key)
+                }
+                guard active() else { return }
+                if result.item.readAt == nil { try await MessageRead(id: id).send() }
+                if owner == scope, cache?.isCurrent != false { await onRead() }
+            } catch {
+                guard active() else { return }
+                self.error = AppCopy.friendlyError(error)
+                if ReaderSnapshot.deniesBook(error) {
+                    saved = nil
+                    detail = nil
+                    await cache?.invalidateLibrary(key)
+                    await LibraryMessagePage.invalidate(cache)
+                }
+            }
         }
     }
 }
@@ -224,7 +353,7 @@ struct MessageCenterEntry<RowLabel: View>: View {
     @State private var unread = 0
     @State private var unreadScope: String?
     @State private var refreshID = UUID()
-    private var scope: String { "\(appState.user?.id ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.mode)" }
+    private var scope: String { "\(appState.user?.id ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.revision)" }
     var body: some View {
         NavigationLink(value: ProfileRoute.messages) { label(unreadScope == scope ? unread : 0) }
             .accessibilityIdentifier("messages.entry")
@@ -238,9 +367,28 @@ struct MessageCenterEntry<RowLabel: View>: View {
         let owner = scope
         let ticket = UUID()
         refreshID = ticket
-        guard let page: LibraryMessagePage = try? await APIClient.shared.get("/api/notifications?unread=1", auth: true),
-              owner == scope, refreshID == ticket, !Task.isCancelled else { return }
-        unread = page.unread
-        unreadScope = owner
+        let cache = ReaderSnapshot()
+        @MainActor func active() -> Bool {
+            owner == scope && refreshID == ticket && !Task.isCancelled && cache?.isCurrent != false
+        }
+        if let count = await cache?.read(Int.self, key: LibraryMessagePage.badge), active() {
+            unread = count
+            unreadScope = owner
+        }
+        guard active() else { return }
+        do {
+            let page: LibraryMessagePage = try await APIClient.shared.getReader(
+                "/api/notifications?unread=1", auth: true, timeout: ReaderSnapshot.refreshTimeout
+            )
+            guard active() else { return }
+            unread = page.unread
+            unreadScope = owner
+            await cache?.save(unread, key: LibraryMessagePage.badge)
+        } catch {
+            if active(), ReaderSnapshot.accessDenied(error) {
+                unread = 0
+                await LibraryMessagePage.invalidate(cache)
+            }
+        }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 import CatslibraryCore
 
-struct LibraryWorkspace: Decodable, Identifiable {
+struct LibraryWorkspace: Codable, Identifiable {
     let id, title: String
 }
 
@@ -312,6 +312,7 @@ struct LibraryNotebookView: View {
 
     private func run(_ payload: [String: Any]? = nil) async {
         guard !busy else { return }
+        let cache = ReaderSnapshot()
         busy = true; error = ""
         defer { busy = false }
         do {
@@ -322,6 +323,7 @@ struct LibraryNotebookView: View {
                     versions = body["before"] == nil ? list : versions + list
                     return
                 }
+                await cache?.invalidateLibrary(SavedLibraryIndex.key)
                 editing = false; name = ""
             }
             let result: NotebookPage = try await AdminAPI.parityRequest("GET", path, token: token)

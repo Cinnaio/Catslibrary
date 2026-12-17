@@ -10,7 +10,7 @@ struct AdminAgentAPI {
     func sessions(novelID: String = "", offset: Int = 0) async throws -> AIAgentSessions {
         var query = ["offset": String(offset)]
         if !novelID.isEmpty { query["novelId"] = novelID }
-        return try await AdminAPI.parityRequest("GET", Self.root + "?" + HomeView.query(query), token: token)
+        return try await AdminAPI.parityRequest("GET", Self.root + "?" + HomeView.query(query), token: token, timeout: ReaderSnapshot.refreshTimeout)
     }
 
     func remove(_ id: String) async throws {

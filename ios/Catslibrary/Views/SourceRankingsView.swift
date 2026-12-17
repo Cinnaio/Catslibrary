@@ -1,8 +1,8 @@
 import SwiftUI
 import CatslibraryCore
 
-struct SourceRankingResponse: Decodable {
-    struct Ranking: Decodable, Identifiable {
+struct SourceRankingResponse: Codable {
+    struct Ranking: Codable, Identifiable {
         let id: String
         let sourceId: String
         let sourceName: String
@@ -21,17 +21,21 @@ struct SourceRankingResponse: Decodable {
         return Self(rankings: rankings, selectedId: id, entries: id == selectedId ? Array(entries.prefix(3)) : [])
     }
 
+    static func key(_ id: String?, preview: Bool) -> String {
+        ReaderSnapshot.pageKey("ranking", query: [preview ? "preview" : "full", id ?? ""], page: 0, after: nil)
+    }
+
     @MainActor
     static func load(rankingID: String? = nil, preview: Bool = false) async throws -> Self {
         var parameters: [String: String] = [:]
         parameters["ranking"] = rankingID
         if preview, rankingID != nil { parameters["preview"] = "1" }
         let query = parameters.isEmpty ? "" : "?" + ReaderQuery.encode(parameters)
-        return try await APIClient.shared.getReader("/api/novels/source-rankings" + query, refresh: true)
+        return try await APIClient.shared.getReader("/api/novels/source-rankings" + query, refresh: true, timeout: ReaderSnapshot.refreshTimeout)
     }
 }
 
-struct SourceRankingEntry: Decodable, Hashable, Identifiable, Sendable {
+struct SourceRankingEntry: Codable, Hashable, Identifiable, Sendable {
     let rank: Int
     let title: String
     let author: String
@@ -44,6 +48,20 @@ struct SourceRankingEntry: Decodable, Hashable, Identifiable, Sendable {
     let searchBookKey: String?
 
     var id: Int { rank }
+
+    // 搜索详情使用的短期签名只保留在本次联网响应中。榜单的 bookKey 是公开 URL 的摘要。
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(rank, forKey: .rank)
+        try values.encode(title, forKey: .title)
+        try values.encode(author, forKey: .author)
+        try values.encodeIfPresent(novelId, forKey: .novelId)
+        try values.encodeIfPresent(updatedAt, forKey: .updatedAt)
+        try values.encodeIfPresent(sourceUrl, forKey: .sourceUrl)
+        try values.encodeIfPresent(description, forKey: .description)
+        try values.encodeIfPresent(rankingId, forKey: .rankingId)
+        try values.encodeIfPresent(bookKey, forKey: .bookKey)
+    }
 
     func resourcePath(_ resource: String) -> String? {
         if let searchBookKey {
@@ -287,23 +305,52 @@ struct SourceRankingsView: View {
         isLoading = true
         errorMessage = nil
         defer { if requestID == ticket { isLoading = false } }
+        let cache = ReaderSnapshot()
+        let key = SourceRankingResponse.key(id, preview: false)
+        @MainActor func current() -> Bool {
+            !Task.isCancelled && ticket == requestID && id == requestedID && cache?.isCurrent != false
+        }
+        if response?.selectedId != id, let saved = await cache?.read(SourceRankingResponse.self, key: key),
+           saved.selectedId == id, current() {
+            response = saved
+            updatePreview(saved.preview())
+        }
+        guard current() else { return }
         do {
-            var result = try await SourceRankingResponse.load(rankingID: id)
-            guard !Task.isCancelled, ticket == requestID, id == requestedID else { return }
+            let result = try await SourceRankingResponse.load(rankingID: id)
+            guard current() else { return }
             if result.selectedId == nil {
-                result = try await SourceRankingResponse.load()
-                guard !Task.isCancelled, ticket == requestID, id == requestedID else { return }
-                if let fallback = result.selectedId { requestedID = fallback }
+                await cache?.invalidateLibrary(key)
+                await cache?.invalidateLibrary(SourceRankingResponse.key(id, preview: true))
+                guard current() else { return }
+                response = nil
+                let fallback = try await SourceRankingResponse.load()
+                guard current() else { return }
+                updatePreview(fallback.preview())
+                // 默认接口只返回前三项。切换 ID 后由 .task 重新请求完整榜单。
+                if let next = fallback.selectedId, next != id {
+                    selectRanking(next)
+                    requestedID = next
+                }
+                return
             }
+            guard result.selectedId == id else { throw APIError.invalidResponse }
             let changesBoard = response?.selectedId != result.selectedId
             withAnimation(changesBoard && !reduceMotion ? AppMotion.state : nil) {
                 response = result
                 isLoading = false
             }
             updatePreview(result.preview())
+            await cache?.save(result, key: key)
+            await cache?.save(result.preview(), key: SourceRankingResponse.key(id, preview: true))
         } catch {
-            guard !Task.isCancelled, ticket == requestID, id == requestedID else { return }
+            guard current() else { return }
             errorMessage = AppCopy.friendlyError(error)
+            if ReaderSnapshot.deniesBook(error) {
+                response = nil
+                await cache?.invalidateLibrary(key)
+                await cache?.invalidateLibrary(SourceRankingResponse.key(id, preview: true))
+            }
         }
     }
 }
@@ -377,9 +424,9 @@ private struct SourceRankingCover: View {
     }
 }
 
-private struct SourceRankingBookInfo: Decodable {
-    struct Directory: Decodable {
-        struct Chapter: Decodable {
+private struct SourceRankingBookInfo: Codable {
+    struct Directory: Codable {
+        struct Chapter: Codable {
             let title: String
             let `protected`: Bool
         }
@@ -444,7 +491,8 @@ struct SourceRankingDetail: View {
             ReaderPanelPage {
                 bookHeader
                 if let errorMessage {
-                    LoadErrorNotice(message: errorMessage, isLoading: isLoadingInfo) { attempt += 1 }
+                    if entry.resourcePath("detail") == nil { ReaderPanelNote(errorMessage) }
+                    else { LoadErrorNotice(message: errorMessage, isLoading: isLoadingInfo) { attempt += 1 } }
                 }
                 if !description.isEmpty || bookInfo != nil {
                     SourceRankingSynopsis(text: description) {
@@ -596,20 +644,53 @@ struct SourceRankingDetail: View {
 
     private func load() async {
         errorMessage = nil
+        let cache = ReaderSnapshot()
+        let key = entry.novelId.map { "detail-" + $0 } ?? ("source-detail-" + (entry.sourceUrl ?? ""))
+        @MainActor func current() -> Bool { !Task.isCancelled && cache?.isCurrent != false }
         do {
             if let id = entry.novelId {
+                if let saved = await cache?.read(Novel.self, key: key), saved.id == id,
+                   !saved.isRestricted || ContentAccessStore.shared.mode == "adult", current() {
+                    // 作品详情页会自行刷新元数据。
+                    novel = saved
+                    return
+                }
+                guard current() else { return }
                 let response: NovelResponse = try await APIClient.shared.getReader(
-                    "/api/novels/\(ReaderMediaAPI.pathSegment(id))", refresh: true
+                    "/api/novels/\(ReaderMediaAPI.pathSegment(id))", refresh: true, timeout: ReaderSnapshot.refreshTimeout
                 )
-                if !Task.isCancelled { novel = response.novel }
-            } else if let path = entry.resourcePath("detail") {
+                guard current(), response.novel.id == id else { return }
+                novel = response.novel
+                await cache?.save(response.novel, key: key)
+            } else if let url = entry.sourceUrl, !url.isEmpty {
+                if let saved = await cache?.read(SourceRankingBookInfo.self, key: key), current() { bookInfo = saved }
+                guard current() else { return }
+                guard let path = entry.resourcePath("detail") else {
+                    if bookInfo == nil { errorMessage = "本机暂无目录，请联网后重新搜索这本书。" }
+                    return
+                }
                 isLoadingInfo = true
                 defer { isLoadingInfo = false }
-                let response: SourceRankingBookInfo = try await APIClient.shared.getReader(path, refresh: true)
-                if !Task.isCancelled { bookInfo = response }
+                let response: SourceRankingBookInfo = try await APIClient.shared.getReader(
+                    path, refresh: true, timeout: ReaderSnapshot.refreshTimeout
+                )
+                guard current() else { return }
+                if response.directory == nil, let directory = bookInfo?.directory {
+                    bookInfo = SourceRankingBookInfo(description: response.description, directory: directory)
+                    errorMessage = "目录更新失败，暂时显示本机记录。"
+                } else {
+                    bookInfo = response
+                    await cache?.save(response, key: key)
+                }
             }
         } catch {
-            if !Task.isCancelled { errorMessage = AppCopy.friendlyError(error) }
+            guard current() else { return }
+            errorMessage = AppCopy.friendlyError(error)
+            if ReaderSnapshot.deniesBook(error) {
+                novel = nil
+                bookInfo = nil
+                await cache?.invalidateLibrary(key)
+            }
         }
     }
 }

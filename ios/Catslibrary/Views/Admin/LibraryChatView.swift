@@ -65,6 +65,31 @@ private struct LibraryTurn: Decodable, Identifiable {
     var active: Bool { status == "queued" || status == "running" }
 }
 
+/// 不持久化对话正文、创作计划、项目内容和服务端能力开关。
+struct SavedLibraryIndex: Codable {
+    static let key = "creation-library"
+    struct Row: Codable {
+        let id, title: String
+        let workspaceId: String?
+        let updatedAt: Int64?
+    }
+    let rows: [Row]
+    let projects: [LibraryWorkspace]
+
+    init(_ index: LibraryHistory) {
+        rows = index.sessions.map { Row(id: $0.id, title: $0.title, workspaceId: $0.workspaceId, updatedAt: $0.updatedAt) }
+        projects = index.workspaces ?? []
+    }
+
+    var index: LibraryHistory {
+        let sessions = rows.map {
+            LibrarySession(id: $0.id, title: $0.title, workspaceId: $0.workspaceId, updatedAt: $0.updatedAt,
+                           plan: nil, project: nil)
+        }
+        return LibraryHistory(sessions: sessions, workspaces: projects, librarySearchAvailable: nil)
+    }
+}
+
 struct LibraryHistory: Decodable {
     let sessions: [LibrarySession]
     let workspaces: [LibraryWorkspace]?
@@ -619,7 +644,7 @@ struct LibraryChatView: View {
         }
         .agentComposerPanel(focused: inputFocus != nil)
         .padding(.horizontal, 14).padding(.bottom, 8)
-        .disabled(busy || (current != nil && !planReady && error.isEmpty))
+        .disabled(busy || (current != nil && !planReady && message.pending == nil))
     }
 
     private func refresh() async {
@@ -646,7 +671,7 @@ struct LibraryChatView: View {
     }
 
     private func send() async {
-        guard !busy, !active else { return }
+        guard !busy, !active, current == nil || planReady || message.pending != nil else { return }
         let command = message.input.filter { !$0.isWhitespace }
         if current?.workspaceId != nil, planReady,
            command.range(of: #"^(?:好(?:了|啦|的)?[，,]?)?(?:我们)?(?:就用这个故事[，,]?)?(?:正式开始写书|正式建书|从项目正式建书)(?:吧|啦)?[。！!]*$"#, options: .regularExpression) != nil {
@@ -691,9 +716,12 @@ struct LibraryChatView: View {
     private func mutate(delete: Bool) async {
         message.busy = true
         defer { message.busy = false }
+        let cache = ReaderSnapshot()
         do {
             let _: EmptyResponse = try await AdminAPI.parityRequest(delete ? "DELETE" : "PATCH", path,
                 body: delete ? nil : ["title": title], token: token)
+            await cache?.invalidateLibrary(SavedLibraryIndex.key)
+            guard APIClient.shared.token == token else { return }
             if delete, let id = current?.id { didDelete(id); return }
             await refresh()
         } catch { self.error = error.localizedDescription }

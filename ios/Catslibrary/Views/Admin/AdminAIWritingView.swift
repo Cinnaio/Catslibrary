@@ -1561,7 +1561,7 @@ struct AdminNovelPickerSheet: View {
 
     var body: some View {
         let results = filtered
-        let stale = loading || loadError != nil
+        let stale = options.isEmpty && (loading || loadError != nil)
         return NavigationStack {
             AdminWorkspaceList(maximumWidth: 760) {
                 AgentPanelHeading("选择小说", detail: selection.detail)
@@ -1569,7 +1569,7 @@ struct AdminNovelPickerSheet: View {
                     .padding(.bottom, 8)
                 if let loadError, let retry {
                     LoadErrorNotice(message: loadError, isLoading: loading, retry: retry)
-                } else if loading {
+                } else if loading && options.isEmpty {
                     ProgressView("正在加载书目…")
                 }
                 if !stale && options.isEmpty {

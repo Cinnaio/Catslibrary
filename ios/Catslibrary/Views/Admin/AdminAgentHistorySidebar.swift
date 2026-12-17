@@ -1,37 +1,66 @@
 import SwiftUI
 import CatslibraryCore
 
+/// 仅保留侧栏展示字段。继续创作前必须重新读取对话，不能恢复上次的任务状态。
+struct SavedBookSession: Codable, Identifiable {
+    let id, title, novelTitle, anchorTitle: String
+    let updatedAt: Int64
+
+    init(_ value: AIAgentSession) {
+        id = value.id
+        title = value.title
+        novelTitle = value.novelTitle
+        anchorTitle = value.anchorTitle
+        updatedAt = value.updatedAt
+    }
+}
+
+struct SavedBookHistory: Codable {
+    let rows: [SavedBookSession]
+    let offset: Int
+
+    static func key(_ novel: String) -> String {
+        ReaderSnapshot.pageKey("creation-sessions", query: [novel], page: 0, after: nil)
+    }
+}
+
 /// Separate namespaces keep selections stable while either list is refreshing.
 enum CreationHistoryItem: Identifiable {
     case book(AIAgentSession)
+    case saved(SavedBookSession)
     case library(LibrarySession, String)
 
     var id: String {
         switch self {
         case .book(let value): "book:" + value.id
+        case .saved(let value): "book:" + value.id
         case .library(let value, _): "library:" + value.id
         }
     }
     var title: String {
         switch self {
         case .book(let value): value.title
+        case .saved(let value): value.title
         case .library(let value, _): value.title
         }
     }
     var subtitle: String {
         switch self {
         case .book(let value): value.novelTitle
+        case .saved(let value): value.novelTitle
         case .library(_, let context): context
         }
     }
     var updatedAt: Int64? {
         switch self {
         case .book(let value): value.updatedAt
+        case .saved(let value): value.updatedAt
         case .library(let value, _): value.updatedAt
         }
     }
     var anchorTitle: String {
         if case .book(let value) = self { return value.anchorTitle }
+        if case .saved(let value) = self { return value.anchorTitle }
         return ""
     }
 }

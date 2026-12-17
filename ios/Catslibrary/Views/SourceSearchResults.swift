@@ -1,8 +1,8 @@
 import SwiftUI
 import CatslibraryCore
 
-struct SourceSearchOptions: Decodable {
-    struct Source: Decodable, Identifiable, Sendable {
+struct SourceSearchOptions: Codable {
+    struct Source: Codable, Identifiable, Sendable {
         let id: String
         let name: String
     }
@@ -11,7 +11,7 @@ struct SourceSearchOptions: Decodable {
 
     @MainActor
     static func load() async throws -> Self {
-        try await APIClient.shared.getReader("/api/novels/source-search/sources", auth: true, refresh: true)
+        try await APIClient.shared.getReader("/api/novels/source-search/sources", auth: true, refresh: true, timeout: ReaderSnapshot.refreshTimeout)
     }
 }
 
@@ -48,14 +48,9 @@ struct SourceSearchResults: View {
         let revision: UUID
     }
 
-    private struct Page: Decodable, Sendable {
+    private struct Page: Codable, Sendable {
         let entries: [SourceRankingEntry]
         let hasMore: Bool
-    }
-
-    private struct PageResult: Sendable {
-        let source: String
-        let result: Result<Page, Error>
     }
 
     private struct SectionResults {
@@ -65,6 +60,8 @@ struct SourceSearchResults: View {
         var isLoading = false
         var error: String?
         var retryAt: Date?
+        var request = UUID()
+        var savedOnly = false
     }
 
     private var selectedSources: [SourceSearchOptions.Source] {
@@ -185,6 +182,9 @@ struct SourceSearchResults: View {
                     .readingSpaceEntrance(index)
                     .transition(.identity)
             }
+            if result.savedOnly {
+                ReaderPanelNote("正在显示本机记录，可重新搜索以更新。")
+            }
             Group {
                 if result.isLoading {
                     AppLoadingState(result.page == 0 ? "正在搜索…" : "正在加载更多…", placement: .inline)
@@ -194,7 +194,9 @@ struct SourceSearchResults: View {
                         if seconds > 0 {
                             ReaderPanelNote("书源暂时受限，\(seconds) 秒后可重试")
                         } else {
-                            Button("重新搜索") { loadNext(source.id, run: run) }
+                            Button("重新搜索") {
+                                if result.savedOnly { submit() } else { loadNext(source.id, run: run) }
+                            }
                                 .frame(minHeight: AppLayout.minimumTouchTarget)
                         }
                     }
@@ -234,13 +236,9 @@ struct SourceSearchResults: View {
     }
 
     private func loadInitial(_ run: SearchRun) async {
-        await withTaskGroup(of: PageResult.self) { group in
+        await withTaskGroup(of: Void.self) { group in
             for source in run.sources where sections[source]?.page == 0 && sections[source]?.isLoading == true {
-                group.addTask { PageResult(source: source, result: await Self.fetch(source, run: run, page: 1)) }
-            }
-            for await outcome in group {
-                guard !Task.isCancelled, run == activeRun else { return }
-                apply(outcome.result, source: outcome.source, page: 1)
+                group.addTask { await loadPage(source, run: run, page: 1) }
             }
         }
     }
@@ -250,28 +248,47 @@ struct SourceSearchResults: View {
         let page = section.page + 1
         section.isLoading = true
         section.error = nil
-        withAnimation(reduceMotion ? nil : AppMotion.state) {
-            sections[source] = section
-        }
-        Task {
-            let result = await Self.fetch(source, run: run, page: page)
-            guard !Task.isCancelled, run == activeRun else { return }
-            apply(result, source: source, page: page)
-        }
+        section.request = UUID()
+        withAnimation(reduceMotion ? nil : AppMotion.state) { sections[source] = section }
+        Task { await loadPage(source, run: run, page: page) }
     }
 
-    private static func fetch(_ source: String, run: SearchRun, page: Int) async -> Result<Page, Error> {
+    private func loadPage(_ source: String, run: SearchRun, page: Int) async {
+        guard run == activeRun, let before = sections[source] else { return }
+        let cache = ReaderSnapshot()
+        let key = ReaderSnapshot.pageKey("source-search", query: [source, run.type.rawValue, run.query],
+                                         page: page, after: before.entries.last.map { $0.novelId ?? $0.sourceUrl ?? "" })
+        @MainActor func current() -> Bool {
+            !Task.isCancelled && run == activeRun && sections[source]?.request == before.request && cache?.isCurrent != false
+        }
+        let saved = await cache?.read(Page.self, key: key)
+        guard current() else { return }
+        if let saved { apply(.success(saved), source: source, page: page, before: before, cached: true) }
         let query = ReaderQuery.encode(["source": source, "q": run.query, "type": run.type.rawValue, "page": String(page)])
         do {
-            let response: Page = try await APIClient.shared.getReader("/api/novels/source-search?" + query, auth: true, refresh: true)
-            return .success(response)
+            let response: Page = try await APIClient.shared.getReader(
+                "/api/novels/source-search?" + query, auth: true, refresh: true, timeout: ReaderSnapshot.refreshTimeout
+            )
+            guard current() else { return }
+            apply(.success(response), source: source, page: page, before: before)
+            await cache?.save(response, key: key)
         } catch {
-            return .failure(error)
+            guard current() else { return }
+            if ReaderSnapshot.deniesBook(error) {
+                apply(.failure(error), source: source, page: 1, before: SectionResults())
+                await cache?.invalidateLibrary(key)
+            } else if saved == nil {
+                apply(.failure(error), source: source, page: page, before: before)
+            } else if let cooldown = error as? SourceSearchCooldown {
+                sections[source]?.retryAt = cooldown.until
+            }
         }
     }
 
-    private func apply(_ result: Result<Page, Error>, source: String, page: Int) {
-        guard var section = sections[source] else { return }
+    private func apply(_ result: Result<Page, Error>, source: String, page: Int,
+                       before: SectionResults, cached: Bool = false) {
+        var section = before
+        section.savedOnly = cached || before.savedOnly
         section.isLoading = false
         section.retryAt = nil
         switch result {

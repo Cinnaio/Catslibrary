@@ -69,6 +69,10 @@ struct ReaderSnapshot: Sendable {
         await disk.invalidateLibrary(key, namespaces: [namespace, otherModeNamespace], now: Date())
     }
 
+    func confirmMessagesRead(id: String?, count: Int, on disk: ChapterDiskCache = ReaderSnapshot.disk) async {
+        await disk.confirmMessagesRead(namespace: namespace, other: otherModeNamespace, id: id, count: count, now: Date())
+    }
+
     func updateBookmarks(novelID: String, chapterID: String, saved: ReaderBookmark?,
                          on disk: ChapterDiskCache = ReaderSnapshot.disk) async {
         await disk.updateBookmarks(namespace: namespace, other: otherModeNamespace,
@@ -97,6 +101,22 @@ private extension ChapterDiskCache {
             remove(key, scope: namespace)
             store(marker, for: key, scope: namespace)
         }
+    }
+
+    // 服务端确认后原子更新两个筛选及角标，另一模式的可见集合可能不同，只标记失效。
+    func confirmMessagesRead(namespace: String, other: String, id: String?, count: Int, now: Date) {
+        for onlyUnread in [false, true] {
+            let key = LibraryMessagePage.key(onlyUnread)
+            var page = readSnapshot(LibraryMessagePage.self, key: key, namespace: namespace, now: now)
+            invalidateLibrary(key, namespaces: [namespace, other], now: now)
+            if onlyUnread && id == nil { page = LibraryMessagePage(items: [], unread: 0, hasMore: false) }
+            guard var page else { continue }
+            page.confirmRead(id: id, onlyUnread: onlyUnread, at: now.timeIntervalSince1970 * 1000)
+            page.unread = count
+            saveSnapshot(page, key: key, namespace: namespace, started: now)
+        }
+        invalidateLibrary(LibraryMessagePage.badge, namespaces: [namespace, other], now: now)
+        saveSnapshot(count, key: LibraryMessagePage.badge, namespace: namespace, started: now)
     }
 
     func updateBookmarks(namespace: String, other: String, novelID: String, chapterID: String,
