@@ -41,6 +41,15 @@ struct ReaderSnapshot: Sendable {
         await disk.saveSnapshot(value, key: key, namespace: namespace, started: started)
     }
 
+    func remove(key: String) async {
+        await Self.disk.remove(key, scope: namespace)
+    }
+
+    static func deniesBook(_ error: Error) -> Bool {
+        if let api = error as? APIError, case .http(let status, _) = api, [404, 410].contains(status) { return true }
+        return accessDenied(error)
+    }
+
     func clear() async {
         await Self.disk.removeAll(scope: namespace)
     }

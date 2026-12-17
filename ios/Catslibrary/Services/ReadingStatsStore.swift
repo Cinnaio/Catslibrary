@@ -144,6 +144,7 @@ final class ReadingStatsStore {
     func flush() async {
         guard !sending, let userID, let token = APIClient.shared.token else { return }
         enqueue(); prune(); persist()
+        guard !OfflineReadingStore.shared.isOfflineSession else { return }
         let context = generation
         sending = true
         defer { sending = false }

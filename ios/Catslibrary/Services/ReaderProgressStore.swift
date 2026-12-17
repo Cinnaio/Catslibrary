@@ -106,7 +106,7 @@ final class ReaderProgressStore {
     }
 
     func flush() async {
-        guard APIClient.shared.isAuthenticated else { return }
+        guard !OfflineReadingStore.shared.isOfflineSession, APIClient.shared.isAuthenticated else { return }
         await outbox.flush()
         LibraryWidgetStore.shared.refresh()
     }

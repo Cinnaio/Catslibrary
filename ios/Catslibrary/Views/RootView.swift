@@ -4,6 +4,7 @@ struct RootView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(OfflineReadingStore.self) private var offlineStore
     @State private var privacyCoverVisible = false
 
     private var requiresPrivacyCover: Bool {
@@ -15,7 +16,13 @@ struct RootView: View {
             if appState.isBooting {
                 BootView()
             } else if appState.user == nil {
-                LoginView()
+                if appState.sessionRestoreFailed, let account = offlineStore.activeUserID,
+                   account == ReaderProgressStore.shared.activeUserID,
+                   ContentAccessStore.shared.mode == "safe" {
+                    OfflineShelfView().id(account)
+                } else {
+                    LoginView()
+                }
             } else {
                 MainTabView()
                     .id(ContentAccessStore.shared.accountRevision)

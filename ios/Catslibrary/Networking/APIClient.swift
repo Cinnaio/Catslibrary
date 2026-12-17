@@ -637,6 +637,20 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    /// 仅读当前账号与内容模式的章节缓存。未命中时由调用方决定是否联网。
+    @MainActor
+    func cachedReaderChapter<T: Decodable>(_ path: String) async -> T? {
+        let access = ContentAccessStore.shared
+        let revision = access.revision
+        guard let currentToken = token, !Task.isCancelled, isReaderChapterPath(path) else { return nil }
+        let result: T? = try? await requestInternal(
+            "GET", ContentPolicy.readerPath(path, mode: access.mode),
+            auth: true, expectedToken: currentToken, offlineOnly: true
+        )
+        guard revision == access.revision, token == currentToken, !Task.isCancelled else { return nil }
+        return result
+    }
+
     /// 预取下一章：已有磁盘缓存时不触网，在线时复用正常章节缓存路径。
     func prefetchChapter(id: String) async {
         let tokenAtStart = token

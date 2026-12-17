@@ -814,12 +814,17 @@ struct HomeView: View {
         guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
         do {
             let response: BookshelfResponse = try await APIClient.shared.getReader(
-                "/api/bookshelf",
+                "/api/bookshelf?sort=manual&limit=50&offset=0",
                 auth: true, timeout: ReaderSnapshot.refreshTimeout
             )
             guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
             let latest = RecentSnapshot(response)
             await cache?.save(latest, key: ReaderSnapshot.recentKey)
+            if cache?.isCurrent == true {
+                let key = ReaderSnapshot.pageKey("shelf", query: ["", "manual", "", scope.mode, ""], page: 0, after: nil)
+                let page = BookshelfResponse(favorites: response.favorites, recent: [], thoughts: [], totals: response.totals)
+                await cache?.save(page, key: key)
+            }
             guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
             let visibleItems = latest.visible
             guard let item = visibleItems.first else {

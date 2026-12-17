@@ -4,6 +4,36 @@ import XCTest
 
 @MainActor
 final class OfflineReadingStoreTests: XCTestCase {
+    func testColdStartNeedsMatchingSessionAndLogoutClearsFallback() async throws {
+        let suite = "OfflineReadingStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = OfflineReadingStore(defaults: defaults)
+        first.activate(userID: "reader", token: "original")
+        let reopened = OfflineReadingStore(defaults: defaults)
+        XCTAssertNil(reopened.activateLastKnownAccountForOffline(token: "different"))
+        XCTAssertFalse(reopened.isOfflineSession)
+        XCTAssertEqual(reopened.activateLastKnownAccountForOffline(token: "original"), "reader")
+        XCTAssertTrue(reopened.isOfflineSession)
+        reopened.activate(userID: "reader", token: "rotated")
+        XCTAssertFalse(reopened.isOfflineSession)
+        reopened.deactivate(clearOfflineFallback: true)
+        XCTAssertNil(reopened.activateLastKnownAccountForOffline(token: "rotated"))
+    }
+
+    func testOfflineShelfKeepsReadingOrderAndFiltersRestrictedCopies() async {
+        func book(_ id: String, _ title: String, restricted: Bool = false) -> Novel {
+            Novel(id: id, title: title, author: "", description: "", coverUrl: "", categories: [],
+                  status: "", sourceUrl: "", chapterCount: 0, remoteChapterCount: 0, updateCheckedAt: 0,
+                  createdAt: 0, updatedAt: 0, contentRating: restricted ? "restricted" : "general")
+        }
+        let result = OfflineShelfView.merge(
+            recent: [book("a", "旧标题"), book("b", "旧副本")],
+            saved: [book("c", "已下载"), book("a", "完整资料"), book("b", "已限制", restricted: true)]
+        )
+        XCTAssertEqual(result.map(\.title), ["完整资料", "已下载"])
+    }
+
     func testChecksOnlySavedChaptersAndDownloadsOnlyTheChangedBody() async {
         let suite = "OfflineReadingStoreTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

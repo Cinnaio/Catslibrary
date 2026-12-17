@@ -51,7 +51,9 @@ final class AppState {
             return
         }
         do {
-            let r: MeResponse = try await APIClient.shared.get("/api/auth/me", auth: true)
+            let r: MeResponse = try await APIClient.shared.request(
+                "GET", "/api/auth/me", auth: true, expectedToken: restoreToken, timeout: 3
+            )
             // 如果恢复请求期间已经登录/登出了另一个会话，丢弃旧 token 的响应。
             guard APIClient.shared.token == restoreToken else {
                 isBooting = false
@@ -286,9 +288,9 @@ final class AppState {
             return
         }
         await APIClient.shared.setChapterCacheScope(userID: userID)
+        guard APIClient.shared.token == token, OfflineReadingStore.shared.activeUserID == userID else { return }
         ReaderSettingsStore.shared.activate(userID: userID)
         ReaderProgressStore.shared.activate(userID: userID)
         ReadingStatsStore.shared.activate(userID: userID)
-        AdminAITaskCoordinator.shared.activate(userID: userID)
     }
 }

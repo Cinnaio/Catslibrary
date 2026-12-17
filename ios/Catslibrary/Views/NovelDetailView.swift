@@ -13,6 +13,7 @@ struct NovelDetailView: View {
 
     @State private var chapters: [ChapterMeta] = []
     @State private var isLoading = true
+    @State private var loadID = UUID()
     @State private var bookshelfStatus: Bool?
     @State private var errorMessage: String?
     @State private var progress: ReadingProgress?
@@ -144,8 +145,9 @@ struct NovelDetailView: View {
             AdminNovelWorkspaceSheet(novel: currentNovel)
         }
         .task(id: "\(novel.id):\(ContentAccessStore.shared.mode)") {
-            await offlineStore.refresh()
+            async let validation: Void = offlineStore.refresh()
             await load()
+            await validation
         }
         .alert("操作未完成", isPresented: Binding(
             get: { bookshelfError != nil }, set: { if !$0 { bookshelfError = nil } }
@@ -1158,6 +1160,7 @@ struct NovelDetailView: View {
                 }
                 guard scope == RecentReadingPresentation.scope else { return }
                 self.bookshelfStatus = isFavorited
+                await ReaderSnapshot()?.save(isFavorited, key: "favorite-" + novel.id)
                 UIImpactFeedbackGenerator(style: isFavorited ? .medium : .light).impactOccurred()
                 interactionFeedback += 1
                 AppFeedback.success(isFavorited ? "已加入书架" : "已移出书架")
@@ -1170,66 +1173,102 @@ struct NovelDetailView: View {
     }
 
     private func load(refresh: Bool = false) async {
+        let ticket = UUID()
+        loadID = ticket
+        let cache = ReaderSnapshot()
+        let scope = RecentReadingPresentation.scope
         isLoading = true
-        isLoadingProgress = appState.user != nil
-        defer { isLoading = false }
-        // 核心数据并行加载；详情失败静默回退列表数据
-        async let detailRequest: Void = loadDetail()
-        async let chaptersRequest: Void = loadChapters(refresh: refresh)
-        // Load progress alongside content so the continue action settles sooner.
+        progress = localReadingProgress
+        isLoadingProgress = appState.user != nil && progress == nil
+        defer { if loadID == ticket { isLoading = false } }
+        if !refresh {
+            let detail = await cache?.read(Novel.self, key: "detail-" + novel.id)
+            let saved: ChaptersResponse? = await APIClient.shared.cachedReaderChapter("/api/chapters?novelId=\(novel.id)")
+            guard !Task.isCancelled, loadID == ticket, scope == RecentReadingPresentation.scope else { return }
+            if let detail, detail.id == novel.id, !novel.isRestricted || detail.isRestricted {
+                displayNovel = detail
+            }
+            if let saved, !saved.chapters.isEmpty, saved.chapters.allSatisfy({ $0.novelId == novel.id }) {
+                chapters = saved.chapters
+                isShowingOffline = false
+                errorMessage = nil
+            } else if !currentNovel.isRestricted, ContentAccessStore.shared.mode == "safe" {
+                let downloaded = offlineStore.chapters(for: novel.id)
+                if !downloaded.isEmpty {
+                    chapters = downloaded
+                    isShowingOffline = true
+                    errorMessage = nil
+                }
+            }
+        }
+        async let detailRequest: Void = loadDetail(cache: cache, ticket: ticket)
+        async let chaptersRequest: Void = loadChapters(refresh: refresh, ticket: ticket)
         if appState.user != nil {
-            async let progressRequest: Void = loadProgress()
+            async let progressRequest: Void = loadProgress(ticket: ticket)
             async let bookshelfRequest: Void = loadBookshelf()
             _ = await (progressRequest, bookshelfRequest)
         }
         _ = await (detailRequest, chaptersRequest)
     }
 
-    private func loadDetail() async {
-        if let d: NovelDetailResponse = try? await APIClient.shared.getReader(
-            "/api/novels/\(novel.id)"
-        ) {
-            displayNovel = d.novel
+    private func loadDetail(cache: ReaderSnapshot?, ticket: UUID) async {
+        do {
+            let detail: NovelDetailResponse = try await APIClient.shared.getReader(
+                "/api/novels/\(novel.id)", timeout: ReaderSnapshot.refreshTimeout
+            )
+            guard !Task.isCancelled, loadID == ticket, detail.novel.id == novel.id else { return }
+            displayNovel = detail.novel
+            await cache?.save(detail.novel, key: "detail-" + novel.id)
+        } catch {
+            guard !Task.isCancelled, loadID == ticket, ReaderSnapshot.deniesBook(error) else { return }
+            await denyBook(error, cache: cache)
         }
     }
 
-    private func loadChapters(refresh: Bool = false) async {
+    private func denyBook(_ error: Error, cache: ReaderSnapshot?) async {
+        loadID = UUID()
+        displayNovel = nil
+        chapters = []
+        isLoading = false
+        isLoadingProgress = false
+        errorMessage = AppCopy.friendlyError(error)
+        await cache?.remove(key: "detail-" + novel.id)
+    }
+
+    private func loadChapters(refresh: Bool, ticket: UUID) async {
+        let cache = ReaderSnapshot()
         do {
             let r: ChaptersResponse = try await APIClient.shared.getReader(
-                "/api/chapters?novelId=\(novel.id)", refresh: refresh
+                "/api/chapters?novelId=\(novel.id)", refresh: refresh, timeout: ReaderSnapshot.refreshTimeout
             )
+            guard !Task.isCancelled, loadID == ticket, !isSelectingOffline else { return }
             chapters = r.chapters
-            isSelectingOffline = false
             selectedChapterIDs.removeAll()
             isShowingOffline = false
             errorMessage = nil
         } catch is CancellationError {
             return
         } catch {
-            let saved = ContentAccessStore.shared.mode == "adult" || novel.isRestricted ? [] : offlineStore.chapters(for: novel.id)
-            if !saved.isEmpty {
-                chapters = saved
-                isSelectingOffline = false
-                selectedChapterIDs.removeAll()
-                isShowingOffline = true
-                errorMessage = nil
-            } else {
+            guard !Task.isCancelled, loadID == ticket else { return }
+            if ReaderSnapshot.deniesBook(error) {
+                await denyBook(error, cache: cache)
+            } else if chapters.isEmpty {
                 errorMessage = AppCopy.friendlyError(error)
             }
         }
     }
 
-    private func loadProgress() async {
+    private func loadProgress(ticket: UUID) async {
         let sessionID = ReaderProgressStore.shared.sessionID
-        defer { isLoadingProgress = false }
+        defer { if loadID == ticket { isLoadingProgress = false } }
         progress = localReadingProgress
-        if let p: ProgressResponse = try? await APIClient.shared.get(
-            "/api/progress?novelId=\(novel.id)", auth: true
-        ) {
-            guard !Task.isCancelled, ReaderProgressStore.shared.sessionID == sessionID else { return }
-            ReaderProgressStore.shared.rememberRemote(p, novelID: novel.id, chapters: chapters, pageMode: "scroll")
+        let remote: ProgressResponse? = try? await APIClient.shared.request(
+            "GET", "/api/progress?novelId=\(novel.id)", auth: true, timeout: 3
+        )
+        guard !Task.isCancelled, loadID == ticket, ReaderProgressStore.shared.sessionID == sessionID else { return }
+        if let remote {
+            ReaderProgressStore.shared.rememberRemote(remote, novelID: novel.id, chapters: chapters, pageMode: "scroll")
         }
-        guard !Task.isCancelled, ReaderProgressStore.shared.sessionID == sessionID else { return }
         progress = localReadingProgress
     }
 
@@ -1246,12 +1285,20 @@ struct NovelDetailView: View {
         bookshelfReadID = ticket
         isLoadingBookshelf = true
         defer { if bookshelfReadID == ticket { isLoadingBookshelf = false } }
+        let cache = ReaderSnapshot()
+        let key = "favorite-" + novel.id
+        if bookshelfStatus == nil, let saved = await cache?.read(Bool.self, key: key) {
+            guard !Task.isCancelled, bookshelfReadID == ticket, RecentReadingPresentation.scope == scope else { return }
+            bookshelfStatus = saved
+        }
         do {
             let result: BookshelfResponse = try await APIClient.shared.getReader(
-                "/api/bookshelf?" + ReaderQuery.encode(["novelId": novel.id, "limit": "1"]), auth: true
+                "/api/bookshelf?" + ReaderQuery.encode(["novelId": novel.id, "limit": "1"]), auth: true, timeout: ReaderSnapshot.refreshTimeout
             )
             guard !Task.isCancelled, bookshelfReadID == ticket, RecentReadingPresentation.scope == scope else { return }
-            bookshelfStatus = result.favorites.contains { $0.novelId == novel.id }
+            let status = result.favorites.contains { $0.novelId == novel.id }
+            bookshelfStatus = status
+            await cache?.save(status, key: key)
         } catch {
             guard reportError, !Task.isCancelled, bookshelfReadID == ticket, RecentReadingPresentation.scope == scope else { return }
             bookshelfError = "读取收藏状态失败，请检查网络后重试。"

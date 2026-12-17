@@ -372,7 +372,7 @@ final class ReaderSettingsStore {
     private func pushCurrentSnapshot(for expectedSession: Session? = nil) async {
         guard let session = currentSession else { return }
         if let expectedSession, expectedSession != session { return }
-        guard APIClient.shared.isAuthenticated, !dirtyKeys.isEmpty else { return }
+        guard !OfflineReadingStore.shared.isOfflineSession, APIClient.shared.isAuthenticated, !dirtyKeys.isEmpty else { return }
 
         let snapshot = currentSnapshot
         do {

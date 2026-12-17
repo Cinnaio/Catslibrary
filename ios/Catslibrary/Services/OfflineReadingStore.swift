@@ -45,6 +45,7 @@ final class OfflineReadingStore {
     private var sessionGeneration = UUID()
     private(set) var manifestRevision = UUID()
     private(set) var activeUserID: String?
+    private(set) var isOfflineSession = false
     private(set) var books: [DownloadedBook]
     private(set) var downloadingChapterIDs: Set<String> = []
     private(set) var batchNovelID: String?
@@ -105,6 +106,7 @@ final class OfflineReadingStore {
             return
         }
 
+        isOfflineSession = false
         if activeUserID == userID {
             defaults.set(userID, forKey: Self.lastUserKey)
             if let token = normalizedUserID(token ?? "") {
@@ -135,6 +137,7 @@ final class OfflineReadingStore {
               let normalized = normalizedUserID(userID)
         else { return nil }
         activate(userID: normalized)
+        isOfflineSession = true
         return activeUserID
     }
 
@@ -145,6 +148,7 @@ final class OfflineReadingStore {
         persist()
         sessionGeneration = UUID()
         activeUserID = nil
+        isOfflineSession = false
         books = []
         resetTransientState()
         if clearOfflineFallback {

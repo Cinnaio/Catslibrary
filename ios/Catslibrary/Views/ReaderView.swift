@@ -660,6 +660,20 @@ struct ReaderView: View {
             chapterID: chapter?.id, mode: offlineOnly ? "safe" : ContentAccessStore.shared.mode,
             visible: statisticsVisible))
         .task(id: "\(novel.id)-\(chapterOrder)-\(requestedChapterID)-\(ContentAccessStore.shared.mode)-\(echoNavigationRevision)") { await load() }
+        .task(id: ContentAccessStore.shared.revision) {
+            guard !offlineOnly, preloadedChapters.isEmpty,
+                  let list: ChaptersResponse = await APIClient.shared.cachedReaderChapter("/api/chapters?novelId=\(novel.id)"),
+                  !list.chapters.isEmpty else { return }
+            do {
+                let updated: ChaptersResponse = try await APIClient.shared.getReader(
+                    "/api/chapters?novelId=\(novel.id)", timeout: ReaderSnapshot.refreshTimeout
+                )
+                guard !Task.isCancelled, let current = chapterMetas.first(where: { $0.order == chapterOrder }),
+                      updated.chapters.contains(where: { $0.id == current.id && $0.order == current.order }) else { return }
+                chapterMetas = updated.chapters
+                chapterCount = updated.chapters.count
+            } catch { /* 当前目录仍可用于翻章，正文按章节单独校验。 */ }
+        }
         .task(id: "\(sourceThoughtsKey):\(sourceThoughtsAttempt)") {
             await sourceThoughts.load(chapterID: chapter?.id ?? "", key: sourceThoughtsKey,
                                       enabled: chapter != nil && !offlineOnly, refresh: sourceThoughtsAttempt > 0)
@@ -1818,15 +1832,21 @@ struct ReaderView: View {
             if chapterMetas.isEmpty {
                 if !preloadedChapters.isEmpty {
                     chapterMetas = preloadedChapters
+                } else if !offlineOnly,
+                          let cached: ChaptersResponse = await APIClient.shared.cachedReaderChapter("/api/chapters?novelId=\(novel.id)"),
+                          !cached.chapters.isEmpty, cached.chapters.allSatisfy({ $0.novelId == novel.id }) {
+                    try Task.checkCancellation()
+                    chapterMetas = cached.chapters
                 } else {
                     do {
                         let list: ChaptersResponse = try await APIClient.shared.getReader(
-                            "/api/chapters?novelId=\(novel.id)", offline: offlineOnly
+                            "/api/chapters?novelId=\(novel.id)", offline: offlineOnly, timeout: ReaderSnapshot.refreshTimeout
                         )
                         chapterMetas = list.chapters
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
+                        if ReaderSnapshot.deniesBook(error) { throw error }
                         let saved = ContentAccessStore.shared.mode == "adult" || novel.isRestricted ? [] : offlineStore.chapters(for: novel.id)
                         guard !saved.isEmpty else {
                             guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
@@ -1847,7 +1867,7 @@ struct ReaderView: View {
                     return
                 }
                 let list: ChaptersResponse = try await APIClient.shared.getReader(
-                    "/api/chapters?novelId=\(novel.id)", offline: offlineOnly, refresh: !offlineOnly
+                    "/api/chapters?novelId=\(novel.id)", offline: offlineOnly, refresh: !offlineOnly, timeout: ReaderSnapshot.refreshTimeout
                 )
                 chapterMetas = list.chapters
                 chapterCount = list.chapters.count
@@ -1877,6 +1897,8 @@ struct ReaderView: View {
         let useOfflineText = offlineOnly
         async let remoteProgress = readOpeningProgress()
         let r: ChapterResponse
+        let path = "/api/chapters/\(id)"
+        var restoredBody = false
         if useOfflineText && !searchQuery.isEmpty {
             guard let userID = offlineStore.activeUserID,
                   let stored = try await APIClient.shared.offlineChapterForSearch(id: id, userID: userID),
@@ -1884,11 +1906,19 @@ struct ReaderView: View {
                 throw APIError.network("离线章节已移除或无法读取，请重新下载。")
             }
             r = ChapterResponse(chapter: stored)
+        } else if !useOfflineText, searchQuery.isEmpty,
+                  let cached: ChapterResponse = await APIClient.shared.cachedReaderChapter(path),
+                  cached.chapter.id == id, cached.chapter.novelId == novel.id, cached.chapter.order == order {
+            r = cached
+            restoredBody = true
         } else {
+            try Task.checkCancellation()
             r = try await APIClient.shared.getReader(
-                "/api/chapters/\(id)\(searchQuery.isEmpty ? "" : "?format=text")", offline: useOfflineText, refresh: !searchQuery.isEmpty
+                path + (searchQuery.isEmpty ? "" : "?format=text"), offline: useOfflineText,
+                refresh: !searchQuery.isEmpty, timeout: ReaderSnapshot.refreshTimeout
             )
         }
+        guard r.chapter.id == id, r.chapter.novelId == novel.id else { throw APIError.invalidResponse }
         guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
         let content = r.chapter.content
         let parsingTask = Task.detached(priority: .utility) {
@@ -1900,7 +1930,9 @@ struct ReaderView: View {
         } onCancel: {
             parsingTask.cancel()
         }
-        let remote = await remoteProgress
+        // 本机有正文时先定位，再合并远端进度，不在阅读过程中移动正在看的段落。
+        let remote: ProgressResponse?
+        if restoredBody { remote = nil } else { remote = await remoteProgress }
         guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
         guard ReaderProgressStore.shared.sessionID == progressSession else { return }
         if let remote {
@@ -1927,7 +1959,7 @@ struct ReaderView: View {
         setProgress(restore)
         // 无本地位置且远端读取失败时，必须等实际阅读交互后才允许保存初始值。
         restoredProgressSession = progressSession
-        progressRestored = remote != nil || latest != nil
+        progressRestored = remote != nil || latest?.chapterId == r.chapter.id
         pendingRestorePercent = restore > 0 ? restore : nil
         pendingScrollRestore = target
         installSearchTarget()
@@ -1947,6 +1979,34 @@ struct ReaderView: View {
         )
         guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
         chapterIsSaved = isSaved
+        isLoading = false
+        if restoredBody {
+            async let refresh: Void = refreshCachedChapter(id: id, order: order)
+            let synced = await remoteProgress
+            if let synced, !Task.isCancelled, chapter?.id == id, ReaderProgressStore.shared.sessionID == progressSession {
+                ReaderProgressStore.shared.rememberRemote(synced, novelID: novel.id, chapters: chapterMetas, pageMode: settings.pageMode)
+                // 远端位置晚于本次定位时，未发生阅读交互前不能用初始位置覆盖它。
+                if ReaderProgressStore.shared.latestBody(for: novel.id)?.clientUpdatedAt != latest?.clientUpdatedAt {
+                    progressRestored = false
+                }
+            }
+            await refresh
+        }
+    }
+
+    private func refreshCachedChapter(id: String, order: Int) async {
+        let revision = ContentAccessStore.shared.revision
+        do {
+            // 新正文只写回缓存，下次打开时展示，避免当前页重新排版。
+            let _: ChapterResponse = try await APIClient.shared.getReader(
+                "/api/chapters/\(id)", timeout: ReaderSnapshot.refreshTimeout
+            )
+        } catch {
+            guard !Task.isCancelled, chapter?.id == id, chapterOrder == order,
+                  revision == ContentAccessStore.shared.revision, ReaderSnapshot.deniesBook(error) else { return }
+            resetForNewChapter()
+            errorMessage = AppCopy.friendlyError(error)
+        }
     }
 
     private func readOpeningProgress() async -> ProgressResponse? {
