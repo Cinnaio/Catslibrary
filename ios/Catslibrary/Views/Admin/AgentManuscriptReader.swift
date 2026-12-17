@@ -33,6 +33,7 @@ struct AgentManuscriptReader: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     @State private var settingsOpen = false
+    @State private var idea: Inspiration?
     @State private var passage: ManuscriptPassage?
     @State private var suggestionID: String?
     @State private var selectionError: String?
@@ -60,7 +61,10 @@ struct AgentManuscriptReader: View {
                 }
                 SelectableTextView(attributedText: manuscript, textColor: UIColor(ink),
                                    isThoughtActionEnabled: editable, selectionActionTitle: "改写选段",
-                                   accessibilityID: "agent.manuscript.text") { text, range in
+                                   accessibilityID: "agent.manuscript.text",
+                                   onInspiration: model.supportsInspirations ? { text, _ in
+                                       idea = Inspiration(text, origin: "手稿 · " + draft.title)
+                                   } : nil) { text, range in
                     guard Range(range, in: draft.content) != nil,
                           (draft.content as NSString).substring(with: range).utf16.elementsEqual(text.utf16),
                           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -113,6 +117,7 @@ struct AgentManuscriptReader: View {
             ReaderSettingsView(previewTitle: draft.title, previewParagraphs: [String(draft.content.prefix(96))])
                 .environment(settings)
         }
+        .sheet(item: $idea) { InspirationEditor(token: model.api.token, original: $0) }
         .sheet(item: $passage) { selected in
             PassageRewriteSheet(model: model, passage: selected) { id in
                 suggestionID = id

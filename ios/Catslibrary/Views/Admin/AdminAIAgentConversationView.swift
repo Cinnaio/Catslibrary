@@ -572,6 +572,12 @@ private struct AgentMessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             message
+            if model.supportsInspirations, event.role == "user" || event.role == "assistant",
+               event.metadata.error != true, !event.content.isEmpty {
+                InspirationButton(text: event.content, origin: (event.role == "user" ? "创作提问 · " : "创作回复 · ") + model.session.novelTitle,
+                                  token: model.api.token)
+                    .frame(maxWidth: .infinity, alignment: event.role == "user" ? .trailing : .leading)
+            }
             if let references = event.metadata.writingReferences, !references.isEmpty {
                 DisclosureGroup("本轮写作参考 · \(references.count) 份") {
                     ForEach(references) { item in
@@ -850,7 +856,8 @@ private struct AgentComposerView: View {
     @State private var showDiscard = false
 
     @State private var destination: Destination?
-    private enum Destination { case memory, plan, references, studio, outputs }
+    private enum Destination { case memory, plan, references, studio, outputs, inspirations }
+    @State private var showInspirations = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -871,6 +878,7 @@ private struct AgentComposerView: View {
             } action: {
                 messageAction
             }
+            .sheet(isPresented: $showInspirations) { InspirationsView(token: model.api.token) }
             .sheet(isPresented: $toolsPresented, onDismiss: openDestination) { tools }
             if model.localDraft.input.utf16.count > 8_000 {
                 Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
@@ -898,6 +906,7 @@ private struct AgentComposerView: View {
         case .plan: showChapterPlan()
         case .references: showWritingReferences()
         case .studio: showWritingStudio()
+        case .inspirations: showInspirations = true
         case .outputs: showOutputs()
         case nil: break
         }
@@ -921,6 +930,9 @@ private struct AgentComposerView: View {
             if model.supportsWritingStudio {
                 Button("写作工坊", systemImage: "square.and.pencil") { select(.studio) }
                     .accessibilityIdentifier("agent.writingStudio")
+            }
+            if model.supportsInspirations {
+                Button("灵感收藏", systemImage: "bookmark") { select(.inspirations) }
             }
             Button("产出与采纳", systemImage: "doc.on.doc") { select(.outputs) }
                 .badge(model.pendingActionCount)

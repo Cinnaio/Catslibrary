@@ -380,6 +380,7 @@ public struct AIAgentDetail: Decodable, Sendable {
     public let supportsChapterPlan: Bool
     public let planInputsAvailable: Bool?
     public let manuscriptAvailable: Bool?
+    public let inspirationsAvailable: Bool?
     public let focusedRewriteAvailable: Bool?
     public let chapterPlanBranchesAvailable: Bool?
     public let outlineAvailable: Bool?
@@ -394,7 +395,7 @@ public struct AIAgentDetail: Decodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case session, events, hasEarlier, activeTask, artifacts, actions, memories, summary, messageReceipt, recovery
         case writingStudioAvailable, crossBookAvailable
-        case planInputsAvailable, focusedRewriteAvailable, manuscriptAvailable
+        case planInputsAvailable, focusedRewriteAvailable, manuscriptAvailable, inspirationsAvailable
         case chapterPlan, chapterPlanBranchesAvailable, outlineAvailable, outlineWorkflowAvailable, storyThreadPlansAvailable, writingReferencesAvailable, writingReferences, projectReferences
     }
 
@@ -414,6 +415,7 @@ public struct AIAgentDetail: Decodable, Sendable {
         supportsChapterPlan = values.contains(.chapterPlan)
         planInputsAvailable = try values.decodeIfPresent(Bool.self, forKey: .planInputsAvailable)
         manuscriptAvailable = try values.decodeIfPresent(Bool.self, forKey: .manuscriptAvailable)
+        inspirationsAvailable = try values.decodeIfPresent(Bool.self, forKey: .inspirationsAvailable)
         focusedRewriteAvailable = try values.decodeIfPresent(Bool.self, forKey: .focusedRewriteAvailable)
         chapterPlanBranchesAvailable = try values.decodeIfPresent(Bool.self, forKey: .chapterPlanBranchesAvailable)
         outlineAvailable = try values.decodeIfPresent(Bool.self, forKey: .outlineAvailable)

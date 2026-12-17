@@ -95,6 +95,7 @@ struct LibraryHistory: Decodable {
     let sessions: [LibrarySession]
     let workspaces: [LibraryWorkspace]?
     let librarySearchAvailable: Bool?
+    var inspirationsAvailable: Bool? = nil
     var linkingAvailable: Bool? = nil
 
     func context(for session: LibrarySession) -> String {
@@ -239,7 +240,8 @@ struct LibraryChatView: View {
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
     @State private var planReady = false
-    private enum Tool { case reference, search, notebook, connect }
+    private enum Tool { case reference, search, notebook, connect, inspirations }
+    @State private var showInspirations = false
     @State private var choosingTarget = false
     @State private var selectedBook: AdminNovelSummary?
     @State private var confirmingTarget = false
@@ -325,6 +327,7 @@ struct LibraryChatView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showInspirations) { InspirationsView(token: token) }
             .sheet(isPresented: $choosingTarget, onDismiss: {
                 if selectedBook != nil { confirmingTarget = true }
             }) {
@@ -439,9 +442,16 @@ struct LibraryChatView: View {
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ConversationBubble(text: turn.question)
+            if index?.inspirationsAvailable == true {
+                InspirationButton(text: turn.question, origin: "书库提问 · " + (current?.title ?? ""), token: token)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             if let answer = turn.answer {
                 AgentReplyHeading(createdAt: 0)
                 AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
+                if index?.inspirationsAvailable == true, !answer.isEmpty, !answer.contains("当前权限无法查看这条回复") {
+                    InspirationButton(text: answer, origin: "书库回复 · " + (current?.title ?? ""), token: token)
+                }
             } else if turn.active {
                 ProgressView(turn.step ?? "正在准备回复")
             } else {
@@ -659,6 +669,7 @@ struct LibraryChatView: View {
     private func openSelectedTool() {
         defer { selectedTool = nil }
         switch selectedTool {
+        case .inspirations: showInspirations = true
         case .connect: choosingTarget = true
         case .reference: picking = true
         case .search: searchingLibrary = true
@@ -669,6 +680,9 @@ struct LibraryChatView: View {
 
     private var tools: some View {
         ConversationTools {
+            if index?.inspirationsAvailable == true {
+                Button("灵感收藏", systemImage: "bookmark") { chooseTool(.inspirations) }
+            }
             if current != nil, index?.linkingAvailable == true, linkedID == nil {
                 Button("关联已有作品", systemImage: "link") { chooseTool(.connect) }
                     .disabled(active || !planReady || message.pending != nil)

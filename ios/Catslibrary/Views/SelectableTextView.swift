@@ -14,6 +14,7 @@ struct SelectableTextView: UIViewRepresentable {
     var onThoughtMarkerTap: (() -> Void)? = nil
     var onBodyTap: ((CGPoint) -> Void)? = nil
     var onSelectionChange: ((Bool) -> Void)? = nil
+    var onInspiration: ((String, NSRange) -> Void)? = nil
     var onEcho: ((String, NSRange) -> Void)? = nil
     var onCharacterCard: ((String, NSRange) -> Void)? = nil
     let onThought: (String, NSRange) -> Void
@@ -48,6 +49,7 @@ struct SelectableTextView: UIViewRepresentable {
         if view.textColor?.isEqual(textColor) != true {
             view.textColor = textColor
         }
+        view.onInspiration = onInspiration
         view.onEcho = onEcho
         view.onCharacterCard = onCharacterCard
         view.onThought = onThought
@@ -84,6 +86,7 @@ struct SelectableTextView: UIViewRepresentable {
 
 final class ThoughtSelectableTextView: UITextView, UITextViewDelegate {
     var isThoughtActionEnabled = true
+    var onInspiration: ((String, NSRange) -> Void)?
     var selectionActionTitle = "写段评"
     var onEcho: ((String, NSRange) -> Void)?
     var onCharacterCard: ((String, NSRange) -> Void)?
@@ -293,14 +296,22 @@ final class ThoughtSelectableTextView: UITextView, UITextViewDelegate {
         editMenuForTextInRanges ranges: [NSValue],
         suggestedActions: [UIMenuElement]
     ) -> UIMenu? {
-        guard isThoughtActionEnabled, ranges.count == 1,
+        guard isThoughtActionEnabled || onInspiration != nil, ranges.count == 1,
               let selection = ranges.first?.rangeValue, bodyRange(in: selection).length > 0
         else { return nil }
 
         let writeThought = UIAction(title: selectionActionTitle) { [weak self] _ in
             self?.addThought(from: selection)
         }
-        var actions: [UIMenuElement] = [writeThought]
+        var actions: [UIMenuElement] = isThoughtActionEnabled ? [writeThought] : []
+        if onInspiration != nil {
+            actions.append(UIAction(title: "收藏灵感", image: UIImage(systemName: "bookmark")) { [weak self] _ in
+                guard let self else { return }
+                let range = self.bodyRange(in: selection)
+                guard range.length > 0 else { return }
+                self.onInspiration?((self.textStorage.string as NSString).substring(with: range), range)
+            })
+        }
         if onCharacterCard != nil {
             actions.append(UIAction(title: "这个人，我见过吗？", image: UIImage(systemName: "person.text.rectangle")) { [weak self] _ in
                 guard let self else { return }

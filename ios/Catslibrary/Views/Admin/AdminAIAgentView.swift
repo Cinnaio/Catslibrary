@@ -40,6 +40,7 @@ struct AdminAIAgentView: View {
     @State private var libraryError: String?
     // The empty key is reserved for the one unsent, unbound conversation.
     @State private var libraryDrafts: [String: LibraryChatDraft] = [:]
+    @State private var showInspirations = false
     @State private var showProjects = false
     @State private var projectSelection: LibrarySession?
     @State private var openNotebook = false
@@ -123,6 +124,7 @@ struct AdminAIAgentView: View {
                 books = []
                 libraryError = nil
                 booksError = nil
+                showInspirations = false
                 showProjects = false
                 showCreate = false
                 showPicker = false
@@ -136,6 +138,9 @@ struct AdminAIAgentView: View {
             await index
         }
         .task(id: indexScope + [historyNovelID]) { await loadSessions() }
+        .sheet(isPresented: $showInspirations) {
+            if let token = APIClient.shared.token { InspirationsView(token: token) }
+        }
         .sheet(isPresented: $showProjects, onDismiss: {
             if let session = projectSelection {
                 openLibrary(session, notebook: openNotebook)
@@ -622,14 +627,17 @@ struct AdminAIAgentView: View {
 
     private var shortcuts: some View {
         let stacked = dynamicTypeSize >= .xxLarge
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
+        let count = stacked ? 1 : (library?.inspirationsAvailable == true ? 2 : (library?.librarySearchAvailable == true ? 3 : 2))
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: count), spacing: 8) {
             if library?.librarySearchAvailable == true {
                 shortcut("书库检索", symbol: "text.magnifyingglass") { openLibrary(nil, search: true) }
             }
             shortcut("续写作品", symbol: "pencil.line") { showPicker = true }
                 .disabled(loadingBooks && books.isEmpty)
                 .accessibilityIdentifier("agent.novelPicker")
+            if library?.inspirationsAvailable == true {
+                shortcut("灵感收藏", symbol: "bookmark") { showInspirations = true }
+            }
             shortcut("创作项目", symbol: "folder") { showProjects = true }
                 .disabled(library == nil)
         }

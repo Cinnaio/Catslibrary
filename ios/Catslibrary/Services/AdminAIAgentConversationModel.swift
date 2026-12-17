@@ -18,6 +18,7 @@ final class AdminAIAgentConversationModel {
     private(set) var supportsPlanBranches = false
     private(set) var supportsPlanInputs = false
     private(set) var supportsManuscript = false
+    private(set) var supportsInspirations = false
     private(set) var supportsFocusedRewrite = false
     private(set) var supportsOutline = false
     private(set) var supportsOutlineWorkflow = false
@@ -187,6 +188,7 @@ final class AdminAIAgentConversationModel {
             supportsPlanBranches = value.chapterPlanBranchesAvailable == true
             supportsPlanInputs = value.planInputsAvailable == true
             supportsManuscript = value.manuscriptAvailable == true
+            supportsInspirations = value.inspirationsAvailable == true
             supportsFocusedRewrite = value.focusedRewriteAvailable == true
             supportsOutline = value.outlineAvailable == true
             supportsOutlineWorkflow = value.outlineWorkflowAvailable == true

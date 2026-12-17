@@ -61,6 +61,8 @@ struct LibraryNotebookView: View {
     @State private var name = ""
     @State private var busy = false
     @State private var error = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceSearchMotion
+    @State private var searchText = ""
     @State private var filter = ""
     @State private var evidence = ""
     @State private var days = -1
@@ -145,14 +147,25 @@ struct LibraryNotebookView: View {
                 Text("全部资料").tag("")
                 ForEach(kinds + ["参考"] + states, id: \.self) { Text($0).tag($0) }
             }.themedMenuPicker()
-            let entries = page.entries.filter { filter.isEmpty || $0.data.kind == filter || $0.data.state == filter }
+            HStack {
+                TextField("搜索标题或正文", text: $searchText)
+                if !searchText.isEmpty {
+                    Button("清除搜索", systemImage: "xmark.circle.fill") { searchText = "" }.labelStyle(.iconOnly)
+                }
+            }
+            let entries = page.entries.filter {
+                (filter.isEmpty || $0.data.kind == filter || $0.data.state == filter) &&
+                (searchText.isEmpty || $0.data.title.localizedCaseInsensitiveContains(searchText) ||
+                    $0.data.content.localizedCaseInsensitiveContains(searchText))
+            }
             if entries.isEmpty {
-                AgentPanelNotice(filter.isEmpty ? "还没有资料。" : "没有符合筛选条件的资料。")
+                AgentPanelNotice(filter.isEmpty && searchText.isEmpty ? "还没有资料。" : "没有符合筛选条件的资料。")
             }
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 entryRow(entry).readingSpaceEntrance(index)
             }
-            .id(filter)
+            .id([filter, searchText])
+            .animation(reduceSearchMotion ? nil : .easeOut(duration: 0.18), value: [filter, searchText])
         }
     }
 
