@@ -2647,6 +2647,29 @@ describe('library chat', () => {
     return waitTask(taskId)
   }
   const inputs = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+  it('recovers an empty fourth reply once without replaying library tools', async () => {
+    for (let i = 0; i < 3; i++) {
+      fetchMock.mockResolvedValueOnce(completion('', [call('find_books', { query: 'novel' }, 'find_' + i)]))
+    }
+    fetchMock.mockResolvedValueOnce(completion('', undefined, '内部推理')).mockResolvedValueOnce(completion('已回复'))
+    const path = await create()
+    expect(await draft(path, '聊聊这一章', [])).toMatchObject({ status: 'completed' })
+    const requests = inputs()
+    expect(requests).toHaveLength(5)
+    expect(requests[3].messages[0].content).toContain('查阅已结束')
+    expect(requests[3].tools).toBeUndefined()
+    expect(requests[4].tools).toBeUndefined()
+    expect(requests[4].thinking).toEqual({ type: 'disabled' })
+    expect(requests[4].messages).toEqual(requests[3].messages)
+    expect(await (await request(path)).json()).toMatchObject({ turns: [{ answer: '已回复', tokens: '600' }] })
+  })
+  it('stops after a second empty answer and accounts for both attempts', async () => {
+    const path = await create()
+    fetchMock.mockResolvedValueOnce(completion('')).mockResolvedValueOnce(completion(' '))
+    expect(await draft(path, '聊聊这一章', [])).toMatchObject({ status: 'failed' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(await (await request(path)).json()).toMatchObject({ turns: [{ answer: null, tokens: '240' }] })
+  })
   it.each(['stop', 'length'])('keeps a %s outline private and reserves the body budget', async (finish_reason) => {
     const path = await create()
     const plan = '内部提纲：让当班人主动认领差错。'

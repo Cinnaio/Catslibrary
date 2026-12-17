@@ -104,6 +104,7 @@ export interface AiChatResult extends UpstreamUsage {
   /** Both input and output token counts were explicitly provided, including zero. */
   tokenUsageReported?: boolean
   toolCalls?: AiToolCall[]
+  reasoningCharacters?: number
   reasoningContent?: string
   streamed?: boolean
   refusal?: string
@@ -325,6 +326,7 @@ async function once(endpoint: string, apiKey: string, body: string, model: strin
   const cost = upstreamCost(data)
   return {
     text: usableText,
+    reasoningCharacters: extractContent(choice?.message?.reasoning_content, false).length,
     ...(toolCalls?.length ? { toolCalls, reasoningContent: extractContent(choice?.message?.reasoning_content, false) } : {}),
     ...(refusal ? { refusal: contentRefusalMessage(refusal) } : {}),
     model: String(data?.model || model),
@@ -493,6 +495,7 @@ async function onceStream(
   const cancellation = detectContentCancellation(trimmed, finishReason)
   return {
     streamed: true,
+    reasoningCharacters,
     ...(toolCalls.length ? { toolCalls, reasoningContent } : {}),
     ...(responseRefusal ? { refusal: responseRefusal } : {}),
     text: cancellation ? stripCancellationTail(trimmed) : trimmed,
@@ -517,6 +520,7 @@ function parseChatCompletion(data: ChatCompletionResponse | null, model: string)
   const finishReason = String(choice?.finish_reason || '')
   return {
     text: detectContentCancellation(text, finishReason) ? stripCancellationTail(text) : text,
+    reasoningCharacters: extractContent(choice?.message?.reasoning_content, false).length,
     ...(choice?.message?.tool_calls?.length ? { toolCalls: choice.message.tool_calls, reasoningContent: extractContent(choice.message.reasoning_content, false) } : {}),
     model: String(data?.model || model),
     ...usage,
@@ -597,9 +601,13 @@ function isRetriable(err: AiError, opts: AiChatOptions): boolean {
   return false
 }
 
+export function supportsReasoningMode(model: string) {
+  return /(^|\/)deepseek(?:[-_/]|$)/i.test(model)
+}
+
 function reasoningFields(model: string, mode: AiReasoningMode = 'inherit'): Record<string, unknown> {
   if (mode === 'inherit') return {}
-  if (!/(^|\/)deepseek(?:[-_/]|$)/i.test(model)) throw new AiError('invalid', '当前思考模式设置只支持 DeepSeek 兼容模型；请将该任务的思考模式设为跟随供应商', 422)
+  if (!supportsReasoningMode(model)) throw new AiError('invalid', '当前思考模式设置只支持 DeepSeek 兼容模型；请将该任务的思考模式设为跟随供应商', 422)
   return mode === 'disabled'
     ? { thinking: { type: 'disabled' }, reasoning_effort: 'none' }
     : { thinking: { type: 'enabled' }, reasoning_effort: mode }

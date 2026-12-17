@@ -7,7 +7,7 @@ import { discussionPoints, olderPoints, visibleLibraryTurn, type Speech } from '
 import type { LibraryProject } from './library-project'
 import type { Db, DbClient } from '../../db/pool'
 import { all, first, withTx } from '../../db/query'
-import { AiError, chat, providerLabel, textProvider, type AiChatResult, type AiMessage } from './client'
+import { AiError, chat, providerLabel, supportsReasoningMode, textProvider, type AiChatResult, type AiMessage } from './client'
 import { aiTaskRequestRecorder, createAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './tasks'
 import { publishAiTask } from './task-events'
 import { recordUsage } from './usage'
@@ -256,20 +256,25 @@ export async function replyLibrary(
     const outlineBudget = 768
     let staged = false
     let remainingCalls = 8
-    for (let round = 0; round < 4; round++) {
+    let recovering = false
+    for (let round = 0; round < (recovering ? 5 : 4); round++) {
       // Count evidence after tool reads too. A linked card and its original are one source.
       const books = new Set([...notes.linkedReferences, ...reader.sources.map((s) => s.novelId)])
-      const outline: boolean = canStage && !staged && round < 3 && books.size + notes.unlinkedReferences >= 2
+      const outline: boolean = !recovering && canStage && !staged && round < 3 && books.size + notes.unlinkedReferences >= 2
       staged ||= outline
-      const step = outline ? '正在整理试写提纲' : staged ? '正在试写' : round ? '正在整理书库资料' : '正在思考'
+      const step = recovering ? '正在重新生成回复' : outline ? '正在整理试写提纲' : staged ? '正在试写' : round ? '正在整理书库资料' : '正在思考'
       if (!(await updateAiTask(db, taskId, { status: 'running', step }))) return
-      const tools = !outline && available.length && remainingCalls && round < 3 ? available : undefined
+      const tools = !recovering && !outline && available.length && remainingCalls && round < 3 ? available : undefined
+      const closing = recovering || (!outline && !tools && round > 0)
+      const guide = outline ? outlineGuidance : closing
+        ? '本轮查阅已结束，不再调用工具。请根据已有资料直接用正文回答作者的问题。资料不足时说明缺口，不得编造。'
+        : ''
       const r = await chat({
-        messages: outline ? [{ role: 'system', content: turnGuide + '\n' + outlineGuidance }, ...messages.slice(1)] : messages,
+        messages: guide ? [{ role: 'system', content: turnGuide + '\n' + guide }, ...messages.slice(1)] : messages,
         tools,
         onRequestAttempt,
         maxTokens: outline ? outlineBudget : staged ? 4096 - outlineBudget : 4096,
-        ...(staged ? { reasoningMode: 'disabled' as const } : {}),
+        ...(staged || (recovering && supportsReasoningMode(textProvider().model)) ? { reasoningMode: 'disabled' as const } : {}),
         maxAttempts: 1,
         retryOnTimeout: false,
         timeoutMs: 120000,
@@ -277,6 +282,13 @@ export async function replyLibrary(
         returnIncompleteResult: true,
       })
       await log(r)
+      if (!r.text.trim() || recovering) {
+        console.info('[ai] library chat', {
+          taskId, round: round + 1, recovering, outline,
+          finishReason: ['stop', 'length', 'tool_calls', 'content_filter', ''].includes(r.finishReason) ? r.finishReason : 'other',
+          textCharacters: r.text.length, reasoningCharacters: r.reasoningCharacters, toolCalls: r.toolCalls?.length ?? 0,
+        })
+      }
       if (outline && !r.refusal && !r.toolCalls?.length) {
         if (!r.truncated && r.finishReason !== 'length' && r.text.trim()) {
           messages.splice(authorIndex, 0, {
@@ -291,7 +303,12 @@ export async function replyLibrary(
       if (r.refusal || r.truncated || r.finishReason === 'length') throw new AiError('invalid', '回复未完成，请缩小问题范围后再试', 422)
       const calls = r.toolCalls ?? []
       if (!calls.length) {
-        if (!r.text.trim()) throw new AiError('invalid', '模型没有返回内容', 422)
+        if (!r.text.trim()) {
+          if (recovering || (r.finishReason && r.finishReason !== 'stop')) throw new AiError('invalid', '模型没有返回内容', 422)
+          // One answer-only attempt with the existing evidence. Never reopen tools or planning.
+          recovering = true
+          continue
+        }
         logQuoteWarnings(r.text, reader.sources, notes.log)
         if (writing) {
           logEchoes(r.text, reader.sources, notes.log)
