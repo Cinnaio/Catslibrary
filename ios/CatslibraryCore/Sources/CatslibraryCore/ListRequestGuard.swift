@@ -30,6 +30,11 @@ public struct ListRequestGuard<Query: Equatable> {
         return begin(query)
     }
 
+    /// A cached page can unlock pagination before its network refresh completes.
+    public func isLatest(_ ticket: Ticket, query: Query) -> Bool {
+        generation == ticket.generation && ticket.query == query
+    }
+
     public func accepts(_ ticket: Ticket, query: Query) -> Bool {
         active == ticket && ticket.query == query
     }

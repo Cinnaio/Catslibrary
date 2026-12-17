@@ -119,10 +119,11 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
         chapterDataCache.removeAllObjects()
     }
 
-    /// 清理章节内存与磁盘缓存，供存储管理页等待完成后刷新占用。
+    /// 清理章节和书目自动缓存，保留主动下载的离线内容。
     func clearCaches() async {
         chapterDataCache.removeAllObjects()
         await ChapterDiskCache.shared.removeAll()
+        await ReaderSnapshot.disk.removeAll()
     }
 
     /// Change the account namespace for reader caches and invalidate memory data.
@@ -576,7 +577,8 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
     }
 
     @MainActor
-    func getReader<T: Decodable>(_ path: String, auth: Bool = false, offline: Bool = false, refresh: Bool = false) async throws -> T {
+    func getReader<T: Decodable>(_ path: String, auth: Bool = false, offline: Bool = false,
+                                 refresh: Bool = false, timeout: TimeInterval = 30) async throws -> T {
         let access = ContentAccessStore.shared
         let revision = access.revision
         let mode = offline ? "safe" : access.mode
@@ -587,7 +589,7 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
         do {
             let result: T = try await requestInternal("GET", readerPath, auth: authenticated,
                                               expectedToken: authenticated ? tokenAtStart : nil,
-                                              refresh: refresh, offlineOnly: offline)
+                                              timeout: timeout, refresh: refresh, offlineOnly: offline)
             guard !Task.isCancelled, revision == access.revision, token == tokenAtStart else { throw CancellationError() }
             return result
         } catch let error as APIError {

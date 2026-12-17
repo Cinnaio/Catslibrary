@@ -3,7 +3,7 @@ import Observation
 import Network
 import CatslibraryCore
 
-struct ReadingStats: Decodable {
+struct ReadingStats: Codable {
     let start: Int64
     let end: Int64
     let recordedSince: Int64?
@@ -13,7 +13,7 @@ struct ReadingStats: Decodable {
     let days: Int
     let novels: [Book]
     let trend: [Bucket]
-    struct Book: Decodable, Identifiable {
+    struct Book: Codable, Identifiable {
         let id: String
         let title: String
         let available: Bool
@@ -21,7 +21,7 @@ struct ReadingStats: Decodable {
         let chapters: Int
         let lastReadAt: Int64
     }
-    struct Bucket: Decodable, Identifiable {
+    struct Bucket: Codable, Identifiable {
         var id: String { date }
         let date: String
         let milliseconds: Int64

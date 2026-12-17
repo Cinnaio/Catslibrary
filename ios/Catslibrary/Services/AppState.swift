@@ -275,6 +275,7 @@ final class AppState {
         AdminAITaskCoordinator.shared.deactivate()
         // 所有账号状态在首次挂起前清理，避免异步清理回到后来登录的会话。
         await APIClient.shared.setChapterCacheScope(userID: nil)
+        if clearOfflineFallback { await ReaderSnapshot.disk.removeAll() }
     }
 
     private func activateOfflineFallbackIfAvailable() async {

@@ -1,11 +1,11 @@
 import SwiftUI
 
-struct PrivateShelfGroup: Decodable, Identifiable {
+struct PrivateShelfGroup: Codable, Identifiable {
     let id: String
     let name: String
     let count: Int
 }
-struct PrivateShelfGroups: Decodable { let groups: [PrivateShelfGroup] }
+struct PrivateShelfGroups: Codable { let groups: [PrivateShelfGroup] }
 private struct ShelfEditPayload: Encodable {
     let novelIds: [String]
     var note: String? = nil

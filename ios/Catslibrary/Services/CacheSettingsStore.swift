@@ -19,6 +19,7 @@ final class CacheSettingsStore {
         UserDefaults.standard.set(next.megabytes, forKey: CacheStoragePolicy.defaultsKey)
         ImageCache.sharedCache.diskCapacity = Int(next.imageBytes)
         await ChapterDiskCache.shared.setMaxBytes(next.chapterBytes)
+        await ReaderSnapshot.disk.setMaxBytes(next.snapshotBytes)
         policy = next
         FontStore.shared.refresh()
     }

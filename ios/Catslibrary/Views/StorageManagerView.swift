@@ -1,7 +1,7 @@
 import SwiftUI
 import CatslibraryCore
 
-/// 应用存储管理：查看数据占用，下载/删除远程字体，清理图片和章节缓存。
+/// 应用存储管理：查看数据占用，下载/删除远程字体，清理自动缓存。
 struct StorageManagerView: View {
     @Environment(FontStore.self) private var fontStore
     @Environment(OfflineReadingStore.self) private var offlineStore
@@ -12,11 +12,12 @@ struct StorageManagerView: View {
     @State private var cacheSettings = CacheSettingsStore.shared
     @State private var showCacheLimit = false
     @State private var storageError: String?
+    @State private var snapshotBytes: Int64 = 0
     @State private var chapterCacheBytes: Int64 = 0
     @State private var offlineBytes: Int64 = 0
 
     private var automaticCacheBytes: Int64 {
-        fontStore.storage.imageCacheBytes + chapterCacheBytes
+        fontStore.storage.imageCacheBytes + chapterCacheBytes + snapshotBytes
     }
 
     var body: some View {
@@ -69,7 +70,7 @@ struct StorageManagerView: View {
             }
         }
         .confirmationDialog(
-            "清理图片和章节缓存？",
+            "清理自动缓存？",
             isPresented: $showClearCachesConfirm,
             titleVisibility: .visible
         ) {
@@ -129,6 +130,7 @@ struct StorageManagerView: View {
                 VStack(spacing: 4) {
                     StorageValueRow(title: "图片", value: storageSize(fontStore.storage.imageCacheBytes))
                     StorageValueRow(title: "章节", value: storageSize(chapterCacheBytes))
+                    StorageValueRow(title: "书目与阅读记录", value: storageSize(snapshotBytes))
                 }
             }
             .padding(16)
@@ -151,7 +153,7 @@ struct StorageManagerView: View {
                 showClearCachesConfirm = true
             } label: {
                 StorageActionLabel(
-                    title: isClearingCaches ? "正在清理缓存…" : "清理图片和章节缓存",
+                    title: isClearingCaches ? "正在清理缓存…" : "清理自动缓存",
                     symbol: "trash", isWorking: isClearingCaches, destructive: true
                 )
             }
@@ -280,6 +282,7 @@ struct StorageManagerView: View {
         await offlineStore.refresh()
         let usage = await ChapterDiskCache.shared.usage()
         chapterCacheBytes = usage.automaticBytes
+        snapshotBytes = await ReaderSnapshot.disk.usage().automaticBytes
         offlineBytes = usage.offlineBytes
         fontStore.refresh()
     }

@@ -98,12 +98,8 @@ struct BookshelfView: View {
     }
 
     private var visibleRecent: RecentRows? {
-        guard let currentRecent, var presentedRecent, presentedRecent.scope == currentRecent.scope,
-              let previous = presentedRecent.items.first,
-              currentRecent.items.contains(where: { $0.novelId == previous.novelId }) else { return nil }
-        let visibleIDs = Set(currentRecent.items.map(\.novelId))
-        presentedRecent.items.removeAll { !visibleIDs.contains($0.novelId) }
-        return presentedRecent
+        guard let rows = currentRecent, !rows.items.isEmpty else { return nil }
+        return presentedRecent?.id == rows.id ? presentedRecent : rows
     }
 
     private var shelfQuery: [String] {
@@ -357,12 +353,7 @@ struct BookshelfView: View {
     private func loadedContent(_ response: BookshelfResponse, columns: Int) -> some View {
         let recent = showsRecent ? visibleRecent : nil
         let hasFavorites = showsFavorites && !response.favorites.isEmpty
-        let preparingRecent = showsRecent && recent == nil && currentRecent?.items.first != nil
-        if preparingRecent {
-            AppLoadingState("正在读取最近阅读…", placement: .inline)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-        } else if recent == nil && !hasFavorites && errorMessage == nil && !isLoading {
+        if recent == nil && !hasFavorites && errorMessage == nil && !isLoading {
             shelfEmptyState
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -788,12 +779,23 @@ struct BookshelfView: View {
 
     private func loadPrivateGroups() async {
         let token = APIClient.shared.token, mode = ContentAccessStore.shared.mode
+        let cache = ReaderSnapshot()
+        if let groups = await cache?.read(PrivateShelfGroups.self, key: "groups"),
+           !Task.isCancelled, cache?.isCurrent == true {
+            privateGroups = groups.groups
+        }
         do {
-            let result: PrivateShelfGroups = try await APIClient.shared.getReader("/api/bookshelf/organization/groups", auth: true)
+            let result: PrivateShelfGroups = try await APIClient.shared.getReader("/api/bookshelf/organization/groups", auth: true, timeout: ReaderSnapshot.refreshTimeout)
             guard token == APIClient.shared.token, mode == ContentAccessStore.shared.mode, !Task.isCancelled else { return }
             privateGroups = result.groups
             if !groupID.isEmpty && !privateGroups.contains(where: { $0.id == groupID }) { groupID = "" }
-        } catch { /* Older APIs retain the existing bookshelf. The organizer presents actionable errors. */ }
+            await cache?.save(result, key: "groups")
+        } catch {
+            if ReaderSnapshot.accessDenied(error), cache?.isCurrent == true {
+                privateGroups = []
+                await cache?.clear()
+            }
+        }
     }
 
     private func load(animate: Bool = false, debounce: Bool = false) async {
@@ -801,7 +803,7 @@ struct BookshelfView: View {
         let ticket = requests.begin(shelfQuery)
         isLoading = true
         isLoadingMore = false
-        if debounce {
+        if debounce && !searchTerm.isEmpty {
             do { try await Task.sleep(nanoseconds: 300_000_000) } catch {
                 if requests.accepts(ticket, query: shelfQuery) {
                     requests.finish(ticket)
@@ -831,42 +833,72 @@ struct BookshelfView: View {
                 isLoadingMore = false
             }
         }
+        let cache = ReaderSnapshot()
+        let prefix = offset == 0 ? [] : (response?.favorites ?? [])
+        let key = ReaderSnapshot.pageKey("shelf", query: ticket.query, page: offset, after: prefix.last?.novelId)
+        var restored = false
+        if offset == 0, response != nil, displayedQuery == ticket.query, hasMore {
+            requests.finish(ticket, succeeded: true)
+            isLoading = false
+            errorMessage = nil
+            restored = true
+        } else if offset > 0 || response == nil || displayedQuery != ticket.query {
+            let cached = await cache?.read(BookshelfResponse.self, key: key)
+            let recent = offset == 0 ? await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey) : nil
+            guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
+            if recentRequest == recentTicket, let recent { receiveRecent(recent, scope: scope) }
+            if let cached {
+                applyPage(cached, prefix: prefix, offset: offset, ticket: ticket, animate: false)
+                restored = true
+            } else if response == nil, recent?.visible.isEmpty == false, !filtersFavorites {
+                // 在其他入口保存过续读时，无需等待收藏请求。
+                response = BookshelfResponse(favorites: [], recent: [], thoughts: [])
+                displayedQuery = ticket.query
+            }
+        }
         do {
             let params = ["limit": String(pageSize), "offset": String(offset),
                           "search": ticket.query[0], "sort": ticket.query[1], "reading": ticket.query[2], "groupId": ticket.query[4]]
             let r: BookshelfResponse = try await APIClient.shared.getReader(
-                "/api/bookshelf?" + ReaderQuery.encode(params), auth: true
+                "/api/bookshelf?" + ReaderQuery.encode(params), auth: true, timeout: ReaderSnapshot.refreshTimeout
             )
-            guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
-            let existing = offset == 0 ? [] : (response?.favorites ?? [])
-            let ids = Set(existing.map(\.novelId))
-            let updated = BookshelfResponse(
-                favorites: existing + r.favorites.filter { !ids.contains($0.novelId) },
-                recent: r.recent, thoughts: r.thoughts, totals: r.totals
-            )
-            if offset == 0, recentRequest == recentTicket {
-                receiveRecent(r.recent, favorites: updated.favorites, scope: scope)
-            }
-            if animate {
-                withAnimation(reduceMotion ? nil : AppMotion.state) {
-                    response = updated
-                }
-            } else {
-                response = updated
-            }
-            displayedQuery = ticket.query
-            nextOffset = offset + r.favorites.count
-            hasMore = r.favorites.count == pageSize && nextOffset < (r.totals?.favorites ?? Int.max)
-            errorMessage = nil
-            loadMoreError = nil
-            requests.finish(ticket, succeeded: true)
-            isLoading = false
-            isLoadingMore = false
+            guard !Task.isCancelled, requests.isLatest(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
+            let recent = RecentSnapshot(r)
+            if offset == 0, recentRequest == recentTicket { receiveRecent(recent, scope: scope) }
+            let page = BookshelfResponse(favorites: r.favorites, recent: [], thoughts: [], totals: r.totals)
+            applyPage(page, prefix: prefix, offset: offset, ticket: ticket, animate: animate)
+            if offset == 0 { await cache?.save(recent, key: ReaderSnapshot.recentKey) }
+            if cache?.isCurrent == true { await cache?.save(page, key: key) }
         } catch {
-            guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
-            if offset > 0 { loadMoreError = "加载失败，点按重试" }
-            else { errorMessage = AppCopy.friendlyError(error) }
+            guard !Task.isCancelled, requests.isLatest(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
+            if ReaderSnapshot.accessDenied(error) {
+                response = nil
+                receivedRecent = nil
+                presentedRecent = nil
+                errorMessage = AppCopy.friendlyError(error)
+                await cache?.clear()
+            } else if !restored {
+                if offset > 0 { loadMoreError = "加载失败，点按重试" }
+                else { errorMessage = AppCopy.friendlyError(error) }
+            }
         }
+    }
+
+    private func applyPage(_ page: BookshelfResponse, prefix: [FavoriteItem], offset: Int,
+                           ticket: ListRequestGuard<[String]>.Ticket, animate: Bool) {
+        let ids = Set(prefix.map(\.novelId))
+        withAnimation(animate && !reduceMotion ? AppMotion.state : nil) {
+            response = BookshelfResponse(favorites: prefix + page.favorites.filter { !ids.contains($0.novelId) },
+                                         recent: [], thoughts: [], totals: page.totals)
+        }
+        displayedQuery = ticket.query
+        nextOffset = offset + page.favorites.count
+        hasMore = page.favorites.count == pageSize && nextOffset < (page.totals?.favorites ?? Int.max)
+        errorMessage = nil
+        loadMoreError = nil
+        requests.finish(ticket, succeeded: true)
+        isLoading = false
+        isLoadingMore = false
     }
 
     private func refreshRecent() async {
@@ -874,21 +906,29 @@ struct BookshelfView: View {
         let scope = RecentReadingPresentation.scope
         let ticket = UUID()
         recentRequest = ticket
+        let cache = ReaderSnapshot()
         do {
-            let result: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=1&offset=0", auth: true)
+            let result: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=1&offset=0", auth: true, timeout: ReaderSnapshot.refreshTimeout)
             guard !Task.isCancelled, recentRequest == ticket, RecentReadingPresentation.scope == scope else { return }
-            receiveRecent(result.recent, favorites: (response?.favorites ?? []) + result.favorites, scope: scope)
+            let latest = RecentSnapshot(result)
+            receiveRecent(latest, scope: scope)
+            await cache?.save(latest, key: ReaderSnapshot.recentKey)
         } catch {
-            // 同步后的静默刷新失败时沿用同账户下上一次已确认的阅读记录。
+            if ReaderSnapshot.accessDenied(error), recentRequest == ticket, RecentReadingPresentation.scope == scope {
+                receivedRecent = nil
+                presentedRecent = nil
+                await cache?.clear()
+            }
         }
     }
 
-    private func receiveRecent(_ items: [RecentItem], favorites: [FavoriteItem], scope: [String]) {
-        let visible = items.filter { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
-        let ids = Set(visible.map(\.novelId))
-        let versions = Dictionary(favorites.filter { ids.contains($0.novelId) }.map { ($0.novelId, $0.novelUpdatedAt) },
-                                  uniquingKeysWith: { max($0, $1) })
-        receivedRecent = RecentRows(scope: scope, items: visible, coverVersions: versions)
+    private func receiveRecent(_ recent: RecentSnapshot, scope: [String]) {
+        let items = recent.visible
+        var versions = recent.versions
+        for item in items where versions[item.novelId] == nil {
+            versions[item.novelId] = currentRecent?.coverVersions[item.novelId]
+        }
+        receivedRecent = RecentRows(scope: scope, items: items, coverVersions: versions)
     }
 
     private func prepareRecent(_ input: RecentRows) async {

@@ -16,7 +16,7 @@ enum ImageCache {
     }()
 
     static let sharedCache: URLCache = {
-        // Device-local automatic budget is shared with chapter caching (3:1).
+        // The automatic budget is shared with chapters and reader snapshots.
         URLCache(memoryCapacity: 64 * 1024 * 1024,
                  diskCapacity: Int(CacheStoragePolicy.load().imageBytes),
                  diskPath: "ZhiZhouImageCache")

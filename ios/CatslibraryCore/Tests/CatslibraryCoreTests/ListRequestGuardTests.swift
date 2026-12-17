@@ -2,6 +2,16 @@ import XCTest
 @testable import CatslibraryCore
 
 final class ListRequestGuardTests: XCTestCase {
+    func testCachedPageUnlocksNextPageAndItsRefreshCannotRewindPagination() {
+        var requests = ListRequestGuard<String>()
+        let first = requests.begin("all")
+        requests.finish(first, succeeded: true)
+        XCTAssertTrue(requests.isLatest(first, query: "all"))
+        XCTAssertFalse(requests.isLatest(first, query: "filtered"))
+        XCTAssertNotNil(requests.beginNext("all"))
+        XCTAssertFalse(requests.isLatest(first, query: "all"))
+    }
+
     func testReturningToSameBookStillRejectsItsEarlierResponse() {
         var requests = ListRequestGuard<String>()
         let first = requests.begin("book-a")

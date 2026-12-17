@@ -803,13 +803,25 @@ struct HomeView: View {
         let requestScope = RecentReadingPresentation.scope
         let request = UUID()
         recentReadingRequest = request
+        let cache = ReaderSnapshot()
+        if recentReadingScope != scope || recentReading == nil,
+           let saved = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey),
+           let item = saved.visible.first {
+            guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
+            let cover = saved.versions[item.novelId].map { RecentReadingPresentation.Cover(version: $0, image: nil) }
+            setRecentReading(RecentReadingPresentation(item: item, cover: cover), scope: scope)
+        }
+        guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
         do {
             let response: BookshelfResponse = try await APIClient.shared.getReader(
                 "/api/bookshelf",
-                auth: true
+                auth: true, timeout: ReaderSnapshot.refreshTimeout
             )
             guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
-            let visibleItems = response.recent.filter { scope.mode == "adult" || !$0.asNovel.isRestricted }
+            let latest = RecentSnapshot(response)
+            await cache?.save(latest, key: ReaderSnapshot.recentKey)
+            guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
+            let visibleItems = latest.visible
             guard let item = visibleItems.first else {
                 setRecentReading(nil, scope: scope)
                 return
@@ -828,7 +840,10 @@ struct HomeView: View {
             guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
             setRecentReading(prepared, scope: scope)
         } catch {
-            // 阅读入口不是发现页的阻塞条件，书架请求失败时继续展示目录。
+            if ReaderSnapshot.accessDenied(error), recentReadingRequest == request, scope == contentScope {
+                setRecentReading(nil, scope: scope)
+                await cache?.clear()
+            }
         }
     }
 
@@ -902,6 +917,22 @@ struct HomeView: View {
                 isLoadingMore = false
             }
         }
+        let cache = ReaderSnapshot()
+        let prefix = append ? novels : []
+        let key = ReaderSnapshot.pageKey("catalog", query: ticket.query, page: target, after: prefix.last?.id)
+        var restored = false
+        if !append, catalogScope == scope, displayedQuery == ticket.query, !novels.isEmpty {
+            // 刷新时当前列表仍可翻页，翻页会使此次刷新失效。
+            requests.finish(ticket, succeeded: true)
+            isLoading = false
+            errorMessage = nil
+            restored = true
+        } else if let cached = await cache?.read(NovelListResponse.self, key: key), cached.page == target {
+            guard !Task.isCancelled, scope == contentScope, requests.accepts(ticket, query: catalogQuery) else { return }
+            applyPage(cached, prefix: prefix, ticket: ticket, scope: scope)
+            restored = true
+        }
+        guard !Task.isCancelled, scope == contentScope, requests.isLatest(ticket, query: catalogQuery) else { return }
         do {
             var params: [String: String] = [
                 "page": String(target),
@@ -915,37 +946,44 @@ struct HomeView: View {
             if !ticket.query[1].isEmpty { params["category"] = ticket.query[1] }
             if !ticket.query[2].isEmpty { params["status"] = ticket.query[2] }
 
-            let r: NovelListResponse = try await APIClient.shared.getReader("/api/novels?" + Self.query(params))
-            guard !Task.isCancelled, scope == contentScope, requests.accepts(ticket, query: catalogQuery) else { return }
-            let firstPresentation = catalogScope == nil || (catalogScope?.mode == "safe" && scope.mode == "adult")
-            withAnimation(!append && firstPresentation && !reduceMotion ? AppMotion.state : nil) {
-                if append {
-                    let existing = Set(novels.map(\.id))
-                    novels += r.novels.filter { !existing.contains($0.id) }
-                } else {
-                    novels = r.novels
-                    categories = r.availableCategories
-                    totalNovelCount = r.total
-                    displayedQuery = ticket.query
-                    catalogScope = scope
-                }
-                page = r.page
-                totalPages = r.totalPages
-                errorMessage = nil
-                loadMoreError = nil
-                requests.finish(ticket, succeeded: true)
-                isLoading = false
-                isLoadingMore = false
-            }
+            let r: NovelListResponse = try await APIClient.shared.getReader("/api/novels?" + Self.query(params), timeout: ReaderSnapshot.refreshTimeout)
+            guard !Task.isCancelled, scope == contentScope, requests.isLatest(ticket, query: catalogQuery) else { return }
+            applyPage(r, prefix: prefix, ticket: ticket, scope: scope)
+            await cache?.save(r, key: key)
             await CoverPrefetcher.shared.prefetch(r.novels)
         } catch {
-            guard !Task.isCancelled, scope == contentScope, requests.accepts(ticket, query: catalogQuery) else { return }
-            let message = AppCopy.friendlyError(error)
-            if append {
-                loadMoreError = "加载失败，点按重试"
-            } else {
-                errorMessage = message
+            guard !Task.isCancelled, scope == contentScope, requests.isLatest(ticket, query: catalogQuery) else { return }
+            if ReaderSnapshot.accessDenied(error) {
+                novels = []
+                categories = []
+                errorMessage = AppCopy.friendlyError(error)
+                await cache?.clear()
+            } else if !restored {
+                if append { loadMoreError = "加载失败，点按重试" }
+                else { errorMessage = AppCopy.friendlyError(error) }
             }
+        }
+    }
+
+    private func applyPage(_ result: NovelListResponse, prefix: [Novel],
+                           ticket: ListRequestGuard<[String]>.Ticket, scope: ContentScope) {
+        let firstPresentation = catalogScope == nil || (catalogScope?.mode == "safe" && scope.mode == "adult")
+        withAnimation(firstPresentation && !reduceMotion ? AppMotion.state : nil) {
+            let existing = Set(prefix.map(\.id))
+            novels = prefix + result.novels.filter { !existing.contains($0.id) }
+            if result.page == 1 {
+                categories = result.availableCategories
+                totalNovelCount = result.total
+                displayedQuery = ticket.query
+                catalogScope = scope
+            }
+            page = result.page
+            totalPages = result.totalPages
+            errorMessage = nil
+            loadMoreError = nil
+            requests.finish(ticket, succeeded: true)
+            isLoading = false
+            isLoadingMore = false
         }
     }
 

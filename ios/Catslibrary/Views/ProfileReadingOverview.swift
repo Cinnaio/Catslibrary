@@ -65,7 +65,7 @@ struct ProfileReadingOverview: View {
                     NavigationLink(value: ProfileRoute.reader(recent.item.asLaunch)) { continueReading(recent) }
                         .accessibilityIdentifier("profile.continue-reading")
                         .overlay(alignment: .leading) {
-                            if let cover = recent.cover, cover.image == nil, !dynamicTypeSize.isAccessibilitySize {
+                            if let cover = recent.cover, cover.image == nil, !loadingRecent, !dynamicTypeSize.isAccessibilitySize {
                                 retryCover
                             }
                         }
@@ -94,7 +94,7 @@ struct ProfileReadingOverview: View {
                 Spacer(minLength: 0)
                 Text("本周 ↗").font(.caption2).foregroundStyle(ReadingSpace.summarySecondary)
             }
-            if statsScope == scope, let stats {
+            if statsScope == scope, let stats, stats.start == ReadingStatPeriod.week.range().start {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 16) {
                         durationMetric(stats).fixedSize(horizontal: true, vertical: false)
@@ -201,13 +201,15 @@ struct ProfileReadingOverview: View {
     private func continueReading(_ recent: RecentReadingPresentation) -> some View {
         let item = recent.item
         return HStack(spacing: 13) {
-            if let cover = recent.cover, !dynamicTypeSize.isAccessibilitySize {
-                Group {
-                    if let image = cover.image {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    } else {
-                        AppTheme.primaryLight
-                    }
+            if !dynamicTypeSize.isAccessibilitySize {
+                CachedAsyncImage(
+                    isCover: true,
+                    url: recent.cover.map { $0.version }.flatMap { APIClient.shared.coverURL(novelId: item.novelId, updatedAt: $0) },
+                    targetSize: Self.coverSize, showsRetry: false, preparedImage: recent.cover?.image
+                ) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    AppTheme.primaryLight
                 }
                 .frame(width: Self.coverSize.width, height: Self.coverSize.height)
                 .clipShape(RoundedRectangle(cornerRadius: 5))
@@ -271,19 +273,33 @@ struct ProfileReadingOverview: View {
         loadingStats = true
         statsError = nil
         defer { if statsRequest == ticket { loadingStats = false } }
+        let cache = ReaderSnapshot()
+        let week = ReadingStatPeriod.week.range().start
+        let key = "week-\(week)"
+        if statsScope != captured || stats?.start != week {
+            let saved = await cache?.read(ReadingStats.self, key: key)
+            guard !Task.isCancelled, scope == captured, statsRequest == ticket else { return }
+            stats = saved
+            statsScope = captured
+        }
         await ReadingStatsStore.shared.flush()
         guard !Task.isCancelled, scope == captured, statsRequest == ticket else { return }
         let range = ReadingStatPeriod.week.range()
         do {
             let result: ReadingStats = try await APIClient.shared.request("GET",
                 "/api/reading-stats?start=\(range.start)&end=\(range.end)&contentMode=\(ContentAccessStore.shared.mode)",
-                auth: true, expectedToken: token)
+                auth: true, expectedToken: token, timeout: ReaderSnapshot.refreshTimeout)
             guard !Task.isCancelled, scope == captured, statsRequest == ticket else { return }
             stats = result
             statsScope = captured
+            await cache?.save(result, key: "week-\(range.start)")
         } catch {
             guard !Task.isCancelled, scope == captured, statsRequest == ticket else { return }
-            stats = nil
+            if ReaderSnapshot.accessDenied(error) {
+                stats = nil
+                await cache?.clear()
+                guard !Task.isCancelled, scope == captured, statsRequest == ticket else { return }
+            }
             statsScope = captured
             statsError = AppCopy.friendlyError(error)
         }
@@ -297,23 +313,32 @@ struct ProfileReadingOverview: View {
         let showsCover = !dynamicTypeSize.isAccessibilitySize
         loadingRecent = true
         defer { if recentRequest == ticket { loadingRecent = false } }
-        do {
-            let result: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=1&offset=0", auth: true)
+        let cache = ReaderSnapshot()
+        if recentScope != captured || recent == nil,
+           let saved = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey) {
             guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
-            let visibleItems = result.recent.filter { ContentAccessStore.shared.mode == "adult" || !$0.asNovel.isRestricted }
-            guard let item = visibleItems.first else {
-                recent = nil
-                recentError = nil
-                recentScope = captured
-                return
+            recent = saved.visible.first.map { item in
+                let cover = saved.versions[item.novelId].map { RecentReadingPresentation.Cover(version: $0, image: nil) }
+                return RecentReadingPresentation(item: item, cover: cover)
             }
-            if recentScope == captured, let recent,
-               !visibleItems.contains(where: { $0.novelId == recent.item.novelId }) {
-                self.recent = nil
-                recentScope = nil
+            recentError = nil
+            recentScope = captured
+        }
+        guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
+        do {
+            let result: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=1&offset=0", auth: true, timeout: ReaderSnapshot.refreshTimeout)
+            guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
+            let latest = RecentSnapshot(result)
+            let item = latest.visible.first
+            let prior = recentScope == captured ? recent : nil
+            recent = item.map { item in
+                RecentReadingPresentation(item: item, cover: item.novelId == prior?.item.novelId ? prior?.cover : nil)
             }
-
-            let favoriteVersion = result.favorites.first { $0.novelId == item.novelId }?.novelUpdatedAt
+            recentError = nil
+            recentScope = captured
+            await cache?.save(latest, key: ReaderSnapshot.recentKey)
+            guard let item, !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
+            let favoriteVersion = latest.versions[item.novelId]
             let prepared = try await RecentReadingPresentation.prepare(
                 item, favoriteVersion: favoriteVersion, coverSize: showsCover ? Self.coverSize : nil, scale: displayScale
             )
@@ -323,10 +348,12 @@ struct ProfileReadingOverview: View {
             recentScope = captured
         } catch {
             guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
-            if recentScope == captured, recent != nil { return }
+            let denied = ReaderSnapshot.accessDenied(error)
+            if !denied, recentScope == captured, recent != nil { return }
             recent = nil
             recentScope = captured
             recentError = AppCopy.friendlyError(error)
+            if denied { await cache?.clear() }
         }
     }
 }

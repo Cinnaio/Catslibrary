@@ -20,5 +20,6 @@ public struct CacheStoragePolicy: Equatable, Sendable {
     // Decimal MB matches the storage screen's ByteCountFormatter(.file).
     public var totalBytes: Int64 { Int64(megabytes) * 1_000_000 }
     public var chapterBytes: Int64 { totalBytes / 4 }
-    public var imageBytes: Int64 { totalBytes - chapterBytes }
+    public var snapshotBytes: Int64 { min(totalBytes / 20, 16_000_000) }
+    public var imageBytes: Int64 { totalBytes - chapterBytes - snapshotBytes }
 }

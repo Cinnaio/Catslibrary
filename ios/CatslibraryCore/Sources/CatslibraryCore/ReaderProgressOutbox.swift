@@ -59,6 +59,10 @@ public final class ReaderProgressOutbox {
         pendingDeletes[novelID]
     }
 
+    public func deletedAt(for novelID: String) -> Int64 {
+        latest.deletedAt[novelID] ?? 0
+    }
+
     public func latestBody(for novelID: String) -> SaveProgressBody? {
         latest.positions[novelID]
     }

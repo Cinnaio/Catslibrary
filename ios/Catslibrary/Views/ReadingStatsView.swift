@@ -375,6 +375,15 @@ struct ReadingStatsView: View {
         }
         loading = true
         defer { if requestID == id { loading = false } }
+        let cache = selectedPeriod == .week ? ReaderSnapshot() : nil
+        let key = "week-\(selected.start)"
+        if statsQuery != query || stats?.start != selected.start,
+           let saved = await cache?.read(ReadingStats.self, key: key) {
+            guard !Task.isCancelled, queryID == query, requestID == id else { return }
+            stats = saved
+            statsQuery = query
+            loadedPeriod = selectedPeriod
+        }
         await ReadingStatsStore.shared.flush()
         guard !Task.isCancelled, queryID == query, requestID == id else { return }
         do {
@@ -387,9 +396,14 @@ struct ReadingStatsView: View {
             stats = result
             statsQuery = query
             loadedPeriod = selectedPeriod
+            await cache?.save(result, key: key)
         } catch {
             guard !Task.isCancelled, requestID == id, queryID == query else { return }
             self.error = error.localizedDescription
+            if ReaderSnapshot.accessDenied(error) {
+                stats = nil
+                await cache?.clear()
+            }
         }
     }
 

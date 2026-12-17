@@ -54,6 +54,10 @@ final class ReaderProgressStore {
         outbox.pendingBody(for: novelID)
     }
 
+    func deletedAt(for novelID: String) -> Int64 {
+        outbox.deletedAt(for: novelID)
+    }
+
     func latestBody(for novelID: String) -> SaveProgressBody? {
         outbox.latestBody(for: novelID)
     }

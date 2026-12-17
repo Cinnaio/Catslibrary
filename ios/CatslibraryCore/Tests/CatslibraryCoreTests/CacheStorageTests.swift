@@ -88,7 +88,7 @@ final class CacheStorageTests: XCTestCase {
         defaults.set(333, forKey: CacheStoragePolicy.defaultsKey)
         let reloaded = CacheStoragePolicy.load(from: defaults)
         XCTAssertEqual(reloaded.megabytes, 333)
-        XCTAssertEqual(reloaded.imageBytes + reloaded.chapterBytes, 333_000_000)
+        XCTAssertEqual(reloaded.imageBytes + reloaded.chapterBytes + reloaded.snapshotBytes, 333_000_000)
         XCTAssertEqual(CacheStoragePolicy(megabytes: -1).megabytes, 32)
         XCTAssertEqual(CacheStoragePolicy(megabytes: Int.max).megabytes, 8192)
     }
