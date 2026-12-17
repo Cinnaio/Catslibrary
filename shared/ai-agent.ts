@@ -452,6 +452,7 @@ export interface AgentSessionDetail {
   planInputsAvailable?: true
   focusedRewriteAvailable?: true
   manuscriptAvailable?: true
+  inspirationsAvailable?: true
   writingStudioAvailable?: true
   chapterPlan?: AgentChapterPlan | null
   chapterPlanBranchesAvailable?: true

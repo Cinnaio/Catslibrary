@@ -2616,6 +2616,37 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('keeps personal inspirations private and copies a pending project note exactly once', async () => {
+    const url = '/api/ai/agent/library/inspirations'
+    const idea = { action: 'save', id: 'inspiration-01', revision: 0, title: '尾巴', content: '嘴硬的小猫妖', category: '人物', origin: '我的摘录' }
+    const post = (data: object, token = adminToken) => request(url, 'POST', data, token)
+    expect((await post(idea, readerToken)).status).toBe(403)
+    expect((await post({ ...idea, content: 'a'.repeat(4001) })).status).toBe(422)
+    expect((await post(idea)).status).toBe(200)
+    expect(await (await post(idea)).json()).toMatchObject({ revision: 1 })
+    expect(await (await request(url,'GET',undefined,otherToken)).json()).toMatchObject({ items: [] })
+    expect(await (await request(url)).json()).toMatchObject({ items: [{ title: idea.title, origin: idea.origin }] })
+    const path = await create()
+    const notebook = path + '/notebook'
+    const { id: workspaceId } = await (await request(notebook,'POST',{ action:'attach', title:'灵感项目' })).json() as {id:string}
+    expect(await (await request(notebook)).json()).toMatchObject({ entries: [] })
+    const copy = { action:'copy', id:idea.id, workspaceId, revision:1, kind:'人物' }
+    expect((await post(copy,otherToken)).status).toBe(404)
+    expect((await post(idea,otherToken)).status).toBe(200)
+    expect((await post(copy,otherToken)).status).toBe(404)
+    expect((await post({ ...copy, kind:'参考' })).status).toBe(422)
+    const saved = await (await post(copy)).json() as {id:string}
+    expect(await (await post(copy)).json()).toMatchObject({ id: saved.id, existing:true })
+    expect(await (await post({ ...idea, revision:1, content:'修改个人收藏' })).json()).toMatchObject({revision:2})
+    expect((await post(copy)).status).toBe(409)
+    expect((await post({ ...copy, action:'delete' })).status).toBe(409)
+    expect((await post({ ...copy, action:'delete', revision:2 })).status).toBe(200)
+    expect(await (await request(notebook)).json()).toMatchObject({ entries: [{ id:saved.id, data:{ state:'待讨论', content:idea.content } }] })
+    expect(await (await request(notebook,'POST',{ action:'history',workspaceId,id:saved.id })).json()).toMatchObject({
+      versions:[{ revision:1,data:{ content:idea.content } }],
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
   it('links once, isolates owners and revalidates the selected library discussion', async () => {
     const path = await create()
     const id = path.split('/').at(-1)!

@@ -174,6 +174,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
       planInputsAvailable: true,
       focusedRewriteAvailable: true,
       manuscriptAvailable: true,
+      inspirationsAvailable: true,
       outlineAvailable: true,
       outlineWorkflowAvailable: true,
       storyThreadPlansAvailable: true,

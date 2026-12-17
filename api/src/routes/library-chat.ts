@@ -1,3 +1,4 @@
+import { inspirations, changeInspiration } from '../services/ai/library-inspirations'
 import { connectLibrary } from '../services/ai/library-conversation'
 import { indexStatus, manageIndex } from '../services/ai/library-index'
 import { searchLibrary } from '../services/ai/library-search'
@@ -37,11 +38,13 @@ routes.get('/books', async (c) => {
   const books = await findBooks(getDb(), await access(c), c.req.query('q') || '')
   return c.json({ books: books.map(({ id, title, author }) => ({ id, title, author })) })
 })
+routes.get('/inspirations', async c => c.json(await inspirations(getDb(), c.get('user').id)))
+routes.post('/inspirations', async c => c.json(await changeInspiration(getDb(), c.get('user').id, await c.req.json().catch(() => null))))
 routes.get('/sessions', async (c) => {
   const sessions = await all(getDb(), 'SELECT l.id,l.title,l.updated_at AS "updatedAt",l.workspace_id AS "workspaceId",s.id AS "linkedSessionId" FROM ai_library_sessions l LEFT JOIN ai_agent_sessions s ON s.library_session_id=l.id AND s.user_id=l.user_id WHERE l.user_id=$1 ORDER BY l.updated_at DESC,l.id', [
     c.get('user').id,
   ])
-  return c.json({ sessions, linkingAvailable: true, librarySearchAvailable: true, workspaces: await workspaces(getDb(), c.get('user').id) })
+  return c.json({ sessions, inspirationsAvailable: true, linkingAvailable: true, librarySearchAvailable: true, workspaces: await workspaces(getDb(), c.get('user').id) })
 })
 routes.post('/sessions', async (c) => {
   const id = newId('library')
