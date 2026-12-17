@@ -31,6 +31,7 @@ struct LibrarySession: Decodable, Identifiable {
     let id, title: String
     let workspaceId: String?
     let updatedAt: Int64?
+    var linkedSessionId: String? = nil
     fileprivate let plan: LibraryPlan?
     fileprivate let project: LibraryProject?
 }
@@ -94,6 +95,7 @@ struct LibraryHistory: Decodable {
     let sessions: [LibrarySession]
     let workspaces: [LibraryWorkspace]?
     let librarySearchAvailable: Bool?
+    var linkingAvailable: Bool? = nil
 
     func context(for session: LibrarySession) -> String {
         guard let id = session.workspaceId else { return "书库对话" }
@@ -237,7 +239,15 @@ struct LibraryChatView: View {
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
     @State private var planReady = false
-    private enum Tool { case reference, search, notebook }
+    private enum Tool { case reference, search, notebook, connect }
+    @State private var choosingTarget = false
+    @State private var selectedBook: AdminNovelSummary?
+    @State private var confirmingTarget = false
+    @State private var linkedResult: AIAgentSession?
+    private var linkedID: String? {
+        guard let id = current?.id else { return nil }
+        return index?.sessions.first(where: { $0.id == id })?.linkedSessionId
+    }
     @State private var toolsPresented = false
     @State private var selectedTool: Tool?
     @State private var searchingLibrary = false
@@ -252,6 +262,11 @@ struct LibraryChatView: View {
     var body: some View {
         Group {
             VStack(spacing: 8) {
+                if let linkedID {
+                    Button("返回作品对话", systemImage: "book") { Task { await resumeWriting(linkedID) } }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
+                        .disabled(busy)
+                }
                 transcript
                 if !error.isEmpty {
                     AgentPanelNotice(error, isError: true)
@@ -308,6 +323,24 @@ struct LibraryChatView: View {
                         showingLaunch = false
                         enter(session)
                     }
+                }
+            }
+            .sheet(isPresented: $choosingTarget, onDismiss: {
+                if selectedBook != nil { confirmingTarget = true }
+            }) {
+                AdminNovelPickerSheet(options: books, selection: .creation(""), loading: loadingBooks,
+                                      loadError: booksError, retry: retryBooks) { selectedBook = $0 }
+            }
+            .sheet(isPresented: $confirmingTarget, onDismiss: {
+                selectedBook = nil
+                if let linkedResult {
+                    self.linkedResult = nil
+                    enter(linkedResult)
+                }
+            }) {
+                if let book = selectedBook, let id = current?.id {
+                    AdminAIAgentCreateSheet(novelID: book.id, novelTitle: book.title, initialAnchor: "",
+                                            token: token, libraryID: id) { linkedResult = $0 }
                 }
             }
             .sheet(isPresented: $editingProject) { projectEditor }
@@ -601,6 +634,23 @@ struct LibraryChatView: View {
         } catch { self.error = error.localizedDescription }
     }
 
+    private func resumeWriting(_ id: String) async {
+        guard !busy, linkedID == id, APIClient.shared.token == token else { return }
+        let revision = ContentAccessStore.shared.revision
+        message.busy = true
+        defer { message.busy = false }
+        do {
+            let detail = try await AdminAgentAPI(token: token).detail(id)
+            guard revision == ContentAccessStore.shared.revision, APIClient.shared.token == token,
+                  detail.session.librarySessionId == current?.id, linkedID == id else { return }
+            enter(detail.session)
+        } catch {
+            guard APIClient.shared.token == token else { return }
+            self.error = AppCopy.friendlyError(error)
+            await reload()
+        }
+    }
+
     private func chooseTool(_ tool: Tool) {
         selectedTool = tool
         toolsPresented = false
@@ -609,6 +659,7 @@ struct LibraryChatView: View {
     private func openSelectedTool() {
         defer { selectedTool = nil }
         switch selectedTool {
+        case .connect: choosingTarget = true
         case .reference: picking = true
         case .search: searchingLibrary = true
         case .notebook: reviewing = false; showingNotebook = true
@@ -618,6 +669,11 @@ struct LibraryChatView: View {
 
     private var tools: some View {
         ConversationTools {
+            if current != nil, index?.linkingAvailable == true, linkedID == nil {
+                Button("关联已有作品", systemImage: "link") { chooseTool(.connect) }
+                    .disabled(active || !planReady || message.pending != nil)
+                    .accessibilityIdentifier("agent.library.connect")
+            }
             Toggle("允许查书", isOn: $message.allowSearch)
             Button("引用作品", systemImage: "at") { chooseTool(.reference) }
                 .disabled(!message.allowSearch || !message.canAddReference)
@@ -626,7 +682,7 @@ struct LibraryChatView: View {
                     .disabled(!message.allowSearch || active || !message.canAddReference)
             }
             if current != nil {
-                Button("创作项目与参考库", systemImage: "folder") { chooseTool(.notebook) }
+                Button(current?.workspaceId == nil ? "新建或加入项目与参考库" : "创作项目与参考库", systemImage: "folder") { chooseTool(.notebook) }
                     .disabled(active || !planReady)
             }
         }

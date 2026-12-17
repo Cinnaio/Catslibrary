@@ -30,6 +30,11 @@ public struct AIAgentSession: Codable, Identifiable, Equatable, Sendable {
     public let bookReferenceRevision: Int?
     public let bookSettingsRevision: Int?
     public let continuationNotes: [AIAgentContinuationNote]?
+    public struct DiscussionExcerpt: Codable, Equatable, Sendable {
+        public let cursor, question, answer: String
+    }
+    public var libraryDiscussion: [DiscussionExcerpt]? = nil
+    public var librarySessionId: String? = nil
     public var continuationNotesStale: Bool? = nil
     public let activeTaskId: String
     public let createdAt: Int64

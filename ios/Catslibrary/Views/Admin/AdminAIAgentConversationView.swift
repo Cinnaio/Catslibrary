@@ -9,6 +9,7 @@ struct AdminAIAgentConversationView: View {
     @State private var panel: Panel?
     @State private var chapterLink: ReaderChapterLink?
     @State private var nextSession: AIAgentSession?
+    let openDiscussion: ((String) -> Void)?
     let onOpenContinuation: (AIAgentSession) -> Void
 
     private enum Panel: Identifiable {
@@ -29,9 +30,11 @@ struct AdminAIAgentConversationView: View {
 
     init(session: AIAgentSession, userID: String, token: String,
          historyPresented: Bool = false, usesWorkspaceSurface: Bool = false,
+         openDiscussion: ((String) -> Void)? = nil,
          onOpenContinuation: @escaping (AIAgentSession) -> Void) {
         self.historyPresented = historyPresented
         self.usesWorkspaceSurface = usesWorkspaceSurface
+        self.openDiscussion = openDiscussion
         self.onOpenContinuation = onOpenContinuation
         _model = State(initialValue: AdminAIAgentConversationModel(session: session, userID: userID, token: token))
     }
@@ -41,7 +44,7 @@ struct AdminAIAgentConversationView: View {
             if model.hasLoaded {
                 AgentMessagesView(model: model, parentOverlay: historyPresented || panel != nil
                                   || model.selectedAction != nil || chapterLink != nil,
-                                  showArtifact: { panel = .artifact($0) }, showOutputs: { panel = .outputs },
+                                  openDiscussion: openDiscussion, showArtifact: { panel = .artifact($0) }, showOutputs: { panel = .outputs },
                                   showMemory: { panel = .memory }, showChapterPlan: { panel = .chapterPlan },
                                   showWritingReferences: { panel = .writingReferences }, showWritingStudio: { panel = .writingStudio })
                     .environment(\.openURL, OpenURLAction { url in
@@ -93,6 +96,9 @@ struct AdminAIAgentConversationView: View {
                         Text(model.session.novelTitle.isEmpty ? "对话创作" : model.session.novelTitle)
                     }
                     Section {
+                        if let source = model.session.librarySessionId, let openDiscussion {
+                            Button("回看关联前的讨论", systemImage: "text.bubble") { openDiscussion(source) }
+                        }
                         Button(model.pendingMemoryCount > 0 ? "作品记忆 · \(model.pendingMemoryCount) 条待确认" : "作品记忆",
                                systemImage: "bookmark") { panel = .memory }
                         Button("故事星图", systemImage: "point.3.connected.trianglepath.dotted") { panel = .storyGraph }
@@ -162,6 +168,7 @@ private struct AgentMessagesView: View {
     let parentOverlay: Bool
     @State private var toolsPresented = false
     private var readingOverlay: Bool { parentOverlay || toolsPresented }
+    let openDiscussion: ((String) -> Void)?
     let showArtifact: (String) -> Void
     let showOutputs: () -> Void
     let showMemory: () -> Void
@@ -241,6 +248,22 @@ private struct AgentMessagesView: View {
     private var transcript: some View {
         let groups = AgentMessageGroup.grouped(model.events)
         return LazyVStack(alignment: .leading, spacing: 16) {
+            if !model.hasEarlier, let excerpts = model.session.libraryDiscussion, !excerpts.isEmpty {
+                DisclosureGroup("关联前的讨论节选 · \(excerpts.count) 轮") {
+                    ForEach(excerpts, id: \.cursor) { excerpt in
+                        VStack(alignment: .leading, spacing: 10) {
+                            ConversationBubble(text: excerpt.question)
+                            Text(verbatim: excerpt.answer).textSelection(.enabled).lineSpacing(4)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+                .foregroundStyle(ReadingSpace.ink)
+            }
+            if let source = model.session.librarySessionId, let openDiscussion {
+                Button("回看关联前的讨论", systemImage: "text.bubble") { openDiscussion(source) }
+                    .buttonStyle(ReaderPanelInlineButtonStyle())
+            }
             if model.hasEarlier {
                 Button {
                     followsBottom = false
@@ -263,7 +286,9 @@ private struct AgentMessagesView: View {
                 }
                 .font(.subheadline).foregroundStyle(ReadingSpace.ink)
             }
-            if model.events.isEmpty {
+            if model.events.isEmpty, model.session.librarySessionId != nil {
+                AgentPanelNotice("已关联《\(model.session.novelTitle)》。讨论节选只供参考，不会自动写入作品记忆。")
+            } else if model.events.isEmpty {
                 AgentConversationWelcomeView()
             }
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in

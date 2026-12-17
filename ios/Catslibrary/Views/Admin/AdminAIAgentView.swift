@@ -52,6 +52,8 @@ struct AdminAIAgentView: View {
     private var selectedHistoryID: String? {
         if let activeSession { return CreationHistoryItem.book(activeSession).id }
         if case .library(let draft, _, _) = destination, let session = draft.current {
+            if let target = library?.sessions.first(where: { $0.id == session.id })?.linkedSessionId,
+               historyItems.contains(where: { $0.id == "book:" + target }) { return "book:" + target }
             return CreationHistoryItem.library(session, "").id
         }
         return nil
@@ -68,7 +70,12 @@ struct AdminAIAgentView: View {
         guard !filterByBook, indexRevision == revision, let library else { return books }
         let titles = Dictionary((library.workspaces ?? []).map { ($0.id, $0.title) },
                                 uniquingKeysWith: { first, _ in first })
-        let chats = library.sessions.map { session in
+        // Suppress the source only when its destination is actually loaded (including paged history).
+        let visibleIDs = Set(books.map(\.id))
+        let chats = library.sessions.filter { source in
+            guard let target = source.linkedSessionId else { return true }
+            return !visibleIDs.contains("book:" + target)
+        }.map { session in
             CreationHistoryItem.library(session, session.workspaceId.map { titles[$0] ?? "创作项目" } ?? "书库对话")
         }
         // Old servers already order library sessions but do not return timestamps.
@@ -428,7 +435,20 @@ struct AdminAIAgentView: View {
             switch destination {
             case .book(let session):
                 AdminAIAgentConversationView(session: session, userID: user.id, token: token,
-                                             historyPresented: historyPresented, usesWorkspaceSurface: true) { next in
+                                             historyPresented: historyPresented, usesWorkspaceSurface: true,
+                                             openDiscussion: { sourceID in
+                    guard activeSession?.id == session.id, APIClient.shared.token == token else { return }
+                    if let source = library?.sessions.first(where: { $0.id == sourceID }) {
+                        openLibrary(source)
+                    } else {
+                        Task {
+                            await loadLibrary()
+                            guard activeSession?.id == session.id, APIClient.shared.token == token else { return }
+                            if let source = library?.sessions.first(where: { $0.id == sourceID }) { openLibrary(source) }
+                            else { showHistory = true; libraryError = libraryError ?? "原讨论已不可用" }
+                        }
+                    }
+                }) { next in
                     guard activeSession?.id == session.id else { return }
                     openSession(next)
                     Task { await loadSessions() }
@@ -967,6 +987,7 @@ struct AdminAIAgentView: View {
             guard APIClient.shared.token == token else { return }
             if activeSession?.id == session.id { returnHome() }
             await loadSessions()
+            if session.librarySessionId != nil { await loadLibrary() }
         } catch {
             if APIClient.shared.token == token { deleteError = AppCopy.friendlyError(error) }
         }
@@ -1040,12 +1061,14 @@ private struct AgentNovelIndexPage: Decodable {
     let hasMore: Bool
 }
 
-private struct AdminAIAgentCreateSheet: View {
+struct AdminAIAgentCreateSheet: View {
     let novelID: String
     let novelTitle: String
     let initialAnchor: String
     let token: String
+    var libraryID: String? = nil
     let onCreated: (AIAgentSession) -> Void
+    @State private var includeDiscussion = true
     @Environment(\.dismiss) private var dismiss
     @State private var anchor = ""
     @State private var chapters: [ChapterMeta] = []
@@ -1063,7 +1086,16 @@ private struct AdminAIAgentCreateSheet: View {
     var body: some View {
         NavigationStack {
             AgentPanelPage {
-                AgentPanelHeading("新建对话", detail: "选定续写起点，开始这本作品的新对话。")
+                if libraryID != nil {
+                    AgentPanelHeading("关联已有作品", detail: "关联后可回看原讨论。每段讨论只能关联一本作品。")
+                    Toggle("带入近期讨论", isOn: $includeDiscussion)
+                    AgentPanelNotice(includeDiscussion
+                        ? "最多带入三轮可用讨论的节选，仅供理解上下文。受限、已归档或资料失效的内容会跳过。不会写入作品记忆。"
+                        : "只保留回看入口，不将原讨论发给作品助手。")
+                    AgentPanelNotice("未发送的文字和引用留在原讨论。关联后新增的书库消息不会自动带入。")
+                } else {
+                    AgentPanelHeading("新建对话", detail: "选定续写起点，开始这本作品的新对话。")
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("当前作品").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
                     Text(novelTitle)
@@ -1109,7 +1141,7 @@ private struct AdminAIAgentCreateSheet: View {
                             else { Image(systemName: "bubble.left.and.bubble.right") }
                         }
                         .accessibilityHidden(true)
-                        Text("开始对话").fixedSize(horizontal: false, vertical: true)
+                        Text(libraryID == nil ? "开始对话" : "确认关联并继续").fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .buttonStyle(AgentPanelButtonStyle(prominent: true))
@@ -1162,10 +1194,16 @@ private struct AdminAIAgentCreateSheet: View {
         defer { creating = false }
         do {
             let cache = ReaderSnapshot()
-            let value = try await AdminAgentAPI(token: token).create(novelID: novelID, afterChapterID: anchor)
+            let api = AdminAgentAPI(token: token)
+            let value: AIAgentSession
+            if let libraryID {
+                value = try await api.connectLibrary(libraryID, novelID: novelID, afterChapterID: anchor, includeDiscussion: includeDiscussion)
+            } else {
+                value = try await api.create(novelID: novelID, afterChapterID: anchor)
+            }
             await cache?.invalidateLibrary(SavedBookHistory.key(""))
             await cache?.invalidateLibrary(SavedBookHistory.key(novelID))
-            guard APIClient.shared.token == token else { return }
+            guard cache?.isCurrent != false, APIClient.shared.token == token else { return }
             onCreated(value)
             dismiss()
         } catch { if APIClient.shared.token == token { self.error = AppCopy.friendlyError(error) } }

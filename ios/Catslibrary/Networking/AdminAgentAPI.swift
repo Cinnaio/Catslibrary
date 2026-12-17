@@ -17,6 +17,14 @@ struct AdminAgentAPI {
         let _: EmptyResponse = try await AdminAPI.parityRequest("DELETE", Self.path(id), token: token)
     }
 
+    func connectLibrary(_ id: String, novelID: String, afterChapterID: String, includeDiscussion: Bool) async throws -> AIAgentSession {
+        let url = "/api/ai/agent/library/sessions/" + ReaderMediaAPI.pathSegment(id) + "/connect"
+        let value: AIAgentSessionResponse = try await AdminAPI.parityRequest("POST", url,
+            body: ["novelId": novelID, "afterChapterId": afterChapterID, "includeDiscussion": includeDiscussion], token: token)
+        guard value.session.librarySessionId == id, value.session.novelId == novelID else { throw APIError.invalidResponse }
+        return value.session
+    }
+
     func create(novelID: String, afterChapterID: String) async throws -> AIAgentSession {
         let value: AIAgentSessionResponse = try await AdminAPI.parityRequest("POST", Self.root,
             body: ["novelId": novelID, "afterChapterId": afterChapterID], token: token)
