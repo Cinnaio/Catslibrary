@@ -203,6 +203,24 @@ struct AdminAgentAPI {
         return value.report
     }
 
+    func manuscriptHistory(_ sessionID: String, draftID: String, offset: Int) async throws -> ManuscriptHistory {
+        let path = Self.path(sessionID) + "/drafts/" + ReaderMediaAPI.pathSegment(draftID) + "/history?offset=\(offset)"
+        return try await AdminAPI.parityRequest("GET", path, token: token)
+    }
+
+    func rewritePassage(_ sessionID: String, _ passage: ManuscriptPassage, mode: String,
+                        instruction: String, requestID: String) async throws -> String {
+        struct Response: Decodable { let taskId: String }
+        let path = "/api/ai/writing/drafts/" + ReaderMediaAPI.pathSegment(passage.draftID) + "/rewrite"
+        let body: [String: Any] = [
+            "sessionId": sessionID, "baseRevision": passage.revision, "selectedText": passage.text,
+            "startUTF16": passage.range.location, "endUTF16": NSMaxRange(passage.range),
+            "mode": mode, "instruction": instruction, "clientRequestId": requestID
+        ]
+        let response: Response = try await AdminAPI.parityRequest("POST", path, body: body, token: token)
+        return response.taskId
+    }
+
     func rewriteReviewFinding(_ draft: AIAgentArtifact.Draft, sessionID: String, inputHash: String, index: Int, choiceIndex: Int? = nil) async throws -> String {
         struct Response: Decodable { let taskId: String }
         var finding: [String: Any] = ["inputHash": inputHash, "index": index]

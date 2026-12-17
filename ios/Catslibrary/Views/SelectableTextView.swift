@@ -7,6 +7,7 @@ struct SelectableTextView: UIViewRepresentable {
     let attributedText: NSAttributedString
     let textColor: UIColor
     let isThoughtActionEnabled: Bool
+    var selectionActionTitle = "写段评"
     var accessibilityID: String? = nil
     var thoughtCount: Int = 0
     var thoughtMarkerColor: UIColor = .secondaryLabel
@@ -41,6 +42,7 @@ struct SelectableTextView: UIViewRepresentable {
     }
 
     private func configure(_ view: ThoughtSelectableTextView) {
+        view.selectionActionTitle = selectionActionTitle
         view.isThoughtActionEnabled = isThoughtActionEnabled
         view.accessibilityIdentifier = accessibilityID
         if view.textColor?.isEqual(textColor) != true {
@@ -82,6 +84,7 @@ struct SelectableTextView: UIViewRepresentable {
 
 final class ThoughtSelectableTextView: UITextView, UITextViewDelegate {
     var isThoughtActionEnabled = true
+    var selectionActionTitle = "写段评"
     var onEcho: ((String, NSRange) -> Void)?
     var onCharacterCard: ((String, NSRange) -> Void)?
     var onThought: ((String, NSRange) -> Void)?
@@ -294,7 +297,7 @@ final class ThoughtSelectableTextView: UITextView, UITextViewDelegate {
               let selection = ranges.first?.rangeValue, bodyRange(in: selection).length > 0
         else { return nil }
 
-        let writeThought = UIAction(title: "写段评") { [weak self] _ in
+        let writeThought = UIAction(title: selectionActionTitle) { [weak self] _ in
             self?.addThought(from: selection)
         }
         var actions: [UIMenuElement] = [writeThought]

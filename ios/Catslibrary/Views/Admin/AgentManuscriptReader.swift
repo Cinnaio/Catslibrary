@@ -1,0 +1,296 @@
+import SwiftUI
+import UIKit
+import CatslibraryCore
+
+struct ManuscriptPassage: Identifiable {
+    let id = UUID()
+    let draftID: String
+    let revision: String
+    let text: String
+    let range: NSRange
+}
+
+struct ManuscriptHistory: Decodable {
+    struct Change: Decodable, Identifiable {
+        let id, kind: String
+        let updatedAt: Int64
+        let canRestore: Bool
+        let differences: [AIAgentTextDifference]
+
+        var date: Date { Date(timeIntervalSince1970: Double(updatedAt) / 1000) }
+        var label: String { kind == "restore_draft" ? "恢复草稿" : "采纳改写" }
+    }
+    let currentRevision: String
+    let changes: [Change]
+    let hasMore: Bool
+}
+
+struct AgentManuscriptReader: View {
+    let model: AdminAIAgentConversationModel
+    let draft: AIAgentArtifact.Draft
+    let isChapter: Bool
+    let returnToConversation: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
+    @State private var settingsOpen = false
+    @State private var passage: ManuscriptPassage?
+    @State private var suggestionID: String?
+    @State private var selectionError: String?
+    private var settings: ReaderSettingsStore { .shared }
+    private var ink: Color { settings.textColor(systemDark: scheme == .dark) }
+    private var editable: Bool { isChapter && model.supportsManuscript && draft.status == "draft" }
+
+    private var manuscript: NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = settings.lineSpacing(for: typeSize)
+        paragraph.paragraphSpacing = settings.paragraphSpacing(for: typeSize)
+        return NSAttributedString(string: draft.content, attributes: [
+            .font: settings.bodyUIFont(for: typeSize), .paragraphStyle: paragraph
+        ])
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(draft.title).font(settings.titleFont(for: typeSize)).accessibilityAddTraits(.isHeader)
+                    Text((draft.deliveryLabel ?? (draft.status == "draft" ? "未发布草稿" : "已发布章节"))
+                         + " · \(draft.content.count) 字符").font(.subheadline)
+                    if editable { Text("长按选中文字，选择「改写选段」。").font(.footnote) }
+                }
+                SelectableTextView(attributedText: manuscript, textColor: UIColor(ink),
+                                   isThoughtActionEnabled: editable, selectionActionTitle: "改写选段",
+                                   accessibilityID: "agent.manuscript.text") { text, range in
+                    guard Range(range, in: draft.content) != nil,
+                          (draft.content as NSString).substring(with: range).utf16.elementsEqual(text.utf16),
+                          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        selectionError = "请重新选择一段完整的文字。"
+                        return
+                    }
+                    guard text.unicodeScalars.count <= 6000 else {
+                        selectionError = "选段超过 6000 个 Unicode 标量，请缩短后再试。"
+                        return
+                    }
+                    selectionError = nil
+                    passage = ManuscriptPassage(draftID: draft.id, revision: draft.revision, text: text, range: range)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(ink)
+            .padding(.horizontal, 22).padding(.vertical, 30)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background(settings.backgroundColor(systemDark: scheme == .dark).ignoresSafeArea())
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("阅读设置", systemImage: "textformat.size") { settingsOpen = true }
+                    .labelStyle(AppNavigationIconStyle())
+            }
+            if isChapter && model.supportsManuscript {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        ManuscriptVersions(model: model, draft: draft)
+                    } label: {
+                        Label("版本对照", systemImage: "clock.arrow.circlepath").labelStyle(AppNavigationIconStyle())
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let suggestionID {
+                NavigationLink {
+                    AnyView(AgentArtifactDetail(model: model, artifactID: suggestionID, returnToConversation: returnToConversation))
+                } label: {
+                    Label("查看改写建议", systemImage: "text.magnifyingglass").padding(.horizontal, 16)
+                }
+                .buttonStyle(AppGlassButtonStyle(glass: .regular, fallback: ReadingSpace.paper))
+                .padding(.bottom, 8)
+            }
+        }
+        .sheet(isPresented: $settingsOpen) {
+            ReaderSettingsView(previewTitle: draft.title, previewParagraphs: [String(draft.content.prefix(96))])
+                .environment(settings)
+        }
+        .sheet(item: $passage) { selected in
+            PassageRewriteSheet(model: model, passage: selected) { id in
+                suggestionID = id
+                passage = nil
+            }
+        }
+        .alert("无法改写选段", isPresented: Binding(get: { selectionError != nil }, set: { if !$0 { selectionError = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: { Text(selectionError ?? "") }
+    }
+}
+
+private struct PassageRewriteSheet: View {
+    let model: AdminAIAgentConversationModel
+    let passage: ManuscriptPassage
+    let submitted: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode = "polish"
+    @State private var instruction = ""
+    @State private var requestID = UUID()
+    @State private var busy = false
+    @State private var error: String?
+    private var overLimit: Bool { instruction.unicodeScalars.count > 2000 }
+
+    var body: some View {
+        NavigationStack {
+            AgentPanelPage {
+                AgentPanelHeading("改写选段", detail: "调用文本模型生成建议。核对差异并确认采纳后才会修改草稿。")
+                AgentPlainPreview(title: "所选原文", text: passage.text)
+                Picker("改写方式", selection: $mode) {
+                    Text("润色").tag("polish")
+                    Text("扩写").tag("expand")
+                    Text("精简").tag("shorten")
+                    Text("自定义").tag("custom")
+                }
+                .pickerStyle(.menu)
+                TextField(mode == "custom" ? "填写改写要求" : "补充要求（可选）", text: $instruction, axis: .vertical)
+                    .lineLimit(2...6).textFieldStyle(.roundedBorder)
+                if overLimit { AgentPanelNotice("改写要求最多 2000 个 Unicode 标量。", isError: true) }
+                if let error { AgentPanelNotice(error, isError: true) }
+                if model.replying || model.sending { AgentPanelNotice("请等待当前回复结束。") }
+                Button(busy ? "正在提交…" : "生成改写建议") { Task { await submit() } }
+                    .buttonStyle(AgentPanelButtonStyle(prominent: true))
+                    .disabled(model.working || model.replying || model.sending || overLimit ||
+                              (mode == "custom" && instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            }
+            .disabled(busy)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
+            }
+            .onChange(of: mode) { _, _ in requestID = UUID(); error = nil }
+            .onChange(of: instruction) { _, _ in requestID = UUID(); error = nil }
+        }
+        .interactiveDismissDisabled(busy)
+    }
+
+    private func submit() async {
+        guard !busy, model.isCurrentAccount else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let id = try await model.rewritePassage(passage, mode: mode, instruction: instruction, requestID: requestID.uuidString)
+            if model.isCurrentAccount { submitted(id) }
+        } catch {
+            if model.isCurrentAccount { self.error = AppCopy.friendlyError(error) }
+        }
+    }
+}
+
+private struct ManuscriptVersions: View {
+    let model: AdminAIAgentConversationModel
+    let draft: AIAgentArtifact.Draft
+    @State private var changes: [ManuscriptHistory.Change] = []
+    @State private var more = false
+    @State private var loading = false
+    @State private var revision: String?
+    @State private var loadError: String?
+
+    var body: some View {
+        AgentPanelPage {
+            AgentPanelHeading("版本对照", detail: "仅显示本对话中已确认的改写和恢复。未采纳的建议保留在产出列表。")
+            if let revision, revision != draft.revision {
+                AgentPanelNotice("当前正文与打开时不同，请返回产出刷新后再改写。")
+            }
+            if changes.isEmpty && !loading && loadError == nil && revision != nil {
+                AgentPanelEmptyState(title: "还没有修改记录", symbol: "clock", detail: "首次采纳改写后，可以在这里对照前后版本。")
+            }
+            ForEach(changes) { change in
+                NavigationLink {
+                    ManuscriptComparison(model: model, change: change)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(change.label).font(.body.weight(.medium))
+                            Text(change.date, format: .dateTime.year().month().day().hour().minute().second())
+                                .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                            if change.canRestore { Text("修改后与当前稿一致").font(.footnote).foregroundStyle(AppTheme.primary) }
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").accessibilityHidden(true)
+                    }
+                    .foregroundStyle(ReadingSpace.ink).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if let loadError { AgentPanelNotice(loadError, isError: true) }
+            if loading { ProgressView("读取版本…") }
+            else if loadError != nil || more {
+                Button(loadError != nil ? "重新读取" : "更早的记录") {
+                    Task { await load(reset: loadError != nil) }
+                }.buttonStyle(AgentPanelButtonStyle())
+            }
+        }
+        .task { await load(reset: true) }
+        .refreshable { await load(reset: true) }
+    }
+
+    private func load(reset: Bool) async {
+        guard !loading, model.isCurrentAccount else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            let page = try await model.api.manuscriptHistory(model.sessionID, draftID: draft.id,
+                                                           offset: reset ? 0 : changes.count)
+            guard model.isCurrentAccount, !Task.isCancelled else { return }
+            if !reset && (page.currentRevision != revision || page.changes.contains { row in changes.contains { $0.id == row.id } }) {
+                loadError = "版本列表已更新，请重新读取。"
+                return
+            }
+            changes = reset ? page.changes : changes + page.changes
+            revision = page.currentRevision
+            more = page.hasMore
+            loadError = nil
+        } catch {
+            if model.isCurrentAccount && !Task.isCancelled { loadError = AppCopy.friendlyError(error) }
+        }
+    }
+}
+
+private struct ManuscriptComparison: View {
+    let model: AdminAIAgentConversationModel
+    let change: ManuscriptHistory.Change
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var changesOnly = true
+
+    var body: some View {
+        GeometryReader { proxy in
+            AgentPanelPage {
+                AgentPanelHeading(change.label, detail: change.date.formatted(date: .abbreviated, time: .standard))
+                Toggle("只看改动", isOn: $changesOnly)
+                if change.differences.allSatisfy({ $0.kind == "equal" }) {
+                    AgentPanelNotice("两个版本的正文一致。")
+                }
+                ForEach(change.differences.indices, id: \.self) { index in
+                    let part = change.differences[index]
+                    if part.kind == "equal" {
+                        if !changesOnly {
+                            Text(verbatim: part.before).font(serifFont(.body)).lineSpacing(6).textSelection(.enabled)
+                        }
+                    } else {
+                        let layout = proxy.size.width >= 820 && typeSize < .xxxLarge
+                            ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                            : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                        layout {
+                            AgentPlainPreview(title: "修改前", text: part.before.isEmpty ? "（新增）" : part.before)
+                            AgentPlainPreview(title: "修改后", text: part.after.isEmpty ? "（删除）" : part.after)
+                        }
+                    }
+                }
+                if let error = model.operationError { AgentPanelNotice(error, isError: true) }
+                if change.canRestore {
+                    Button("预览恢复修改前的草稿") {
+                        Task { await model.prepare(.restoreDraft, targetID: change.id) }
+                    }
+                    .buttonStyle(AgentPanelButtonStyle())
+                    .disabled(model.working || model.replying || model.sending)
+                }
+            }
+        }
+    }
+}

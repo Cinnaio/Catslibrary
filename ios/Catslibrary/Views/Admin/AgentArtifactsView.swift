@@ -477,11 +477,8 @@ private struct AgentDraftResultView: View {
     }
 
     private var draftReader: some View {
-        AgentPanelPage {
-            AgentPanelHeading(draft.title)
-            Text(verbatim: draft.content).font(serifFont(.body)).textSelection(.enabled).lineSpacing(8)
-                .foregroundStyle(ReadingSpace.ink).frame(maxWidth: .infinity, alignment: .leading)
-        }
+        AgentManuscriptReader(model: model, draft: draft, isChapter: publishable,
+                              returnToConversation: returnToConversation)
     }
 
     private var publishFields: some View {

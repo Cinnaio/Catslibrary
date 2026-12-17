@@ -17,6 +17,7 @@ final class AdminAIAgentConversationModel {
     private(set) var supportsChapterPlan = false
     private(set) var supportsPlanBranches = false
     private(set) var supportsPlanInputs = false
+    private(set) var supportsManuscript = false
     private(set) var supportsFocusedRewrite = false
     private(set) var supportsOutline = false
     private(set) var supportsOutlineWorkflow = false
@@ -185,6 +186,7 @@ final class AdminAIAgentConversationModel {
             supportsChapterPlan = value.supportsChapterPlan
             supportsPlanBranches = value.chapterPlanBranchesAvailable == true
             supportsPlanInputs = value.planInputsAvailable == true
+            supportsManuscript = value.manuscriptAvailable == true
             supportsFocusedRewrite = value.focusedRewriteAvailable == true
             supportsOutline = value.outlineAvailable == true
             supportsOutlineWorkflow = value.outlineWorkflowAvailable == true
@@ -474,6 +476,17 @@ final class AdminAIAgentConversationModel {
             guard isCurrentAccount, !Task.isCancelled, !(error is CancellationError) else { return }
             artifactErrors[id] = AppCopy.friendlyError(error)
         }
+    }
+
+    func rewritePassage(_ passage: ManuscriptPassage, mode: String, instruction: String, requestID: String) async throws -> String {
+        guard supportsManuscript, !replying, !sending, beginWork() else { throw CancellationError() }
+        defer { working = false }
+        let id = try await api.rewritePassage(sessionID, passage, mode: mode, instruction: instruction, requestID: requestID)
+        guard isCurrentAccount else { throw CancellationError() }
+        dataRevision &+= 1
+        await refreshArtifact(id)
+        await refresh()
+        return id
     }
 
     func focusRewrite(_ id: String, selection: AIAgentRewriteSelection, index: Int, instruction: String, requestID: String) async throws -> String {
