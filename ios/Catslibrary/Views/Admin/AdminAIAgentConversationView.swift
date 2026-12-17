@@ -39,7 +39,7 @@ struct AdminAIAgentConversationView: View {
     var body: some View {
         VStack(spacing: 0) {
             if model.hasLoaded {
-                AgentMessagesView(model: model, readingOverlay: historyPresented || panel != nil
+                AgentMessagesView(model: model, parentOverlay: historyPresented || panel != nil
                                   || model.selectedAction != nil || chapterLink != nil,
                                   showArtifact: { panel = .artifact($0) }, showOutputs: { panel = .outputs },
                                   showMemory: { panel = .memory }, showChapterPlan: { panel = .chapterPlan },
@@ -98,6 +98,7 @@ struct AdminAIAgentConversationView: View {
                         Button("故事星图", systemImage: "point.3.connected.trianglepath.dotted") { panel = .storyGraph }
                         if model.supportsWritingStudio { Button("写作工坊", systemImage: "square.and.pencil") { panel = .writingStudio } }
                         if model.supportsWritingReferences { Button("写作参考", systemImage: "books.vertical") { panel = .writingReferences } }
+                        AgentModelMenu(model: model)
                         Button("会话设置", systemImage: "slider.horizontal.3") { panel = .settings }
                     }
                 }
@@ -158,7 +159,9 @@ struct AdminAIAgentConversationView: View {
 
 private struct AgentMessagesView: View {
     let model: AdminAIAgentConversationModel
-    let readingOverlay: Bool
+    let parentOverlay: Bool
+    @State private var toolsPresented = false
+    private var readingOverlay: Bool { parentOverlay || toolsPresented }
     let showArtifact: (String) -> Void
     let showOutputs: () -> Void
     let showMemory: () -> Void
@@ -352,7 +355,8 @@ private struct AgentMessagesView: View {
                 .accessibilityIdentifier("agent.scrollToLatest")
                 .transition(reduceMotion ? .identity : .offset(y: 8).combined(with: .opacity))
             }
-            AgentComposerView(model: model, showMemory: showMemory, showChapterPlan: showChapterPlan,
+            AgentComposerView(model: model, toolsPresented: $toolsPresented, showOutputs: showOutputs,
+                              showMemory: showMemory, showChapterPlan: showChapterPlan,
                               showWritingReferences: showWritingReferences, showWritingStudio: showWritingStudio)
         }
         .padding(.top, 4)
@@ -392,7 +396,7 @@ private struct AgentConversationWelcomeView: View {
     }
 }
 
-private struct AgentReplyHeading: View {
+struct AgentReplyHeading: View {
     let createdAt: Int64
     var request: AIAgentEvent? = nil
     var title = "创作助手"
@@ -561,14 +565,7 @@ private struct AgentMessageRow: View {
 
     @ViewBuilder private var message: some View {
         if event.role == "user" {
-            HStack {
-                Spacer(minLength: 28)
-                Text(verbatim: event.content).textSelection(.enabled)
-                    .foregroundStyle(ReadingSpace.ink).lineSpacing(4)
-                    .padding(.horizontal, 18).padding(.vertical, 14)
-                    .background(ReadingSpace.userMessage, in: UnevenRoundedRectangle(
-                        topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20))
-            }
+            ConversationBubble(text: event.content)
         } else if event.role == "assistant" && event.metadata.error != true {
             VStack(alignment: .leading, spacing: 10) {
                 if event.taskId.isEmpty {
@@ -658,7 +655,7 @@ private struct AgentMessageRow: View {
                 if task?.status == "completed" && !excerpt.isEmpty {
                     Text(verbatim: String(excerpt.prefix(360)))
                         .font(serifFont(.body)).foregroundStyle(ReadingSpace.ink).lineSpacing(5)
-                        .appTextLineLimit(3)
+                        .appTextLineLimit(6)
                 }
                 if let warning, !warning.isEmpty {
                     Text(verbatim: warning).font(.caption).foregroundStyle(AppTheme.textSecondary)
@@ -784,8 +781,42 @@ private struct AgentEvidenceRow: View {
     }
 }
 
+private struct AgentModelMenu: View {
+    @Bindable var model: AdminAIAgentConversationModel
+
+    private var modelName: String {
+        model.presets.first(where: { $0.id == model.localDraft.providerPresetId })?.name
+            ?? (model.localDraft.providerPresetId.isEmpty ? "默认文本模型" : "已保存的预设")
+    }
+
+    var body: some View {
+        Menu {
+            Picker("文本模型", selection: $model.localDraft.providerPresetId) {
+                Text("默认文本模型").tag("")
+                if !model.localDraft.providerPresetId.isEmpty && !model.presets.contains(where: { $0.id == model.localDraft.providerPresetId }) {
+                    Text("已保存的预设（暂不可用）").tag(model.localDraft.providerPresetId)
+                }
+                ForEach(model.presets) { preset in
+                    Text("\(preset.name) · \(preset.model)").tag(preset.id)
+                }
+            }
+            Button("刷新模型列表") { Task { await model.loadPresets() } }
+            if let error = model.presetError { Text(error) }
+        } label: {
+            Label("模型 · \(modelName)", systemImage: "cpu")
+        }
+        .buttonStyle(.plain)
+        .disabled(model.replying || model.sending || model.localDraft.pending != nil)
+        .accessibilityLabel("切换文本模型")
+        .accessibilityValue(modelName)
+    }
+
+}
+
 private struct AgentComposerView: View {
     @Bindable var model: AdminAIAgentConversationModel
+    @Binding var toolsPresented: Bool
+    let showOutputs: () -> Void
     let showMemory: () -> Void
     let showChapterPlan: () -> Void
     let showWritingReferences: () -> Void
@@ -793,10 +824,8 @@ private struct AgentComposerView: View {
     @FocusState private var messageFocused: Bool
     @State private var showDiscard = false
 
-    private var modelName: String {
-        model.presets.first(where: { $0.id == model.localDraft.providerPresetId })?.name
-            ?? (model.localDraft.providerPresetId.isEmpty ? "默认文本模型" : "已保存的预设")
-    }
+    @State private var destination: Destination?
+    private enum Destination { case memory, plan, references, studio, outputs }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -805,20 +834,19 @@ private struct AgentComposerView: View {
             if let pending = model.localDraft.pending {
                 pendingMessage(pending)
             }
-            VStack(alignment: .leading, spacing: 0) {
-                contextBar
-                AgentMessageField(placeholder: "和创作助手聊聊…", text: $model.localDraft.input)
+            contextBar
+            ConversationInputBar(openTools: {
+                messageFocused = false
+                toolsPresented = true
+            }) {
+                AgentMessageField(placeholder: "聊聊你的想法…", text: $model.localDraft.input)
                     .focused($messageFocused)
                     .accessibilityLabel("消息")
                     .accessibilityIdentifier("agent.composer")
-                HStack(spacing: 6) {
-                    toolsMenu
-                    modelMenu
-                    Spacer(minLength: 0)
-                    messageAction
-                }
+            } action: {
+                messageAction
             }
-            .agentComposerPanel(focused: messageFocused)
+            .sheet(isPresented: $toolsPresented, onDismiss: openDestination) { tools }
             if model.localDraft.input.utf16.count > 8_000 {
                 Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
             }
@@ -833,37 +861,46 @@ private struct AgentComposerView: View {
         } message: { Text("服务器可能已接收此消息。结束重试不会停止任务，再次发送会创建新的一轮。") }
     }
 
-    private var toolsMenu: some View {
-        Menu {
-            Button("作品记忆", systemImage: "bookmark", action: showMemory)
+    private func select(_ target: Destination) {
+        destination = target
+        toolsPresented = false
+    }
+
+    private func openDestination() {
+        defer { destination = nil }
+        switch destination {
+        case .memory: showMemory()
+        case .plan: showChapterPlan()
+        case .references: showWritingReferences()
+        case .studio: showWritingStudio()
+        case .outputs: showOutputs()
+        case nil: break
+        }
+    }
+
+    private var tools: some View {
+        ConversationTools {
+            Button("作品记忆", systemImage: "bookmark") { select(.memory) }
                 .accessibilityValue(model.pendingMemoryCount > 0 ? "\(model.pendingMemoryCount) 条待确认" : "无待确认提议")
             if model.supportsChapterPlan {
-                Button("章节计划", systemImage: "list.bullet.rectangle", action: showChapterPlan)
+                Button("章节计划", systemImage: "list.bullet.rectangle") { select(.plan) }
                     .accessibilityValue(model.chapterPlan.map { "第 \($0.revision) 版" } ?? "尚未保存")
                     .accessibilityIdentifier("agent.chapterPlan")
             }
             if model.supportsWritingReferences {
-                Button("写作参考", systemImage: "books.vertical", action: showWritingReferences)
+                Button("写作参考", systemImage: "books.vertical") { select(.references) }
                     .disabled(!model.canChangeChapterPlan)
                     .accessibilityValue(referenceSummary)
                     .accessibilityIdentifier("agent.writingReferences")
             }
             if model.supportsWritingStudio {
-                Button("写作工坊", systemImage: "square.and.pencil", action: showWritingStudio)
+                Button("写作工坊", systemImage: "square.and.pencil") { select(.studio) }
                     .accessibilityIdentifier("agent.writingStudio")
             }
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(ReadingSpace.ink)
-                .frame(width: 36, height: 36)
-                .background(AppTheme.textSecondary.opacity(0.08), in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            Button("产出与采纳", systemImage: "doc.on.doc") { select(.outputs) }
+                .badge(model.pendingActionCount)
+            AgentModelMenu(model: model)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("创作工具")
-        .accessibilityIdentifier("agent.tools")
     }
 
     @ViewBuilder private var contextBar: some View {
@@ -924,14 +961,14 @@ private struct AgentComposerView: View {
     @ViewBuilder private var messageAction: some View {
         if model.replying, let taskID = model.activeTask?.id {
             Button { Task { await model.stop(taskID) } } label: {
-                actionIcon("stop.fill", enabled: !model.working)
+                ConversationActionIcon(stopping: true)
             }
             .accessibilityLabel("停止回复")
             .disabled(model.working)
             .buttonStyle(.plain)
         } else {
             Button { Task { await model.send() } } label: {
-                actionIcon("arrow.up", enabled: model.canSend)
+                ConversationActionIcon(stopping: false)
             }
             .accessibilityLabel(model.sending ? "正在发送" : "发送消息")
             .accessibilityIdentifier("agent.send")
@@ -939,44 +976,6 @@ private struct AgentComposerView: View {
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.plain)
         }
-    }
-
-    private func actionIcon(_ symbol: String, enabled: Bool) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(enabled ? AppTheme.onPrimary : AppTheme.textSecondary)
-            .frame(width: 36, height: 36)
-            .background(enabled ? AppTheme.primaryDeep : AppTheme.textSecondary.opacity(0.12), in: Circle())
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-    }
-
-    private var modelMenu: some View {
-        Menu {
-            Picker("文本模型", selection: $model.localDraft.providerPresetId) {
-                Text("默认文本模型").tag("")
-                if !model.localDraft.providerPresetId.isEmpty && !model.presets.contains(where: { $0.id == model.localDraft.providerPresetId }) {
-                    Text("已保存的预设（暂不可用）").tag(model.localDraft.providerPresetId)
-                }
-                ForEach(model.presets) { preset in
-                    Text("\(preset.name) · \(preset.model)").tag(preset.id)
-                }
-            }
-            Button("刷新模型列表") { Task { await model.loadPresets() } }
-            if let error = model.presetError { Text(error) }
-        } label: {
-            HStack(spacing: 5) {
-                Text(modelName).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
-            }
-            .font(.subheadline).foregroundStyle(AppTheme.textSecondary)
-            .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(model.replying || model.sending || model.localDraft.pending != nil)
-        .accessibilityLabel("切换文本模型")
-        .accessibilityValue(modelName)
     }
 
     private func pendingMessage(_ pending: AIAgentPendingMessage) -> some View {

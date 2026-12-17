@@ -111,6 +111,86 @@ struct AgentPanelFact: View {
     }
 }
 
+struct ConversationBubble: View {
+    let text: String
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 28)
+            Text(verbatim: text).textSelection(.enabled)
+                .foregroundStyle(ReadingSpace.ink).lineSpacing(4)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(ReadingSpace.userMessage, in: UnevenRoundedRectangle(
+                    topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20))
+        }
+    }
+}
+
+struct ConversationActionIcon: View {
+    let stopping: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Image(systemName: stopping ? "stop.circle.fill" : "arrow.up.circle.fill")
+            .font(.title)
+            .foregroundStyle(enabled ? AppTheme.primary : ReadingSpace.profileMuted)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+struct ConversationInputBar<Field: View, Action: View>: View {
+    let openTools: () -> Void
+    @ViewBuilder let field: () -> Field
+    @ViewBuilder let action: () -> Action
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            Button(action: openTools) {
+                Image(systemName: "plus").font(.body.weight(.medium))
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(AppGlassButtonStyle(glass: .regular, fallback: ReadingSpace.paper))
+            .accessibilityLabel("创作工具")
+            .accessibilityIdentifier("agent.tools")
+            HStack(alignment: .bottom, spacing: 4) {
+                field().padding(.leading, 16)
+                action()
+            }
+            .appGlassEffect(.regular, fallback: ReadingSpace.paper,
+                            in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .tint(AppTheme.primary)
+    }
+}
+
+// Wait for the tools sheet to close before presenting the selected destination.
+struct ConversationTools<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        NavigationStack {
+            List {
+                content().listRowBackground(ReadingSpace.paper)
+            }
+            .scrollContentBackground(.hidden)
+            .background(ReadingSpace.profilePaper)
+            .navigationTitle("创作工具")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .tint(AppTheme.primary)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
 struct AgentMessageField: View {
     let placeholder: LocalizedStringKey
     @Binding var text: String

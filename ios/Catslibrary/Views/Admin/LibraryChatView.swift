@@ -237,6 +237,9 @@ struct LibraryChatView: View {
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
     @State private var planReady = false
+    private enum Tool { case reference, search, notebook }
+    @State private var toolsPresented = false
+    @State private var selectedTool: Tool?
     @State private var searchingLibrary = false
     @State private var picking = false
     @State private var error = ""
@@ -395,22 +398,22 @@ struct LibraryChatView: View {
                 }.padding(.horizontal)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: turns.last?.taskId) { _, _ in if !historyPresented { proxy.scrollTo("end") } }
-            .onChange(of: turns.last?.status) { _, _ in if !historyPresented { proxy.scrollTo("end") } }
+            .onChange(of: turns.last?.taskId) { _, _ in if !historyPresented && !toolsPresented { proxy.scrollTo("end") } }
+            .onChange(of: turns.last?.status) { _, _ in if !historyPresented && !toolsPresented { proxy.scrollTo("end") } }
         }
     }
 
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(turn.question).foregroundStyle(ReadingSpace.ink)
-                .padding(12).background(ReadingSpace.userMessage, in: RoundedRectangle(cornerRadius: 16))
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            ConversationBubble(text: turn.question)
             if let answer = turn.answer {
-                Text(answer).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
+                AgentReplyHeading(createdAt: 0)
+                AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
             } else if turn.active {
                 ProgressView(turn.step ?? "正在准备回复")
             } else {
-                Text(turn.status == "cancelled" ? "已停止" : turn.error ?? "回复未完成")
+                Text(verbatim: turn.status == "cancelled" ? "已停止" : turn.error ?? "回复未完成")
+                    .textSelection(.enabled)
                     .foregroundStyle(turn.status == "cancelled" ? ReadingSpace.profileMuted : AppTheme.danger)
                 Button("恢复到输入框") {
                     message.input = turn.question
@@ -423,28 +426,37 @@ struct LibraryChatView: View {
                 .buttonStyle(ReaderPanelInlineButtonStyle())
                 .disabled(busy)
             }
-            ForEach(turn.sources) { source in
-                DisclosureGroup("[\(source.number)] 《\(source.book)》 · \(source.title)") {
-                    Text(source.excerpt).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
-                    if let chapter = source.chapterId {
-                        NavigationLink("阅读原章") {
-                            SavedChapterDestination(novelID: source.novelId, chapterID: chapter)
-                        }
-                        .buttonStyle(ReaderPanelInlineButtonStyle())
-                    }
-                }.font(.subheadline)
-            }
             if let hint = turn.hint, turn.cursor == turns.last?.cursor {
                 Button("核对" + hint) { reviewing = true; showingNotebook = true }
                     .buttonStyle(ReaderPanelInlineButtonStyle())
                     .disabled(active || !planReady)
             }
-            if let list = turn.materials, !list.isEmpty {
-                DisclosureGroup("本轮资料 · \(list.count)") {
-                    ForEach(list.indices, id: \.self) { index in Text(list[index]).font(.caption) }
+            if !turn.sources.isEmpty || turn.materials?.isEmpty == false || turn.tokens != "0" {
+                DisclosureGroup {
+                    ForEach(turn.sources) { source in
+                        DisclosureGroup("[\(source.number)] 《\(source.book)》 · \(source.title)") {
+                            Text(source.excerpt).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
+                            if let chapter = source.chapterId {
+                                NavigationLink("阅读原章") {
+                                    SavedChapterDestination(novelID: source.novelId, chapterID: chapter)
+                                }
+                                .buttonStyle(ReaderPanelInlineButtonStyle())
+                            }
+                        }.font(.subheadline)
+                    }
+                    if let list = turn.materials, !list.isEmpty {
+                        DisclosureGroup("本轮资料 · \(list.count)") {
+                            ForEach(list.indices, id: \.self) { index in Text(list[index]).font(.caption) }
+                        }
+                    }
+                    if turn.tokens != "0" { Text("本轮 \(turn.tokens) tokens").font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
+                } label: {
+                    Label(turn.sources.isEmpty ? "本轮详情" : "查阅依据 · \(turn.sources.count) 处",
+                          systemImage: "text.book.closed")
+                        .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                        .frame(minHeight: 44)
                 }
             }
-            if turn.tokens != "0" { Text("本轮 \(turn.tokens) tokens").font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
         }
     }
 
@@ -589,61 +601,73 @@ struct LibraryChatView: View {
         } catch { self.error = error.localizedDescription }
     }
 
-    private var composer: some View {
-        VStack(spacing: 10) {
-            LibraryReferenceRows(message: message, inputFocus: $inputFocus)
-            AgentMessageField(placeholder: "聊聊你的想法…", text: $message.input)
-                .focused($inputFocus, equals: .message)
-                .accessibilityLabel("消息")
-                .accessibilityIdentifier("agent.library.input")
-                .onChange(of: message.input) { _, value in
-                    if message.allowSearch && message.canAddReference && value.hasSuffix("@") { message.input = String(value.dropLast()); picking = true }
-                }
-            HStack(spacing: 4) {
-                Menu {
-                    Button("引用作品", systemImage: "at") { picking = true }
-                        .disabled(!message.allowSearch || !message.canAddReference)
-                    if searchAvailable {
-                        Button("全库检索", systemImage: "magnifyingglass") { searchingLibrary = true }
-                            .disabled(!message.allowSearch || active || !message.canAddReference)
-                    }
-                    if current != nil {
-                        Button("创作项目与参考库", systemImage: "folder") { reviewing = false; showingNotebook = true }
-                            .disabled(active || !planReady)
-                    }
-                } label: {
-                    Image(systemName: "plus").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("添加引用或资料")
-                Button { picking = true } label: {
-                    Image(systemName: "at").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("引用作品")
+    private func chooseTool(_ tool: Tool) {
+        selectedTool = tool
+        toolsPresented = false
+    }
+
+    private func openSelectedTool() {
+        defer { selectedTool = nil }
+        switch selectedTool {
+        case .reference: picking = true
+        case .search: searchingLibrary = true
+        case .notebook: reviewing = false; showingNotebook = true
+        case nil: break
+        }
+    }
+
+    private var tools: some View {
+        ConversationTools {
+            Toggle("允许查书", isOn: $message.allowSearch)
+            Button("引用作品", systemImage: "at") { chooseTool(.reference) }
                 .disabled(!message.allowSearch || !message.canAddReference)
-                Spacer(minLength: 0)
-                Toggle(isOn: $message.allowSearch) {
-                    ViewThatFits(in: .horizontal) {
-                        Text("允许查书").font(.subheadline).fixedSize()
-                        Image(systemName: message.allowSearch ? "books.vertical.fill" : "books.vertical")
+            if searchAvailable {
+                Button("全库检索", systemImage: "magnifyingglass") { chooseTool(.search) }
+                    .disabled(!message.allowSearch || active || !message.canAddReference)
+            }
+            if current != nil {
+                Button("创作项目与参考库", systemImage: "folder") { chooseTool(.notebook) }
+                    .disabled(active || !planReady)
+            }
+        }
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !message.allowSearch {
+                Button("查书已关闭", systemImage: "books.vertical") { toolsPresented = true }
+                    .font(.subheadline)
+                    .frame(minHeight: 44)
+            }
+            LibraryReferenceRows(message: message, inputFocus: $inputFocus)
+            ConversationInputBar(openTools: {
+                inputFocus = nil
+                toolsPresented = true
+            }) {
+                AgentMessageField(placeholder: "聊聊你的想法…", text: $message.input)
+                    .focused($inputFocus, equals: .message)
+                    .accessibilityLabel("消息")
+                    .accessibilityIdentifier("agent.library.input")
+                    .onChange(of: message.input) { _, value in
+                        if message.allowSearch && message.canAddReference && value.hasSuffix("@") {
+                            message.input = String(value.dropLast())
+                            picking = true
+                        }
                     }
-                }
-                .toggleStyle(.button)
-                .accessibilityLabel("允许查书")
-                .frame(minHeight: 44)
-                .accessibilityValue(message.allowSearch ? "已开启" : "已关闭")
+            } action: {
                 Button {
                     if active { Task { await cancel() } }
                     else { Task { await send() } }
                 } label: {
-                    Image(systemName: active ? "stop.circle.fill" : "arrow.up.circle.fill")
-                        .font(.title).frame(width: 44, height: 44)
+                    ConversationActionIcon(stopping: active)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(active ? "停止" : "发送")
                 .disabled(!active && message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .sheet(isPresented: $toolsPresented, onDismiss: openSelectedTool) { tools }
         }
-        .agentComposerPanel(focused: inputFocus != nil)
-        .padding(.horizontal, 14).padding(.bottom, 8)
+        .padding(.horizontal, 16).padding(.bottom, 12)
         .disabled(busy || (current != nil && !planReady && message.pending == nil))
     }
 
