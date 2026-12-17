@@ -1,3 +1,4 @@
+import { draftChangeHistory } from '../services/ai/agent-draft-versions'
 import { linkedDiscussion } from '../services/ai/library-conversation'
 import libraryRoutes from './library-chat'
 import { assembleWritingScenes, changeWritingCard, readWritingStudio, readStudioSource, saveWritingCard, writingCardVersions, previewWritingSeam } from '../services/ai/agent-writing-studio'
@@ -130,6 +131,11 @@ export function createAgentRoutes(dispatch: Dispatch) {
     const session = await getAgentSession(db, c.get('user').id, c.req.param('id'))
     return c.json({ chapter: await chapterEditSource(db, session, c.req.param('chapterId')) })
   })
+  routes.get('/sessions/:id/drafts/:draftId/history', async c => {
+    const db = getDb()
+    const session = await getAgentSession(db, c.get('user').id, c.req.param('id'))
+    return c.json(await draftChangeHistory(db, session, c.req.param('draftId'), numberParam(c.req.query('offset'))))
+  })
   routes.get('/sessions/:id/chapters/:chapterId/history', async c => {
     const db = getDb()
     const session = await getAgentSession(db, c.get('user').id, c.req.param('id'))
@@ -167,6 +173,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
       chapterPlanBranchesAvailable: true,
       planInputsAvailable: true,
       focusedRewriteAvailable: true,
+      manuscriptAvailable: true,
       outlineAvailable: true,
       outlineWorkflowAvailable: true,
       storyThreadPlansAvailable: true,

@@ -451,6 +451,7 @@ export interface AgentArtifact {
 export interface AgentSessionDetail {
   planInputsAvailable?: true
   focusedRewriteAvailable?: true
+  manuscriptAvailable?: true
   writingStudioAvailable?: true
   chapterPlan?: AgentChapterPlan | null
   chapterPlanBranchesAvailable?: true

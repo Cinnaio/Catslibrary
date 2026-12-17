@@ -1571,16 +1571,14 @@ aiRoutes.post('/writing/drafts/:id/rewrite', requireAdmin(), async (c) => {
   const userId = c.get('user').id
   let findingSelection: Awaited<ReturnType<typeof reviewRewriteSelection>> | undefined
   let reviewSessionId = ''
-  if (body.reviewFinding !== undefined) {
-    try {
-      if (body.sessionId !== undefined) {
-        const session = await getAgentSession(db, userId, String(body.sessionId))
-        await scopedAgentDraft(db, session, id)
-        reviewSessionId = session.id
-      }
-      findingSelection = await reviewRewriteSelection(db, draft, body.reviewFinding)
-    } catch (err) { return aiErrorResponse(c, err) }
-  }
+  try {
+    if (body.sessionId !== undefined) {
+      const session = await getAgentSession(db, userId, String(body.sessionId))
+      await scopedAgentDraft(db, session, id)
+      reviewSessionId = session.id
+    }
+    if (body.reviewFinding !== undefined) findingSelection = await reviewRewriteSelection(db, draft, body.reviewFinding)
+  } catch (err) { return aiErrorResponse(c, err) }
   const validation = validateRewriteSelection(draft.result, {
     baseRevision,
     startUTF16: body.startUTF16 as number,

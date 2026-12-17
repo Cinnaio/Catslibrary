@@ -1,7 +1,8 @@
 import type { AgentDraftRead, AgentEvent, AgentSession } from '@shared/ai-agent'
 import type { Db } from '../../db/pool'
 import { all } from '../../db/query'
-import { agentDraftTitle } from './agent-actions'
+import { compareAgentText } from '@shared/ai-text-diff'
+import { agentDraftTitle, scopedAgentDraft } from './agent-actions'
 import { quotedAgentText } from './agent-conversation'
 import { generationContentRevision } from './generations'
 import { parseRewriteSuggestion, parseRewriteTaskParams, type RewriteTaskParams } from './rewrite'
@@ -82,4 +83,25 @@ export async function resolveAgentDraftFocus(db: Db, session: AgentSession, even
   }
   if (!matches.size) return undefined
   return { authorEventId: authorEvent.id, matches: [...matches.values()] }
+}
+
+
+// Page through completed changes, never pending previews or another session's actions.
+export async function draftChangeHistory(db: Db, session: AgentSession, draftId: string, offset: number) {
+  const draft = await scopedAgentDraft(db, session, draftId)
+  const changes = await all<{ id: string; kind: string; updated_at: string; original: string; revised: string }>(db,
+    `SELECT id,kind,updated_at,payload->>'before' AS original,payload->>'after' AS revised
+     FROM ai_agent_actions WHERE session_id=$1 AND payload->>'draftId'=$2
+       AND status='completed' AND kind IN ('apply_rewrite','restore_draft')
+       AND jsonb_typeof(payload->'before')='string' AND jsonb_typeof(payload->'after')='string'
+     ORDER BY updated_at DESC,id DESC LIMIT 6 OFFSET $3`, [session.id, draftId, offset])
+  return {
+    currentRevision: generationContentRevision(draft.result),
+    hasMore: changes.length > 5,
+    changes: changes.slice(0, 5).map(row => ({
+      id: row.id, kind: row.kind, updatedAt: Number(row.updated_at),
+      canRestore: draft.status === 'draft' && row.revised === draft.result,
+      differences: compareAgentText(row.original, row.revised),
+    })),
+  }
 }

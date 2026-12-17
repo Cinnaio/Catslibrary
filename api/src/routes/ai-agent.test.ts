@@ -2171,6 +2171,43 @@ describe('novel-scoped creative agent', () => {
     expect(artifact.rewrite?.minimumLengthWarning).toBe('正文 8 字，低于要求的至少 2500 字。')
     expect(artifact.rewrite?.baseRevision).toBe(generationContentRevision(original))
   })
+  it('tracks a native manuscript selection by UTF16 position and keeps the draft until confirmation', async () => {
+    const phrase = '她又回头。'
+    const prefix = '🌙' + phrase + '门响了。'
+    const text = prefix + phrase
+    await draft('draft','novel',text)
+    const session = await createAgentSession(t.db, 'admin', { novelId: 'novel' })
+    const foreign = await createAgentSession(t.db, 'admin', { novelId: 'other-novel' })
+    const body = { sessionId: session.id, baseRevision: generationContentRevision(text), mode: 'custom',
+      instruction: '改成动作', selectedText: phrase, startUTF16: prefix.length, endUTF16: text.length, clientRequestId: 'native-span-test' }
+    const url = '/api/ai/writing/drafts/draft/rewrite'
+    expect((await request(url,'POST',{ ...body, sessionId: foreign.id })).status).toBe(422)
+    expect((await request(url,'POST',body,otherToken)).status).toBe(422)
+    expect((await request(url,'POST',{ ...body, baseRevision: 'stale' })).status).toBe(409)
+    expect((await request(url,'POST',{ ...body, startUTF16: 1 })).status).toBe(422)
+    fetchMock.mockResolvedValueOnce(completion('她攥紧了袖口。'))
+    const response = await request(url,'POST',body)
+    expect(response.status).toBe(202)
+    const { taskId } = await response.json() as { taskId: string }
+    expect((await waitTask(taskId)).status).toBe('completed')
+    expect(await (await request(url,'POST',body)).json()).toMatchObject({ taskId })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const result = await readAgentArtifact(t.db,session,taskId)
+    expect(result.rewrite).toMatchObject({ before: phrase, after: '她攥紧了袖口。' })
+    const action = await prepareAgentAction(t.db,session,'apply_rewrite',taskId)
+    const path = '/api/ai/agent/sessions/' + session.id + '/drafts/draft/history'
+    expect(await (await request(path)).json()).toMatchObject({ changes: [], currentRevision: body.baseRevision })
+    expect((await request(path,'GET',undefined,otherToken)).status).toBe(404)
+    await confirmAgentAction(t.db,session,action.id,internalApi())
+    const history = await (await request(path)).json() as { changes: { differences: {before:string;after:string}[] }[] }
+    expect(history).toMatchObject({ hasMore:false,changes:[{id:action.id,canRestore:true}] })
+    expect(history.changes[0]!.differences.map(p=>p.before).join('')).toBe(text)
+    expect(history.changes[0]!.differences.map(p=>p.after).join('')).toBe(prefix+'她攥紧了袖口。')
+    const restore = await prepareAgentAction(t.db,session,'restore_draft',action.id)
+    await confirmAgentAction(t.db,session,restore.id,internalApi())
+    expect(await (await request(path)).json()).toMatchObject({currentRevision:body.baseRevision,
+      changes:expect.arrayContaining([expect.objectContaining({id:restore.id,canRestore:true}),expect.objectContaining({id:action.id,canRestore:false})])})
+  })
   it('keeps rewrite proposals immutable until confirmed, applies once and restores the previous version', async () => {
     await draft()
     const session = await createAgentSession(t.db, 'admin', { novelId: 'novel' })
