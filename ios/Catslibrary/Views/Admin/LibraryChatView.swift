@@ -242,6 +242,13 @@ struct LibraryChatView: View {
     @State private var planReady = false
     private enum Tool { case reference, search, notebook, connect, inspirations }
     @State private var showInspirations = false
+    @State private var capture: Inspiration?
+    @State private var followsBottom = true
+    @State private var scrollPhase: ScrollPhase = .idle
+    private var readingOverlay: Bool {
+        historyPresented || toolsPresented || showInspirations || capture != nil || showingNotebook ||
+        showingLaunch || choosingTarget || confirmingTarget || editingProject || editingPlan || picking || searchingLibrary
+    }
     @State private var choosingTarget = false
     @State private var selectedBook: AdminNovelSummary?
     @State private var confirmingTarget = false
@@ -327,6 +334,7 @@ struct LibraryChatView: View {
                     }
                 }
             }
+            .modifier(InspirationCapture(token: token, draft: $capture))
             .sheet(isPresented: $showInspirations) { InspirationsView(token: token) }
             .sheet(isPresented: $choosingTarget, onDismiss: {
                 if selectedBook != nil { confirmingTarget = true }
@@ -419,7 +427,7 @@ struct LibraryChatView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     if more {
-                        Button("查看更早消息") { Task { await read(older: true) } }
+                        Button("查看更早消息") { followsBottom = false; Task { await read(older: true) } }
                             .buttonStyle(ReaderPanelInlineButtonStyle())
                             .disabled(active || busy)
                     }
@@ -434,23 +442,51 @@ struct LibraryChatView: View {
                 }.padding(.horizontal)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: turns.last?.taskId) { _, _ in if !historyPresented && !toolsPresented { proxy.scrollTo("end") } }
-            .onChange(of: turns.last?.status) { _, _ in if !historyPresented && !toolsPresented { proxy.scrollTo("end") } }
+            .onScrollPhaseChange { _, phase in scrollPhase = phase }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height - geometry.visibleRect.maxY < 90
+            } action: { _, atBottom in
+                guard !readingOverlay else { return }
+                switch scrollPhase {
+                case .tracking, .interacting, .decelerating: followsBottom = atBottom
+                default: break
+                }
+            }
+            .onChange(of: turns.last?.taskId) { _, _ in followReply(proxy) }
+            .onChange(of: turns.last?.status) { _, _ in followReply(proxy) }
+            .safeAreaInset(edge: .bottom) {
+                if !followsBottom {
+                    Button {
+                        followsBottom = true
+                        proxy.scrollTo("end")
+                    } label: {
+                        Label("回到最新", systemImage: "arrow.down")
+                            .font(.footnote.weight(.semibold)).padding(.horizontal, 14)
+                    }
+                    .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.paper))
+                    .accessibilityIdentifier("agent.library.scrollToLatest")
+                }
+            }
         }
+    }
+
+    private func followReply(_ proxy: ScrollViewProxy) {
+        if readingOverlay || scrollPhase != .idle { followsBottom = false }
+        if followsBottom { proxy.scrollTo("end") }
     }
 
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ConversationBubble(text: turn.question)
             if index?.inspirationsAvailable == true {
-                InspirationButton(text: turn.question, origin: "书库提问 · " + (current?.title ?? ""), token: token)
+                InspirationButton(text: turn.question, origin: "书库提问 · " + (current?.title ?? ""), draft: $capture)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             if let answer = turn.answer {
                 AgentReplyHeading(createdAt: 0)
                 AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
                 if index?.inspirationsAvailable == true, !answer.isEmpty, !answer.contains("当前权限无法查看这条回复") {
-                    InspirationButton(text: answer, origin: "书库回复 · " + (current?.title ?? ""), token: token)
+                    InspirationButton(text: answer, origin: "书库回复 · " + (current?.title ?? ""), draft: $capture)
                 }
             } else if turn.active {
                 ProgressView(turn.step ?? "正在准备回复")
@@ -727,7 +763,7 @@ struct LibraryChatView: View {
             } action: {
                 Button {
                     if active { Task { await cancel() } }
-                    else { Task { await send() } }
+                    else { followsBottom = true; Task { await send() } }
                 } label: {
                     ConversationActionIcon(stopping: active)
                 }

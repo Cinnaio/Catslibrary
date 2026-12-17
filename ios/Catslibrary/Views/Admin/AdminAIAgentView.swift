@@ -870,6 +870,7 @@ struct AdminAIAgentView: View {
             libraryError = AppCopy.friendlyError(error)
             if ReaderSnapshot.deniesBook(error) {
                 library = nil
+                showInspirations = false
                 showProjects = false
                 await cache?.invalidateLibrary(SavedLibraryIndex.key)
             }

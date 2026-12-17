@@ -167,7 +167,9 @@ private struct AgentMessagesView: View {
     let model: AdminAIAgentConversationModel
     let parentOverlay: Bool
     @State private var toolsPresented = false
-    private var readingOverlay: Bool { parentOverlay || toolsPresented }
+    @State private var capture: Inspiration?
+    @State private var showingCollection = false
+    private var readingOverlay: Bool { parentOverlay || toolsPresented || showingCollection || capture != nil }
     let openDiscussion: ((String) -> Void)?
     let showArtifact: (String) -> Void
     let showOutputs: () -> Void
@@ -234,6 +236,8 @@ private struct AgentMessagesView: View {
             .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
             .safeAreaBar(edge: .bottom, spacing: 0) { composerBar(proxy) }
         }
+        .modifier(InspirationCapture(token: model.api.token, draft: $capture))
+        .sheet(isPresented: $showingCollection) { InspirationsView(token: model.api.token) }
         .confirmationDialog(recoveryOffer?.canRetryPlanning == true ? "重试拟计划？" : "继续整理回复？", isPresented: Binding(get: { recoveryOffer != nil }, set: {
             if !$0 { recoveryOffer = nil }
         }), titleVisibility: .visible, presenting: recoveryOffer) { offer in
@@ -296,7 +300,7 @@ private struct AgentMessagesView: View {
                     replyHeading(for: group.firstEvent, after: index > 0 ? groups[index - 1].firstEvent : nil)
                     if group.activities.isEmpty {
                         AgentMessageRow(event: group.firstEvent, model: model, showArtifact: showArtifact,
-                                        pauseFollowing: { followsBottom = false })
+                                        pauseFollowing: { followsBottom = false }, capture: $capture)
                     } else {
                         AgentActivityGroupView(events: group.activities, showArtifact: showArtifact) { followsBottom = false }
                     }
@@ -380,7 +384,7 @@ private struct AgentMessagesView: View {
                 .accessibilityIdentifier("agent.scrollToLatest")
                 .transition(reduceMotion ? .identity : .offset(y: 8).combined(with: .opacity))
             }
-            AgentComposerView(model: model, toolsPresented: $toolsPresented, showOutputs: showOutputs,
+            AgentComposerView(model: model, toolsPresented: $toolsPresented, showInspirations: $showingCollection, showOutputs: showOutputs,
                               showMemory: showMemory, showChapterPlan: showChapterPlan,
                               showWritingReferences: showWritingReferences, showWritingStudio: showWritingStudio)
         }
@@ -568,6 +572,7 @@ private struct AgentMessageRow: View {
     let model: AdminAIAgentConversationModel
     let showArtifact: (String) -> Void
     let pauseFollowing: () -> Void
+    @Binding var capture: Inspiration?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -575,7 +580,7 @@ private struct AgentMessageRow: View {
             if model.supportsInspirations, event.role == "user" || event.role == "assistant",
                event.metadata.error != true, !event.content.isEmpty {
                 InspirationButton(text: event.content, origin: (event.role == "user" ? "创作提问 · " : "创作回复 · ") + model.session.novelTitle,
-                                  token: model.api.token)
+                                  draft: $capture)
                     .frame(maxWidth: .infinity, alignment: event.role == "user" ? .trailing : .leading)
             }
             if let references = event.metadata.writingReferences, !references.isEmpty {
@@ -847,6 +852,7 @@ private struct AgentModelMenu: View {
 private struct AgentComposerView: View {
     @Bindable var model: AdminAIAgentConversationModel
     @Binding var toolsPresented: Bool
+    @Binding var showInspirations: Bool
     let showOutputs: () -> Void
     let showMemory: () -> Void
     let showChapterPlan: () -> Void
@@ -857,7 +863,6 @@ private struct AgentComposerView: View {
 
     @State private var destination: Destination?
     private enum Destination { case memory, plan, references, studio, outputs, inspirations }
-    @State private var showInspirations = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -878,7 +883,6 @@ private struct AgentComposerView: View {
             } action: {
                 messageAction
             }
-            .sheet(isPresented: $showInspirations) { InspirationsView(token: model.api.token) }
             .sheet(isPresented: $toolsPresented, onDismiss: openDestination) { tools }
             if model.localDraft.input.utf16.count > 8_000 {
                 Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
@@ -914,7 +918,7 @@ private struct AgentComposerView: View {
 
     private var tools: some View {
         ConversationTools {
-            Button("作品记忆", systemImage: "bookmark") { select(.memory) }
+            Button("作品记忆", systemImage: "brain") { select(.memory) }
                 .accessibilityValue(model.pendingMemoryCount > 0 ? "\(model.pendingMemoryCount) 条待确认" : "无待确认提议")
             if model.supportsChapterPlan {
                 Button("章节计划", systemImage: "list.bullet.rectangle") { select(.plan) }

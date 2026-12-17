@@ -1,4 +1,5 @@
 import SwiftUI
+import Accessibility
 
 private let inspirationPath = "/api/ai/agent/library/inspirations"
 private let categories = ["人物", "情节", "世界观", "句子", "写作手法", "其他"]
@@ -26,22 +27,56 @@ private struct InspirationProject: Decodable, Identifiable {
 struct InspirationButton: View {
     let text: String
     let origin: String
-    let token: String
-    @State private var savedText: String?
-    @State private var idea: Inspiration?
+    @Binding var draft: Inspiration?
 
     var body: some View {
-        Button(savedText == text ? "已收藏" : "收藏灵感", systemImage: savedText == text ? "bookmark.fill" : "bookmark") { idea = Inspiration(text, origin: origin) }
-            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-            .sheet(item: $idea) { draft in
-                InspirationEditor(token: token, original: draft) { _ in savedText = draft.content }
+        Button {
+            draft = Inspiration(text, origin: origin)
+        } label: {
+            Label("收藏灵感", systemImage: "bookmark")
+                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("可在保存前编辑或只保留选段")
+    }
+}
+
+// Keep the sheet alive even when a lazy message row leaves the viewport.
+struct InspirationCapture: ViewModifier {
+    let token: String
+    @Binding var draft: Inspiration?
+    @State private var saved = false
+    @State private var receipt: UUID?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $draft, onDismiss: {
+                if saved { receipt = UUID(); saved = false }
+            }) { item in
+                InspirationEditor(token: token, original: item) { _ in saved = true }
+            }
+            .overlay(alignment: .top) {
+                if let receipt {
+                    Label("已保存到灵感收藏", systemImage: "checkmark.circle.fill")
+                        .font(.footnote.weight(.medium)).foregroundStyle(ReadingSpace.ink)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .appGlassEffect(.regular, fallback: ReadingSpace.paper, in: Capsule())
+                        .padding(.top, 8).allowsHitTesting(false)
+                        .task(id: receipt) {
+                            AccessibilityNotification.Announcement("已保存到灵感收藏").post()
+                            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                            self.receipt = nil
+                        }
+                }
             }
     }
 }
 
 struct InspirationsView: View {
     private struct Page: Decodable {
-        let items: [Inspiration]
+        var items: [Inspiration]
         let workspaces: [InspirationProject]
     }
     let token: String
@@ -73,7 +108,8 @@ struct InspirationsView: View {
                 if let error {
                     AgentPanelNotice(error, isError: true)
                     Button("重新加载") { generation += 1 }
-                } else if let page {
+                }
+                if let page {
                     if results.isEmpty {
                         AgentPanelNotice(page.items.isEmpty ? "点右上角加号记下灵感，也可以从对话和手稿中收藏。" : "没有匹配的灵感。")
                     }
@@ -87,10 +123,11 @@ struct InspirationsView: View {
                             }.foregroundStyle(ReadingSpace.ink)
                         }.readingSpaceEntrance(index)
                     }.id([category, query])
-                } else { ProgressView("加载灵感") }
+                } else if error == nil { ProgressView("加载灵感") }
             }
             .scrollContentBackground(.hidden)
-            .background(ReadingSpace.paper)
+            .background(ReadingSpace.profilePaper)
+            .tint(AppTheme.primary)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: [category, query])
             .searchable(text: $query, prompt: "标题、正文或来源")
             .navigationTitle("灵感收藏")
@@ -101,20 +138,33 @@ struct InspirationsView: View {
                 }
             }
             .sheet(item: $editing) { item in
-                InspirationEditor(token: token, original: item, projects: page?.workspaces ?? []) { message in
-                    notice = message
+                InspirationEditor(token: token, original: item, projects: page?.workspaces ?? []) { change in
+                    switch change {
+                    case .saved(let updated):
+                        if page == nil { page = Page(items: [], workspaces: []) }
+                        page?.items.removeAll { $0.id == updated.id }
+                        page?.items.insert(updated, at: 0)
+                        notice = results.contains(where: { $0.id == updated.id }) ? "已保存灵感。" : "已保存，当前筛选未显示这条灵感。"
+                    case .deleted:
+                        page?.items.removeAll { $0.id == item.id }
+                        notice = "已删除收藏。"
+                    case .copied(let existing):
+                        notice = existing ? "项目中已有这份资料。" : "已复制到项目。"
+                    }
                     generation += 1
                 }
             }
             .task(id: generation) {
                 error = nil
-                page = nil
+                // Keep the list and its scroll position while refreshing.
                 do {
                     let result: Page = try await AdminAPI.parityRequest("GET", inspirationPath, token: token)
                     guard !Task.isCancelled, APIClient.shared.token == token else { return }
                     page = result
                 } catch {
-                    if !Task.isCancelled { self.error = AppCopy.friendlyError(error) }
+                    guard !Task.isCancelled, APIClient.shared.token == token else { return }
+                    if ReaderSnapshot.deniesBook(error) { page = nil }
+                    self.error = AppCopy.friendlyError(error)
                 }
             }
         }
@@ -122,28 +172,35 @@ struct InspirationsView: View {
 }
 
 struct InspirationEditor: View {
+    enum Change {
+        case saved(Inspiration)
+        case deleted
+        case copied(existing: Bool)
+    }
     private struct Receipt: Decodable {
         let id: String
         let existing: Bool?
+        let revision: Int?
     }
     let token: String
     let original: Inspiration
     fileprivate var projects: [InspirationProject]
-    let completed: (String) -> Void
+    let completed: (Change) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var item: Inspiration
     @State private var selection: TextSelection?
     @State private var project = ""
     @State private var kind = "情节"
+    @State private var discarding = false
     @State private var deleting = false
     @State private var busy = false
     @State private var error: String?
 
-    init(token: String, original: Inspiration, completed: @escaping (String) -> Void = { _ in }) {
+    init(token: String, original: Inspiration, completed: @escaping (Change) -> Void = { _ in }) {
         self.init(token: token, original: original, projects: [], completed: completed)
     }
 
-    fileprivate init(token: String, original: Inspiration, projects: [InspirationProject], completed: @escaping (String) -> Void) {
+    fileprivate init(token: String, original: Inspiration, projects: [InspirationProject], completed: @escaping (Change) -> Void) {
         self.token = token
         self.original = original
         self.projects = projects
@@ -208,16 +265,28 @@ struct InspirationEditor: View {
                         }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(ReadingSpace.profilePaper)
+            .scrollDismissesKeyboard(.interactively)
             .disabled(busy)
             .navigationTitle(original.revision == 0 ? "收藏灵感" : "编辑灵感")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .cancellationAction) { Button("取消") {
+                        if item == original { dismiss() } else { discarding = true }
+                    }
+                    .disabled(busy)
+                    .confirmationDialog("放弃未保存的修改？", isPresented: $discarding, titleVisibility: .visible) {
+                        Button("放弃修改", role: .destructive) { dismiss() }
+                        Button("继续编辑", role: .cancel) {}
+                    } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { Task { await submit("save") } }.disabled(!valid || busy)
                 }
             }
-        }.interactiveDismissDisabled(busy || item != original)
+        }
+        .tint(AppTheme.primary)
+        .interactiveDismissDisabled(busy || item != original)
     }
 
     private func submit(_ action: String) async {
@@ -238,8 +307,18 @@ struct InspirationEditor: View {
         do {
             let result: Receipt = try await AdminAPI.parityRequest("POST", inspirationPath, body: body, token: token)
             guard !Task.isCancelled, APIClient.shared.token == token else { return }
-            completed(action == "copy" ? (result.existing == true ? "项目中已有这份资料。" : "已复制到项目。") :
-                      (action == "delete" ? "已删除收藏。" : "已保存灵感。"))
+            switch action {
+            case "copy": completed(.copied(existing: result.existing == true))
+            case "delete": completed(.deleted)
+            default:
+                guard let revision = result.revision, result.id == item.id else { throw APIError.invalidResponse }
+                var updated = item
+                updated.revision = revision
+                updated.title = updated.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                updated.content = updated.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                updated.origin = updated.origin.trimmingCharacters(in: .whitespacesAndNewlines)
+                completed(.saved(updated))
+            }
             dismiss()
         } catch { self.error = AppCopy.friendlyError(error) }
     }

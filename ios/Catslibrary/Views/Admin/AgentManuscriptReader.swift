@@ -57,7 +57,11 @@ struct AgentManuscriptReader: View {
                     Text(draft.title).font(settings.titleFont(for: typeSize)).accessibilityAddTraits(.isHeader)
                     Text((draft.deliveryLabel ?? (draft.status == "draft" ? "未发布草稿" : "已发布章节"))
                          + " · \(draft.content.count) 字符").font(.subheadline)
-                    if editable { Text("长按选中文字，选择「改写选段」。").font(.footnote) }
+                    if model.supportsInspirations {
+                        Text(editable ? "长按选中文字，可改写选段或收藏灵感。" : "长按选中文字，可收藏灵感。").font(.footnote)
+                    } else if editable {
+                        Text("长按选中文字，选择「改写选段」。").font(.footnote)
+                    }
                 }
                 SelectableTextView(attributedText: manuscript, textColor: UIColor(ink),
                                    isThoughtActionEnabled: editable, selectionActionTitle: "改写选段",
@@ -117,7 +121,7 @@ struct AgentManuscriptReader: View {
             ReaderSettingsView(previewTitle: draft.title, previewParagraphs: [String(draft.content.prefix(96))])
                 .environment(settings)
         }
-        .sheet(item: $idea) { InspirationEditor(token: model.api.token, original: $0) }
+        .modifier(InspirationCapture(token: model.api.token, draft: $idea))
         .sheet(item: $passage) { selected in
             PassageRewriteSheet(model: model, passage: selected) { id in
                 suggestionID = id
