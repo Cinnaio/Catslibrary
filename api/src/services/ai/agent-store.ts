@@ -18,6 +18,7 @@ import type { AgentChapterPlan } from '@shared/ai-agent'
 import { recoverWritingReferences, referenceSelection, snapshotWritingReferences } from './agent-writing-references'
 
 interface SessionRow {
+  library_session_id: string | null
   chapter_plan: AgentChapterPlan | null
   id: string
   user_id: string
@@ -46,6 +47,7 @@ const SESSION_SELECT = `SELECT s.*, n.title AS novel_title, COALESCE(c.title,'')
 function mapSession(r: SessionRow): AgentSession {
   return {
     id: r.id,
+    ...(r.library_session_id ? { librarySessionId: r.library_session_id } : {}),
     novelId: r.novel_id,
     novelTitle: r.novel_title,
     title: r.title,

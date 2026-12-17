@@ -221,6 +221,7 @@ export const AGENT_CONTINUATION_LABELS: Record<AgentContinuationNoteKind, string
 export const AGENT_CONTINUATION_CHECK_LABELS = { chapter_change: '本章已发生的变化', outline_adjustment: '下一章计划调整' } as const
 
 export interface AgentSession {
+  librarySessionId?: string
   id: string
   novelId: string
   novelTitle: string

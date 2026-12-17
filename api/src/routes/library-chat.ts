@@ -1,3 +1,4 @@
+import { connectLibrary } from '../services/ai/library-conversation'
 import { indexStatus, manageIndex } from '../services/ai/library-index'
 import { searchLibrary } from '../services/ai/library-search'
 import { launchLibrary } from '../services/ai/library-launch'
@@ -37,10 +38,10 @@ routes.get('/books', async (c) => {
   return c.json({ books: books.map(({ id, title, author }) => ({ id, title, author })) })
 })
 routes.get('/sessions', async (c) => {
-  const sessions = await all(getDb(), 'SELECT id,title,updated_at AS "updatedAt",workspace_id AS "workspaceId" FROM ai_library_sessions WHERE user_id=$1 ORDER BY updated_at DESC,id', [
+  const sessions = await all(getDb(), 'SELECT l.id,l.title,l.updated_at AS "updatedAt",l.workspace_id AS "workspaceId",s.id AS "linkedSessionId" FROM ai_library_sessions l LEFT JOIN ai_agent_sessions s ON s.library_session_id=l.id AND s.user_id=l.user_id WHERE l.user_id=$1 ORDER BY l.updated_at DESC,l.id', [
     c.get('user').id,
   ])
-  return c.json({ sessions, librarySearchAvailable: true, workspaces: await workspaces(getDb(), c.get('user').id) })
+  return c.json({ sessions, linkingAvailable: true, librarySearchAvailable: true, workspaces: await workspaces(getDb(), c.get('user').id) })
 })
 routes.post('/sessions', async (c) => {
   const id = newId('library')
@@ -59,6 +60,11 @@ routes.get('/sessions/:id/notebook', async (c) => {
 routes.post('/sessions/:id/notebook', async (c) => {
   return c.json(await mutateNotebook(getDb(), await access(c), c.req.param('id'), await c.req.json().catch(() => null)))
 })
+routes.post('/sessions/:id/connect', async (c) => {
+  const session = await connectLibrary(getDb(), await access(c), c.req.param('id'), await c.req.json().catch(() => null))
+  return c.json({ session })
+})
+
 routes.post('/sessions/:id/launch', async (c) => {
   return c.json(await launchLibrary(getDb(), await access(c), c.req.param('id'), await c.req.json().catch(() => null)))
 })

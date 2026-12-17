@@ -2579,6 +2579,79 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('links once, isolates owners and revalidates the selected library discussion', async () => {
+    const path = await create()
+    const id = path.split('/').at(-1)!
+    const post = (novelId = 'novel', afterChapterId = 'chapter', token = adminToken) =>
+      request(path + '/connect', 'POST', { novelId, afterChapterId, includeDiscussion: true }, token)
+    const add = async (key: string) => {
+      await t.db.query("INSERT INTO ai_library_turns(session_id,request_id,task_id,question,answer,selection) VALUES($1,$2,$2,$2,'作者尚未决定','{}')", [id,key])
+    }
+    await add('original-discussion')
+    expect((await post('novel','chapter',otherToken)).status).toBe(404)
+    expect((await post('novel','foreign')).status).toBe(422)
+    const response = await post()
+    expect(response.status).toBe(200)
+    const { session } = await response.json() as { session: AgentSession }
+    expect(session).toMatchObject({ librarySessionId: id, novelId: 'novel', afterChapterId: 'chapter' })
+    expect(await (await post()).json()).toMatchObject({ session: { id: session.id } })
+    expect((await post('other-novel','foreign')).status).toBe(409)
+    expect(await (await request(root)).json()).toMatchObject({ linkingAvailable: true, sessions: expect.arrayContaining([
+      expect.objectContaining({ id, linkedSessionId: session.id }),
+    ]) })
+    const { linkedDiscussion } = await import('../services/ai/library-conversation')
+    await add('later-discussion')
+    const read = () => linkedDiscussion(t.db, 'admin', session)
+    expect(await read()).toMatchObject([{ question: 'original-discussion', answer: '作者尚未决定' }])
+    expect(await linkedDiscussion(t.db, 'other', session)).toEqual([])
+    await t.db.query("UPDATE ai_library_turns SET restricted=true WHERE session_id=$1",[id])
+    expect(await read()).toEqual([])
+    await t.db.query("UPDATE ai_library_turns SET restricted=false,reference_versions=jsonb_build_object('chapter:missing',1) WHERE session_id=$1",[id])
+    expect(await read()).toEqual([])
+    expect((await request(path, 'DELETE')).status).toBe(200)
+    expect(await read()).toEqual([])
+    expect((await request('/api/ai/agent/sessions/' + session.id)).status).toBe(200)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('sends only the linked window as background and never as agent events', async () => {
+    const path = await create()
+    const id = path.split('/').at(-1)!
+    const add = async (key: string) => {
+      await t.db.query("INSERT INTO ai_library_turns(session_id,request_id,task_id,question,answer,selection) VALUES($1,$2,$2,$2,'待讨论的设想','{}')", [id,key])
+    }
+    for (const key of ['omit-early','idea-one','idea-two','idea-three']) await add(key)
+    const response = await request(path + '/connect','POST',{ novelId: 'novel', includeDiscussion: true })
+    const { session } = await response.json() as { session: AgentSession }
+    await add('omit-later')
+    const detail = await (await request('/api/ai/agent/sessions/' + session.id)).json()
+    expect(detail).toMatchObject({ session: { libraryDiscussion: [
+      { question: 'idea-one' }, { question: 'idea-two' }, { question: 'idea-three' },
+    ] } })
+    expect((await request(path + '/connect','POST',{ novelId: 'novel', includeDiscussion: false })).status).toBe(409)
+    expect((await readAgentEvents(t.db,session.id)).events).toHaveLength(0)
+    fetchMock.mockResolvedValueOnce(completion('继续聊聊'))
+    const sent = await request('/api/ai/agent/sessions/' + session.id + '/messages','POST',{ content: '继续讨论', requestId: 'linked-first-turn' })
+    expect(sent.status).toBe(202)
+    const { taskId } = await sent.json() as { taskId: string }
+    expect((await waitTask(taskId)).status).toBe('completed')
+    const prompt = String(fetchMock.mock.calls[0]![1]?.body)
+    expect(prompt).toContain('idea-one')
+    expect(prompt).toContain('idea-three')
+    expect(prompt).not.toContain('omit-early')
+    expect(prompt).not.toContain('omit-later')
+  })
+  it('links without importing prior turns when discussion is off', async () => {
+    const path = await create()
+    const body = { novelId: 'empty-novel', includeDiscussion: false }
+    const { beginLibrary } = await import('../services/ai/library-chat')
+    const pending = await beginLibrary(t.db, 'admin', path.split('/').at(-1)!, '不带入', 'no-import', [], false)
+    expect((await request(path + '/connect', 'POST', body)).status).toBe(409)
+    await request(path + '/cancel', 'POST', { taskId: pending.taskId })
+    await t.db.query("UPDATE ai_library_turns SET answer='旧建议' WHERE task_id=$1", [pending.taskId])
+    const { session } = await (await request(path + '/connect', 'POST', body)).json() as { session: AgentSession }
+    const { linkedDiscussion } = await import('../services/ai/library-conversation')
+    expect(await linkedDiscussion(t.db, 'admin', session)).toEqual([])
+  })
   it('returns numeric update times for merging library and writing history', async () => {
     const path = await create()
     const id = path.split('/').pop()

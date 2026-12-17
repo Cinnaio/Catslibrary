@@ -1,3 +1,4 @@
+import { linkedDiscussion } from '../services/ai/library-conversation'
 import libraryRoutes from './library-chat'
 import { assembleWritingScenes, changeWritingCard, readWritingStudio, readStudioSource, saveWritingCard, writingCardVersions, previewWritingSeam } from '../services/ai/agent-writing-studio'
 import type { StudioEvidence } from '@shared/ai-writing-studio'
@@ -158,6 +159,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
     return c.json({
       session: {
         ...session,
+        libraryDiscussion: await linkedDiscussion(db, c.get('user').id, session),
         continuationNotes: currentNotes,
         ...(session.continuationNotes?.length !== currentNotes?.length ? { continuationNotesStale: true } : {}),
       },
