@@ -233,6 +233,9 @@ struct LibraryChatView: View {
     @State private var category = 0
     @State private var showingLaunch = false
     @State private var showingNotebook = false
+    @State private var referenceSeed: ConversationReferenceSeed?
+    @State private var expandedSources: Set<String> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reviewing = false
     @State private var turns: [LibraryTurn] = []
     @State private var more = false
@@ -240,13 +243,13 @@ struct LibraryChatView: View {
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
     @State private var planReady = false
-    private enum Tool { case reference, search, notebook, connect, inspirations }
+    private enum Tool { case reference, search, notebook, writingReference, connect, inspirations }
     @State private var showInspirations = false
     @State private var capture: Inspiration?
     @State private var followsBottom = true
     @State private var scrollPhase: ScrollPhase = .idle
     private var readingOverlay: Bool {
-        historyPresented || toolsPresented || showInspirations || capture != nil || showingNotebook ||
+        historyPresented || toolsPresented || showInspirations || capture != nil || showingNotebook || referenceSeed != nil ||
         showingLaunch || choosingTarget || confirmingTarget || editingProject || editingPlan || picking || searchingLibrary
     }
     @State private var choosingTarget = false
@@ -271,11 +274,6 @@ struct LibraryChatView: View {
     var body: some View {
         Group {
             VStack(spacing: 8) {
-                if let linkedID {
-                    Button("返回作品对话", systemImage: "book") { Task { await resumeWriting(linkedID) } }
-                        .buttonStyle(ReaderPanelInlineButtonStyle())
-                        .disabled(busy)
-                }
                 transcript
                 if !error.isEmpty {
                     AgentPanelNotice(error, isError: true)
@@ -292,6 +290,13 @@ struct LibraryChatView: View {
                     : (index?.context(for: item) ?? "创作项目")
             } ?? "新对话")
             .toolbar {
+                if let linkedID {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("返回作品对话", systemImage: "book") { Task { await resumeWriting(linkedID) } }
+                            .labelStyle(AppNavigationIconStyle())
+                            .disabled(busy)
+                    }
+                }
                 if current != nil {
                     ToolbarItem(placement: .topBarTrailing) { conversationMenu.disabled(busy) }
                 }
@@ -324,7 +329,12 @@ struct LibraryChatView: View {
                 }
             }
             .sheet(isPresented: $showingNotebook, onDismiss: { Task { await refresh() } }) {
-                LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips, sources: notebookSources, reviewing: reviewing)
+                LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
+                                    sources: notebookSources, reviewing: reviewing, referenceSeed: nil)
+            }
+            .sheet(item: $referenceSeed, onDismiss: { Task { await refresh() } }) { seed in
+                LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
+                                    sources: notebookSources, reviewing: false, referenceSeed: seed)
             }
             .sheet(isPresented: $showingLaunch) {
                 if let workspace = current?.workspaceId {
@@ -425,7 +435,7 @@ struct LibraryChatView: View {
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                ConversationTranscript {
                     if more {
                         Button("查看更早消息") { followsBottom = false; Task { await read(older: true) } }
                             .buttonStyle(ReaderPanelInlineButtonStyle())
@@ -439,7 +449,7 @@ struct LibraryChatView: View {
                         exchange(turn)
                     }
                     Color.clear.frame(height: 1).id("end")
-                }.padding(.horizontal)
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .onScrollPhaseChange { _, phase in scrollPhase = phase }
@@ -454,14 +464,14 @@ struct LibraryChatView: View {
             }
             .onChange(of: turns.last?.taskId) { _, _ in followReply(proxy) }
             .onChange(of: turns.last?.status) { _, _ in followReply(proxy) }
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaBar(edge: .bottom, spacing: 0) {
                 if !followsBottom {
                     Button {
                         followsBottom = true
-                        proxy.scrollTo("end")
+                        withAnimation(reduceMotion ? nil : AppMotion.structural) { proxy.scrollTo("end") }
                     } label: {
                         Label("回到最新", systemImage: "arrow.down")
-                            .font(.footnote.weight(.semibold)).padding(.horizontal, 14)
+                            .font(.footnote.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: 44)
                     }
                     .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.paper))
                     .accessibilityIdentifier("agent.library.scrollToLatest")
@@ -477,16 +487,19 @@ struct LibraryChatView: View {
 
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ConversationBubble(text: turn.question)
-            if index?.inspirationsAvailable == true {
-                InspirationButton(text: turn.question, origin: "书库提问 · " + (current?.title ?? ""), draft: $capture)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
+            let canCollect = index?.inspirationsAvailable == true
+            ConversationQuestion(text: turn.question,
+                                 origin: canCollect ? "书库提问 · " + (current?.title ?? "") : nil, capture: $capture)
+            if !turn.sources.isEmpty { evidence(turn) }
             if let answer = turn.answer {
-                AgentReplyHeading(createdAt: 0)
-                AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
-                if index?.inspirationsAvailable == true, !answer.isEmpty, !answer.contains("当前权限无法查看这条回复") {
-                    InspirationButton(text: answer, origin: "书库回复 · " + (current?.title ?? ""), draft: $capture)
+                if turn.active || answer.contains("当前权限无法查看这条回复") {
+                    AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
+                } else {
+                    ConversationReply(text: answer,
+                                      origin: canCollect ? "书库回复 · " + (current?.title ?? "") : nil,
+                                      capture: $capture, canReference: current != nil && !active && planReady && !busy) {
+                        referenceSeed = ConversationReferenceSeed(text: answer)
+                    }
                 }
             } else if turn.active {
                 ProgressView(turn.step ?? "正在准备回复")
@@ -510,32 +523,53 @@ struct LibraryChatView: View {
                     .buttonStyle(ReaderPanelInlineButtonStyle())
                     .disabled(active || !planReady)
             }
-            if !turn.sources.isEmpty || turn.materials?.isEmpty == false || turn.tokens != "0" {
-                DisclosureGroup {
-                    ForEach(turn.sources) { source in
-                        DisclosureGroup("[\(source.number)] 《\(source.book)》 · \(source.title)") {
-                            Text(source.excerpt).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
-                            if let chapter = source.chapterId {
-                                NavigationLink("阅读原章") {
-                                    SavedChapterDestination(novelID: source.novelId, chapterID: chapter)
-                                }
-                                .buttonStyle(ReaderPanelInlineButtonStyle())
-                            }
-                        }.font(.subheadline)
-                    }
-                    if let list = turn.materials, !list.isEmpty {
-                        DisclosureGroup("本轮资料 · \(list.count)") {
-                            ForEach(list.indices, id: \.self) { index in Text(list[index]).font(.caption) }
-                        }
-                    }
-                    if turn.tokens != "0" { Text("本轮 \(turn.tokens) tokens").font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
-                } label: {
-                    Label(turn.sources.isEmpty ? "本轮详情" : "查阅依据 · \(turn.sources.count) 处",
-                          systemImage: "text.book.closed")
-                        .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-                        .frame(minHeight: 44)
+            if turn.sources.isEmpty && (turn.materials?.isEmpty == false || turn.tokens != "0") {
+                evidence(turn)
+            }
+        }
+    }
+
+    private func evidence(_ turn: LibraryTurn) -> some View {
+        DisclosureGroup(isExpanded: Binding(
+            get: { expandedSources.contains(turn.id) },
+            set: { expanded in
+                if expanded {
+                    followsBottom = false
+                    expandedSources.insert(turn.id)
+                } else {
+                    expandedSources.remove(turn.id)
                 }
             }
+        )) {
+            ForEach(turn.sources) { source in
+                DisclosureGroup("[\(source.number)] 《\(source.book)》 · \(source.title)") {
+                    Text(source.excerpt).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
+                    if let chapter = source.chapterId {
+                        NavigationLink("阅读原章") {
+                            SavedChapterDestination(novelID: source.novelId, chapterID: chapter)
+                        }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
+                        if !source.excerpt.isEmpty && !active && planReady && !busy {
+                            Button("用作写作参考", systemImage: "books.vertical") {
+                                referenceSeed = ConversationReferenceSeed(text: source.excerpt, evidenceID: source.id)
+                            }
+                            .buttonStyle(ReaderPanelInlineButtonStyle())
+                            .accessibilityHint("带入节选和原章依据，保存前可编辑")
+                        }
+                    }
+                }.font(.subheadline)
+            }
+            if let list = turn.materials, !list.isEmpty {
+                DisclosureGroup("本轮资料 · \(list.count)") {
+                    ForEach(list.indices, id: \.self) { index in Text(list[index]).font(.caption) }
+                }
+            }
+            if turn.tokens != "0" { Text("本轮 \(turn.tokens) tokens").font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
+        } label: {
+            Label(turn.sources.isEmpty ? "本轮详情" : "查阅资料 · \(turn.sources.count) 处",
+                  systemImage: "text.book.closed")
+                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                .frame(minHeight: 44)
         }
     }
 
@@ -709,6 +743,8 @@ struct LibraryChatView: View {
         case .connect: choosingTarget = true
         case .reference: picking = true
         case .search: searchingLibrary = true
+        case .writingReference:
+            referenceSeed = ConversationReferenceSeed(text: "")
         case .notebook: reviewing = false; showingNotebook = true
         case nil: break
         }
@@ -716,24 +752,37 @@ struct LibraryChatView: View {
 
     private var tools: some View {
         ConversationTools {
-            if index?.inspirationsAvailable == true {
-                Button("灵感收藏", systemImage: "bookmark") { chooseTool(.inspirations) }
+            Section("取材") {
+                if current != nil {
+                    Button("新建写作参考", systemImage: "books.vertical") { chooseTool(.writingReference) }
+                        .disabled(active || !planReady)
+                        .accessibilityHint("编辑参考卡并选择启用范围")
+                }
+                Toggle("允许查书", isOn: $message.allowSearch)
+                Button("引用作品", systemImage: "at") { chooseTool(.reference) }
+                    .disabled(!message.allowSearch || !message.canAddReference)
+                if searchAvailable {
+                    Button("全库检索", systemImage: "magnifyingglass") { chooseTool(.search) }
+                        .disabled(!message.allowSearch || active || !message.canAddReference)
+                }
             }
-            if current != nil, index?.linkingAvailable == true, linkedID == nil {
-                Button("关联已有作品", systemImage: "link") { chooseTool(.connect) }
-                    .disabled(active || !planReady || message.pending != nil)
-                    .accessibilityIdentifier("agent.library.connect")
-            }
-            Toggle("允许查书", isOn: $message.allowSearch)
-            Button("引用作品", systemImage: "at") { chooseTool(.reference) }
-                .disabled(!message.allowSearch || !message.canAddReference)
-            if searchAvailable {
-                Button("全库检索", systemImage: "magnifyingglass") { chooseTool(.search) }
-                    .disabled(!message.allowSearch || active || !message.canAddReference)
+            if index?.inspirationsAvailable == true || (current != nil && index?.linkingAvailable == true && linkedID == nil) {
+                Section("创作") {
+                    if index?.inspirationsAvailable == true {
+                        Button("灵感收藏", systemImage: "bookmark") { chooseTool(.inspirations) }
+                    }
+                    if current != nil, index?.linkingAvailable == true, linkedID == nil {
+                        Button("关联已有作品", systemImage: "link") { chooseTool(.connect) }
+                            .disabled(active || !planReady || message.pending != nil)
+                            .accessibilityIdentifier("agent.library.connect")
+                    }
+                }
             }
             if current != nil {
-                Button(current?.workspaceId == nil ? "新建或加入项目与参考库" : "创作项目与参考库", systemImage: "folder") { chooseTool(.notebook) }
-                    .disabled(active || !planReady)
+                Section("管理") {
+                    Button(current?.workspaceId == nil ? "新建或加入项目与参考库" : "创作项目与参考库", systemImage: "folder") { chooseTool(.notebook) }
+                        .disabled(active || !planReady)
+                }
             }
         }
     }

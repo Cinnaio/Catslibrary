@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 创作面板共用连续纸面，标题在内容区，导航栏只承载操作。
 struct AgentPanelPage<Content: View>: View {
@@ -320,5 +321,93 @@ struct AgentPanelEmptyState: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 32)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// Keep both transcripts on the same typography and action layout. The parent
+/// owns the sheets so scrolling a lazy row off screen cannot discard an edit.
+struct ConversationQuestion: View {
+    let text: String
+    let origin: String?
+    @Binding var capture: Inspiration?
+
+    var body: some View {
+        if let origin {
+            ConversationBubble(text: text)
+                .contextMenu {
+                    Button("复制提问", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                    Button("收藏灵感", systemImage: "bookmark") { collect(origin) }
+                }
+                .accessibilityAction(named: "收藏灵感") { collect(origin) }
+        } else {
+            ConversationBubble(text: text)
+        }
+    }
+
+    private func collect(_ origin: String) {
+        capture = Inspiration(text, origin: origin)
+    }
+}
+
+struct ConversationReply: View {
+    let text: String
+    let origin: String?
+    @Binding var capture: Inspiration?
+    let canReference: Bool
+    let useReference: () -> Void
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            AgentMarkdownView(content: text)
+                .foregroundStyle(ReadingSpace.ink)
+            if !text.isEmpty {
+                HStack(spacing: 0) {
+                    Button {
+                        UIPasteboard.general.string = text
+                        copied = true
+                        UIAccessibility.post(notification: .announcement, argument: "已复制")
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(copied ? "已复制" : "复制回复")
+                    .task(id: copied) {
+                        guard copied else { return }
+                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                        copied = false
+                    }
+                    if let origin {
+                        InspirationButton(text: text, origin: origin, draft: $capture)
+                            .labelStyle(.iconOnly)
+                    }
+                    if canReference {
+                        Spacer(minLength: 4)
+                        Button(action: useReference) {
+                            Label("用作写作参考", systemImage: "books.vertical")
+                                .foregroundStyle(AppTheme.primary)
+                                .frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("agent.reply.reference")
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.footnote)
+                .foregroundStyle(ReadingSpace.profileMuted)
+            }
+        }
+    }
+}
+
+struct ConversationTranscript<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 18) { content() }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
     }
 }

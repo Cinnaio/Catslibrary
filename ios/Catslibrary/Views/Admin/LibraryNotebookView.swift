@@ -50,6 +50,11 @@ struct LibraryNotebookView: View {
     let clips: [String]
     let sources: [LibraryWorkspace]
     let reviewing: Bool
+    let referenceSeed: ConversationReferenceSeed?
+    private var referenceTooLong: Bool {
+        draft.kind == "参考" && !ConversationReferencePolicy.fitsNotebook(draft.content)
+    }
+    @State private var didPrepareReference = false
     @State private var expandSummary = false
     @Environment(\.dismiss) private var dismiss
     @State private var page: NotebookPage?
@@ -265,12 +270,19 @@ struct LibraryNotebookView: View {
                 }
             }
             TextField("资料正文", text: $draft.content, axis: .vertical).lineLimit(4...14)
+            if referenceSeed != nil && draft.kind == "参考" && item == nil {
+                Text("可在下方选择启用范围。保留「停用」时，只保存参考卡。")
+                    .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            }
+            if referenceTooLong {
+                AgentPanelNotice("请选留 1200 字以内的参考内容。", isError: true)
+            }
         }
         if draft.kind == "参考" { referenceFields }
         Section {
-            Button(origin == nil ? "保存新版本" : "确认保存") { Task { await save() } }
+            Button(item == nil || origin != nil ? "确认保存" : "保存新版本") { Task { await save() } }
                 .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                .disabled(draft.title.isEmpty || draft.content.isEmpty)
+                .disabled(draft.title.isEmpty || draft.content.isEmpty || referenceTooLong)
             if let item {
                 Button("查看历史") { Task { await run(["action":"history","id":item.id]) } }
                 ForEach(versions) { version in
@@ -341,6 +353,15 @@ struct LibraryNotebookView: View {
             }
             let result: NotebookPage = try await AdminAPI.parityRequest("GET", path, token: token)
             page = result
+            if let referenceSeed, !didPrepareReference {
+                didPrepareReference = true
+                begin(reference: true)
+                draft.title = referenceSeed.title
+                draft.content = referenceSeed.text
+                if let source = referenceSeed.evidenceID, sources.contains(where: { $0.id == source }) {
+                    evidence = source
+                }
+            }
         } catch { self.error = error.localizedDescription }
     }
 }

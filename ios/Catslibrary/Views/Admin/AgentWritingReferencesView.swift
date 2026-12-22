@@ -1,8 +1,18 @@
 import SwiftUI
 import CatslibraryCore
 
+struct ConversationReferenceSeed: Identifiable {
+    let id = UUID()
+    let text: String
+    var evidenceID: String? = nil
+    var title: String { ConversationReferencePolicy.title(for: text) }
+}
+
 struct AgentWritingReferencesView: View {
     let model: AdminAIAgentConversationModel
+    var seed: ConversationReferenceSeed? = nil
+    var startsWithLookup = false
+    @State private var lookupExpanded = false
     @Environment(\.dismiss) private var dismiss
     @State private var references: [AIAgentWritingReference] = []
     @State private var selected: [AIAgentWritingReference] = []
@@ -22,9 +32,12 @@ struct AgentWritingReferencesView: View {
     var body: some View {
         NavigationStack {
             AgentPanelPage {
-                AgentPanelHeading("写作参考", detail: "个人参考库可跨作品使用。本轮最多选择 6 份、合计 24000 字；发送时读取最新版本，已提交任务保留原快照。")
+                AgentPanelHeading(startsWithLookup ? "查阅资料" : "写作参考", detail: "个人参考库可跨作品使用。本轮最多选择 6 份、合计 24000 字；发送时读取最新版本，已提交任务保留原快照。")
                 if let error { AgentPanelNotice(error, isError: true) }
                 if !model.canChangeChapterPlan { AgentPanelNotice("请先等待回复完成，或核对待重试消息。") }
+                if seed != nil && selected.count >= 6 {
+                    AgentPanelNotice("已选满 6 份。如需更换，请先取消一份，再从参考库勾选。")
+                }
                 if !selected.isEmpty {
                     AgentPanelSection("已选参考", count: selected.count) {
                         ForEach(selected) { item in
@@ -36,7 +49,7 @@ struct AgentWritingReferencesView: View {
                     }
                 }
                 if model.supportsCrossBook {
-                    AgentReferenceScope(model: model, choice: $choice, busy: $busy) { card in
+                    AgentReferenceScope(model: model, choice: $choice, busy: $busy, lookupExpanded: $lookupExpanded) { card in
                         references.insert(card, at: 0)
                         if selected.count < 6 { selected.append(card) }
                         else { error = "已保存到个人参考库。请先减少选择再勾选。" }
@@ -92,13 +105,29 @@ struct AgentWritingReferencesView: View {
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(busy) } }
             .task(id: query) {
-                if !initialized { selected = model.selectedReferences; choice = model.referenceSelection ?? .init(ids: []); initialized = true }
+                if !initialized {
+                    selected = model.selectedReferences
+                    choice = model.referenceSelection ?? .init(ids: [])
+                    lookupExpanded = startsWithLookup
+                    initialized = true
+                    if let seed {
+                        var draft = ReferenceDraft()
+                        draft.title = seed.title
+                        draft.content = seed.text
+                        draft.fromReply = true
+                        editing = draft
+                    }
+                }
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                 await load()
             }
             .sheet(item: $editing) { draft in
                 AgentWritingReferenceEditor(model: model, original: draft) { reference in
-                    if let index = selected.firstIndex(where: { $0.id == reference.id }) { selected[index] = reference }
+                    if let index = selected.firstIndex(where: { $0.id == reference.id }) {
+                        selected[index] = reference
+                    } else if draft.fromReply, selected.count < 6 {
+                        selected.append(reference)
+                    }
                     Task { await load() }
                 }
             }
@@ -134,6 +163,7 @@ struct AgentWritingReferencesView: View {
 
 private struct ReferenceDraft: Identifiable {
     let id = UUID()
+    var fromReply = false
     var referenceID: String?
     var revision: Int?
     var title = ""
@@ -148,7 +178,7 @@ private struct ReferenceDraft: Identifiable {
     var tagList: [String] { Array(Set(tags.components(separatedBy: CharacterSet(charactersIn: "、,，\n")).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted() }
     var valid: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.utf16.count <= 100
-            && !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && content.utf16.count <= 8000
+            && !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ConversationReferencePolicy.fitsPersonalLibrary(content)
             && usage.utf16.count <= 1000 && tagList.count <= 12 && tagList.allSatisfy { $0.utf16.count <= 32 }
     }
 }
@@ -167,6 +197,12 @@ private struct AgentWritingReferenceEditor: View {
             AgentPanelPage {
                 AgentPanelHeading(original.referenceID == nil ? "新建写作参考" : "编辑写作参考")
                 if let error { AgentPanelNotice(error + " 编辑内容仍保留；版本冲突时可放弃编辑后重新读取核对。", isError: true) }
+                if original.fromReply {
+                    AgentPanelNotice("保存到个人参考库后，请核对已选参考和使用范围，再点「使用选中参考」。")
+                    if !ConversationReferencePolicy.fitsPersonalLibrary(draft.content) {
+                        AgentPanelNotice("回复较长，请选留 8000 字以内的内容。", isError: true)
+                    }
+                }
                 AgentPanelField("名称 · 最多 100 字") { TextField("参考名称", text: $draft.title) }
                 AgentPanelField("标签 · 最多 12 个，每个 32 字") { TextField("以顿号分隔", text: $draft.tags) }
                 AgentPanelField("参考正文 · 最多 8000 字") { TextField("写下可复用的材料", text: $draft.content, axis: .vertical).lineLimit(6...18) }
@@ -206,6 +242,7 @@ private struct AgentReferenceScope: View {
     let model: AdminAIAgentConversationModel
     @Binding var choice: AIAgentReferenceSelection
     @Binding var busy: Bool
+    @Binding var lookupExpanded: Bool
     let saved: (AIAgentWritingReference) -> Void
     @State private var term = ""
     @State private var books: [Book] = []
@@ -248,7 +285,7 @@ private struct AgentReferenceScope: View {
                 if let passage = selected.quote { Text(verbatim: String(passage.prefix(100))) }
             }
             DisclosureGroup("限定本书章节、草稿或选段") { targetControls }
-            DisclosureGroup("从其他作品选原文") { bookControls }
+            DisclosureGroup("从其他作品选原文", isExpanded: $lookupExpanded) { bookControls }
             if busy { ProgressView("正在读取…") }
             if let failure { AgentPanelNotice(failure, isError: true) }
             if !notice.isEmpty { AgentPanelNotice(notice) }
