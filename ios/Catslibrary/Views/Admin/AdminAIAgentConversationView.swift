@@ -13,7 +13,7 @@ struct AdminAIAgentConversationView: View {
     let onOpenContinuation: (AIAgentSession) -> Void
 
     private enum Panel: Identifiable {
-        case outputs, artifact(String), settings, memory, chapterPlan, storyGraph, writingReferences, lookup, writingStudio
+        case outputs, artifact(String), settings, memory, chapterPlan, outline, storyGraph, writingReferences, lookup, passage, writingStudio
         var id: String {
             switch self {
             case .outputs: "outputs"
@@ -21,9 +21,11 @@ struct AdminAIAgentConversationView: View {
             case .settings: "settings"
             case .memory: "memory"
             case .chapterPlan: "chapter-plan"
+            case .outline: "outline"
             case .storyGraph: "story-graph"
             case .writingReferences: "writing-references"
             case .lookup: "lookup"
+            case .passage: "passage"
             case .writingStudio: "writing-studio"
             }
         }
@@ -46,8 +48,8 @@ struct AdminAIAgentConversationView: View {
                 AgentMessagesView(model: model, parentOverlay: historyPresented || panel != nil
                                   || model.selectedAction != nil || chapterLink != nil,
                                   showArtifact: { panel = .artifact($0) }, showOutputs: { panel = .outputs },
-                                  showMemory: { panel = .memory }, showChapterPlan: { panel = .chapterPlan },
-                                  showWritingReferences: { panel = .writingReferences }, showLookup: { panel = .lookup },
+                                  showChapterPlan: { panel = $0 ? .outline : .chapterPlan },
+                                  showWritingReferences: { panel = .writingReferences }, showLookup: { panel = $0 ? .passage : .lookup },
                                   showWritingStudio: { panel = .writingStudio })
                     .environment(\.openURL, OpenURLAction { url in
                         guard let site = ServerConfig.shared.baseURL,
@@ -75,22 +77,11 @@ struct AdminAIAgentConversationView: View {
             SavedChapterDestination(novelID: link.novelID, chapterID: link.chapterID)
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { panel = .outputs } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "doc.on.doc")
-                            .scaleEffect(AppNavigationIconStyle.symbolScale)
-                        if model.pendingActionCount > 0 {
-                            Text(model.pendingActionCount, format: .number).font(.caption.weight(.semibold))
-                        }
-                    }
-                }
-                .accessibilityLabel("产出与采纳")
-                .accessibilityValue(model.pendingActionCount > 0 ? "\(model.pendingActionCount) 项待确认" : "无待确认操作")
-                .disabled(!model.hasLoaded)
+            ToolbarItem(placement: .principal) {
+                AgentModelMenu(model: model).disabled(!model.hasLoaded)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu("更多", systemImage: "ellipsis") {
+                Menu {
                     Section {
                         if !model.session.title.isEmpty { Text(model.session.title) }
                         Text(contextSummary)
@@ -104,14 +95,31 @@ struct AdminAIAgentConversationView: View {
                         Button(model.pendingMemoryCount > 0 ? "作品记忆 · \(model.pendingMemoryCount) 条待确认" : "作品记忆",
                                systemImage: "bookmark") { panel = .memory }
                         Button("故事星图", systemImage: "point.3.connected.trianglepath.dotted") { panel = .storyGraph }
-                        if model.supportsWritingStudio { Button("写作工坊", systemImage: "square.and.pencil") { panel = .writingStudio } }
-                        if model.supportsWritingReferences { Button("写作参考", systemImage: "books.vertical") { panel = .writingReferences } }
-                        AgentModelMenu(model: model)
+                        Button("文档与采纳", systemImage: "doc.on.doc") { panel = .outputs }
+                            .badge(model.pendingActionCount)
+                        if model.supportsWritingStudio || model.chapterPlan != nil {
+                            Menu("创作资料", systemImage: "folder") {
+                                if model.chapterPlan != nil {
+                                    Button("核对当前计划", systemImage: "list.bullet.rectangle") { panel = .chapterPlan }
+                                }
+                                if model.supportsWritingStudio {
+                                    Button("场景与修改建议", systemImage: "square.and.pencil") { panel = .writingStudio }
+                                }
+                            }
+                        }
                         Button("会话设置", systemImage: "slider.horizontal.3") { panel = .settings }
                     }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "ellipsis").scaleEffect(AppNavigationIconStyle.symbolScale)
+                        if model.pendingActionCount > 0 {
+                            Text(model.pendingActionCount, format: .number).font(.caption.weight(.semibold))
+                        }
+                    }
                 }
-                .labelStyle(AppNavigationIconStyle())
-                .accessibilityHint("查看作品、续写起点、故事星图、作品记忆和会话设置")
+                .accessibilityLabel("更多")
+                .accessibilityValue(model.pendingActionCount > 0 ? "\(model.pendingActionCount) 项待确认" : "无待确认操作")
+                .accessibilityHint("查看文档与采纳、作品记忆和会话设置")
                 .disabled(!model.hasLoaded)
             }
         }
@@ -122,7 +130,9 @@ struct AdminAIAgentConversationView: View {
             case .settings: AgentSettingsSheet(model: model)
             case .memory: AgentMemoryView(model: model)
             case .chapterPlan: AgentChapterPlanSheet(model: model)
+            case .outline: AgentChapterPlanSheet(model: model, openOutline: true)
             case .lookup: AgentWritingReferencesView(model: model, startsWithLookup: true)
+            case .passage: AgentWritingReferencesView(model: model, startsWithPassage: true)
             case .writingReferences: AgentWritingReferencesView(model: model)
             case .writingStudio: AgentWritingStudioView(model: model)
             case .storyGraph:
@@ -170,16 +180,14 @@ private struct AgentMessagesView: View {
     let model: AdminAIAgentConversationModel
     let parentOverlay: Bool
     @State private var toolsPresented = false
-    @State private var capture: Inspiration?
+    @State private var material: ConversationMaterial?
     @State private var referenceSeed: ConversationReferenceSeed?
-    @State private var showingCollection = false
-    private var readingOverlay: Bool { parentOverlay || toolsPresented || showingCollection || capture != nil || referenceSeed != nil }
+    private var readingOverlay: Bool { parentOverlay || toolsPresented || material != nil || referenceSeed != nil }
     let showArtifact: (String) -> Void
     let showOutputs: () -> Void
-    let showMemory: () -> Void
-    let showChapterPlan: () -> Void
+    let showChapterPlan: (Bool) -> Void
     let showWritingReferences: () -> Void
-    let showLookup: () -> Void
+    let showLookup: (Bool) -> Void
     let showWritingStudio: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -240,11 +248,15 @@ private struct AgentMessagesView: View {
             .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
             .safeAreaBar(edge: .bottom, spacing: 0) { composerBar(proxy) }
         }
-        .modifier(InspirationCapture(token: model.api.token, draft: $capture))
+        .sheet(item: $material) { item in
+            ConversationMaterialEditor(material: item, input: Binding(
+                get: { model.localDraft.input },
+                set: { model.localDraft.input = $0 }
+            ), canInsert: model.isCurrentAccount && !model.sending && model.localDraft.pending == nil)
+        }
         .sheet(item: $referenceSeed) { seed in
             AgentWritingReferencesView(model: model, seed: seed)
         }
-        .sheet(isPresented: $showingCollection) { InspirationsView(token: model.api.token) }
         .confirmationDialog(recoveryOffer?.canRetryPlanning == true ? "重试拟计划？" : "继续整理回复？", isPresented: Binding(get: { recoveryOffer != nil }, set: {
             if !$0 { recoveryOffer = nil }
         }), titleVisibility: .visible, presenting: recoveryOffer) { offer in
@@ -263,11 +275,9 @@ private struct AgentMessagesView: View {
                 DisclosureGroup("关联前的讨论节选 · \(excerpts.count) 轮") {
                     ForEach(excerpts, id: \.cursor) { excerpt in
                         VStack(alignment: .leading, spacing: 10) {
-                            ConversationQuestion(text: excerpt.question,
-                                                 origin: model.supportsInspirations ? "关联前的提问" : nil, capture: $capture)
-                            ConversationReply(text: excerpt.answer,
-                                              origin: model.supportsInspirations ? "关联前的回复" : nil,
-                                              capture: $capture, canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
+                            ConversationQuestion(text: excerpt.question, material: $material)
+                            ConversationReply(text: excerpt.answer, material: $material,
+                                              canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
                                 referenceSeed = ConversationReferenceSeed(text: excerpt.answer)
                             }
                         }
@@ -308,8 +318,9 @@ private struct AgentMessagesView: View {
                     replyHeading(for: group.firstEvent, after: index > 0 ? groups[index - 1].firstEvent : nil)
                     if group.activities.isEmpty {
                         AgentMessageRow(event: group.firstEvent, model: model, showArtifact: showArtifact,
-                                        pauseFollowing: { followsBottom = false }, capture: $capture,
-                                        referenceSeed: $referenceSeed)
+                                        pauseFollowing: { followsBottom = false }, material: $material,
+                                        referenceSeed: $referenceSeed, showChapterPlan: showChapterPlan,
+                                        showWritingStudio: showWritingStudio)
                     } else {
                         AgentActivityGroupView(events: group.activities, showArtifact: showArtifact) { followsBottom = false }
                     }
@@ -394,9 +405,8 @@ private struct AgentMessagesView: View {
                 .accessibilityIdentifier("agent.scrollToLatest")
                 .transition(reduceMotion ? .identity : .offset(y: 8).combined(with: .opacity))
             }
-            AgentComposerView(model: model, toolsPresented: $toolsPresented, showInspirations: $showingCollection, showOutputs: showOutputs,
-                              showMemory: showMemory, showChapterPlan: showChapterPlan,
-                              showWritingReferences: showWritingReferences, showLookup: showLookup, showWritingStudio: showWritingStudio)
+            AgentComposerView(model: model, toolsPresented: $toolsPresented, material: $material,
+                              showWritingReferences: showWritingReferences, showLookup: showLookup)
         }
         .padding(.top, 4)
         .frame(maxWidth: .infinity)
@@ -415,7 +425,7 @@ private struct AgentConversationWelcomeView: View {
                 .foregroundStyle(AppTheme.primary.opacity(0.65))
                 .accessibilityHidden(true)
             VStack(spacing: 10) {
-                Text("一起把故事往下写")
+                Text("今天想怎么写？")
                     .font(serifFont(.title2, .medium))
                     .foregroundStyle(ReadingSpace.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -472,6 +482,7 @@ private struct AgentMessageGroup: Identifiable {
     var id: Int64 { firstEvent.id }
 
     private static let readingTools: Set<String> = [
+        "read_writing_studio", "read_writing_source", "read_writing_edits", "read_outline", "read_story_thread_plans", "list_chapter_edits",
         "search_library", "find_books", "read_book", "read_overview", "find_chapter", "search_chapters", "read_chapter", "read_story_memory",
         "search_story", "list_novel_analyses", "read_novel_analysis",
         "list_drafts", "find_draft_version", "read_draft", "list_covers", "read_task", "read_conversation", "read_conversation_sources",
@@ -582,8 +593,10 @@ private struct AgentMessageRow: View {
     let model: AdminAIAgentConversationModel
     let showArtifact: (String) -> Void
     let pauseFollowing: () -> Void
-    @Binding var capture: Inspiration?
+    @Binding var material: ConversationMaterial?
     @Binding var referenceSeed: ConversationReferenceSeed?
+    let showChapterPlan: (Bool) -> Void
+    let showWritingStudio: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -606,13 +619,10 @@ private struct AgentMessageRow: View {
 
     @ViewBuilder private var message: some View {
         if event.role == "user" {
-            ConversationQuestion(text: event.content,
-                                 origin: model.supportsInspirations && event.metadata.error != true && !event.content.isEmpty
-                                    ? "创作提问 · " + model.session.novelTitle : nil, capture: $capture)
+            ConversationQuestion(text: event.content, material: $material)
         } else if event.role == "assistant" && event.metadata.error != true {
-            ConversationReply(text: event.content,
-                              origin: model.supportsInspirations ? "创作回复 · " + model.session.novelTitle : nil,
-                              capture: $capture, canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
+            ConversationReply(text: event.content, material: $material,
+                              canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
                 referenceSeed = ConversationReferenceSeed(text: event.content)
             }
         } else {
@@ -628,6 +638,16 @@ private struct AgentMessageRow: View {
                         }
                     }
                     .padding(.vertical, 4)
+                } else if model.supportsOutline && event.metadata.tool == "propose_outline" {
+                    Button("核对多章大纲", systemImage: "list.bullet.rectangle") { showChapterPlan(true) }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
+                } else if model.supportsChapterPlan && event.metadata.tool == "propose_chapter_plan" {
+                    Button("核对当前章节计划", systemImage: "list.bullet.rectangle") { showChapterPlan(false) }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
+                        .accessibilityIdentifier("agent.chapterPlan")
+                } else if model.supportsWritingStudio && event.metadata.tool == "propose_writing_card" {
+                    Button("查看修改建议", systemImage: "square.and.pencil", action: showWritingStudio)
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
                 } else if event.metadata.artifactTaskId == nil {
                     Text(verbatim: event.content).textSelection(.enabled)
                         .font(.footnote).foregroundStyle(AppTheme.textSecondary)
@@ -659,7 +679,7 @@ private struct AgentMessageRow: View {
         return String(event.content.dropFirst(prefix.count))
     }
 
-    private func artifactLink(_ id: String) -> some View {
+    @ViewBuilder private func artifactLink(_ id: String) -> some View {
         let artifact = model.artifacts.first(where: { $0.id == id })
         let task = model.tasks[id] ?? artifact?.task
         let kind = task.map { AgentDisplay.kind($0.kind) } ?? "创作产出"
@@ -669,42 +689,57 @@ private struct AgentMessageRow: View {
         let warning = draft?.quality?.warnings.first(where: { ["output_limit", "upstream_incomplete", "writing_process"].contains($0.code) })?.message
             ?? draft?.minimumLengthWarning ?? artifact?.rewrite?.minimumLengthWarning
         let hasSuggestion = artifact?.rewrite != nil || artifact?.chapterEdit != nil
-        let detail = [title == kind ? nil : kind, status].compactMap { $0 }.joined(separator: " · ")
-        return Button { showArtifact(id) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 12) {
-                    Image(systemName: "doc.on.doc").foregroundStyle(AppTheme.primary).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: title).font(.body.weight(.medium)).foregroundStyle(ReadingSpace.ink)
-                            .appTextLineLimit(2)
-                        if !detail.isEmpty {
-                            Text(verbatim: detail).font(.caption)
-                                .foregroundStyle(task?.status == "failed" ? AppTheme.danger : AppTheme.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "arrow.up.right").font(.footnote)
-                        .foregroundStyle(AppTheme.primary).accessibilityHidden(true)
+        if let draft, task?.status == "completed", (warning ?? "").isEmpty, event.metadata.error != true {
+            Button { showArtifact(id) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.text")
+                    Text(verbatim: title).appTextLineLimit(2)
+                    Text(status ?? "阅读草稿").font(.caption).foregroundStyle(AppTheme.textSecondary)
+                    Image(systemName: "arrow.up.right").font(.caption)
                 }
-                if event.metadata.error != true, !event.content.isEmpty, event.content != title,
-                   task?.status != "completed" || (draft == nil && !hasSuggestion) {
-                    Text(verbatim: event.content).font(.footnote).foregroundStyle(AppTheme.textSecondary)
-                }
-                if let warning, !warning.isEmpty {
-                    Text(verbatim: warning).font(.caption).foregroundStyle(AppTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(ReadingSpace.line, lineWidth: 0.5) }
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .buttonStyle(.plain).foregroundStyle(AppTheme.primary)
+            .disabled(model.working).accessibilityHint("阅读草稿《\(draft.title)》并核对采纳操作")
+        } else {
+            let detail = [title == kind ? nil : kind, status].compactMap { $0 }.joined(separator: " · ")
+            Button { showArtifact(id) } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "doc.on.doc").foregroundStyle(AppTheme.primary).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: title).font(.body.weight(.medium)).foregroundStyle(ReadingSpace.ink)
+                                .appTextLineLimit(2)
+                            if !detail.isEmpty {
+                                Text(verbatim: detail).font(.caption)
+                                    .foregroundStyle(task?.status == "failed" ? AppTheme.danger : AppTheme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "arrow.up.right").font(.footnote)
+                            .foregroundStyle(AppTheme.primary).accessibilityHidden(true)
+                    }
+                    if event.metadata.error != true, !event.content.isEmpty, event.content != title,
+                       task?.status != "completed" || (draft == nil && !hasSuggestion) {
+                        Text(verbatim: event.content).font(.footnote).foregroundStyle(AppTheme.textSecondary)
+                    }
+                    if let warning, !warning.isEmpty {
+                        Text(verbatim: warning).font(.caption).foregroundStyle(AppTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(ReadingSpace.line, lineWidth: 0.5) }
+                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.working)
+            .accessibilityHint(draft != nil ? "阅读草稿" : (hasSuggestion ? "查看建议" : "打开完整产出与采纳预览"))
         }
-        .buttonStyle(.plain)
-        .disabled(model.working)
-        .accessibilityHint(draft != nil ? "阅读草稿" : (hasSuggestion ? "查看建议" : "打开完整产出与采纳预览"))
     }
 
     private func artifactStatus(task: AIAgentTask?, draft: AIAgentArtifact.Draft?, artifact: AIAgentArtifact?) -> String? {
@@ -831,7 +866,13 @@ private struct AgentModelMenu: View {
             Button("刷新模型列表") { Task { await model.loadPresets() } }
             if let error = model.presetError { Text(error) }
         } label: {
-            Label("模型 · \(modelName)", systemImage: "cpu")
+            HStack(spacing: 4) {
+                Text(model.localDraft.providerPresetId.isEmpty ? "助手" : modelName)
+                    .font(.headline).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
+            }
+            .foregroundStyle(ReadingSpace.ink)
+            .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
         .disabled(model.replying || model.sending || model.localDraft.pending != nil)
@@ -844,18 +885,14 @@ private struct AgentModelMenu: View {
 private struct AgentComposerView: View {
     @Bindable var model: AdminAIAgentConversationModel
     @Binding var toolsPresented: Bool
-    @Binding var showInspirations: Bool
-    let showOutputs: () -> Void
-    let showMemory: () -> Void
-    let showChapterPlan: () -> Void
+    @Binding var material: ConversationMaterial?
     let showWritingReferences: () -> Void
-    let showLookup: () -> Void
-    let showWritingStudio: () -> Void
+    let showLookup: (Bool) -> Void
     @FocusState private var messageFocused: Bool
     @State private var showDiscard = false
 
     @State private var destination: Destination?
-    private enum Destination { case memory, plan, references, lookup, studio, outputs, inspirations }
+    private enum Destination { case references, lookup, passage, document, excerpt }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -899,91 +936,61 @@ private struct AgentComposerView: View {
     private func openDestination() {
         defer { destination = nil }
         switch destination {
-        case .memory: showMemory()
-        case .plan: showChapterPlan()
         case .references: showWritingReferences()
-        case .lookup: showLookup()
-        case .studio: showWritingStudio()
-        case .inspirations: showInspirations = true
-        case .outputs: showOutputs()
+        case .lookup: showLookup(false)
+        case .passage: showLookup(true)
+        case .document: material = ConversationMaterial(title: "文档", importsFile: true)
+        case .excerpt: material = ConversationMaterial(title: "参考")
         case nil: break
         }
     }
 
     private var tools: some View {
         ConversationTools {
+            if model.supportsWritingReferences && model.supportsCrossBook {
+                Button("添加本书选段", systemImage: "book") { select(.passage) }
+                    .disabled(!model.canChangeChapterPlan)
+            }
             if model.supportsWritingReferences {
-                Section("取材") {
-                    Button("写作参考", systemImage: "books.vertical") { select(.references) }
-                        .disabled(!model.canChangeChapterPlan)
-                        .accessibilityValue(referenceSummary)
-                        .accessibilityIdentifier("agent.writingReferences")
-                    if model.supportsCrossBook {
-                        Button("查阅资料", systemImage: "text.book.closed") { select(.lookup) }
-                            .disabled(!model.canChangeChapterPlan)
-                            .accessibilityIdentifier("agent.lookup")
-                    }
-                }
+                Button("添加参考", systemImage: "books.vertical") { select(.references) }
+                    .disabled(!model.canChangeChapterPlan)
+                    .accessibilityValue(referenceSummary)
+                    .accessibilityIdentifier("agent.writingReferences")
+            } else {
+                Button("添加参考", systemImage: "text.quote") { select(.excerpt) }
+                    .disabled(model.sending || model.localDraft.pending != nil)
             }
-            Section("创作") {
-                if model.supportsChapterPlan {
-                    Button("章节计划", systemImage: "list.bullet.rectangle") { select(.plan) }
-                        .accessibilityValue(model.chapterPlan.map { "第 \($0.revision) 版" } ?? "尚未保存")
-                        .accessibilityIdentifier("agent.chapterPlan")
-                }
-                if model.supportsWritingStudio {
-                    Button("写作工坊", systemImage: "square.and.pencil") { select(.studio) }
-                        .accessibilityIdentifier("agent.writingStudio")
-                }
-                if model.supportsInspirations {
-                    Button("灵感收藏", systemImage: "bookmark") { select(.inspirations) }
-                }
-                Button("作品记忆", systemImage: "brain") { select(.memory) }
-                    .accessibilityValue(model.pendingMemoryCount > 0 ? "\(model.pendingMemoryCount) 条待确认" : "无待确认提议")
-            }
-            Section("管理") {
-                Button("产出与采纳", systemImage: "doc.on.doc") { select(.outputs) }
-                    .badge(model.pendingActionCount)
-                AgentModelMenu(model: model)
+            Button("添加文档", systemImage: "doc") { select(.document) }
+                .disabled(model.sending || model.localDraft.pending != nil)
+            if model.supportsWritingReferences && model.supportsCrossBook {
+                Button("搜索书库", systemImage: "magnifyingglass") { select(.lookup) }
+                    .disabled(!model.canChangeChapterPlan)
+                    .accessibilityIdentifier("agent.lookup")
             }
         }
     }
 
     @ViewBuilder private var contextBar: some View {
         let hasReferences = model.supportsWritingReferences && (!model.selectedReferences.isEmpty || model.referenceSelection?.target != nil || model.referenceSelection?.browse == true || model.referenceSelection?.scope == "book")
-        if hasReferences || (model.supportsChapterPlan && model.chapterPlan != nil) {
+        if hasReferences {
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    if hasReferences {
-                        HStack(spacing: 0) {
-                            Button(action: showWritingReferences) {
-                                Label(referenceLabel, systemImage: "books.vertical")
-                                    .padding(.leading, 12)
-                                    .frame(minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityValue(referenceSummary)
-                            Button {
-                                model.selectReferences([], scope: "turn")
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("本轮不使用参考")
-                        }
-                        .disabled(!model.canChangeChapterPlan)
-                        .background(AppTheme.primaryLight, in: Capsule())
+                HStack(spacing: 0) {
+                    Button(action: showWritingReferences) {
+                        Label(referenceLabel, systemImage: "books.vertical")
+                            .padding(.leading, 12)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    if model.supportsChapterPlan, let plan = model.chapterPlan {
-                        Button(action: showChapterPlan) {
-                            Label("章节计划 · 第 \(plan.revision) 版", systemImage: "list.bullet.rectangle")
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 44)
-                                .background(AppTheme.primaryLight, in: Capsule())
-                        }
+                    .accessibilityValue(referenceSummary)
+                    Button { model.selectReferences([], scope: "turn") } label: {
+                        Image(systemName: "xmark")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("本轮不使用参考")
                 }
+                .disabled(!model.canChangeChapterPlan)
+                .background(AppTheme.primaryLight, in: Capsule())
                 .font(.caption)
                 .foregroundStyle(AppTheme.primaryDeep)
                 .buttonStyle(.plain)

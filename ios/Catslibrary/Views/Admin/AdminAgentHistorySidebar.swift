@@ -82,6 +82,7 @@ struct AdminAgentHistorySidebar: View {
     let onNewConversation: () -> Void
     let onProjects: () -> Void
     let projectsAvailable: Bool
+    let onArchive: (() -> Void)?
     let onOpen: (CreationHistoryItem) -> Void
     let onDelete: (AIAgentSession) -> Void
     let onRefresh: () async -> Void
@@ -105,12 +106,22 @@ struct AdminAgentHistorySidebar: View {
         VStack(spacing: 0) {
             List {
                 Group {
-                    Text("Cat’s Library")
-                        .font(.system(.title2, design: .serif).weight(.semibold))
-                        .foregroundStyle(ReadingSpace.ink)
-                        .padding(.top, 8)
-                        .padding(.bottom, 12)
-                        .accessibilityAddTraits(.isHeader)
+                    HStack {
+                        Text("Cat’s Library")
+                            .font(.system(.title2, design: .serif).weight(.semibold))
+                            .foregroundStyle(ReadingSpace.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 4)
+                        if let onArchive {
+                            Menu {
+                                Button("历史收藏", systemImage: "archivebox", action: onArchive)
+                            } label: {
+                                Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel("更多历史资料")
+                        }
+                    }
+                    .padding(.vertical, 6)
 
                     Button(action: onProjects) {
                         Label("创作项目", systemImage: "folder")

@@ -152,7 +152,7 @@ struct ConversationInputBar<Field: View, Action: View>: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(AppGlassButtonStyle(glass: .regular, fallback: ReadingSpace.paper))
-            .accessibilityLabel("创作工具")
+            .accessibilityLabel("添加资料")
             .accessibilityIdentifier("agent.tools")
             HStack(alignment: .bottom, spacing: 4) {
                 field().padding(.leading, 16)
@@ -178,7 +178,7 @@ struct ConversationTools<Content: View>: View {
             }
             .scrollContentBackground(.hidden)
             .background(ReadingSpace.profilePaper)
-            .navigationTitle("创作工具")
+            .navigationTitle("添加")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -328,37 +328,29 @@ struct AgentPanelEmptyState: View {
 /// owns the sheets so scrolling a lazy row off screen cannot discard an edit.
 struct ConversationQuestion: View {
     let text: String
-    let origin: String?
-    @Binding var capture: Inspiration?
+    @Binding var material: ConversationMaterial?
 
     var body: some View {
-        if let origin {
-            ConversationBubble(text: text)
-                .contextMenu {
-                    Button("复制提问", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-                    Button("收藏灵感", systemImage: "bookmark") { collect(origin) }
-                }
-                .accessibilityAction(named: "收藏灵感") { collect(origin) }
-        } else {
-            ConversationBubble(text: text)
-        }
+        ConversationBubble(text: text)
+            .contextMenu {
+                Button("复制提问", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                Button("引用提问", systemImage: "text.quote", action: quote)
+            }
+            .accessibilityAction(named: "引用提问") { quote() }
     }
 
-    private func collect(_ origin: String) {
-        capture = Inspiration(text, origin: origin)
-    }
+    private func quote() { material = ConversationMaterial(title: "提问", text: text) }
 }
 
 struct ConversationReply: View {
     let text: String
-    let origin: String?
-    @Binding var capture: Inspiration?
+    @Binding var material: ConversationMaterial?
     let canReference: Bool
     let useReference: () -> Void
     @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             AgentMarkdownView(content: text)
                 .foregroundStyle(ReadingSpace.ink)
             if !text.isEmpty {
@@ -368,9 +360,7 @@ struct ConversationReply: View {
                         copied = true
                         UIAccessibility.post(notification: .announcement, argument: "已复制")
                     } label: {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                        icon(copied ? "checkmark" : "doc.on.doc")
                     }
                     .accessibilityLabel(copied ? "已复制" : "复制回复")
                     .task(id: copied) {
@@ -378,25 +368,30 @@ struct ConversationReply: View {
                         do { try await Task.sleep(for: .seconds(2)) } catch { return }
                         copied = false
                     }
-                    if let origin {
-                        InspirationButton(text: text, origin: origin, draft: $capture)
-                            .labelStyle(.iconOnly)
-                    }
-                    if canReference {
-                        Spacer(minLength: 4)
-                        Button(action: useReference) {
-                            Label("用作写作参考", systemImage: "books.vertical")
-                                .foregroundStyle(AppTheme.primary)
-                                .frame(minHeight: 44)
+                    Button {
+                        material = ConversationMaterial(title: "回复", text: text)
+                    } label: { icon("text.quote") }
+                    .accessibilityLabel("引用回复")
+                    Menu {
+                        Button("换一种写法", systemImage: "arrow.clockwise") {
+                            material = ConversationMaterial(title: "请换一种写法", text: text)
                         }
-                        .accessibilityIdentifier("agent.reply.reference")
-                    }
+                        if canReference {
+                            Button("用作写作参考", systemImage: "books.vertical", action: useReference)
+                                .accessibilityIdentifier("agent.reply.reference")
+                        }
+                    } label: { icon("ellipsis") }
+                    .accessibilityLabel("更多回复操作")
                 }
                 .buttonStyle(.plain)
                 .font(.footnote)
                 .foregroundStyle(ReadingSpace.profileMuted)
             }
         }
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).frame(width: 44, height: 44).contentShape(Rectangle())
     }
 }
 

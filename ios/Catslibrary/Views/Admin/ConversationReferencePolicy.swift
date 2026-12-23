@@ -19,4 +19,14 @@ enum ConversationReferencePolicy {
 
     static func fitsNotebook(_ text: String) -> Bool { text.utf16.count <= notebookLimit }
     static func fitsPersonalLibrary(_ text: String) -> Bool { text.utf16.count <= personalLimit }
+
+    static func canInsert(_ text: String, result: String) -> Bool {
+        result.utf16.count <= 8000 && !text.contains("\0") && text.contains { !$0.isWhitespace }
+    }
+
+    static func appending(_ text: String, label: String, to input: String) -> String {
+        let quote = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .map { "> " + $0 }.joined(separator: "\n")
+        return input + (input.isEmpty ? "" : "\n\n") + "【" + label + "】\n" + quote + "\n\n"
+    }
 }

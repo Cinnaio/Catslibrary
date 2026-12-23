@@ -11,7 +11,12 @@ struct AgentChapterPlanSheet: View {
     @State private var busy = false
     @State private var error: String?
     @State private var showBranches = false
-    @State private var showOutline = false
+    @State private var showOutline: Bool
+
+    init(model: AdminAIAgentConversationModel, openOutline: Bool = false) {
+        self.model = model
+        _showOutline = State(initialValue: openOutline)
+    }
     @State private var showThreads = false
     @State private var threadEditing = false
     @State private var outlineEditing = false

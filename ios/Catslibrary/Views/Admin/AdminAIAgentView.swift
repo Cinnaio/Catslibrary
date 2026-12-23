@@ -11,6 +11,10 @@ struct AdminAIAgentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var homeFocus: LibraryInputFocus?
     @State private var showHomeReferences = false
+    @State private var showAttachments = false
+    @State private var homeMaterial: ConversationMaterial?
+    @State private var homeSelection: HomeSelection?
+    private enum HomeSelection { case book, reference, file, search }
     @State private var selectedID = ""
     @State private var books: [AdminNovelSummary] = []
     @State private var sessions: [AIAgentSession] = []
@@ -129,6 +133,9 @@ struct AdminAIAgentView: View {
                 showCreate = false
                 showPicker = false
                 showHomeReferences = false
+                showAttachments = false
+                homeMaterial = nil
+                homeSelection = nil
                 indexRevision = ContentAccessStore.shared.revision
             }
             guard appState.user?.isAdmin == true else { return }
@@ -362,9 +369,8 @@ struct AdminAIAgentView: View {
                             historyToggle(isWide: isWide, historyVisible: historyVisible)
                         }
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button(action: beginNewConversation) {
-                                Image(systemName: "square.and.pencil").scaleEffect(AppNavigationIconStyle.symbolScale)
-                            }.accessibilityLabel("新建对话")
+                            Button("新建对话", systemImage: "square.and.pencil", action: beginNewConversation)
+                                .labelStyle(AppNavigationIconStyle())
                         }
                     }
                     // Only the presence of a conversation changes the stack depth.
@@ -372,8 +378,12 @@ struct AdminAIAgentView: View {
                         conversation(historyPresented: drawerOpen)
                             .toolbarVisibility(.hidden, for: .tabBar)
                             .toolbar {
-                                ToolbarItem(placement: .topBarTrailing) {
+                                ToolbarItem(placement: .topBarLeading) {
                                     historyToggle(isWide: isWide, historyVisible: historyVisible)
+                                }
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button("新建对话", systemImage: "square.and.pencil", action: beginNewConversation)
+                                        .labelStyle(AppNavigationIconStyle())
                                 }
                             }
                     }
@@ -392,7 +402,7 @@ struct AdminAIAgentView: View {
                 }
                 if destination != nil {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("创作首页", systemImage: "house", action: returnHome)
+                        Button("助手首页", systemImage: "house", action: returnHome)
                     }
                 }
             }
@@ -425,6 +435,7 @@ struct AdminAIAgentView: View {
             onNewConversation: beginNewConversation,
             onProjects: { showProjects = true },
             projectsAvailable: library != nil,
+            onArchive: library?.inspirationsAvailable == true ? { self.showInspirations = true } : nil,
             onOpen: openHistoryItem,
             onDelete: { session in
                 deleteTarget = session
@@ -494,16 +505,15 @@ struct AdminAIAgentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     if isTabRoot {
-                        VStack(spacing: 0) {
-                            Text("今天想写点什么？")
-                                .font(serifFont(.title, .medium))
+                        VStack(spacing: 24) {
+                            Text("今天想聊些什么？")
+                                .font(.title2.weight(.semibold))
                                 .foregroundStyle(ReadingSpace.ink)
                                 .multilineTextAlignment(.center)
                                 .accessibilityAddTraits(.isHeader)
-                                .padding(.bottom, 24)
-                            homeComposer
-                            shortcuts.padding(.top, 12)
+                            shortcuts
                         }
+                        .frame(maxWidth: .infinity)
                     } else {
                         creationTitle
                         chatEntry
@@ -524,7 +534,10 @@ struct AdminAIAgentView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .readingSpaceNavigation(title: isTabRoot ? "创作" : "")
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            if isTabRoot { homeComposer }
+        }
+        .readingSpaceNavigation(title: isTabRoot ? "助手" : "")
         .refreshable { await refreshHistory(); await loadBooks() }
     }
 
@@ -579,43 +592,50 @@ struct AdminAIAgentView: View {
         )
         return VStack(spacing: 6) {
             if let draft {
+                if !draft.allowSearch {
+                    Button("查书已关闭，点击启用", systemImage: "books.vertical") { draft.allowSearch = true }
+                        .font(.footnote).frame(minHeight: 44)
+                }
                 LibraryReferenceRows(message: draft, inputFocus: $homeFocus)
             }
-            AgentMessageField(placeholder: "和我聊聊你的想法…", text: input, minimumLines: 3)
-                .padding(.horizontal, 6)
-                .padding(.top, 10)
-                .focused($homeFocus, equals: .message)
-                .accessibilityIdentifier("agent.home.chat")
-            HStack(spacing: 8) {
-                Button {
-                    homeFocus = nil
-                    let unsent = homeDraft()
-                    if unsent.canAddReference {
-                        showHomeReferences = true
-                    } else {
-                        unsent.allowSearch = true
-                    }
-                } label: {
-                    Label(draft?.referenceLabel ?? "选择作品", systemImage: "book")
-                        .font(.subheadline)
-                        .foregroundStyle(ReadingSpace.profileMuted)
-                        .frame(minHeight: 44)
+            ConversationInputBar(openTools: {
+                homeFocus = nil
+                showAttachments = true
+            }) {
+                AgentMessageField(placeholder: "聊聊你的想法…", text: input)
+                    .focused($homeFocus, equals: .message)
+                    .accessibilityIdentifier("agent.home.chat")
+            } action: {
+                Button { openLibrary(nil, sendOnOpen: true) } label: {
+                    ConversationActionIcon(stopping: false)
                 }
-                .disabled(draft?.allowSearch == true && draft?.canAddReference == false)
-                Spacer(minLength: 0)
-                Button {
-                    openLibrary(nil, sendOnOpen: true)
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.largeTitle).frame(width: 44, height: 44)
-                }
-                .tint(AppTheme.primary)
+                .buttonStyle(.plain)
                 .accessibilityLabel("发送")
-                .disabled(input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                          input.wrappedValue.utf16.count > 8000)
+            }
+            if input.wrappedValue.utf16.count > 8000 {
+                Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
             }
         }
+        .padding(.horizontal, 16).padding(.bottom, 12)
+        .frame(maxWidth: 760).frame(maxWidth: .infinity)
         .disabled(draft?.busy == true)
-        .agentComposerPanel(focused: homeFocus != nil)
+        .sheet(isPresented: $showAttachments, onDismiss: openHomeSelection) {
+            ConversationTools {
+                Button("添加书籍", systemImage: "book") { selectHome(.book) }
+                    .disabled(draft?.canAddReference == false || draft?.allowSearch == false)
+                Button("添加参考", systemImage: "text.quote") { selectHome(.reference) }
+                Button("添加文档", systemImage: "doc") { selectHome(.file) }
+                if library?.librarySearchAvailable == true {
+                    Button("搜索书库", systemImage: "magnifyingglass") { selectHome(.search) }
+                        .disabled(draft?.canAddReference == false || draft?.allowSearch == false)
+                }
+            }
+        }
+        .sheet(item: $homeMaterial) { material in
+            ConversationMaterialEditor(material: material, input: input)
+        }
         .sheet(isPresented: $showHomeReferences) {
             if let draft = libraryDrafts[""] {
                 LibraryReferencePicker(message: draft, books: books, loadingBooks: loadingBooks,
@@ -625,21 +645,38 @@ struct AdminAIAgentView: View {
         .onChange(of: showHistory) { _, open in if open { homeFocus = nil } }
     }
 
+    private func selectHome(_ value: HomeSelection) {
+        homeSelection = value
+        showAttachments = false
+    }
+
+    private func openHomeSelection() {
+        defer { homeSelection = nil }
+        switch homeSelection {
+        case .book: pickHomeBook()
+        case .reference: homeMaterial = ConversationMaterial(title: "参考")
+        case .file: homeMaterial = ConversationMaterial(title: "文档", importsFile: true)
+        case .search: openLibrary(nil, search: true)
+        case nil: break
+        }
+    }
+
+    private func pickHomeBook() {
+        _ = homeDraft()
+        showHomeReferences = true
+    }
+
     private var shortcuts: some View {
-        let stacked = dynamicTypeSize >= .xxLarge
-        let count = stacked ? 1 : (library?.inspirationsAvailable == true ? 2 : (library?.librarySearchAvailable == true ? 3 : 2))
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: count), spacing: 8) {
-            if library?.librarySearchAvailable == true {
-                shortcut("书库检索", symbol: "text.magnifyingglass") { openLibrary(nil, search: true) }
-            }
-            shortcut("续写作品", symbol: "pencil.line") { showPicker = true }
+        VStack(spacing: 8) {
+            shortcut("聊聊书里的角色", symbol: "book") { pickHomeBook() }
+                .disabled(libraryDrafts[""]?.canAddReference == false || libraryDrafts[""]?.allowSearch == false)
+            shortcut("继续写作", symbol: "pencil.line") { showPicker = true }
                 .disabled(loadingBooks && books.isEmpty)
                 .accessibilityIdentifier("agent.novelPicker")
-            if library?.inspirationsAvailable == true {
-                shortcut("灵感收藏", symbol: "bookmark") { showInspirations = true }
+            if library?.librarySearchAvailable == true {
+                shortcut("找一段原文", symbol: "text.magnifyingglass") { openLibrary(nil, search: true) }
+                    .disabled(libraryDrafts[""]?.canAddReference == false || libraryDrafts[""]?.allowSearch == false)
             }
-            shortcut("创作项目", symbol: "folder") { showProjects = true }
-                .disabled(library == nil)
         }
     }
 
@@ -648,16 +685,11 @@ struct AdminAIAgentView: View {
             homeFocus = nil
             action()
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                Text(title)
-            }
-            .font(.footnote)
-            .foregroundStyle(ReadingSpace.profileMuted)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: dynamicTypeSize >= .xxLarge ? .leading : .center)
-            .contentShape(Rectangle())
+            Label(title, systemImage: symbol)
+                .font(.subheadline).foregroundStyle(ReadingSpace.ink)
+                .frame(minHeight: 44).padding(.horizontal, 16)
         }
-        .buttonStyle(ScaleButtonStyle())
+        .buttonStyle(AppGlassButtonStyle(glass: .regular, fallback: ReadingSpace.paper))
     }
 
     private var creationPanel: some View {
@@ -913,6 +945,9 @@ struct AdminAIAgentView: View {
                 books = []
                 showPicker = false
                 showHomeReferences = false
+                showAttachments = false
+                homeMaterial = nil
+                homeSelection = nil
                 await cache?.invalidateLibrary(Self.booksKey)
             }
         }

@@ -154,7 +154,7 @@ struct MainTabView: View {
                     .environment(\.horizontalSizeClass, windowSizeClass)
             }
             if appState.user?.isAdmin == true {
-                Tab("创作", systemImage: "bubble.left.and.bubble.right", value: "create") {
+                Tab("助手", systemImage: "bubble.left.and.bubble.right", value: "create") {
                     AdminAIAgentView(isTabRoot: true)
                         .environment(\.horizontalSizeClass, windowSizeClass)
                 }

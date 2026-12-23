@@ -131,17 +131,28 @@ enum LibraryInputFocus: Hashable {
 struct LibraryReferenceRows: View {
     @Bindable var message: LibraryChatDraft
     @FocusState.Binding var inputFocus: LibraryInputFocus?
+    @State private var expanded = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSize
 
     var body: some View {
         if message.allowSearch && !message.selection.isEmpty {
-            if typeSize >= .xxxLarge || verticalSize == .compact {
-                ScrollView { referenceRows }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: verticalSize == .compact ? 88 : 160)
-            } else {
-                referenceRows
+            DisclosureGroup(isExpanded: $expanded) {
+                if typeSize >= .xxxLarge || verticalSize == .compact {
+                    ScrollView { referenceRows }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(maxHeight: verticalSize == .compact ? 88 : 160)
+                } else {
+                    referenceRows
+                }
+            } label: {
+                Label(message.selection.count == 1 ? (message.selection.first?.title ?? "已引用作品") : message.referenceLabel,
+                      systemImage: "books.vertical")
+                    .font(.footnote).appTextLineLimit(1).frame(minHeight: 44)
+                    .accessibilityHint("展开后可指定章节或移除引用")
+            }
+            .onChange(of: expanded) { _, value in
+                if !value, case .ordinal = inputFocus { inputFocus = nil }
             }
         }
     }
@@ -243,13 +254,12 @@ struct LibraryChatView: View {
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
     @State private var planReady = false
-    private enum Tool { case reference, search, notebook, writingReference, connect, inspirations }
-    @State private var showInspirations = false
-    @State private var capture: Inspiration?
+    private enum Tool { case reference, search, excerpt, document }
+    @State private var material: ConversationMaterial?
     @State private var followsBottom = true
     @State private var scrollPhase: ScrollPhase = .idle
     private var readingOverlay: Bool {
-        historyPresented || toolsPresented || showInspirations || capture != nil || showingNotebook || referenceSeed != nil ||
+        historyPresented || toolsPresented || material != nil || showingNotebook || referenceSeed != nil ||
         showingLaunch || choosingTarget || confirmingTarget || editingProject || editingPlan || picking || searchingLibrary
     }
     @State private var choosingTarget = false
@@ -288,7 +298,7 @@ struct LibraryChatView: View {
             .readingSpaceNavigation(title: current.map { item in
                 item.workspaceId == nil ? (item.title.isEmpty ? "书库对话" : item.title)
                     : (index?.context(for: item) ?? "创作项目")
-            } ?? "新对话")
+            } ?? "助手")
             .toolbar {
                 if let linkedID {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -344,8 +354,10 @@ struct LibraryChatView: View {
                     }
                 }
             }
-            .modifier(InspirationCapture(token: token, draft: $capture))
-            .sheet(isPresented: $showInspirations) { InspirationsView(token: token) }
+            .sheet(item: $material) { item in
+                ConversationMaterialEditor(material: item, input: $message.input,
+                                           canInsert: !message.busy && message.pending == nil && APIClient.shared.token == token)
+            }
             .sheet(isPresented: $choosingTarget, onDismiss: {
                 if selectedBook != nil { confirmingTarget = true }
             }) {
@@ -410,6 +422,11 @@ struct LibraryChatView: View {
     private var conversationMenu: some View {
         Menu {
             if current != nil {
+                if index?.linkingAvailable == true, linkedID == nil {
+                    Button("关联已有作品", systemImage: "link") { choosingTarget = true }
+                        .disabled(active || !planReady || message.pending != nil)
+                        .accessibilityIdentifier("agent.library.connect")
+                }
                 Button("创作项目与参考库") { reviewing = false; showingNotebook = true }.disabled(active || !planReady)
                 if current?.workspaceId != nil {
                     Button("从项目正式建书") { showingLaunch = true }.disabled(active || !planReady)
@@ -487,17 +504,14 @@ struct LibraryChatView: View {
 
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            let canCollect = index?.inspirationsAvailable == true
-            ConversationQuestion(text: turn.question,
-                                 origin: canCollect ? "书库提问 · " + (current?.title ?? "") : nil, capture: $capture)
+            ConversationQuestion(text: turn.question, material: $material)
             if !turn.sources.isEmpty { evidence(turn) }
             if let answer = turn.answer {
                 if turn.active || answer.contains("当前权限无法查看这条回复") {
                     AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
                 } else {
-                    ConversationReply(text: answer,
-                                      origin: canCollect ? "书库回复 · " + (current?.title ?? "") : nil,
-                                      capture: $capture, canReference: current != nil && !active && planReady && !busy) {
+                    ConversationReply(text: answer, material: $material,
+                                      canReference: current != nil && !active && planReady && !busy) {
                         referenceSeed = ConversationReferenceSeed(text: answer)
                     }
                 }
@@ -739,51 +753,27 @@ struct LibraryChatView: View {
     private func openSelectedTool() {
         defer { selectedTool = nil }
         switch selectedTool {
-        case .inspirations: showInspirations = true
-        case .connect: choosingTarget = true
         case .reference: picking = true
         case .search: searchingLibrary = true
-        case .writingReference:
-            referenceSeed = ConversationReferenceSeed(text: "")
-        case .notebook: reviewing = false; showingNotebook = true
+        case .excerpt: material = ConversationMaterial(title: "参考")
+        case .document: material = ConversationMaterial(title: "文档", importsFile: true)
         case nil: break
         }
     }
 
     private var tools: some View {
         ConversationTools {
-            Section("取材") {
-                if current != nil {
-                    Button("新建写作参考", systemImage: "books.vertical") { chooseTool(.writingReference) }
-                        .disabled(active || !planReady)
-                        .accessibilityHint("编辑参考卡并选择启用范围")
-                }
-                Toggle("允许查书", isOn: $message.allowSearch)
-                Button("引用作品", systemImage: "at") { chooseTool(.reference) }
-                    .disabled(!message.allowSearch || !message.canAddReference)
-                if searchAvailable {
-                    Button("全库检索", systemImage: "magnifyingglass") { chooseTool(.search) }
-                        .disabled(!message.allowSearch || active || !message.canAddReference)
-                }
+            Button("添加书籍", systemImage: "book") { chooseTool(.reference) }
+                .disabled(!message.allowSearch || !message.canAddReference)
+            Button("添加参考", systemImage: "text.quote") { chooseTool(.excerpt) }
+                .disabled(message.pending != nil)
+            Button("添加文档", systemImage: "doc") { chooseTool(.document) }
+                .disabled(message.pending != nil)
+            if searchAvailable {
+                Button("搜索书库", systemImage: "magnifyingglass") { chooseTool(.search) }
+                    .disabled(!message.allowSearch || active || !message.canAddReference)
             }
-            if index?.inspirationsAvailable == true || (current != nil && index?.linkingAvailable == true && linkedID == nil) {
-                Section("创作") {
-                    if index?.inspirationsAvailable == true {
-                        Button("灵感收藏", systemImage: "bookmark") { chooseTool(.inspirations) }
-                    }
-                    if current != nil, index?.linkingAvailable == true, linkedID == nil {
-                        Button("关联已有作品", systemImage: "link") { chooseTool(.connect) }
-                            .disabled(active || !planReady || message.pending != nil)
-                            .accessibilityIdentifier("agent.library.connect")
-                    }
-                }
-            }
-            if current != nil {
-                Section("管理") {
-                    Button(current?.workspaceId == nil ? "新建或加入项目与参考库" : "创作项目与参考库", systemImage: "folder") { chooseTool(.notebook) }
-                        .disabled(active || !planReady)
-                }
-            }
+            Section { Toggle("允许查书", isOn: $message.allowSearch) }
         }
     }
 
@@ -793,6 +783,9 @@ struct LibraryChatView: View {
                 Button("查书已关闭", systemImage: "books.vertical") { toolsPresented = true }
                     .font(.subheadline)
                     .frame(minHeight: 44)
+            }
+            if message.input.utf16.count > 8000 {
+                Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
             }
             LibraryReferenceRows(message: message, inputFocus: $inputFocus)
             ConversationInputBar(openTools: {
@@ -818,7 +811,7 @@ struct LibraryChatView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(active ? "停止" : "发送")
-                .disabled(!active && message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!active && (message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || message.input.utf16.count > 8000))
             }
             .sheet(isPresented: $toolsPresented, onDismiss: openSelectedTool) { tools }
         }
@@ -850,7 +843,8 @@ struct LibraryChatView: View {
     }
 
     private func send() async {
-        guard !busy, !active, current == nil || planReady || message.pending != nil else { return }
+        guard !busy, !active, message.input.utf16.count <= 8000,
+              current == nil || planReady || message.pending != nil else { return }
         let command = message.input.filter { !$0.isWhitespace }
         if current?.workspaceId != nil, planReady,
            command.range(of: #"^(?:好(?:了|啦|的)?[，,]?)?(?:我们)?(?:就用这个故事[，,]?)?(?:正式开始写书|正式建书|从项目正式建书)(?:吧|啦)?[。！!]*$"#, options: .regularExpression) != nil {

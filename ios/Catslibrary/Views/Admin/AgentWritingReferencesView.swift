@@ -12,6 +12,8 @@ struct AgentWritingReferencesView: View {
     let model: AdminAIAgentConversationModel
     var seed: ConversationReferenceSeed? = nil
     var startsWithLookup = false
+    var startsWithPassage = false
+    @State private var passageExpanded = false
     @State private var lookupExpanded = false
     @Environment(\.dismiss) private var dismiss
     @State private var references: [AIAgentWritingReference] = []
@@ -32,7 +34,7 @@ struct AgentWritingReferencesView: View {
     var body: some View {
         NavigationStack {
             AgentPanelPage {
-                AgentPanelHeading(startsWithLookup ? "查阅资料" : "写作参考", detail: "个人参考库可跨作品使用。本轮最多选择 6 份、合计 24000 字；发送时读取最新版本，已提交任务保留原快照。")
+                AgentPanelHeading(startsWithPassage ? "添加本书选段" : (startsWithLookup ? "搜索书库" : "写作参考"), detail: "个人参考库可跨作品使用。本轮最多选择 6 份、合计 24000 字；发送时读取最新版本，已提交任务保留原快照。")
                 if let error { AgentPanelNotice(error, isError: true) }
                 if !model.canChangeChapterPlan { AgentPanelNotice("请先等待回复完成，或核对待重试消息。") }
                 if seed != nil && selected.count >= 6 {
@@ -49,7 +51,7 @@ struct AgentWritingReferencesView: View {
                     }
                 }
                 if model.supportsCrossBook {
-                    AgentReferenceScope(model: model, choice: $choice, busy: $busy, lookupExpanded: $lookupExpanded) { card in
+                    AgentReferenceScope(model: model, choice: $choice, busy: $busy, lookupExpanded: $lookupExpanded, passageExpanded: $passageExpanded) { card in
                         references.insert(card, at: 0)
                         if selected.count < 6 { selected.append(card) }
                         else { error = "已保存到个人参考库。请先减少选择再勾选。" }
@@ -109,6 +111,7 @@ struct AgentWritingReferencesView: View {
                     selected = model.selectedReferences
                     choice = model.referenceSelection ?? .init(ids: [])
                     lookupExpanded = startsWithLookup
+                    passageExpanded = startsWithPassage
                     initialized = true
                     if let seed {
                         var draft = ReferenceDraft()
@@ -243,6 +246,7 @@ private struct AgentReferenceScope: View {
     @Binding var choice: AIAgentReferenceSelection
     @Binding var busy: Bool
     @Binding var lookupExpanded: Bool
+    @Binding var passageExpanded: Bool
     let saved: (AIAgentWritingReference) -> Void
     @State private var term = ""
     @State private var books: [Book] = []
@@ -284,7 +288,7 @@ private struct AgentReferenceScope: View {
                 AgentPanelNotice("仅下一次发送生效。改写建议由你确认后采纳。")
                 if let passage = selected.quote { Text(verbatim: String(passage.prefix(100))) }
             }
-            DisclosureGroup("限定本书章节、草稿或选段") { targetControls }
+            DisclosureGroup("限定本书章节、草稿或选段", isExpanded: $passageExpanded) { targetControls }
             DisclosureGroup("从其他作品选原文", isExpanded: $lookupExpanded) { bookControls }
             if busy { ProgressView("正在读取…") }
             if let failure { AgentPanelNotice(failure, isError: true) }
