@@ -166,7 +166,7 @@ struct ProfileAccountView: View {
 
 struct ProfileAboutView: View {
     #if DEBUG
-    @AppStorage("zhizhou.allowInvalidCert") private var allowInvalidCert = false
+    @AppStorage("catslibrary.allowInvalidCert") private var allowInvalidCert = false
     #endif
 
     var body: some View {

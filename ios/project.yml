@@ -14,8 +14,8 @@ packages:
 
 settings:
   base:
-    # 保留已安装客户端和小组件的共享容器标识。
-    LIBRARY_WIDGET_APP_GROUP: group.com.zhizhou.app
+    # 主应用和小组件签名时需同时授权此共享容器。
+    LIBRARY_WIDGET_APP_GROUP: group.com.catslibrary.app
 
 targets:
   Catslibrary:
@@ -38,8 +38,8 @@ targets:
         buildPhase: resources
     settings:
       base:
-        # 保留签名身份，使用同一签名升级时可以访问原有本机数据。
-        PRODUCT_BUNDLE_IDENTIFIER: com.zhizhou.app
+        # 新应用标识使用独立沙盒，旧版本地数据不会自动迁移。
+        PRODUCT_BUNDLE_IDENTIFIER: com.catslibrary.app
         MARKETING_VERSION: "1.16.0"
         CURRENT_PROJECT_VERSION: 66
         INFOPLIST_FILE: Catslibrary/Support/Info.plist
@@ -62,7 +62,7 @@ targets:
       - path: WidgetShared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.zhizhou.app.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.catslibrary.app.widgets
         PRODUCT_NAME: CatslibraryWidgets
         MARKETING_VERSION: "1.16.0"
         CURRENT_PROJECT_VERSION: 66

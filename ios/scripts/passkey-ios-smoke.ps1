@@ -73,7 +73,7 @@ Require-Contract 'entitlement points at the official relying-party domain' (
     @($entitlements.SelectNodes("/plist/dict/key[.='com.apple.developer.associated-domains']/following-sibling::*[1]/string") | ForEach-Object { $_.InnerText }) -contains 'webcredentials:catrr.uk'
 )
 Require-Contract 'release documentation keeps AASA Team ID as an explicit gate' (
-    $documentation.Contains('<APPLE_TEAM_ID>.com.zhizhou.app')
+    $documentation.Contains('<APPLE_TEAM_ID>.com.catslibrary.app')
 )
 
 if ($failures.Count -gt 0) {

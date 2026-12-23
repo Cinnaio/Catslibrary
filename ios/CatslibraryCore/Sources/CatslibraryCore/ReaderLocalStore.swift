@@ -46,7 +46,7 @@ public struct ReaderLocalStore {
     }
 
     private func latestProgressKey(userID: String) -> String {
-        "zhizhou.readerPosition.user.\(encodedUserID(userID))"
+        "catslibrary.readerPosition.user.\(encodedUserID(userID))"
     }
 
     public func saveProgressTombstones(_ tombstones: [String: Int64], userID: String) {
@@ -55,15 +55,15 @@ public struct ReaderLocalStore {
     }
 
     private func settingsKey(userID: String) -> String {
-        "zhizhou.readerSettings.user.\(encodedUserID(userID))"
+        "catslibrary.readerSettings.user.\(encodedUserID(userID))"
     }
 
     private func progressKey(userID: String) -> String {
-        "zhizhou.readerProgress.user.\(encodedUserID(userID))"
+        "catslibrary.readerProgress.user.\(encodedUserID(userID))"
     }
 
     private func progressTombstoneKey(userID: String) -> String {
-        "zhizhou.readerProgress.tombstones.user.\(encodedUserID(userID))"
+        "catslibrary.readerProgress.tombstones.user.\(encodedUserID(userID))"
     }
 
     private func encodedUserID(_ userID: String) -> String {

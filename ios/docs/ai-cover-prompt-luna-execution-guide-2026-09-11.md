@@ -6,8 +6,8 @@
 
 目标：自动封面提示词围绕本书的一个明确画面组织，解决截断丢故事、构图冲突、无字模式冲突和多套风格叠加。保留第二批已实现的任务、候选、历史与编辑流程。
 
-- API/Web 仓库：`E:/Developments/Projects/zhi-zhou`。
-- iOS 仓库：`E:/Developments/Projects/zhi-zhou-ios`。
+- API/Web 仓库：`E:/Coding/Catslibrary`。
+- iOS 仓库：`E:/Coding/Catslibrary/ios`。
 - 本任务已核验的最近基线：API `35ec374aee954ebd2167b4c90c7bc2fd0d45b2c0`；iOS `c973925c0addcf69ce6fe83e49b2f9289ecde6c7`。执行时重新核对，不重置不同的 HEAD。
 - 上次 API CI `34495513369` 成功；iOS `34495529626`、`34495531231` Core/Release/IPA 成功。这是历史构建证据，不能证明本轮代码或封面视觉质量。
 - 执行授权到达后按 C0–C6 顺序实施；每片更新验证记录。不提交、不推送、不部署、不迁移生产数据库、不调用任何真实文本或图像模型，包括免费接口。

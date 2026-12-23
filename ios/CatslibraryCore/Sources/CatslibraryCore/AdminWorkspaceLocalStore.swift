@@ -60,7 +60,7 @@ public struct AdminWorkspaceLocalStore {
 
     private func key(_ kind: String, _ userID: String) -> String {
         let encoded = Data(userID.utf8).base64EncodedString()
-        return "zhizhou.adminWorkspace.v1.\(kind).\(encoded)"
+        return "catslibrary.adminWorkspace.v1.\(kind).\(encoded)"
     }
 
     private func read<T: Decodable>(_ type: T.Type, key: String) -> T? {

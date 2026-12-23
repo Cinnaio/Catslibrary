@@ -176,10 +176,10 @@ final class AdminAITaskCoordinator {
     private func migrateLegacyCoverPromptIfNeeded() {
         guard coordinator.record(for: OperationKey.coverPrompt) == nil else { return }
 
-        let taskID = defaults.string(forKey: "zhizhou.ai.coverPromptTaskId") ?? ""
-        let requestID = defaults.string(forKey: "zhizhou.ai.coverPromptRequestId") ?? ""
-        let novelID = defaults.string(forKey: "zhizhou.ai.coverPromptNovelId") ?? ""
-        let startedAt = defaults.object(forKey: "zhizhou.ai.coverPromptStartedAt") as? Int ?? 0
+        let taskID = defaults.string(forKey: "catslibrary.ai.coverPromptTaskId") ?? ""
+        let requestID = defaults.string(forKey: "catslibrary.ai.coverPromptRequestId") ?? ""
+        let novelID = defaults.string(forKey: "catslibrary.ai.coverPromptNovelId") ?? ""
+        let startedAt = defaults.object(forKey: "catslibrary.ai.coverPromptStartedAt") as? Int ?? 0
         guard !taskID.isEmpty || !requestID.isEmpty else { return }
 
         coordinator.register(AITaskOperationRecord(
@@ -190,9 +190,9 @@ final class AdminAITaskCoordinator {
             startedAt: Int64(startedAt),
             taskID: taskID.isEmpty ? nil : taskID
         ))
-        defaults.removeObject(forKey: "zhizhou.ai.coverPromptTaskId")
-        defaults.removeObject(forKey: "zhizhou.ai.coverPromptRequestId")
-        defaults.removeObject(forKey: "zhizhou.ai.coverPromptNovelId")
-        defaults.removeObject(forKey: "zhizhou.ai.coverPromptStartedAt")
+        defaults.removeObject(forKey: "catslibrary.ai.coverPromptTaskId")
+        defaults.removeObject(forKey: "catslibrary.ai.coverPromptRequestId")
+        defaults.removeObject(forKey: "catslibrary.ai.coverPromptNovelId")
+        defaults.removeObject(forKey: "catslibrary.ai.coverPromptStartedAt")
     }
 }

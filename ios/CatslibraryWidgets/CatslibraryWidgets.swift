@@ -121,6 +121,6 @@ struct FavoriteQuoteWidget: Widget {
     }
 }
 @main
-struct LibraryWidgets: WidgetBundle {
+struct CatslibraryWidgets: WidgetBundle {
     var body: some Widget { ContinueReadingWidget(); FavoriteQuoteWidget() }
 }

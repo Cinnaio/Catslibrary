@@ -93,9 +93,9 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
     static let shared = APIClient()
 
     private let decoder = JSONDecoder()
-    private static let tokenKey = "zhizhou.token"
+    private static let tokenKey = "catslibrary.token"
     #if DEBUG
-    private static let allowInvalidCertKey = "zhizhou.allowInvalidCert"
+    private static let allowInvalidCertKey = "catslibrary.allowInvalidCert"
     #endif
 
     /// 阅读器章节数据内存缓存：避免切回已读章节时重复下载（Data 按 URL 缓存）。

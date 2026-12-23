@@ -11,7 +11,10 @@ const outputURL = new URL('../Catslibrary/Resources/ReaderEdgeRuntime.js', impor
 const source = (await readFile(sourceURL, 'utf8')).replace(/\r\n/g, '\n')
 const adapter = (await readFile(adapterURL, 'utf8')).replace(/\r\n/g, '\n')
 const digest = createHash('sha256').update(source).update(adapter).digest('hex')
-const compiled = ts.transpileModule(source, {
+// The native adapter supplies JSON directly. Keep browser storage keys out of the app.
+const nativeSource = source.replace(/(export function edgeStorageKey\(scope: string\): string \{\s*return `)[^:]+:/, '$1catslibrary-edge:')
+if (!nativeSource.includes('return `catslibrary-edge:')) throw new Error('Unexpected edgeStorageKey format')
+const compiled = ts.transpileModule(nativeSource, {
   compilerOptions: {
     target: ts.ScriptTarget.ES2020,
     module: ts.ModuleKind.CommonJS,

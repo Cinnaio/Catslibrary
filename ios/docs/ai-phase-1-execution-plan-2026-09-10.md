@@ -10,8 +10,8 @@
 
 | 仓库 | 绝对路径 | 规划时 HEAD | 规划前工作区 |
 | --- | --- | --- | --- |
-| iOS | `E:\Developments\Projects\zhi-zhou-ios` | `7749cfa` | 干净 |
-| API/Web | `E:\Developments\Projects\zhi-zhou` | `508a4ab` | 干净 |
+| iOS | `E:\Coding\Catslibrary\ios` | `7749cfa` | 干净 |
+| API/Web | `E:\Coding\Catslibrary` | `508a4ab` | 干净 |
 
 - 规划阶段授权仅为规划；当前实施授权来自用户要求按本计划执行。本文件的完成项以第 11 节和执行记录为准，不把静态检查当成 iOS 编译或真机通过。
 - 用户要求按本计划执行后，实施遵循既定方案，不自行更换产品方案、不扩大到第二批。
@@ -464,7 +464,7 @@ xcodebuild test -project Catslibrary.xcodeproj -scheme CatslibraryAudit -destina
 
 切换 Luna MAX 后可直接发送：
 
-> 按 `E:\Developments\Projects\zhi-zhou-ios\docs\ai-phase-1-execution-plan-2026-09-10.md` 落实第一批。按 S0–S6 顺序执行，先建立症状回归再修改。允许同时修改计划明确列出的 `zhi-zhou-ios` 与 `zhi-zhou` 两仓库，不扩展第二批。采用计划已定的 API、画像来源、任务快照、封面模式和恢复策略。完成本地能做的检查并更新计划 checklist；缺 macOS 时明确列出未验证项。不提交、不推送、不部署、不调用真实付费模型。若发现基线变化使既定方案不成立，先说明具体冲突和证据，不自行换成新架构。
+> 按 `E:\Coding\Catslibrary\ios\docs\ai-phase-1-execution-plan-2026-09-10.md` 落实第一批。按 S0–S6 顺序执行，先建立症状回归再修改。允许同时修改计划明确列出的 Catslibrary 的 iOS 与服务端目录，不扩展第二批。采用计划已定的 API、画像来源、任务快照、封面模式和恢复策略。完成本地能做的检查并更新计划 checklist；缺 macOS 时明确列出未验证项。不提交、不推送、不部署、不调用真实付费模型。若发现基线变化使既定方案不成立，先说明具体冲突和证据，不自行换成新架构。
 
 执行中需要重新交给 Astra 判断的情况：
 

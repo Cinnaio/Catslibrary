@@ -10,15 +10,15 @@
 
 | 项目 | 本次状态 |
 | --- | --- |
-| 仓库 | `E:/Developments/Projects/zhi-zhou` |
+| 仓库 | `E:/Coding/Catslibrary` |
 | 分支与提交 | `main`，`3fa61922492bed312da01efc095f33f7d4c82ca4` |
-| iOS 源码版本 | `1.1.0`，构建号 `22`；来源：[project.yml](E:/Developments/Projects/zhi-zhou/ios/project.yml:34) |
+| iOS 源码版本 | `1.1.0`，构建号 `22`；来源：[project.yml](E:/Coding/Catslibrary/ios/project.yml:34) |
 | 支持平台 | 工程声明最低 iOS 26.0，支持 iPhone / iPad |
 | 审查环境 | Windows；没有 Swift / Xcode / iOS 模拟器运行环境 |
 | 实际验证 | 6 项现有 PowerShell 源码检查，5 项通过，1 项因旧断言失败 |
 | 本次交付 | 仅新增审查报告；没有修复应用代码、提交、构建 IPA、部署或真机验收；不涉及版本递增 |
 
-已按 `GEMINI.md` 工作，并参考 `DESIGN.md` 的主题、工作区和 iOS 阅读器约定。工作区有并行修改：审查开始时主要为 Web 阅读器文件，收尾时还出现 `ios/ZhiZhou/Resources/ReaderEdgeRuntime.js`、`DESIGN.md` 和 `CHANGELOG.md` 的改动。本报告以以上提交为基线，不包含这些仍在变化的增量；12 项发现引用的 Swift / API 文件在收尾核对时没有工作区差异。本次仅新增此报告，没有修改或回退并行工作。
+已按 `GEMINI.md` 工作，并参考 `DESIGN.md` 的主题、工作区和 iOS 阅读器约定。工作区有并行修改：审查开始时主要为 Web 阅读器文件，收尾时还出现 `ios/Catslibrary/Resources/ReaderEdgeRuntime.js`、`DESIGN.md` 和 `CHANGELOG.md` 的改动。本报告以以上提交为基线，不包含这些仍在变化的增量；12 项发现引用的 Swift / API 文件在收尾核对时没有工作区差异。本次仅新增此报告，没有修改或回退并行工作。
 
 | 维度 | 核对范围 | 主要结论 |
 | --- | --- | --- |
@@ -54,9 +54,9 @@
 
 ### F01 · P1：安全模式请求遗漏登录凭证
 
-**证据。** [APIClient.swift](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Networking/APIClient.swift:535) 的 `getReader` 默认 `auth = false`，随后以 `auth || mode == "adult"` 决定鉴权；[请求构造](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Networking/APIClient.swift:347) 只在 `auth` 为真时附加 Bearer，且该 session 已禁用 Cookie。首页列表、详情 / 目录和正文调用均未传入 `auth: true`，见 [HomeView.swift](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/HomeView.swift:536)、[NovelDetailView.swift](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/NovelDetailView.swift:1007)、[ReaderView.swift](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1487)。[预取和下载](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Networking/APIClient.swift:593) 直接请求时也省略鉴权。
+**证据。** [APIClient.swift](E:/Coding/Catslibrary/ios/Catslibrary/Networking/APIClient.swift:535) 的 `getReader` 默认 `auth = false`，随后以 `auth || mode == "adult"` 决定鉴权；[请求构造](E:/Coding/Catslibrary/ios/Catslibrary/Networking/APIClient.swift:347) 只在 `auth` 为真时附加 Bearer，且该 session 已禁用 Cookie。首页列表、详情 / 目录和正文调用均未传入 `auth: true`，见 [HomeView.swift](E:/Coding/Catslibrary/ios/Catslibrary/Views/HomeView.swift:536)、[NovelDetailView.swift](E:/Coding/Catslibrary/ios/Catslibrary/Views/NovelDetailView.swift:1007)、[ReaderView.swift](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1487)。[预取和下载](E:/Coding/Catslibrary/ios/Catslibrary/Networking/APIClient.swift:593) 直接请求时也省略鉴权。
 
-服务端的[作品可见性条件](E:/Developments/Projects/zhi-zhou/api/src/services/novel-visibility.ts:14) 要求活动管理员身份或指定用户授权。安全模式只应控制内容分级，不能代替身份鉴权。
+服务端的[作品可见性条件](E:/Coding/Catslibrary/api/src/services/novel-visibility.ts:14) 要求活动管理员身份或指定用户授权。安全模式只应控制内容分级，不能代替身份鉴权。
 
 **触发与影响。** 为已登录用户授权一部安全分级、指定用户可见的作品，在安全模式、冷缓存下打开书库 / 目录 / 正文，服务端将请求视为匿名访问。书架使用认证接口，因而可能出现“书架能看到，打开读不了”；管理员可见作品也受影响。已有缓存可能暂时遮蔽问题。
 
@@ -66,11 +66,11 @@
 
 ### F02 · P1：iPad 分栏切换作品缺少视图身份
 
-**证据。** [HomeView.swift](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/HomeView.swift:64) 的 detail 列直接替换 `ReaderView` / `NovelDetailView` 的入参，没有按作品或路由建立身份；[BookshelfView.swift](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/BookshelfView.swift:266) 采用同类结构。详情保存目录、书架状态、进度和 `displayNovel` 到 `@State`，而[加载任务](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/NovelDetailView.swift:110) 仅以内容模式为键。阅读器[初始章节](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:166) 写入 `State(initialValue:)`，其[加载任务](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:409) 也没有作品 ID。
+**证据。** [HomeView.swift](E:/Coding/Catslibrary/ios/Catslibrary/Views/HomeView.swift:64) 的 detail 列直接替换 `ReaderView` / `NovelDetailView` 的入参，没有按作品或路由建立身份；[BookshelfView.swift](E:/Coding/Catslibrary/ios/Catslibrary/Views/BookshelfView.swift:266) 采用同类结构。详情保存目录、书架状态、进度和 `displayNovel` 到 `@State`，而[加载任务](E:/Coding/Catslibrary/ios/Catslibrary/Views/NovelDetailView.swift:110) 仅以内容模式为键。阅读器[初始章节](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:166) 写入 `State(initialValue:)`，其[加载任务](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:409) 也没有作品 ID。
 
-**触发与影响。** 在 iPad 常规宽度分栏中，从 A 详情切到 B 详情，或从 A 阅读器直接选择 B 的继续阅读，同一结构位置的状态会被保留。页面可能仍显示 A 的目录、封面或正文，但新的 `novel` 入参已经是 B。[书架操作](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/NovelDetailView.swift:961) 使用新 `novel.id`，因此可能对用户当前并未正确看到的作品操作。
+**触发与影响。** 在 iPad 常规宽度分栏中，从 A 详情切到 B 详情，或从 A 阅读器直接选择 B 的继续阅读，同一结构位置的状态会被保留。页面可能仍显示 A 的目录、封面或正文，但新的 `novel` 入参已经是 B。[书架操作](E:/Coding/Catslibrary/ios/Catslibrary/Views/NovelDetailView.swift:961) 使用新 `novel.id`，因此可能对用户当前并未正确看到的作品操作。
 
-服务端[进度接口](E:/Developments/Projects/zhi-zhou/api/src/routes/progress.ts:68) 校验章节归属，不能据此推断跨书错误进度一定能写入云端。
+服务端[进度接口](E:/Coding/Catslibrary/api/src/routes/progress.ts:68) 校验章节归属，不能据此推断跨书错误进度一定能写入云端。
 
 **修复方向。** 按账号、作品和目的页类型建立稳定的导航身份；或在作品变化时完整取消旧任务、重置派生状态并重新加载。只在 `.task(id:)` 补一个字段不足以清理详情页全部旧状态；身份也不应随普通翻页变化而无意重建整部阅读器。
 
@@ -78,9 +78,9 @@
 
 ### F03 · P1：离开恢复中的阅读器会保存零进度
 
-**证据。** [章节状态重置](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1388) 将进度置为 0；[loadContent](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1501) 先安装章节和段落，再等待远端进度。在此期间，[进入后台和离开页面](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:440) 都调用 `saveProgressNow`。[progressBody](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1759) 只核对章节和章号，不检查恢复是否完成，并使用当前时间戳。
+**证据。** [章节状态重置](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1388) 将进度置为 0；[loadContent](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1501) 先安装章节和段落，再等待远端进度。在此期间，[进入后台和离开页面](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:440) 都调用 `saveProgressNow`。[progressBody](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1759) 只核对章节和章号，不检查恢复是否完成，并使用当前时间戳。
 
-服务端[进度写入](E:/Developments/Projects/zhi-zhou/api/src/routes/progress.ts:74) 采用客户端时间戳比较，新时间戳的 0 是有效更新。
+服务端[进度写入](E:/Coding/Catslibrary/api/src/routes/progress.ts:74) 采用客户端时间戳比较，新时间戳的 0 是有效更新。
 
 **触发与影响。** 云端同章已有 80% 进度；正文先返回，进度 GET 被延迟；此时返回上一页、锁屏或切后台。保存函数可将初始化的 0 作为更新上传，覆盖原有位置。
 
@@ -90,7 +90,7 @@
 
 ### F04 · P2：成功同步后不再保留本地阅读位置
 
-**证据。** [ReaderProgressOutbox.swift](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ReaderProgressOutbox.swift:159) 在上传成功后删除 pending 条目并保存剩余队列。[ReaderLocalStore.swift](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ReaderLocalStore.swift:21) 的进度持久化即该字典；当前恢复路径仅读取[远端进度与 pending 快照](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1507)，没有独立的已确认本地位置。
+**证据。** [ReaderProgressOutbox.swift](E:/Coding/Catslibrary/ios/CatslibraryCore/Sources/CatslibraryCore/ReaderProgressOutbox.swift:159) 在上传成功后删除 pending 条目并保存剩余队列。[ReaderLocalStore.swift](E:/Coding/Catslibrary/ios/CatslibraryCore/Sources/CatslibraryCore/ReaderLocalStore.swift:21) 的进度持久化即该字典；当前恢复路径仅读取[远端进度与 pending 快照](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1507)，没有独立的已确认本地位置。
 
 **触发与影响。** 同章读到 80%，等待同步成功，结束应用后断网，再从离线目录打开同章。队列已清空、远端不可用，恢复值回到 0；此后生成的新快照还可能在恢复网络后同步该回退位置。
 
@@ -100,7 +100,7 @@
 
 ### F05 · P2：分页阅读的恢复标记未清除，阅读统计被抑制
 
-**证据。** [statisticsVisible](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:141) 要求 `pendingScrollRestore == nil`。章节加载[总会设置该标记](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1538)，不区分页模式。[rebuildPages](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1288) 只在搜索命中分支清除它，普通页码恢复分支没有清除；另一个完成恢复的路径位于滚动视图。统计 modifier 在 [visible 为 false 时暂停](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderStatisticsModifier.swift:20)。
+**证据。** [statisticsVisible](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:141) 要求 `pendingScrollRestore == nil`。章节加载[总会设置该标记](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1538)，不区分页模式。[rebuildPages](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1288) 只在搜索命中分支清除它，普通页码恢复分支没有清除；另一个完成恢复的路径位于滚动视图。统计 modifier 在 [visible 为 false 时暂停](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderStatisticsModifier.swift:20)。
 
 **触发与影响。** 默认分页模式打开或切换普通章节，没有搜索定位，页面显示后标记仍非空，阅读时长可能一直处于暂停状态。从已经完成恢复的滚动模式再切到分页不一定触发同样结果。
 
@@ -110,7 +110,7 @@
 
 ### F06 · P2：离线阅读的加载关键路径仍有网络等待
 
-**证据。** [正文读取](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1487) 正确传入 `offline: offlineOnly`，但紧随其后的[进度 GET](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1508) 只检查登录状态，没有排除离线模式。[load](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1421) 等这段工作完成才结束加载，而[分页构建](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1240) 在 `isLoading` 时直接退出。
+**证据。** [正文读取](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1487) 正确传入 `offline: offlineOnly`，但紧随其后的[进度 GET](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1508) 只检查登录状态，没有排除离线模式。[load](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1421) 等这段工作完成才结束加载，而[分页构建](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1240) 在 `isLoading` 时直接退出。
 
 **触发与影响。** 通过离线入口打开已下载章节，但网络处于连接存在、请求无响应的状态。正文已经在本机，页面仍会等待远端进度成功或失败。默认请求超时为 30 秒；这不代表所有离线打开都会固定等待 30 秒。
 
@@ -120,9 +120,9 @@
 
 ### F07 · P2：离线清单刷新覆盖并发下载或删除
 
-**证据。** [OfflineReadingStore.refresh](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/OfflineReadingStore.swift:279) 从当前 `books` 遍历构建 `refreshed`，逐章 `await` 文件检查后，整体赋值 `books = refreshed`。其保护只验证账号 session，未验证清单的变更版本。同一期间，[下载完成的 upsert](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/OfflineReadingStore.swift:348) 可以更新并持久化 `books`。`@MainActor` 不会使跨越这些 `await` 的整段流程成为不可交错事务。
+**证据。** [OfflineReadingStore.refresh](E:/Coding/Catslibrary/ios/Catslibrary/Services/OfflineReadingStore.swift:279) 从当前 `books` 遍历构建 `refreshed`，逐章 `await` 文件检查后，整体赋值 `books = refreshed`。其保护只验证账号 session，未验证清单的变更版本。同一期间，[下载完成的 upsert](E:/Coding/Catslibrary/ios/Catslibrary/Services/OfflineReadingStore.swift:348) 可以更新并持久化 `books`。`@MainActor` 不会使跨越这些 `await` 的整段流程成为不可交错事务。
 
-**触发与影响。** 下载进行中进入[离线页面或下拉刷新](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/OfflineReadingView.swift:159)。刷新先持有旧快照，下载随后追加章节，刷新末尾再覆盖清单，新章节索引消失但文件仍存在。若删除发生在对应文件检查之后，也可能由旧快照重新加入已删除记录。
+**触发与影响。** 下载进行中进入[离线页面或下拉刷新](E:/Coding/Catslibrary/ios/Catslibrary/Views/OfflineReadingView.swift:159)。刷新先持有旧快照，下载随后追加章节，刷新末尾再覆盖清单，新章节索引消失但文件仍存在。若删除发生在对应文件检查之后，也可能由旧快照重新加入已删除记录。
 
 **修复方向。** 对清单变更增加 revision，刷新只提交同一版本的校验结果；或将文件校验结果按 ID 合并回最新清单，并尊重期间的删除。也可串行化清单事务，但不应通过长时间锁住 UI 解决。
 
@@ -130,7 +130,7 @@
 
 ### F08 · P2：取消外层重排没有取消 detached 分页工作
 
-**证据。** [ReaderView.rebuildPages](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:1269) 直接等待 `Task.detached { ... }.value`，未保留句柄或转发取消。[ChapterPaginator](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/ChapterPaginator.swift:118) 虽然循环检查取消，但收到的 `Task.isCancelled` 属于 detached 任务，外层视图任务取消不会自动改变它。
+**证据。** [ReaderView.rebuildPages](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:1269) 直接等待 `Task.detached { ... }.value`，未保留句柄或转发取消。[ChapterPaginator](E:/Coding/Catslibrary/ios/Catslibrary/Services/ChapterPaginator.swift:118) 虽然循环检查取消，但收到的 `Task.isCancelled` 属于 detached 任务，外层视图任务取消不会自动改变它。
 
 Apple 的 [detached 任务说明](https://developer.apple.com/documentation/swift/task/detached%28name%3Apriority%3Aoperation%3A%29-9xki7) 明确要求自行处理取消及保留任务引用。
 
@@ -142,7 +142,7 @@ Apple 的 [detached 任务说明](https://developer.apple.com/documentation/swif
 
 ### F09 · P2：普通缓存写入触发全目录扫描，并阻塞正文返回
 
-**证据。** [ChapterDiskCache.store](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ChapterDiskCache.swift:63) 写入普通缓存后总调用 `evictIfNeeded`；[清理函数](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ChapterDiskCache.swift:175) 枚举所有账号目录及文件，读取大小和修改时间，完成这些工作后才判断是否超额。[APIClient](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Networking/APIClient.swift:424) 等待存储完成再返回解码后的章节。
+**证据。** [ChapterDiskCache.store](E:/Coding/Catslibrary/ios/CatslibraryCore/Sources/CatslibraryCore/ChapterDiskCache.swift:63) 写入普通缓存后总调用 `evictIfNeeded`；[清理函数](E:/Coding/Catslibrary/ios/CatslibraryCore/Sources/CatslibraryCore/ChapterDiskCache.swift:175) 枚举所有账号目录及文件，读取大小和修改时间，完成这些工作后才判断是否超额。[APIClient](E:/Coding/Catslibrary/ios/Catslibrary/Networking/APIClient.swift:424) 等待存储完成再返回解码后的章节。
 
 **触发与影响。** 多账号、大量已缓存章节下，每次普通写入都有与缓存文件数相关的元数据开销。逐章填充、尚未达到淘汰容量时，累计扫描工作呈二次增长。这是源码复杂度判断，实际耗时尚未测量；已有持久离线副本的更新可提前返回，不属于这条全扫描路径。
 
@@ -152,7 +152,7 @@ Apple 的 [detached 任务说明](https://developer.apple.com/documentation/swif
 
 ### F10 · P2：注销被同步积压和弱网串行阻塞
 
-**证据。** [AppState.logout](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/AppState.swift:217) 依次等待设置、进度、统计 flush，再请求服务端 logout，最后才清 token 和本地账号。[统计 flush](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/ReadingStatsStore.swift:138) 一次最多发送 20 批。普通网络请求有超时，但整个注销流程没有统一的时间预算。
+**证据。** [AppState.logout](E:/Coding/Catslibrary/ios/Catslibrary/Services/AppState.swift:217) 依次等待设置、进度、统计 flush，再请求服务端 logout，最后才清 token 和本地账号。[统计 flush](E:/Coding/Catslibrary/ios/Catslibrary/Services/ReadingStatsStore.swift:138) 一次最多发送 20 批。普通网络请求有超时，但整个注销流程没有统一的时间预算。
 
 **触发与影响。** 待同步内容较多、网络慢或请求不响应时，用户点击退出后仍长时间停留在已登录状态。耗时取决于各队列及请求结果，不能简单按固定倍数推断。
 
@@ -162,7 +162,7 @@ Apple 的 [detached 任务说明](https://developer.apple.com/documentation/swif
 
 ### F11 · P2：AI 任务筛选只覆盖最近 100 条
 
-**证据。** [AdminAITasksView](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/Admin/AdminAITasksView.swift:226) 始终请求 `status: "all", limit: 200, offset: 0`，只读取 `items`，没有依据 `total` 翻页。服务端 [listAiTasks](E:/Developments/Projects/zhi-zhou/api/src/services/ai/tasks.ts:245) 将 limit 上限设为 **100**，按创建时间倒序返回。页面的[状态筛选](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/Admin/AdminAITasksView.swift:117) 仅筛选已经收到的这批数据。
+**证据。** [AdminAITasksView](E:/Coding/Catslibrary/ios/Catslibrary/Views/Admin/AdminAITasksView.swift:226) 始终请求 `status: "all", limit: 200, offset: 0`，只读取 `items`，没有依据 `total` 翻页。服务端 [listAiTasks](E:/Coding/Catslibrary/api/src/services/ai/tasks.ts:245) 将 limit 上限设为 **100**，按创建时间倒序返回。页面的[状态筛选](E:/Coding/Catslibrary/ios/Catslibrary/Views/Admin/AdminAITasksView.swift:117) 仅筛选已经收到的这批数据。
 
 **触发与影响。** 任务超过 100 条后，较旧任务不会出现。若一条仍在运行的任务创建较早，它也会消失，“排队 / 运行”筛选可能错误呈现空列表。聚焦某个任务 ID 的详情请求不受这一历史列表截断影响。
 
@@ -172,7 +172,7 @@ Apple 的 [detached 任务说明](https://developer.apple.com/documentation/swif
 
 ### F12 · P2：隐私清单缺少系统运行时间 API 理由
 
-**证据。** 应用在 [ReadingStatsStore](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/ReadingStatsStore.swift:95)、[ReaderEdgeStore](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/ReaderEdgeStore.swift:162) 和 [ReaderView](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:806) 使用 `ProcessInfo.processInfo.systemUptime`。当前 [PrivacyInfo.xcprivacy](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Support/PrivacyInfo.xcprivacy:34) 的访问 API 类别仅含 UserDefaults 和 FileTimestamp。
+**证据。** 应用在 [ReadingStatsStore](E:/Coding/Catslibrary/ios/Catslibrary/Services/ReadingStatsStore.swift:95)、[ReaderEdgeStore](E:/Coding/Catslibrary/ios/Catslibrary/Services/ReaderEdgeStore.swift:162) 和 [ReaderView](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:806) 使用 `ProcessInfo.processInfo.systemUptime`。当前 [PrivacyInfo.xcprivacy](E:/Coding/Catslibrary/ios/Catslibrary/Support/PrivacyInfo.xcprivacy:34) 的访问 API 类别仅含 UserDefaults 和 FileTimestamp。
 
 Apple 将 [systemUptime](https://developer.apple.com/documentation/foundation/processinfo/systemuptime) 列为必须声明用途的 API；类别为 `NSPrivacyAccessedAPICategorySystemBootTime`。其[理由说明](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype) 中，`35F9.1` 覆盖应用内事件的时间间隔测量与计时计算，需要结合实际数据流核对适用性。
 
@@ -186,12 +186,12 @@ Apple 将 [systemUptime](https://developer.apple.com/documentation/foundation/pr
 
 | 项目 | 证据与风险 | 建议验证 |
 | --- | --- | --- |
-| 字体冷启动 | [App 初始化](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/ZhiZhouApp.swift:19) 在主 actor 调用字体注册；[FontStore](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/FontStore.swift:133) 对已下载文件验证完整 SHA256，随后又启动用量扫描。当前字体资产约为 2.8 MB 和 2.9 MB，不能据此夸大成数十 MB 阻塞 | 测冷 / 热启动主线程时间；检查是否可将校验移出首屏、按文件版本复用校验结果 |
-| 存储用量重复扫描 | [FontStore.refresh](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/FontStore.swift:108) 取消外层任务但未取消 detached 扫描；存储页及字体注册会多次触发 | 快速进入 / 退出存储页，观察重复遍历次数；合并请求、缓存用量快照 |
-| 每次账号激活都迁移旧下载 | [activateAccount](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/AppState.swift:254) 等待 [migrateLegacyDownloads](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/OfflineReadingStore.swift:256)，后者枚举所有账号离线记录，未见迁移完成版本标记 | 多账号、千章下载下测登录恢复耗时；考虑版本化的一次迁移与后台补偿 |
-| 大批量离线清单持久化 | [upsert](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/OfflineReadingStore.swift:348) 每下载一章排序并在主 actor [编码整个 books](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Services/OfflineReadingStore.swift:422) | 测数千章下载时主线程与写入成本；考虑批量提交或增量存储 |
-| 正文插图内存 | [ReaderMediaView.decode](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderMediaView.swift:110) 固定按最长边最多 2400 像素解码，图片未复用封面共享缓存 | 对多插图章节测峰值与页面离开后的回落；若按展示尺寸降采样，应保持权限与账号隔离 |
-| 无障碍与触摸区域 | 预览[关闭图标](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderMediaView.swift:321) 的显式视觉尺寸为 32pt；原生 toolbar 可能提供更大命中区域，不能仅凭 frame 判失败 | 真机核对最终命中区域、VoiceOver、最大辅助字号、横屏和 iPad 分屏；同时复查阅读器计时面板的隐藏时间与减少动态设置 |
+| 字体冷启动 | [App 初始化](E:/Coding/Catslibrary/ios/Catslibrary/CatslibraryApp.swift:19) 在主 actor 调用字体注册；[FontStore](E:/Coding/Catslibrary/ios/Catslibrary/Services/FontStore.swift:133) 对已下载文件验证完整 SHA256，随后又启动用量扫描。当前字体资产约为 2.8 MB 和 2.9 MB，不能据此夸大成数十 MB 阻塞 | 测冷 / 热启动主线程时间；检查是否可将校验移出首屏、按文件版本复用校验结果 |
+| 存储用量重复扫描 | [FontStore.refresh](E:/Coding/Catslibrary/ios/Catslibrary/Services/FontStore.swift:108) 取消外层任务但未取消 detached 扫描；存储页及字体注册会多次触发 | 快速进入 / 退出存储页，观察重复遍历次数；合并请求、缓存用量快照 |
+| 每次账号激活都迁移旧下载 | [activateAccount](E:/Coding/Catslibrary/ios/Catslibrary/Services/AppState.swift:254) 等待 [migrateLegacyDownloads](E:/Coding/Catslibrary/ios/Catslibrary/Services/OfflineReadingStore.swift:256)，后者枚举所有账号离线记录，未见迁移完成版本标记 | 多账号、千章下载下测登录恢复耗时；考虑版本化的一次迁移与后台补偿 |
+| 大批量离线清单持久化 | [upsert](E:/Coding/Catslibrary/ios/Catslibrary/Services/OfflineReadingStore.swift:348) 每下载一章排序并在主 actor [编码整个 books](E:/Coding/Catslibrary/ios/Catslibrary/Services/OfflineReadingStore.swift:422) | 测数千章下载时主线程与写入成本；考虑批量提交或增量存储 |
+| 正文插图内存 | [ReaderMediaView.decode](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderMediaView.swift:110) 固定按最长边最多 2400 像素解码，图片未复用封面共享缓存 | 对多插图章节测峰值与页面离开后的回落；若按展示尺寸降采样，应保持权限与账号隔离 |
+| 无障碍与触摸区域 | 预览[关闭图标](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderMediaView.swift:321) 的显式视觉尺寸为 32pt；原生 toolbar 可能提供更大命中区域，不能仅凭 frame 判失败 | 真机核对最终命中区域、VoiceOver、最大辅助字号、横屏和 iPad 分屏；同时复查阅读器计时面板的隐藏时间与减少动态设置 |
 
 视觉层面本次只核对源码与设计约定，没有截图或设备效果作为证据，因此不评价“所有页面已符合设计稿”、色彩对比度数值或动画实际流畅度。导航正确性、空态是否真实、离线加载是否及时，比进一步调整装饰更值得先处理。
 
@@ -199,12 +199,12 @@ Apple 将 [systemUptime](https://developer.apple.com/documentation/foundation/pr
 
 ## 已有且应保留的保护
 
-- **章节与会话隔离。** [APIClient](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Networking/APIClient.swift:315) 的章节缓存及返回结果有账号 scope / generation 检查；内容模式进入章节路径。修复 F01 时应保留这些限制。
-- **离线文件独立保存。** [ChapterDiskCache](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ChapterDiskCache.swift:25) 将持久离线正文放在 Application Support，而普通缓存放在 Caches；[离线文件](E:/Developments/Projects/zhi-zhou/ios/ZhiZhouCore/Sources/ZhiZhouCore/ChapterDiskCache.swift:110) 排除备份。缓存淘汰不应连带删除下载内容。
-- **封面缓存有基础约束。** [CachedAsyncImage](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Networking/CachedAsyncImage.swift:11) 使用带成本预算的 NSCache、磁盘 URLCache、按目标尺寸降采样和请求合并；预取并发已有约束。不能把所有图片加载都视为无缓存重复下载。
-- **服务端封面区分授权响应。** [cover.ts](E:/Developments/Projects/zhi-zhou/api/src/routes/cover.ts:59) 的 `Vary` 包含 Cookie、Authorization 和 X-Content-Access。没有证据支持仅凭共享 URLCache 就判定跨账号封面泄漏；仍应保留授权切换的验收场景。
+- **章节与会话隔离。** [APIClient](E:/Coding/Catslibrary/ios/Catslibrary/Networking/APIClient.swift:315) 的章节缓存及返回结果有账号 scope / generation 检查；内容模式进入章节路径。修复 F01 时应保留这些限制。
+- **离线文件独立保存。** [ChapterDiskCache](E:/Coding/Catslibrary/ios/CatslibraryCore/Sources/CatslibraryCore/ChapterDiskCache.swift:25) 将持久离线正文放在 Application Support，而普通缓存放在 Caches；[离线文件](E:/Coding/Catslibrary/ios/CatslibraryCore/Sources/CatslibraryCore/ChapterDiskCache.swift:110) 排除备份。缓存淘汰不应连带删除下载内容。
+- **封面缓存有基础约束。** [CachedAsyncImage](E:/Coding/Catslibrary/ios/Catslibrary/Networking/CachedAsyncImage.swift:11) 使用带成本预算的 NSCache、磁盘 URLCache、按目标尺寸降采样和请求合并；预取并发已有约束。不能把所有图片加载都视为无缓存重复下载。
+- **服务端封面区分授权响应。** [cover.ts](E:/Coding/Catslibrary/api/src/routes/cover.ts:59) 的 `Vary` 包含 Cookie、Authorization 和 X-Content-Access。没有证据支持仅凭共享 URLCache 就判定跨账号封面泄漏；仍应保留授权切换的验收场景。
 - **同步队列并非纯内存。** 进度 outbox 已有持久化、删除 tombstone 和会话检查，问题在于确认后不保留独立位置，以及部分调用时序；不需要推倒整个同步机制。
-- **认证和发布配置有边界。** token 使用 [Keychain](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Networking/Keychain.swift:18)；TLS 特例在 [APIClient 的 DEBUG 条件](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Networking/APIClient.swift:190) 下，不能把该调试路径描述成 Release 默认跳过证书验证。
+- **认证和发布配置有边界。** token 使用 [Keychain](E:/Coding/Catslibrary/ios/Catslibrary/Networking/Keychain.swift:18)；TLS 特例在 [APIClient 的 DEBUG 条件](E:/Coding/Catslibrary/ios/Catslibrary/Networking/APIClient.swift:190) 下，不能把该调试路径描述成 Release 默认跳过证书验证。
 - **计时功能有生命周期处理。** 阅读器计时 tick 与大正文观察拆开，后台 / 音频中断暂停，本机设置与历史有上下文隔离。仍需真机确认后台无持续音频、界面销毁后无计时残留。
 
 这些是源码中实际存在的措施，不表示本次完成了渗透测试或真机安全认证。
@@ -222,11 +222,11 @@ Apple 将 [systemUptime](https://developer.apple.com/documentation/foundation/pr
 | `ios/scripts/reader-settings-sync-smoke.ps1` | 通过 | 设置同步源码约束 |
 | `ios/scripts/reader-smoke.ps1` | 失败 | `chapter loading is keyed and cancellable` 的字符串断言过期 |
 
-[失败断言](E:/Developments/Projects/zhi-zhou/ios/scripts/reader-smoke.ps1:46) 精确匹配旧任务键 `chapterOrder + mode`；[当前源码](E:/Developments/Projects/zhi-zhou/ios/ZhiZhou/Views/ReaderView.swift:409) 已加入 `requestedChapterID`。因此该失败不是“章节加载没有取消能力”的运行证据，与 F08 的 detached 分页取消问题也不是同一件事。后续应更新断言并增加少量针对真实行为的回归覆盖，不能为了全绿只放宽字符串匹配。
+[失败断言](E:/Coding/Catslibrary/ios/scripts/reader-smoke.ps1:46) 精确匹配旧任务键 `chapterOrder + mode`；[当前源码](E:/Coding/Catslibrary/ios/Catslibrary/Views/ReaderView.swift:409) 已加入 `requestedChapterID`。因此该失败不是“章节加载没有取消能力”的运行证据，与 F08 的 detached 分页取消问题也不是同一件事。后续应更新断言并增加少量针对真实行为的回归覆盖，不能为了全绿只放宽字符串匹配。
 
 这 6 项属于正则 / 字符串检查，不证明视图身份、actor 重入、进度恢复或网络黑洞场景通过。尤其 F01、F02、F03、F07 应补行为级验证。
 
-CI 配置中，[常规 CI](E:/Developments/Projects/zhi-zhou/.github/workflows/ci.yml:6) 忽略仅 iOS 的路径变化，[iOS 构建工作流](E:/Developments/Projects/zhi-zhou/.github/workflows/build-ios.yml:11) 由手动触发并包含 Core 测试。此次没有触发远端工作流；源码版本、某次历史 IPA 构建和当前提交真机通过不能互相替代。
+CI 配置中，[常规 CI](E:/Coding/Catslibrary/.github/workflows/ci.yml:6) 忽略仅 iOS 的路径变化，[iOS 构建工作流](E:/Coding/Catslibrary/.github/workflows/build-ios.yml:11) 由手动触发并包含 Core 测试。此次没有触发远端工作流；源码版本、某次历史 IPA 构建和当前提交真机通过不能互相替代。
 
 ## 修复顺序与最小验收
 

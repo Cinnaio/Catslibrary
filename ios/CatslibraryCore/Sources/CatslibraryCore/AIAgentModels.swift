@@ -504,7 +504,7 @@ public struct AIAgentDraftStore {
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
     private func key(site: String, userID: String, sessionID: String) -> String {
         let scope = [site, userID, sessionID].map { Data($0.utf8).base64EncodedString() }.joined(separator: ".")
-        return "zhizhou.agentDraft.v1." + scope
+        return "catslibrary.agentDraft.v1." + scope
     }
     public func read(site: String, userID: String, sessionID: String) -> AIAgentLocalDraft {
         guard !userID.isEmpty, !sessionID.isEmpty,

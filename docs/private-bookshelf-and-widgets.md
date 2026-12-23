@@ -31,7 +31,7 @@ Web 在「我的书架 → 收藏」直接选择分组、搜索书名／作者�
 
 `ios/project.yml` 新增 `CatslibraryWidgets` 扩展并由主 App 嵌入。两端共编译 `WidgetShared`，主 App 与扩展的市场版本、构建号必须一致。CI 检查扩展可执行文件、Info.plist 以及两端版本一致性，未签名 IPA 继续包含整个 App 及其扩展。
 
-App Group 默认值为工程级 `LIBRARY_WIDGET_APP_GROUP = group.com.zhizhou.app`。构建和签名时，主 App 与扩展必须使用同一开发团队获准的 App Group；自定义 bundle ID／重签名时，也须一致修改这个设置并保留扩展与双方的共享 entitlement。主 App bundle ID 为 `com.zhizhou.app`，扩展为 `com.zhizhou.app.widgets`。未具备共享权限的安装包仍可使用书架，组件没有个人数据，说明页会提示当前安装包未启用共享。
+App Group 默认值为工程级 `LIBRARY_WIDGET_APP_GROUP = group.com.catslibrary.app`。构建和签名时，主 App 与扩展必须使用同一开发团队获准的 App Group；自定义 bundle ID／重签名时，也须一致修改这个设置并保留扩展与双方的共享 entitlement。主 App bundle ID 为 `com.catslibrary.app`，扩展为 `com.catslibrary.app.widgets`。未具备共享权限的安装包仍可使用书架，组件没有个人数据，说明页会提示当前安装包未启用共享。
 
 本轮仅交付源码，未递增已有候选构建号；交付包含新源码的新 IPA 时，主 App 和扩展一起递增构建号。本轮没有触发云构建、签名、IPA 分发或生产迁移。
 

@@ -20,7 +20,7 @@ webcredentials:catrr.uk
 ```json
 {
   "webcredentials": {
-    "apps": ["<APPLE_TEAM_ID>.com.zhizhou.app"]
+    "apps": ["<APPLE_TEAM_ID>.com.catslibrary.app"]
   }
 }
 ```

@@ -83,7 +83,7 @@ final class ReadingStatsStore {
         self.userID = userID
         // Include the configured server, preventing records from crossing servers.
         let server = ServerConfig.shared.baseURL?.absoluteString ?? "unconfigured"
-        key = "zhizhou.reading-stats.v1:\(server):\(userID)"
+        key = "catslibrary.reading-stats.v1:\(server):\(userID)"
         if let key, let data = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode(Snapshot.self, from: data) { snapshot = saved }
         prune(); persist()

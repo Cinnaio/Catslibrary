@@ -4,8 +4,8 @@
 
 ## 1. 基线、授权与目标
 
-- iOS：`E:\Developments\Projects\zhi-zhou-ios`，HEAD `bbad69771cf389e0082693dee758577d00814a5d`。
-- API/Web：`E:\Developments\Projects\zhi-zhou`，HEAD `9a59b25bd62afbdb331b472b7d1e9f845e4807f2`。
+- iOS：`E:\Coding\Catslibrary\ios`，HEAD `bbad69771cf389e0082693dee758577d00814a5d`。
+- API/Web：`E:\Coding\Catslibrary`，HEAD `9a59b25bd62afbdb331b472b7d1e9f845e4807f2`。
 - 第一批远端结果来自本任务已核验记录：API/Web run `34481070215` 成功；iOS run `34481492532` Core tests、Release 与 IPA 打包成功。不能据此推断 AI 交互、弱网恢复或模型质量已验收。
 - 第一批计划中的“未提交、未推送、待 Core/Release”是提交前历史记录，以上结果优先；不重写历史验收结论。
 - 本轮授权是制定详细计划。后续收到执行指令才修改业务代码；执行默认不提交、不推送、不部署、不做生产迁移、不调用真实付费模型。之前的提交授权不自动延伸到第二批。

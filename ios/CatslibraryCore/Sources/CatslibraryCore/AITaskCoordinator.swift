@@ -87,7 +87,7 @@ public struct AITaskLocalStore {
     }
 
     private func recordsKey(userID: String) -> String {
-        "zhizhou.aiTaskCoordinator.user.\(encodedUserID(userID))"
+        "catslibrary.aiTaskCoordinator.user.\(encodedUserID(userID))"
     }
 
     private func encodedUserID(_ userID: String) -> String {

@@ -2,7 +2,7 @@ import Foundation
 
 /// Device-local disk budget. Fonts and explicitly downloaded chapters are separate.
 public struct CacheStoragePolicy: Equatable, Sendable {
-    public static let defaultsKey = "zhizhou.storage.automaticCacheMB.v1"
+    public static let defaultsKey = "catslibrary.storage.automaticCacheMB.v1"
     public static let defaultMegabytes = 256
     public static let allowedMegabytes = 32...8192
     public static let presets = [64, 128, 256, 512, 1024, 2048, 4096]

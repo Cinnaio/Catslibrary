@@ -42,11 +42,11 @@ public actor ChapterDiskCache {
             // v1 used one flat directory and could not be associated with an
             // account. Remove it once so an upgrade cannot leave stale unscoped
             // chapter data behind on the device.
-            let legacyURL = cachesURL.appendingPathComponent("ZhiZhouChapters", isDirectory: true)
+            let legacyURL = cachesURL.appendingPathComponent("CatslibraryChapters", isDirectory: true)
             try? fileManager.removeItem(at: legacyURL)
-            self.directoryURL = cachesURL.appendingPathComponent("ZhiZhouChaptersV2", isDirectory: true)
+            self.directoryURL = cachesURL.appendingPathComponent("CatslibraryChaptersV2", isDirectory: true)
             let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            self.offlineDirectoryURL = support.appendingPathComponent("ZhiZhouOfflineChaptersV1", isDirectory: true)
+            self.offlineDirectoryURL = support.appendingPathComponent("CatslibraryOfflineChaptersV1", isDirectory: true)
         }
         self.maxBytes = max(1, maxBytes)
     }

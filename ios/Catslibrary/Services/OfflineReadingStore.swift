@@ -18,9 +18,9 @@ final class OfflineReadingStore {
     }
 
     // 旧版本没有账号维度，无法安全迁移到某一个用户；新版本只读取按用户拆分的键。
-    private static let storageKeyPrefix = "zhizhou.offlineReading.user.v2."
-    private static let lastUserKey = "zhizhou.offlineReading.lastUser.v2"
-    private static let lastTokenFingerprintKey = "zhizhou.offlineReading.lastTokenFingerprint.v2"
+    private static let storageKeyPrefix = "catslibrary.offlineReading.user.v2."
+    private static let lastUserKey = "catslibrary.offlineReading.lastUser.v2"
+    private static let lastTokenFingerprintKey = "catslibrary.offlineReading.lastTokenFingerprint.v2"
 
     private struct Session: Equatable {
         let userID: String

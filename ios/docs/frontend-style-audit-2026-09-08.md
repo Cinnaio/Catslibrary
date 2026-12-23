@@ -10,7 +10,7 @@
 
 ## 结论
 
-当前 App 具备 Apple 原生基础：`TabView`、`NavigationStack`/`NavigationSplitView`、SF Symbols、系统 `List`/`Form`、系统材质、Dynamic Type 和 Reduce Motion/Transparency 支持都已经存在。[Theme.swift](E:/Developments/Projects/zhi-zhou-ios/ZhiZhou/Theme/Theme.swift:39) 集中维护了品牌色、系统语义色、状态色、圆角、阴影和输入框焦点样式。原生框架选择合适，跨页面视觉一致性仍需整理。
+当前 App 具备 Apple 原生基础：`TabView`、`NavigationStack`/`NavigationSplitView`、SF Symbols、系统 `List`/`Form`、系统材质、Dynamic Type 和 Reduce Motion/Transparency 支持都已经存在。[Theme.swift](E:/Coding/Catslibrary/ios/Catslibrary/Theme/Theme.swift:39) 集中维护了品牌色、系统语义色、状态色、圆角、阴影和输入框焦点样式。原生框架选择合适，跨页面视觉一致性仍需整理。
 
 视觉问题集中在“页面契约”没有统一，而不是某个颜色值单独难看：`我的`当前是无卡片的 `.plain` 列表和 `systemBackground`（`ProfileView.swift:97-101`），发现页有渐变主卡（`HomeView.swift:252-320`），书架和存储使用 `.insetGrouped`（`BookshelfView.swift:102-107`、`StorageManagerView.swift:107-109`），离线页的行使用毛玻璃（`OfflineReadingView.swift:98-104`），后台入口和后台总览又使用白色圆角面板（`AdminRootView.swift:91-102`、`AdminDashboardView.swift:244-255`）。用户从一个入口切换到另一个入口时，会感觉像进入了不同产品。
 
@@ -61,7 +61,7 @@
 
 ### P2：单项编辑页的保存位置和标题层级不一致
 
-- **位置**：[个人资料](E:/Developments/Projects/zhi-zhou-ios/ZhiZhou/Views/ProfileEditView.swift:68) 使用 inline 标题、工具栏保存；[站点公告](E:/Developments/Projects/zhi-zhou-ios/ZhiZhou/Views/Admin/AdminAnnouncementView.swift:37) 把保存放在编辑区下方，并使用 large 标题；[运行参数](E:/Developments/Projects/zhi-zhou-ios/ZhiZhou/Views/Admin/AdminAISettingsView.swift:138) 把“保存全部参数”放在长列表底部，也使用 large 标题。
+- **位置**：[个人资料](E:/Coding/Catslibrary/ios/Catslibrary/Views/ProfileEditView.swift:68) 使用 inline 标题、工具栏保存；[站点公告](E:/Coding/Catslibrary/ios/Catslibrary/Views/Admin/AdminAnnouncementView.swift:37) 把保存放在编辑区下方，并使用 large 标题；[运行参数](E:/Coding/Catslibrary/ios/Catslibrary/Views/Admin/AdminAISettingsView.swift:138) 把“保存全部参数”放在长列表底部，也使用 large 标题。
 - **影响**：用户进入新的编辑页需要重新寻找提交入口；深层配置页与模块首页同样采用大标题，导航层级不够明确。
 - **建议**：模块首页 large，单项编辑与详情 inline；整页保存使用工具栏 confirmationAction。供应商等可以独立保存的分组，保留就近的分组操作，避免改变保存范围。
 

@@ -10,8 +10,8 @@
 
 | 仓库 | 路径 | HEAD | 预期改动 |
 | --- | --- | --- | --- |
-| API/Web | E:/Developments/Projects/zhi-zhou | 0f0dc3f2593564051e602a5d2cb021337cda3e36 | 主要实现、路由与请求契约测试 |
-| iOS/docs | E:/Developments/Projects/zhi-zhou-ios | d5101aabd0250692fd9baa33273d1cab042d5c19 | 方案、验证记录；必要的旧界面错误展示兼容 |
+| API/Web | E:/Coding/Catslibrary | 0f0dc3f2593564051e602a5d2cb021337cda3e36 | 主要实现、路由与请求契约测试 |
+| iOS/docs | E:/Coding/Catslibrary/ios | d5101aabd0250692fd9baa33273d1cab042d5c19 | 方案、验证记录；必要的旧界面错误展示兼容 |
 
 执行前重新核验工作树及父目录/子目录 AGENTS.md；不得重置不同 HEAD、清除用户文件或覆盖无关改动。本次规划未发现已检查的仓库及祖先 AGENTS.md，Luna 仍需复核。
 

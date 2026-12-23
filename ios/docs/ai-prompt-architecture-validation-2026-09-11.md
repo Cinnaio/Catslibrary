@@ -8,8 +8,8 @@
 
 ### 仓库与平台
 
-- API/Web：`E:/Developments/Projects/zhi-zhou`，基线 `0f0dc3f2593564051e602a5d2cb021337cda3e36`。
-- iOS/docs：`E:/Developments/Projects/zhi-zhou-ios`，基线 `d5101aabd0250692fd9baa33273d1cab042d5c19`。
+- API/Web：`E:/Coding/Catslibrary`，基线 `0f0dc3f2593564051e602a5d2cb021337cda3e36`。
+- iOS/docs：`E:/Coding/Catslibrary/ios`，基线 `d5101aabd0250692fd9baa33273d1cab042d5c19`。
 - Windows 本机没有 Swift/Xcode；本轮若不修改 Swift，只运行文档 diff 检查。macOS 原生编译、真机 UI、流式体验均未验证。
 - 祖先路径与两个仓库内未发现 `AGENTS.md`；执行期间继续保留用户无关文件，不运行 reset/clean。
 

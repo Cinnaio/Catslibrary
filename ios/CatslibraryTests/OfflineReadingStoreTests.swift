@@ -70,7 +70,7 @@ final class OfflineReadingStoreTests: XCTestCase {
                                   wordCount: 10, sourceUrl: "", createdAt: 0)
         let book = OfflineReadingStore.DownloadedBook(novel: novel, chapters: [chapter], updatedAt: 1)
         let account = Data("alice".utf8).base64EncodedString().replacingOccurrences(of: "=", with: "")
-        defaults.set(try JSONEncoder().encode([book]), forKey: "zhizhou.offlineReading.user.v2.\(account)")
+        defaults.set(try JSONEncoder().encode([book]), forKey: "catslibrary.offlineReading.user.v2.\(account)")
         let validationStarted = expectation(description: "refresh is waiting for the disk actor")
         var validation: CheckedContinuation<Bool, Never>?
         let store = OfflineReadingStore(defaults: defaults, preserveChapter: { _, _ in
