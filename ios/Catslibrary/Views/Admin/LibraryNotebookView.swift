@@ -51,6 +51,7 @@ struct LibraryNotebookView: View {
     let sources: [LibraryWorkspace]
     let reviewing: Bool
     let referenceSeed: ConversationReferenceSeed?
+    var suggestedName = ""
     private var referenceTooLong: Bool {
         draft.kind == "参考" && !ConversationReferencePolicy.fitsNotebook(draft.content)
     }
@@ -100,7 +101,11 @@ struct LibraryNotebookView: View {
                     if editing { editing = false; error = "" } else { dismiss() }
                 }.disabled(busy)
             }
-            .task { expandSummary = reviewing; await run() }
+            .task {
+                expandSummary = reviewing
+                await run()
+                if current == nil && name.isEmpty { name = suggestedName }
+            }
             .alert("永久删除资料、全部版本和引用？", isPresented: present($removing), presenting: removing) { entry in
                 Button("删除", role: .destructive) {
                     Task { await run(["action":"delete","id":entry.id,"revision":entry.revision]) }

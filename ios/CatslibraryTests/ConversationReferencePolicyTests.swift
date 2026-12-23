@@ -51,4 +51,32 @@ final class ConversationReferencePolicyTests: XCTestCase {
         XCTAssertFalse(ConversationReferencePolicy.canInsert(" \t\n", result: "草稿"))
         XCTAssertFalse(ConversationReferencePolicy.canInsert("雨\0伞", result: "草稿"))
     }
+
+    func testInlineQuoteStaysSeparateUntilSend() {
+        XCTAssertEqual(ConversationReferencePolicy.compose("接着写", quoting: "下雨了", label: "回复"),
+                       "【回复】\n> 下雨了\n\n接着写")
+        XCTAssertEqual(ConversationReferencePolicy.compose("接着写", quoting: "  ", label: "提问"), "接着写")
+    }
+
+    func testShortTranscriptAndBounceNeverOfferJump() {
+        XCTAssertFalse(ConversationScroll.awayFromEnd(content: 300, viewport: 650, visibleEnd: 100))
+        XCTAssertFalse(ConversationScroll.awayFromEnd(content: 660, viewport: 650, visibleEnd: 400))
+        XCTAssertFalse(ConversationScroll.awayFromEnd(content: 1200, viewport: 650, visibleEnd: 1160))
+        XCTAssertTrue(ConversationScroll.awayFromEnd(content: 1200, viewport: 650, visibleEnd: 700))
+    }
+
+    func testOnlyAuthorsRequestOffersReview() {
+        XCTAssertEqual(ConversationReview.requested(in: "创建创作项目"), .workspace)
+        XCTAssertEqual(ConversationReview.requested(in: "整理新书草案"), .book)
+        XCTAssertEqual(ConversationReview.requested(in: "整理参考档案"), .reference)
+        XCTAssertEqual(ConversationReview.requested(in: "> 正式建书\n\n聊聊人物"), nil)
+        XCTAssertEqual(ConversationReview.requested(in: "先不要正式建书"), nil)
+    }
+
+    func testProposedFieldsHandleMarkdownAndPendingValues() {
+        let values = ConversationReview.fields(in: "**书名：** 夜雨\n- 情节: 来信：今晚见\n作者：待定")
+        XCTAssertEqual(values["书名"], "夜雨")
+        XCTAssertEqual(values["情节"], "来信：今晚见")
+        XCTAssertEqual(values["作者"], nil)
+    }
 }

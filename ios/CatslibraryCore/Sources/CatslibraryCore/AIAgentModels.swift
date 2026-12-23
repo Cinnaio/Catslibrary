@@ -478,7 +478,18 @@ public struct AIAgentPendingMessage: Codable, Equatable, Sendable {
     }
 }
 
+public struct AIAgentQuote: Codable, Equatable, Sendable {
+    public let label: String
+    public var text: String
+
+    public init(label: String, text: String) {
+        self.label = label
+        self.text = text
+    }
+}
+
 public struct AIAgentLocalDraft: Codable, Equatable, Sendable {
+    public var quote: AIAgentQuote?
     public var input = ""
     public var providerPresetId = ""
     public var pending: AIAgentPendingMessage?

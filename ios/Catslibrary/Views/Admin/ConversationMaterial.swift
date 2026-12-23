@@ -1,4 +1,5 @@
 import SwiftUI
+import CatslibraryCore
 import UniformTypeIdentifiers
 
 /// A local, editable excerpt. It only reaches the server when the user sends
@@ -77,5 +78,57 @@ struct ConversationMaterialEditor: View {
                 } catch { self.error = "无法读取文档，请重新选择或粘贴选段。" }
             }
         }
+    }
+}
+
+extension AIAgentQuote {
+    func composed(with input: String) -> String {
+        ConversationReferencePolicy.compose(input, quoting: text, label: label)
+    }
+}
+
+struct ConversationQuoteBar: View {
+    @Binding var quote: AIAgentQuote?
+    @State private var editing = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if let item = Binding($quote) {
+            HStack(alignment: .top, spacing: 8) {
+                Capsule().fill(AppTheme.primary).frame(width: 3)
+                if editing {
+                    TextField("编辑引用", text: item.text, axis: .vertical)
+                        .lineLimit(1...4).focused($focused)
+                        .onAppear { focused = true }
+                        .onSubmit { editing = false }
+                    Button("完成") { editing = false }.frame(minHeight: 44)
+                } else {
+                    Button { editing = true } label: {
+                        Text(verbatim: item.wrappedValue.text)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityHint("轻点编辑引用")
+                }
+                Button { editing = false; quote = nil } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("移除引用")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+            .buttonStyle(.plain).padding(.leading, 8)
+            .onDisappear { editing = false }
+        }
+    }
+}
+
+extension ScrollGeometry {
+    var conversationAwayFromEnd: Bool {
+        ConversationScroll.awayFromEnd(
+            content: Double(contentSize.height),
+            viewport: Double(containerSize.height - contentInsets.top - contentInsets.bottom),
+            visibleEnd: Double(visibleRect.maxY)
+        )
     }
 }

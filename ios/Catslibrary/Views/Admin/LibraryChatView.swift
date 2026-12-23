@@ -56,7 +56,7 @@ private struct LibraryTurn: Decodable, Identifiable {
         let selection: [Reference]
         let useLibrary: Bool
     }
-    let cursor, taskId, question, status, tokens: String
+    let cursor, taskId, question, status: String
     let materials: [String]?
     let hint: String?
     let answer, error, step: String?
@@ -114,6 +114,8 @@ struct LibraryHistory: Decodable {
     }
     var current: LibrarySession?
     var input = ""
+    var quote: AIAgentQuote?
+    var composedInput: String { quote?.composed(with: input) ?? input }
     fileprivate var selection: [LibrarySelection] = []
     var allowSearch = true
     var busy = false
@@ -237,6 +239,7 @@ struct LibraryChatView: View {
     let token: String
     let enter: (AIAgentSession) -> Void
     @State private var project = LibraryProject()
+    @State private var reviewingFields = false
     @State private var working = LibraryProject()
     @State private var editingProject = false
     @State private var confirmBook = false
@@ -248,6 +251,7 @@ struct LibraryChatView: View {
     @State private var expandedSources: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reviewing = false
+    @State private var proposedName = ""
     @State private var turns: [LibraryTurn] = []
     @State private var more = false
     @State private var plan: LibraryPlan?
@@ -257,14 +261,14 @@ struct LibraryChatView: View {
     private enum Tool { case reference, search, excerpt, document }
     @State private var material: ConversationMaterial?
     @State private var followsBottom = true
+    @State private var awayFromEnd = false
     @State private var scrollPhase: ScrollPhase = .idle
     private var readingOverlay: Bool {
         historyPresented || toolsPresented || material != nil || showingNotebook || referenceSeed != nil ||
-        showingLaunch || choosingTarget || confirmingTarget || editingProject || editingPlan || picking || searchingLibrary
+        showingLaunch || choosingTarget || editingProject || editingPlan || picking || searchingLibrary
     }
     @State private var choosingTarget = false
     @State private var selectedBook: AdminNovelSummary?
-    @State private var confirmingTarget = false
     @State private var linkedResult: AIAgentSession?
     private var linkedID: String? {
         guard let id = current?.id else { return nil }
@@ -295,20 +299,10 @@ struct LibraryChatView: View {
             .frame(maxWidth: .infinity)
             .tint(AppTheme.primary)
             .background(ReadingSpace.profilePaper)
-            .readingSpaceNavigation(title: current.map { item in
-                item.workspaceId == nil ? (item.title.isEmpty ? "书库对话" : item.title)
-                    : (index?.context(for: item) ?? "创作项目")
-            } ?? "助手")
+            .readingSpaceNavigation(title: current == nil ? "助手" : "")
             .toolbar {
-                if let linkedID {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("返回作品对话", systemImage: "book") { Task { await resumeWriting(linkedID) } }
-                            .labelStyle(AppNavigationIconStyle())
-                            .disabled(busy)
-                    }
-                }
                 if current != nil {
-                    ToolbarItem(placement: .topBarTrailing) { conversationMenu.disabled(busy) }
+                    ToolbarItem(placement: .principal) { conversationMenu.disabled(busy) }
                 }
             }
             .onChange(of: historyPresented) { _, visible in if visible { inputFocus = nil } }
@@ -338,9 +332,9 @@ struct LibraryChatView: View {
                     if !busy && !Task.isCancelled { await read() }
                 }
             }
-            .sheet(isPresented: $showingNotebook, onDismiss: { Task { await refresh() } }) {
+            .sheet(isPresented: $showingNotebook, onDismiss: { proposedName = ""; Task { await refresh() } }) {
                 LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
-                                    sources: notebookSources, reviewing: reviewing, referenceSeed: nil)
+                                    sources: notebookSources, reviewing: reviewing, referenceSeed: nil, suggestedName: proposedName)
             }
             .sheet(item: $referenceSeed, onDismiss: { Task { await refresh() } }) { seed in
                 LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
@@ -359,12 +353,6 @@ struct LibraryChatView: View {
                                            canInsert: !message.busy && message.pending == nil && APIClient.shared.token == token)
             }
             .sheet(isPresented: $choosingTarget, onDismiss: {
-                if selectedBook != nil { confirmingTarget = true }
-            }) {
-                AdminNovelPickerSheet(options: books, selection: .creation(""), loading: loadingBooks,
-                                      loadError: booksError, retry: retryBooks) { selectedBook = $0 }
-            }
-            .sheet(isPresented: $confirmingTarget, onDismiss: {
                 selectedBook = nil
                 if let linkedResult {
                     self.linkedResult = nil
@@ -374,6 +362,11 @@ struct LibraryChatView: View {
                 if let book = selectedBook, let id = current?.id {
                     AdminAIAgentCreateSheet(novelID: book.id, novelTitle: book.title, initialAnchor: "",
                                             token: token, libraryID: id) { linkedResult = $0 }
+                } else {
+                    AdminNovelPickerSheet(options: books, selection: .creation(""), loading: loadingBooks,
+                                          loadError: booksError, retry: retryBooks, dismissOnSelect: false) {
+                        selectedBook = $0
+                    }
                 }
             }
             .sheet(isPresented: $editingProject) { projectEditor }
@@ -427,26 +420,16 @@ struct LibraryChatView: View {
                         .disabled(active || !planReady || message.pending != nil)
                         .accessibilityIdentifier("agent.library.connect")
                 }
-                Button("创作项目与参考库") { reviewing = false; showingNotebook = true }.disabled(active || !planReady)
-                if current?.workspaceId != nil {
-                    Button("从项目正式建书") { showingLaunch = true }.disabled(active || !planReady)
+                if let linkedID {
+                    Button("返回作品对话", systemImage: "book") { Task { await resumeWriting(linkedID) } }
                 }
-                Button(project.sessionId == nil ? "新书草案" : "继续创作《\(project.title)》") {
-                    working = project
-                    excerpt = ""
-                    category = 0
-                    if project.sessionId == nil { editingProject = true }
-                    else { Task { await changeProject(confirm: true) } }
-                }.disabled(active || !planReady)
-                Button("参考档案") {
-                    draft = plan ?? LibraryPlan()
-                    editingPlan = true
-                }.disabled(active || !planReady)
                 Button("重命名") { title = current?.title ?? ""; rename = true }
                 Button("删除", role: .destructive) { remove = true }
             }
-        } label: { Label("管理对话", systemImage: "ellipsis") }
-        .labelStyle(AppNavigationIconStyle())
+        } label: {
+            ConversationTitle(title: current?.title ?? "助手")
+        }
+        .buttonStyle(.plain)
     }
 
     private var transcript: some View {
@@ -471,18 +454,20 @@ struct LibraryChatView: View {
             .scrollDismissesKeyboard(.interactively)
             .onScrollPhaseChange { _, phase in scrollPhase = phase }
             .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height - geometry.visibleRect.maxY < 90
-            } action: { _, atBottom in
+                geometry.conversationAwayFromEnd
+            } action: { _, away in
+                awayFromEnd = away
+                if !away { followsBottom = true; return }
                 guard !readingOverlay else { return }
                 switch scrollPhase {
-                case .tracking, .interacting, .decelerating: followsBottom = atBottom
+                case .tracking, .interacting, .decelerating: followsBottom = false
                 default: break
                 }
             }
             .onChange(of: turns.last?.taskId) { _, _ in followReply(proxy) }
             .onChange(of: turns.last?.status) { _, _ in followReply(proxy) }
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                if !followsBottom {
+                if awayFromEnd && !followsBottom {
                     Button {
                         followsBottom = true
                         withAnimation(reduceMotion ? nil : AppMotion.structural) { proxy.scrollTo("end") }
@@ -504,13 +489,14 @@ struct LibraryChatView: View {
 
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ConversationQuestion(text: turn.question, material: $material)
+            ConversationQuestion(text: turn.question, quoted: $message.quote)
             if !turn.sources.isEmpty { evidence(turn) }
             if let answer = turn.answer {
                 if turn.active || answer.contains("当前权限无法查看这条回复") {
                     AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
                 } else {
                     ConversationReply(text: answer, material: $material,
+                                      quoted: $message.quote,
                                       canReference: current != nil && !active && planReady && !busy) {
                         referenceSeed = ConversationReferenceSeed(text: answer)
                     }
@@ -522,6 +508,7 @@ struct LibraryChatView: View {
                     .textSelection(.enabled)
                     .foregroundStyle(turn.status == "cancelled" ? ReadingSpace.profileMuted : AppTheme.danger)
                 Button("恢复到输入框") {
+                    message.quote = nil
                     message.input = turn.question
                     message.allowSearch = turn.selection.useLibrary
                     message.selection = turn.selection.selection.map { ref in
@@ -532,14 +519,65 @@ struct LibraryChatView: View {
                 .buttonStyle(ReaderPanelInlineButtonStyle())
                 .disabled(busy)
             }
-            if let hint = turn.hint, turn.cursor == turns.last?.cursor {
-                Button("核对" + hint) { reviewing = true; showingNotebook = true }
+            if let answer = turn.answer, !turn.active, !answer.contains("当前权限无法查看这条回复") {
+                if let review = ConversationReview.requested(in: turn.question) {
+                    let label = review == .book && project.sessionId != nil ? "继续创作《\(project.title)》"
+                        : (review == .launch && current?.workspaceId == nil ? "核对创作项目" : review.rawValue)
+                    Button(label) {
+                        prepareReview(review, answer: answer)
+                    }
                     .buttonStyle(ReaderPanelInlineButtonStyle())
-                    .disabled(active || !planReady)
+                    .disabled(active || busy || !planReady || message.pending != nil)
+                } else if let hint = turn.hint, turn.cursor == turns.last?.cursor {
+                    Button("核对" + hint) { reviewing = true; showingNotebook = true }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
+                        .disabled(active || busy || !planReady)
+                }
             }
-            if turn.sources.isEmpty && (turn.materials?.isEmpty == false || turn.tokens != "0") {
+            if turn.sources.isEmpty && turn.materials?.isEmpty == false {
                 evidence(turn)
             }
+        }
+    }
+
+    private func prepareReview(_ review: ConversationReview, answer: String) {
+        let fields = ConversationReview.fields(in: answer)
+        func suggestion(_ key: String, _ saved: String) -> String {
+            saved.isEmpty ? (fields[key] ?? "") : saved
+        }
+        switch review {
+        case .workspace, .launch:
+            if review == .launch && current?.workspaceId != nil { showingLaunch = true }
+            else {
+                proposedName = fields["项目名"] ?? fields["项目名称"] ?? fields["书名"] ?? ""
+                reviewing = true
+                showingNotebook = true
+            }
+        case .book:
+            working = project
+            if project.sessionId != nil {
+                Task { await changeProject(confirm: true) }
+                return
+            }
+            working.title = suggestion("书名", project.title)
+            working.author = suggestion("作者", project.author)
+            working.characters = suggestion("人物", project.characters)
+            working.world = suggestion("世界观", project.world)
+            working.plot = suggestion("情节", project.plot)
+            working.preferences = suggestion("参考偏好", project.preferences)
+            category = 2
+            excerpt = working == project && project.revision == 0 ? answer : ""
+            reviewingFields = working != project || project.revision > 0
+            editingProject = true
+        case .reference:
+            draft = plan ?? LibraryPlan()
+            draft.scope = suggestion("适用范围", draft.scope)
+            draft.keep = suggestion("借鉴", draft.keep)
+            draft.avoid = suggestion("排除", draft.avoid)
+            if plan == nil && draft.keep.isEmpty && draft.avoid.isEmpty {
+                draft.keep = fields["保留"] ?? answer
+            }
+            editingPlan = true
         }
     }
 
@@ -578,9 +616,8 @@ struct LibraryChatView: View {
                     ForEach(list.indices, id: \.self) { index in Text(list[index]).font(.caption) }
                 }
             }
-            if turn.tokens != "0" { Text("本轮 \(turn.tokens) tokens").font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
         } label: {
-            Label(turn.sources.isEmpty ? "本轮详情" : "查阅资料 · \(turn.sources.count) 处",
+            Label(turn.sources.isEmpty ? "使用的资料" : "查阅资料 · \(turn.sources.count) 处",
                   systemImage: "text.book.closed")
                 .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
                 .frame(minHeight: 44)
@@ -590,7 +627,7 @@ struct LibraryChatView: View {
     private var projectEditor: some View {
         NavigationStack {
             AgentPanelForm {
-                Section("摘录后可以先改写，再加入草案") {
+                Section {
                     Menu("从对话摘录") {
                         if let plan, plan.expiresAt == 0 || plan.expiresAt > Date().timeIntervalSince1970 * 1000 {
                             Button("参考档案（转为长期约定）") {
@@ -618,6 +655,7 @@ struct LibraryChatView: View {
                             let field = fields[category]
                             field.wrappedValue = [field.wrappedValue, excerpt].filter { !$0.isEmpty }.joined(separator: "\n")
                             excerpt = ""
+                            reviewingFields = true
                         }
                         Button("舍弃摘录") { excerpt = "" }
                     }
@@ -626,7 +664,7 @@ struct LibraryChatView: View {
                     TextField("书名", text: $working.title)
                     TextField("作者", text: $working.author)
                 }
-                Section("长期创作约定 · 留空排除，含栏目标题限 4000 字") {
+                DisclosureGroup("核对创作约定", isExpanded: $reviewingFields) {
                     projectField("人物", $working.characters)
                     projectField("世界观", $working.world)
                     projectField("情节", $working.plot)
@@ -683,7 +721,7 @@ struct LibraryChatView: View {
     private var planEditor: some View {
         NavigationStack {
             AgentPanelForm {
-                Section("仅限本对话 · 可按书名分别填写") {
+                Section("仅对本对话生效，请核对借鉴和排除内容") {
                     TextField("适用范围，如男主与妹妹相处时", text: $draft.scope)
                     TextField("借鉴，如嘴硬却会悄悄帮忙", text: $draft.keep, axis: .vertical)
                     TextField("排除，如家庭背景和控制欲", text: $draft.avoid, axis: .vertical)
@@ -784,10 +822,14 @@ struct LibraryChatView: View {
                     .font(.subheadline)
                     .frame(minHeight: 44)
             }
-            if message.input.utf16.count > 8000 {
+            if message.composedInput.utf16.count > 8000 {
                 Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
             }
             LibraryReferenceRows(message: message, inputFocus: $inputFocus)
+            ConversationQuoteBar(quote: $message.quote)
+                .onChange(of: message.quote?.label) { _, label in
+                    if label != nil { inputFocus = .message }
+                }
             ConversationInputBar(openTools: {
                 inputFocus = nil
                 toolsPresented = true
@@ -811,7 +853,7 @@ struct LibraryChatView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(active ? "停止" : "发送")
-                .disabled(!active && (message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || message.input.utf16.count > 8000))
+                .disabled(!active && (message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || message.composedInput.utf16.count > 8000))
             }
             .sheet(isPresented: $toolsPresented, onDismiss: openSelectedTool) { tools }
         }
@@ -843,10 +885,30 @@ struct LibraryChatView: View {
     }
 
     private func send() async {
-        guard !busy, !active, message.input.utf16.count <= 8000,
+        guard !busy, !active, message.composedInput.utf16.count <= 8000,
               current == nil || planReady || message.pending != nil else { return }
-        let command = message.input.filter { !$0.isWhitespace }
-        if current?.workspaceId != nil, planReady,
+        let command = message.composedInput.filter { !$0.isWhitespace }
+        if current != nil, planReady, message.pending == nil, message.quote == nil, message.selection.isEmpty {
+            // Reopen saved material even if the model is unavailable.
+            switch command {
+            case "查看参考档案", "打开参考档案":
+                draft = plan ?? LibraryPlan()
+                editingPlan = true
+            case "查看新书草案", "打开新书草案":
+                prepareReview(.book, answer: "")
+                message.input = ""
+                return
+            case "查看创作项目", "打开创作项目", "打开参考库":
+                reviewing = false
+                showingNotebook = true
+            default: break
+            }
+            if editingPlan || editingProject || showingNotebook {
+                message.input = ""
+                return
+            }
+        }
+        if current?.workspaceId != nil, planReady, message.pending == nil, message.quote == nil,
            command.range(of: #"^(?:好(?:了|啦|的)?[，,]?)?(?:我们)?(?:就用这个故事[，,]?)?(?:正式开始写书|正式建书|从项目正式建书)(?:吧|啦)?[。！!]*$"#, options: .regularExpression) != nil {
             showingLaunch = true
             message.input = ""
@@ -863,7 +925,7 @@ struct LibraryChatView: View {
                 }
                 return ref
             }
-            var body: [String: Any] = ["content": message.input, "selection": refs, "useLibrary": message.allowSearch]
+            var body: [String: Any] = ["content": message.composedInput, "selection": refs, "useLibrary": message.allowSearch]
             let fingerprint = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
             if message.pending != fingerprint { message.pending = fingerprint; message.requestID = UUID() }
             body["requestId"] = message.requestID.uuidString
@@ -873,7 +935,7 @@ struct LibraryChatView: View {
                 didCreate(created)
             }
             let _: EmptyResponse = try await AdminAPI.parityRequest("POST", path + "/messages", body: body, token: token)
-            message.input = ""; message.selection = []; message.pending = nil
+            message.input = ""; message.quote = nil; message.selection = []; message.pending = nil
             await refresh()
         } catch { self.error = error.localizedDescription }
     }

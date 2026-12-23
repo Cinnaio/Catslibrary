@@ -112,26 +112,26 @@ struct AdminAgentHistorySidebar: View {
                             .foregroundStyle(ReadingSpace.ink)
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 4)
-                        if let onArchive {
-                            Menu {
+                        Menu {
+                            Button("创作项目", systemImage: "folder", action: onProjects)
+                                .disabled(!projectsAvailable)
+                            if let onArchive {
                                 Button("历史收藏", systemImage: "archivebox", action: onArchive)
-                            } label: {
-                                Image(systemName: "ellipsis").frame(width: 44, height: 44)
                             }
-                            .accessibilityLabel("更多历史资料")
+                        } label: {
+                            Image(systemName: "ellipsis").frame(width: 44, height: 44)
                         }
+                        .accessibilityLabel("更多历史资料")
                     }
                     .padding(.vertical, 6)
 
-                    Button(action: onProjects) {
-                        Label("创作项目", systemImage: "folder")
-                            .font(.body)
+                    Button(action: onNewConversation) {
+                        Label("新建对话", systemImage: "square.and.pencil")
                             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(ReadingSpace.ink)
-                    .disabled(!projectsAvailable)
+                    .accessibilityIdentifier("agent.history.new")
 
                     if isSearching || !search.isEmpty {
                         searchField
@@ -231,10 +231,6 @@ struct AdminAgentHistorySidebar: View {
             }
             .refreshable { await onRefresh() }
 
-            footer
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
         }
         .frame(maxHeight: .infinity)
         .background(ReadingSpace.canvas)
@@ -253,22 +249,6 @@ struct AdminAgentHistorySidebar: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("对话历史侧栏")
-    }
-
-    private var footer: some View {
-        Button(action: onNewConversation) {
-            Label("新建对话", systemImage: "plus")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(ReadingSpace.onSummary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .frame(minHeight: 44)
-                .background(ReadingSpace.summary, in: Capsule())
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("agent.history.new")
-        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private var scopeMenu: some View {

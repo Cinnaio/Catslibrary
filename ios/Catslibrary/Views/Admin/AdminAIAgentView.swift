@@ -376,6 +376,7 @@ struct AdminAIAgentView: View {
                     // Only the presence of a conversation changes the stack depth.
                     .navigationDestination(isPresented: inConversation) {
                         conversation(historyPresented: drawerOpen)
+                            .navigationBarBackButtonHidden(true)
                             .toolbarVisibility(.hidden, for: .tabBar)
                             .toolbar {
                                 ToolbarItem(placement: .topBarLeading) {
@@ -813,7 +814,10 @@ struct AdminAIAgentView: View {
         setHistoryVisible(false)
     }
 
-    private func beginNewConversation() { openLibrary(nil) }
+    private func beginNewConversation() {
+        if destination != nil { returnHome() }
+        else { openLibrary(nil) }
+    }
 
     private func openHistoryItem(_ item: CreationHistoryItem) {
         let ticket = UUID()
@@ -1056,7 +1060,7 @@ private struct CreationProjectsSheet: View {
                         .buttonStyle(AgentPanelButtonStyle(prominent: true))
                     if starting { ProgressView("正在创建对话…") }
                     if let error { AgentPanelNotice(error, isError: true) }
-                    AgentPanelNotice("新建对话后，在「创作项目与参考库」里为项目命名。也可以从已有书库对话中建立项目。")
+                    AgentPanelNotice("在对话中说「创建创作项目」，再从助手的回复中核对并命名。")
                 }
                 ForEach(index?.workspaces ?? []) { project in
                     AgentPanelSection(project.title) {

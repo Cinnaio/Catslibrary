@@ -179,6 +179,7 @@ final class AIAgentTests: XCTestCase {
         let store = AIAgentDraftStore(defaults: defaults)
         var draft = AIAgentLocalDraft()
         draft.input = "下一条尚未发送"
+        draft.quote = AIAgentQuote(label: "回复", text: "雨停了")
         draft.providerPresetId = "preset_A"
         draft.pending = AIAgentPendingMessage(content: "请调整开头", providerPresetId: "preset_A")
         store.save(draft, site: "site_A", userID: "user_A", sessionID: "session_A")

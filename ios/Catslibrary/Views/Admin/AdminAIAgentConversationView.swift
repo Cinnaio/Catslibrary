@@ -78,15 +78,11 @@ struct AdminAIAgentConversationView: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                AgentModelMenu(model: model).disabled(!model.hasLoaded)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Section {
-                        if !model.session.title.isEmpty { Text(model.session.title) }
                         Text(contextSummary)
-                    } header: {
-                        Text(model.session.novelTitle.isEmpty ? "对话创作" : model.session.novelTitle)
+                        AgentModelMenu(model: model)
+                        Button("会话设置", systemImage: "slider.horizontal.3") { panel = .settings }
                     }
                     Section {
                         if let source = model.session.librarySessionId, let openDiscussion {
@@ -97,29 +93,12 @@ struct AdminAIAgentConversationView: View {
                         Button("故事星图", systemImage: "point.3.connected.trianglepath.dotted") { panel = .storyGraph }
                         Button("文档与采纳", systemImage: "doc.on.doc") { panel = .outputs }
                             .badge(model.pendingActionCount)
-                        if model.supportsWritingStudio || model.chapterPlan != nil {
-                            Menu("创作资料", systemImage: "folder") {
-                                if model.chapterPlan != nil {
-                                    Button("核对当前计划", systemImage: "list.bullet.rectangle") { panel = .chapterPlan }
-                                }
-                                if model.supportsWritingStudio {
-                                    Button("场景与修改建议", systemImage: "square.and.pencil") { panel = .writingStudio }
-                                }
-                            }
-                        }
-                        Button("会话设置", systemImage: "slider.horizontal.3") { panel = .settings }
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "ellipsis").scaleEffect(AppNavigationIconStyle.symbolScale)
-                        if model.pendingActionCount > 0 {
-                            Text(model.pendingActionCount, format: .number).font(.caption.weight(.semibold))
-                        }
-                    }
+                    ConversationTitle(title: model.session.title.isEmpty ? model.session.novelTitle : model.session.title,
+                                      pending: model.pendingActionCount)
                 }
-                .accessibilityLabel("更多")
-                .accessibilityValue(model.pendingActionCount > 0 ? "\(model.pendingActionCount) 项待确认" : "无待确认操作")
-                .accessibilityHint("查看文档与采纳、作品记忆和会话设置")
+                .buttonStyle(.plain)
                 .disabled(!model.hasLoaded)
             }
         }
@@ -193,6 +172,7 @@ private struct AgentMessagesView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var followsBottom = true
+    @State private var awayFromEnd = false
     @State private var scrollPhase: ScrollPhase = .idle
     @State private var recoveryOffer: AIAgentRecovery?
 
@@ -220,11 +200,13 @@ private struct AgentMessagesView: View {
                 }
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height - geometry.visibleRect.maxY < 90
-            } action: { _, atBottom in
+                geometry.conversationAwayFromEnd
+            } action: { _, away in
+                awayFromEnd = away
+                if !away { followsBottom = true; return }
                 guard !readingOverlay else { return }
                 switch scrollPhase {
-                case .tracking, .interacting, .decelerating: followsBottom = atBottom
+                case .tracking, .interacting, .decelerating: followsBottom = false
                 default: break
                 }
             }
@@ -275,8 +257,9 @@ private struct AgentMessagesView: View {
                 DisclosureGroup("关联前的讨论节选 · \(excerpts.count) 轮") {
                     ForEach(excerpts, id: \.cursor) { excerpt in
                         VStack(alignment: .leading, spacing: 10) {
-                            ConversationQuestion(text: excerpt.question, material: $material)
+                            ConversationQuestion(text: excerpt.question, quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
                             ConversationReply(text: excerpt.answer, material: $material,
+                                      quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }),
                                               canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
                                 referenceSeed = ConversationReferenceSeed(text: excerpt.answer)
                             }
@@ -389,7 +372,7 @@ private struct AgentMessagesView: View {
 
     private func composerBar(_ proxy: ScrollViewProxy) -> some View {
         VStack(spacing: 6) {
-            if !followsBottom {
+            if awayFromEnd && !followsBottom {
                 Button {
                     followsBottom = true
                     withAnimation(reduceMotion ? nil : AppMotion.structural) {
@@ -619,9 +602,10 @@ private struct AgentMessageRow: View {
 
     @ViewBuilder private var message: some View {
         if event.role == "user" {
-            ConversationQuestion(text: event.content, material: $material)
+            ConversationQuestion(text: event.content, quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
         } else if event.role == "assistant" && event.metadata.error != true {
             ConversationReply(text: event.content, material: $material,
+                                      quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }),
                               canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
                 referenceSeed = ConversationReferenceSeed(text: event.content)
             }
@@ -866,15 +850,8 @@ private struct AgentModelMenu: View {
             Button("刷新模型列表") { Task { await model.loadPresets() } }
             if let error = model.presetError { Text(error) }
         } label: {
-            HStack(spacing: 4) {
-                Text(model.localDraft.providerPresetId.isEmpty ? "助手" : modelName)
-                    .font(.headline).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
-            }
-            .foregroundStyle(ReadingSpace.ink)
-            .frame(minHeight: 44)
+            Label(modelName, systemImage: "cpu")
         }
-        .buttonStyle(.plain)
         .disabled(model.replying || model.sending || model.localDraft.pending != nil)
         .accessibilityLabel("切换文本模型")
         .accessibilityValue(modelName)
@@ -902,6 +879,10 @@ private struct AgentComposerView: View {
                 pendingMessage(pending)
             }
             contextBar
+            ConversationQuoteBar(quote: $model.localDraft.quote)
+                .onChange(of: model.localDraft.quote?.label) { _, label in
+                    if label != nil { messageFocused = true }
+                }
             ConversationInputBar(openTools: {
                 messageFocused = false
                 toolsPresented = true
@@ -914,7 +895,7 @@ private struct AgentComposerView: View {
                 messageAction
             }
             .sheet(isPresented: $toolsPresented, onDismiss: openDestination) { tools }
-            if model.localDraft.input.utf16.count > 8_000 {
+            if model.composedInput.utf16.count > 8_000 {
                 Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
             }
         }

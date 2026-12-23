@@ -1545,6 +1545,7 @@ struct AdminNovelPickerSheet: View {
     var loading = false
     var loadError: String? = nil
     var retry: (() -> Void)? = nil
+    var dismissOnSelect = true
     let onSelect: (AdminNovelSummary) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1615,7 +1616,7 @@ struct AdminNovelPickerSheet: View {
         }
         return Button {
             onSelect(novel)
-            dismiss()
+            if dismissOnSelect { dismiss() }
         } label: {
             HStack(spacing: 14) {
                 NovelCoverView(novelID: novel.id, updatedAt: novel.updatedAt, size: CGSize(width: 40, height: 56))

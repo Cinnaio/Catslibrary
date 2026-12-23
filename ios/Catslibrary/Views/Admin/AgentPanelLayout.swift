@@ -1,4 +1,5 @@
 import SwiftUI
+import CatslibraryCore
 import UIKit
 
 /// 创作面板共用连续纸面，标题在内容区，导航栏只承载操作。
@@ -328,7 +329,7 @@ struct AgentPanelEmptyState: View {
 /// owns the sheets so scrolling a lazy row off screen cannot discard an edit.
 struct ConversationQuestion: View {
     let text: String
-    @Binding var material: ConversationMaterial?
+    @Binding var quoted: AIAgentQuote?
 
     var body: some View {
         ConversationBubble(text: text)
@@ -339,12 +340,13 @@ struct ConversationQuestion: View {
             .accessibilityAction(named: "引用提问") { quote() }
     }
 
-    private func quote() { material = ConversationMaterial(title: "提问", text: text) }
+    private func quote() { quoted = AIAgentQuote(label: "提问", text: text) }
 }
 
 struct ConversationReply: View {
     let text: String
     @Binding var material: ConversationMaterial?
+    @Binding var quoted: AIAgentQuote?
     let canReference: Bool
     let useReference: () -> Void
     @State private var copied = false
@@ -369,7 +371,7 @@ struct ConversationReply: View {
                         copied = false
                     }
                     Button {
-                        material = ConversationMaterial(title: "回复", text: text)
+                        quoted = AIAgentQuote(label: "回复", text: text)
                     } label: { icon("text.quote") }
                     .accessibilityLabel("引用回复")
                     Menu {
@@ -404,5 +406,25 @@ struct ConversationTranscript<Content: View>: View {
             .padding(.vertical, 8)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
+    }
+}
+
+struct ConversationTitle: View {
+    let title: String
+    var pending = 0
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(verbatim: title.isEmpty ? "助手" : title)
+                .font(.headline).lineLimit(1)
+            if pending > 0 {
+                Text(pending, format: .number).font(.caption.bold()).foregroundStyle(AppTheme.primary)
+            }
+            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
+        }
+        .foregroundStyle(ReadingSpace.ink)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(pending > 0 ? "\(pending) 项待确认，打开对话菜单" : "打开对话菜单")
     }
 }

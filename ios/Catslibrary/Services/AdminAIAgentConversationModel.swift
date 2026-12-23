@@ -94,10 +94,14 @@ final class AdminAIAgentConversationModel {
               activeTask.status == "failed" || activeTask.status == "cancelled" else { return nil }
         return recovery
     }
+    var composedInput: String {
+        localDraft.quote?.composed(with: localDraft.input) ?? localDraft.input
+    }
+
     var canSend: Bool {
         hasLoaded && isCurrentAccount && !sending && !working && !replying && localDraft.pending == nil
             && !localDraft.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && localDraft.input.utf16.count <= 8_000
+            && composedInput.utf16.count <= 8_000
     }
     var canChangeChapterPlan: Bool {
         supportsChapterPlan && isCurrentAccount && !sending && !working && !replying && localDraft.pending == nil
@@ -303,9 +307,10 @@ final class AdminAIAgentConversationModel {
             guard pendingReceiptChecked, !replying else { return }
         } else {
             guard canSend else { return }
-            localDraft.pending = AIAgentPendingMessage(content: localDraft.input.trimmingCharacters(in: .whitespacesAndNewlines),
+            localDraft.pending = AIAgentPendingMessage(content: composedInput.trimmingCharacters(in: .whitespacesAndNewlines),
                                                        providerPresetId: localDraft.providerPresetId, referenceSelection: referenceSelection)
             localDraft.input = ""
+            localDraft.quote = nil
         }
         guard let pending = localDraft.pending else { return }
         await deliver(pending)
