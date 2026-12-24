@@ -1,5 +1,10 @@
 # 发布与版本管理
 
+## iOS 1.16.0（66）助手导航图标（源码 d1881807）
+
+- 打包前运行 `python3 scripts/check-app-theme.py`，检查导航栏中直接声明的符号缩放。修改前的四处遗漏均可检出，修改后 189 个 Swift 文件通过检查。
+- Reims-Go 共享源码在 Xcode 26.5、iOS 26.5 模拟器上完成 Debug 增量构建。尚未运行云端打包、真机和逐页视觉验收，交付新 IPA 时同步递增主应用与小组件构建号。
+
 ## iOS 1.16.0（66）应用标识统一（源码 be5e0128）
 
 - 签名前注册主应用 `com.catslibrary.app`、扩展 `com.catslibrary.app.widgets`，两端授权 `group.com.catslibrary.app`。为新应用配置关联域名并在 AASA 中加入带实际 Team ID 的新标识，旧客户端仍在使用时保留其记录。新沙盒不自动继承旧版数据。交付新 IPA 前同步递增两端构建号。
