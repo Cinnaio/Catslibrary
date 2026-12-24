@@ -4,6 +4,8 @@ import SwiftUI
 struct SavedChapterDestination: View {
     let novelID: String
     let chapterID: String
+    var localOnly = false
+    var progress: ReadingProgress? = nil
     @State private var launch: ReaderLaunch?
     @State private var error: String?
     @State private var attempt = 0
@@ -13,7 +15,7 @@ struct SavedChapterDestination: View {
         Group {
             if let launch {
                 ReaderView(novel: launch.novel, chapterOrder: launch.chapterOrder, preloadedChapters: launch.preloadedChapters,
-                           initialChapterID: chapterID)
+                           offlineOnly: localOnly, initialChapterID: chapterID, entryProgress: progress)
             } else if let error {
                 ContentUnavailableView {
                     Label("无法打开章节", systemImage: "book.closed")
@@ -39,6 +41,10 @@ struct SavedChapterDestination: View {
                 return
             }
             guard !Task.isCancelled, revision == ContentAccessStore.shared.revision, cache?.isCurrent != false else { return }
+            if localOnly {
+                error = "本机没有保存这一章，请联网后再试。"
+                return
+            }
             do {
                 async let detail: Detail = APIClient.shared.getReader("/api/novels/\(novelID)", timeout: ReaderSnapshot.refreshTimeout)
                 async let list: ChaptersResponse = APIClient.shared.getReader(directory, timeout: ReaderSnapshot.refreshTimeout)
@@ -73,10 +79,16 @@ struct SavedChapterDestination: View {
               body.chapter.id == chapterID, body.chapter.novelId == novelID else { return nil }
         let list: ChaptersResponse? = await APIClient.shared.cachedReaderChapter(directory)
         let c = body.chapter
-        let chapters = list?.chapters ?? download?.chapters ?? [
-            ChapterMeta(id: c.id, novelId: c.novelId, title: c.title, order: c.order, wordCount: c.wordCount,
-                        sourceUrl: c.sourceUrl, createdAt: c.createdAt, contentRevision: c.contentRevision)
-        ]
+        let current = ChapterMeta(id: c.id, novelId: c.novelId, title: c.title, order: c.order, wordCount: c.wordCount,
+                                  sourceUrl: c.sourceUrl, createdAt: c.createdAt, contentRevision: c.contentRevision)
+        if localOnly {
+            guard let account = AppState.shared.localAccountID else { return nil }
+            let candidates = [current] + (download?.chapters ?? []) + (list?.chapters ?? [])
+            let available = await OfflineShelfView.readableChapters(candidates, novelID: novelID, account: account)
+            guard available.contains(where: { $0.id == chapterID }) else { return nil }
+            return ReaderLaunch(novel: book, chapterOrder: current.order, preloadedChapters: available)
+        }
+        let chapters = list?.chapters ?? download?.chapters ?? [current]
         guard chapters.allSatisfy({ $0.novelId == novelID }),
               let chapter = chapters.first(where: { $0.id == chapterID }) else { return nil }
         // 已有完整目录时交给阅读器复用并后台刷新；仅有下载记录时传入本机目录。
@@ -85,6 +97,7 @@ struct SavedChapterDestination: View {
 }
 
 struct ReaderBookmarksView: View {
+    var localOnly = false
     @State private var items: [ReaderBookmark] = []
     @State private var itemsRevision: [UUID]?
     @State private var loading = false
@@ -119,7 +132,7 @@ struct ReaderBookmarksView: View {
             }
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 NavigationLink {
-                    SavedChapterDestination(novelID: item.novelId, chapterID: item.chapterId)
+                    SavedChapterDestination(novelID: item.novelId, chapterID: item.chapterId, localOnly: localOnly)
                 } label: {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(item.novelTitle)
@@ -147,9 +160,9 @@ struct ReaderBookmarksView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(ReadingSpace.profileLine)
                 .swipeActions {
-                    Button("编辑", systemImage: "pencil") { editing = item }
+                    if !localOnly { Button("编辑", systemImage: "pencil") { editing = item } }
                 }
-                .contextMenu { Button("编辑书签", systemImage: "pencil") { editing = item } }
+                .contextMenu { if !localOnly { Button("编辑书签", systemImage: "pencil") { editing = item } } }
             }
         }
         .modifier(ReadingSpaceRoomListStyle())
@@ -187,7 +200,7 @@ struct ReaderBookmarksView: View {
             if let saved { items = saved }
             else if changed { items = [] }
         }
-        guard current() else { return }
+        guard current(), !localOnly else { return }
         do {
             let result = try await ReaderLibraryAPI.bookmarks()
             guard current() else { return }

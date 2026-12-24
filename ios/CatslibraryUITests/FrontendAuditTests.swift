@@ -1525,13 +1525,37 @@ final class FrontendAuditTests: XCTestCase {
     }
 
     @MainActor
+    func testGuestHomeDoesNotExposeAccountTabs() {
+        let app = launch("guest-home")
+        XCTAssertTrue(app.buttons["home.login"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.tabBars.buttons["助手"].exists)
+        selectTab("书架", app: app)
+        XCTAssertTrue(app.buttons["home.login"].waitForExistence(timeout: 10))
+        selectTab("我的", app: app)
+        XCTAssertFalse(app.buttons["我的书签"].exists)
+        tap(app.buttons["登录或注册"])
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testOfflineHomeUsesSafeSavedBooks() {
+        let app = launch("offline-home", appearance: "dark")
+        XCTAssertTrue(app.buttons["local.book.audit-book-1"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.tabBars.buttons["助手"].exists)
+        selectTab("书架", app: app)
+        tap(app.buttons["local.book.audit-book-1"])
+        XCTAssertTrue(app.staticTexts["本机没有可读章节"].waitForExistence(timeout: 15))
+    }
+
+    @MainActor
     func testSessionRestorationCanRetryWithoutCredentials() {
         let app = launch("restore-error")
+        XCTAssertTrue(app.tabBars.buttons["发现"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.tabBars.buttons["助手"].exists)
         tap(app.buttons["session.retry"])
         XCTAssertTrue(app.buttons["session.retry"].waitForExistence(timeout: 10))
-        capture("session-restore-error", app: app)
         tap(app.buttons["session.retry"])
-        XCTAssertTrue(app.buttons["catalog.audit-book-1"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["catalog.audit-book-1"].waitForExistence(timeout: 20))
     }
 
     @MainActor
@@ -1590,7 +1614,7 @@ final class FrontendAuditTests: XCTestCase {
 
         // The first presentation must edit the first book, never default to create.
         for (index, title, author) in [(0, "山中来信", "林溪"), (1, "长街灯火里的旧日时光", "陈雨"), (0, "山中来信", "林溪")] {
-            tap(app.buttons["小说操作"].element(boundBy: index))
+            tap(app.buttons.matching(identifier: "小说操作").element(boundBy: index))
             tap(app.buttons["编辑"])
             XCTAssertTrue(app.staticTexts["编辑小说"].firstMatch.waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["保存"].exists)
@@ -1608,7 +1632,7 @@ final class FrontendAuditTests: XCTestCase {
         XCTAssertTrue(newTitle.isEmpty || newTitle == "书名 *")
         tap(app.buttons["取消"])
         XCTAssertTrue(app.staticTexts["新建小说"].firstMatch.waitForNonExistence(timeout: 10))
-        tap(app.buttons["小说操作"].element(boundBy: 0))
+        tap(app.buttons.matching(identifier: "小说操作").element(boundBy: 0))
         tap(app.buttons["编辑"])
         XCTAssertTrue(app.staticTexts["编辑小说"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertEqual(app.textFields["书名 *"].value as? String, "山中来信")

@@ -26,6 +26,14 @@ enum VisualAudit {
              bio: "读到一段喜欢的文字，就多停留一会儿。", avatarUrl: nil)
     }
 
+    @MainActor static func seedLocalHome() async {
+        guard let cache = ReaderSnapshot(), let book = books.first, let chapter = chapters(for: book.id).first else { return }
+        let item = RecentItem(novelId: book.id, chapterId: chapter.id, novelTitle: book.title,
+                              chapterTitle: chapter.title, chapterOrder: 1, scrollPercent: 0.42, updatedAt: timestamp)
+        await cache.save(RecentSnapshot(BookshelfResponse(favorites: [], recent: [item], thoughts: [])),
+                         key: ReaderSnapshot.recentKey)
+    }
+
     static func configure(_ configuration: URLSessionConfiguration) {
         if enabled { configuration.protocolClasses = [VisualAuditProtocol.self] }
     }
@@ -186,7 +194,7 @@ private final class VisualAuditProtocol: URLProtocol {
             body = ["enabled": false, "registrationEnabled": true, "configured": false, "rpName": "Cat’s Library"]
         case ("GET", "/api/auth/me"):
             Self.restoreRequests += 1
-            if VisualAudit.scenario == "restore-error", Self.restoreRequests == 1 {
+            if VisualAudit.scenario == "restore-error", Self.restoreRequests <= 2 {
                 status = 503
                 body = ["error": "暂时无法恢复会话"]
             } else {

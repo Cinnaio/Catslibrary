@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import SwiftUI
 @testable import Catslibrary
 
 @MainActor
@@ -19,6 +20,21 @@ final class OfflineReadingStoreTests: XCTestCase {
         XCTAssertFalse(reopened.isOfflineSession)
         reopened.deactivate(clearOfflineFallback: true)
         XCTAssertNil(reopened.activateLastKnownAccountForOffline(token: "rotated"))
+    }
+
+    func testReconnectionWaitsForReaderAndSheets() {
+        let home = LocalHome()
+        home.retryOnReturn = true
+        XCTAssertFalse(home.readyToRetry)
+        home.active = true
+        XCTAssertTrue(home.readyToRetry)
+        home.paths[.shelf] = NavigationPath(["chapter"])
+        XCTAssertFalse(home.readyToRetry)
+        home.presenting = true
+        home.paths[.shelf] = NavigationPath()
+        XCTAssertFalse(home.readyToRetry)
+        home.presenting = false
+        XCTAssertTrue(home.readyToRetry)
     }
 
     func testOfflineShelfKeepsReadingOrderAndFiltersRestrictedCopies() async {

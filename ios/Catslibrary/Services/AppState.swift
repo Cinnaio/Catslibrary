@@ -10,6 +10,17 @@ final class AppState {
 
     var user: User?
     var isBooting = true
+    private(set) var requiresLogin = false
+    private(set) var restoring = false
+    private(set) var activatingSession = false
+
+    var localAccountID: String? {
+        let store = OfflineReadingStore.shared
+        guard user == nil, store.isOfflineSession, ContentAccessStore.shared.mode == "safe",
+              let account = store.activeUserID, account == ReaderProgressStore.shared.activeUserID,
+              store.matchesOfflineToken(APIClient.shared.token) else { return nil }
+        return account
+    }
     /// 启动时恢复会话因网络/服务器问题失败（token 仍在），提示用户稍后重试。
     var sessionRestoreFailed = false
     private(set) var isUpdatingAccount = false
@@ -19,6 +30,7 @@ final class AppState {
         APIClient.shared.onUnauthorized = { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, !APIClient.shared.isAuthenticated else { return }
+                self.requiresLogin = true
                 self.user = nil
                 self.sessionRestoreFailed = false
                 self.isBooting = false
@@ -27,11 +39,18 @@ final class AppState {
         }
         #if DEBUG && targetEnvironment(simulator)
         if VisualAudit.enabled {
-            APIClient.shared.token = VisualAudit.scenario == "login" ? nil : "audit-token"
+            APIClient.shared.token = ["login", "guest-home"].contains(VisualAudit.scenario) ? nil : "audit-token"
             Task {
-                if VisualAudit.scenario == "restore-error" {
+                if VisualAudit.scenario == "login" {
+                    requiresLogin = true
+                } else if VisualAudit.scenario == "restore-error" {
                     sessionRestoreFailed = true
-                } else if VisualAudit.scenario != "login" {
+                } else if VisualAudit.scenario == "offline-home" {
+                    OfflineReadingStore.shared.activate(userID: VisualAudit.userID, token: "audit-token")
+                    await activateOfflineFallbackIfAvailable()
+                    await VisualAudit.seedLocalHome()
+                    sessionRestoreFailed = true
+                } else if VisualAudit.scenario != "guest-home" {
                     await activateAccount(VisualAudit.user)
                 }
                 isBooting = false
@@ -39,72 +58,45 @@ final class AppState {
             return
         }
         #endif
-        Task { await bootstrap() }
+        // 只等待本机命名空间就绪。在线身份由主页出现后的独立任务验证。
+        Task {
+            if APIClient.shared.isAuthenticated {
+                await activateOfflineFallbackIfAvailable()
+            }
+            isBooting = false
+        }
     }
 
-    /// 启动时用 Keychain 中的 token 恢复会话。
-    /// 仅鉴权失败（401/403）清 token；瞬时网络错误保留会话，标记恢复失败。
-    func bootstrap() async {
-        guard let restoreToken = APIClient.shared.token, !restoreToken.isEmpty else {
-            await deactivateLocalAccount(clearOfflineFallback: true)
-            isBooting = false
-            return
-        }
+    func bootstrap(canActivate: () -> Bool = { true }) async {
+        guard !restoring, user == nil, let restoreToken = APIClient.shared.token,
+              !restoreToken.isEmpty else { return }
+        restoring = true
+        defer { restoring = false; activatingSession = false }
         do {
             let r: MeResponse = try await APIClient.shared.request(
                 "GET", "/api/auth/me", auth: true, expectedToken: restoreToken, timeout: 3
             )
-            // 如果恢复请求期间已经登录/登出了另一个会话，丢弃旧 token 的响应。
-            guard APIClient.shared.token == restoreToken else {
-                isBooting = false
-                return
-            }
+            guard APIClient.shared.token == restoreToken, user == nil, canActivate() else { return }
+            activatingSession = true
             await activateAccount(r.user)
+            guard APIClient.shared.token == restoreToken, user?.id == r.user.id else { return }
             sessionRestoreFailed = false
-            // 本地账号已恢复即可进入主界面；非关键同步放到首屏之后，避免慢网阻塞启动。
-            isBooting = false
             syncAccountStateInBackground()
-            return
-        } catch let error as APIError {
-            if APIClient.shared.token != restoreToken {
-                if !APIClient.shared.isAuthenticated {
-                    await deactivateLocalAccount(clearOfflineFallback: true)
-                    sessionRestoreFailed = false
-                }
-                isBooting = false
-                return
-            }
-            switch error {
-            case .unauthorized:
-                APIClient.shared.invalidateSession(expectedToken: restoreToken)
-                await deactivateLocalAccount(clearOfflineFallback: true)
-                sessionRestoreFailed = false
-            case .http(let status, _) where status == 401 || status == 403:
-                APIClient.shared.invalidateSession(expectedToken: restoreToken)
-                await deactivateLocalAccount(clearOfflineFallback: true)
-                sessionRestoreFailed = false
-            default:
-                // 网络/服务器暂时不可用：保留 token，标记恢复失败
-                sessionRestoreFailed = APIClient.shared.isAuthenticated
-                if sessionRestoreFailed {
-                    await activateOfflineFallbackIfAvailable()
-                }
-            }
         } catch {
-            if APIClient.shared.token != restoreToken {
-                if !APIClient.shared.isAuthenticated {
-                    await deactivateLocalAccount(clearOfflineFallback: true)
+            guard APIClient.shared.token == restoreToken, user == nil else { return }
+            if let api = error as? APIError {
+                switch api {
+                case .unauthorized, .http(401, _), .http(403, _):
+                    requiresLogin = true
                     sessionRestoreFailed = false
+                    APIClient.shared.invalidateSession(expectedToken: restoreToken)
+                    await deactivateLocalAccount(clearOfflineFallback: true)
+                    return
+                default: break
                 }
-                isBooting = false
-                return
             }
-            sessionRestoreFailed = APIClient.shared.isAuthenticated
-            if sessionRestoreFailed {
-                await activateOfflineFallbackIfAvailable()
-            }
+            sessionRestoreFailed = true
         }
-        isBooting = false
     }
 
     func login(username: String, password: String, turnstileToken: String = "") async throws {
@@ -222,6 +214,7 @@ final class AppState {
             APIClient.shared.revokeSessionInBackground(token: token)
         }
         APIClient.shared.token = nil
+        requiresLogin = true
         user = nil
         sessionRestoreFailed = false
         await deactivateLocalAccount(clearOfflineFallback: true)
@@ -235,6 +228,7 @@ final class AppState {
         )
         guard APIClient.shared.token == token else { return }
         APIClient.shared.token = nil
+        requiresLogin = true
         user = nil
         sessionRestoreFailed = false
         await deactivateLocalAccount(clearOfflineFallback: true)
@@ -252,6 +246,7 @@ final class AppState {
         ReaderProgressStore.shared.activate(userID: user.id)
         ReadingStatsStore.shared.activate(userID: user.id)
         AdminAITaskCoordinator.shared.activate(userID: user.id)
+        requiresLogin = false
         self.user = user
         LibraryWidgetStore.shared.activate(userID: user.id)
         ReadingReminderStore.shared.activate(userID: user.id)

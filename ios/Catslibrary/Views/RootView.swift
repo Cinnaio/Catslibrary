@@ -4,7 +4,6 @@ struct RootView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(OfflineReadingStore.self) private var offlineStore
     @State private var privacyCoverVisible = false
 
     private var requiresPrivacyCover: Bool {
@@ -15,17 +14,10 @@ struct RootView: View {
         Group {
             if appState.isBooting {
                 BootView()
-            } else if appState.user == nil {
-                if appState.sessionRestoreFailed, let account = offlineStore.activeUserID,
-                   account == ReaderProgressStore.shared.activeUserID,
-                   ContentAccessStore.shared.mode == "safe" {
-                    OfflineShelfView().id(account)
-                } else {
-                    LoginView()
-                }
+            } else if appState.requiresLogin {
+                LoginView()
             } else {
                 MainTabView()
-                    .id(ContentAccessStore.shared.accountRevision)
             }
         }
         .accessibilityHidden(requiresPrivacyCover)
@@ -142,16 +134,30 @@ struct BrandMark: View {
 struct MainTabView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.horizontalSizeClass) private var windowSizeClass
+    @State private var local = LocalHome()
+    @Environment(\.scenePhase) private var phase
     @State private var selectedTab = "discover"
     var body: some View {
         TabView(selection: $selectedTab) {
             Tab("发现", systemImage: "sparkle.magnifyingglass", value: "discover") {
-                HomeView()
-                    .environment(\.horizontalSizeClass, windowSizeClass)
+                Group {
+                    if appState.user != nil {
+                        HomeView()
+                    } else {
+                        OfflineShelfView(home: local, page: .discover)
+                    }
+                }
+                .environment(\.horizontalSizeClass, windowSizeClass)
             }
             Tab("书架", systemImage: "books.vertical", value: "shelf") {
-                BookshelfView()
-                    .environment(\.horizontalSizeClass, windowSizeClass)
+                Group {
+                    if appState.user != nil {
+                        BookshelfView()
+                    } else {
+                        OfflineShelfView(home: local, page: .shelf)
+                    }
+                }
+                .environment(\.horizontalSizeClass, windowSizeClass)
             }
             if appState.user?.isAdmin == true {
                 Tab("助手", systemImage: "bubble.left.and.bubble.right", value: "create") {
@@ -160,9 +166,27 @@ struct MainTabView: View {
                 }
             }
             Tab("我的", systemImage: "person", value: "profile") {
-                ProfileView(openBookshelf: { selectedTab = "shelf" })
-                    .environment(\.horizontalSizeClass, windowSizeClass)
+                Group {
+                    if appState.user != nil {
+                        ProfileView(openBookshelf: { selectedTab = "shelf" })
+                    } else {
+                        OfflineShelfView(home: local, page: .profile)
+                    }
+                }
+                .environment(\.horizontalSizeClass, windowSizeClass)
             }
+        }
+        .id(ContentAccessStore.shared.accountRevision)
+        .task(id: appState.user?.id) {
+            guard appState.user == nil else { return }
+            await local.monitor(appState)
+        }
+        .onChange(of: phase, initial: true) { old, value in
+            local.active = value == .active
+            if old != value && local.active && appState.sessionRestoreFailed { local.retryOnReturn = true }
+        }
+        .onChange(of: local.readyToRetry) { _, ready in
+            if ready { local.reconnect(appState) }
         }
         .fullScreenCover(item: Binding(get: { LibraryWidgetStore.shared.route }, set: { LibraryWidgetStore.shared.route = $0 })) { route in
             LibraryWidgetDestination(route: route)

@@ -3,6 +3,8 @@ import Charts
 import CatslibraryCore
 
 struct ReadingStatsView: View {
+    var localOnly = false
+    private var account: String? { localOnly ? appState.localAccountID : appState.user?.id }
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -23,7 +25,7 @@ struct ReadingStatsView: View {
 
     private var queryID: String {
         let key = ReaderSnapshot.statsKey(period, start: range.start, customEnd: customEnd)
-        return "\(appState.user?.id ?? ""):\(ContentAccessStore.shared.revision):\(key)"
+        return "\(account ?? ""):\(ContentAccessStore.shared.revision):\(key)"
     }
     private var range: (start: Int64, end: Int64) {
         period.range(offset: offset, customStart: customStart, customEnd: customEnd)
@@ -36,6 +38,10 @@ struct ReadingStatsView: View {
                     .listRowInsets(EdgeInsets(top: 20, leading: 22, bottom: 16, trailing: 22))
                 periodControls
                     .listRowInsets(EdgeInsets(top: 8, leading: 22, bottom: 12, trailing: 22))
+                if localOnly && !loading {
+                    Text(stats == nil ? "本机没有保存这个时段的统计。" : "上次同步的统计，未包含待上传记录。")
+                        .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                }
                 loadFeedback
 
                 if let stats {
@@ -64,7 +70,7 @@ struct ReadingStatsView: View {
                     statisticsNotes(stats)
                 }
 
-                syncNotice
+                if !localOnly { syncNotice }
             }
             .listRowInsets(EdgeInsets(top: 6, leading: 22, bottom: 6, trailing: 22))
             .listRowBackground(Color.clear)
@@ -88,7 +94,7 @@ struct ReadingStatsView: View {
             if phase == .active { Task { await load() } }
         }
         .onChange(of: ContentAccessStore.shared.revision) { _, _ in stats = nil }
-        .onChange(of: appState.user?.id) { _, _ in stats = nil }
+        .onChange(of: account) { _, _ in stats = nil }
     }
 
     private func worksSection(_ stats: ReadingStats) -> some View {
@@ -120,9 +126,10 @@ struct ReadingStatsView: View {
                         ? loadedPeriod.title
                         : "\(dateText(stats.start)) – \(dateText(max(stats.start, stats.end - 1)))"
                     ReadingStatsWorksDetail(
+                        localOnly: localOnly,
                         books: books,
                         summary: "\(periodLabel) · \(listSummary)",
-                        accountID: statsQuery == queryID ? appState.user?.id : nil,
+                        accountID: statsQuery == queryID ? account : nil,
                         contentRevision: ContentAccessStore.shared.revision,
                         dateText: dateText
                     )
@@ -371,7 +378,7 @@ struct ReadingStatsView: View {
         guard selected.end > selected.start else {
             stats = nil; loading = false; error = "请选择有效的日期范围，结束日期不能早于开始日期。"; return
         }
-        guard let userID = appState.user?.id, let token = APIClient.shared.token else {
+        guard let userID = account, let token = APIClient.shared.token else {
             stats = nil; loading = false; error = "请先登录后查看阅读统计。"; return
         }
         loading = true
@@ -379,7 +386,7 @@ struct ReadingStatsView: View {
         let cache = ReaderSnapshot()
         let key = ReaderSnapshot.statsKey(selectedPeriod, start: selected.start, customEnd: customEnd)
         @MainActor func current() -> Bool {
-            !Task.isCancelled && requestID == id && queryID == query && appState.user?.id == userID
+            !Task.isCancelled && requestID == id && queryID == query && account == userID
                 && APIClient.shared.token == token && cache?.isCurrent != false
         }
         // 累计统计的响应从首条记录开始，周期身份以查询键为准。
@@ -391,6 +398,10 @@ struct ReadingStatsView: View {
             loadedPeriod = selectedPeriod
         }
         guard current() else { return }
+        if localOnly {
+            if statsQuery != query { stats = nil }
+            return
+        }
         await ReadingStatsStore.shared.flush()
         guard current() else { return }
         do {
@@ -626,6 +637,7 @@ private struct ReadingStatsWorkRow: View {
 }
 
 private struct ReadingStatsWorksDetail: View {
+    let localOnly: Bool
     @Environment(AppState.self) private var appState
     let books: [ReadingStats.Book]
     let summary: String
@@ -636,7 +648,7 @@ private struct ReadingStatsWorksDetail: View {
     var body: some View {
         List {
             Group {
-                if let accountID, appState.user?.id == accountID,
+                if let accountID, (localOnly ? appState.localAccountID : appState.user?.id) == accountID,
                    ContentAccessStore.shared.revision == contentRevision {
                     ReaderPanelHeading("阅读作品", detail: summary)
                         .padding(.vertical, 12)

@@ -127,12 +127,16 @@ final class OfflineReadingStore {
         }
     }
 
-    /// 仅在会话恢复失败时使用：恢复最近一次成功登录的离线命名空间。
+    func matchesOfflineToken(_ token: String?) -> Bool {
+        guard let token, let normalized = normalizedUserID(token) else { return false }
+        return defaults.string(forKey: Self.lastTokenFingerprintKey) == tokenFingerprint(normalized)
+    }
+
+    /// 启动时仅恢复与现有令牌匹配的本机命名空间。
     /// 这不会恢复 AppState.user，因此调用方仍应把应用视为未登录状态。
     @discardableResult
     func activateLastKnownAccountForOffline(token: String) -> String? {
-        guard let normalizedToken = normalizedUserID(token),
-              defaults.string(forKey: Self.lastTokenFingerprintKey) == tokenFingerprint(normalizedToken),
+        guard matchesOfflineToken(token),
               let userID = defaults.string(forKey: Self.lastUserKey),
               let normalized = normalizedUserID(userID)
         else { return nil }

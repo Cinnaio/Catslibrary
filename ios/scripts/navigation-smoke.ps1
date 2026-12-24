@@ -117,7 +117,7 @@ Require-NavigationPattern 'confirmed progress refreshes home and bookshelf witho
 )
 Require-NavigationPattern 'a late bookshelf read cannot overwrite a detail favorite mutation' (
     $detailView -match '(?s)private func setBookshelf\b.*?bookshelfReadID = UUID\(\).*?bookshelfBusy = true' -and
-    $detailView -match '(?s)private func loadBookshelf\b.*?guard !bookshelfBusy.*?bookshelfReadID == ticket.*?bookshelfStatus = result\.favorites'
+    $detailView -match '(?s)private func loadBookshelf\b.*?guard !bookshelfBusy.*?let result: BookshelfResponse.*?bookshelfReadID == ticket.*?let status = result\.favorites\.contains.*?bookshelfStatus = status'
 )
 Require-NavigationPattern 'novel detail keeps synopsis expansion available when text is truncated' (
     $detailView -match 'synopsisFullHeight > synopsisCollapsedHeight \+ 1' -and
