@@ -135,6 +135,7 @@ struct InspirationsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button("新建灵感", systemImage: "plus") { editing = Inspiration() }
+                        .labelStyle(AppNavigationIconStyle())
                 }
             }
             .sheet(item: $editing) { item in

@@ -59,7 +59,11 @@ struct AgentWritingStudioView: View {
                     else if assembling { Button("返回") { assembling = false }.disabled(busy) }
                     else { Button("关闭") { dismiss() }.disabled(busy) }
                 }
-                ToolbarItem(placement: .primaryAction) { Button("刷新", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(busy || loading) }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("刷新", systemImage: "arrow.clockwise") { Task { await load() } }
+                        .labelStyle(AppNavigationIconStyle())
+                        .disabled(busy || loading)
+                }
             }
             .interactiveDismissDisabled(busy || editor != nil)
             .task { active = true; await load() }

@@ -60,6 +60,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check app theme and navigation icons
+        run: python3 scripts/check-app-theme.py
+
       - name: Check bundled reader rules
         run: python3 scripts/check-reader-edge-resource.py
 

@@ -404,6 +404,7 @@ struct AdminAIAgentView: View {
                 if destination != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("助手首页", systemImage: "house", action: returnHome)
+                            .labelStyle(AppNavigationIconStyle())
                     }
                 }
             }
