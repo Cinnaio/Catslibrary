@@ -19,6 +19,7 @@ coverage/
 # ── 本地数据 ──
 data/
 .tmp/
+/IPA/
 .visual/
 /api/private-sources/
 

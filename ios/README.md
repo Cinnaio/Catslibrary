@@ -81,6 +81,25 @@ CatslibraryCore/
 
 > 服务器地址已固定为 `https://catrr.uk`（`Catslibrary/Networking/ServerConfig.swift`），不再提供填写/修改入口。
 
+## Windows 一键打包（Reims-Go）
+
+启动 macOS 虚拟机，在 Windows 仓库根目录双击其中一个入口。无需打开 Xcode、连接共享文件夹或推送代码。
+
+| 入口 | 用途 | Swift 编译 |
+| --- | --- | --- |
+| [快速打包.bat](../快速打包.bat) | 日常界面和功能验收 | 增量编译，关闭优化 |
+| [正式打包.bat](../正式打包.bat) | 检查优化后的性能与行为 | 全模块编译，开启优化 |
+
+两者均用虚拟机当前 iPhoneOS SDK 构建未签名的 Release 真机包。当前本地 SDK 为 26.5，云端工作流要求 27 系列。安装到 iPhone 前仍须签名。正式打包不会上传到 App Store 或触发云端发布。
+
+成功后会打开仓库根目录的 `IPA` 文件夹。根据 `Catslibrary-版本-构建号-fast或release-日期-时间.ipa` 选择文件。失败时窗口保留报错，Mac 编译日志在 `IPA/logs`。输出目录已忽略。命令行使用 `快速打包.bat --no-open` 或 `正式打包.bat --no-open` 可关闭自动打开目录与失败暂停。
+
+工具会读取当前工作区的工程配置、主应用、组件、共享代码、本地 Swift 包和测试目录，包括未提交及未被忽略的新文件。它会过滤 macOS 元数据，按内容同步到 Mac 的 `~/Library/Caches/Catslibrary-IPA/source`。这个专用副本会清除已从工作区删除的文件，请勿直接在里面开发。两种模式分别缓存构建结果，同一时间只运行一个打包任务。构建和下载完成后会核验版本、设备架构、组件、资源及包完整性。
+
+Windows 需有 Python 3.9+（命令为 `python`）、Git 和 OpenSSH。Mac 需有 Xcode、iPhoneOS SDK、XcodeGen、Python 3、rsync 和 zip。默认使用 `curiiono@127.0.0.1:2222` 与当前 Windows 用户的 `.ssh/reims_mac` 密钥。首次配置先用 SSH 确认主机指纹并完成密钥登录。其他机器可以用环境变量 `CATSLIBRARY_MAC`（用户名@主机）、`CATSLIBRARY_MAC_PORT`、`CATSLIBRARY_MAC_KEY`（密钥路径）覆盖默认连接参数。
+
+打包脚本仅读取 `ios/project.yml`，不会自动改版本、提交或推送。交付有源码变化的新包前，按[版本规则](../docs/releasing.md)同步调整主应用与组件的构建号。相同源码重试或切换模式可沿用同一构建号。
+
 ## 开发流程（Windows + GitHub Actions + 自签）
 
 ```
