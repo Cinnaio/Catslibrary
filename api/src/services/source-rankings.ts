@@ -10,7 +10,7 @@ import { adapterById, adapterForUrl, sourceFetcher } from './scraper/sources'
 // Keep the existing default order and hourly refresh for the featured boards.
 const featuredRankings = {
   po18: ['po18-dayvisit', 'po18-weekvisit', 'po18-monthvisit'],
-  fanqie: ['fanqie-0-2-267', 'fanqie-1-2-261', 'fanqie-0-2-249', 'fanqie-1-2-1140'],
+  fanqie: ['fanqie-0-2-267', 'fanqie-1-2-261', 'fanqie-0-2-248', 'fanqie-1-2-1140'],
   po18tw: ['popo-sex-weekly', 'popo-sex-monthly', 'popo-pearl-weekly'],
 }
 
