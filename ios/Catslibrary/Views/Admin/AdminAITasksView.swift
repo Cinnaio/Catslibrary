@@ -160,8 +160,11 @@ struct AdminAITasksView: View {
 
     private func taskRow(_ task: AiTaskInfo) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            AdminAITaskProgressView(task: task, compact: focusedTaskID == nil, showsError: focusedTaskID == nil, listStyle: focusedTaskID == nil)
-            if focusedTaskID != nil {
+            AdminAITaskProgressView(task: task, compact: focusedTaskID == nil, showsError: focusedTaskID == nil)
+            if focusedTaskID == nil {
+                NavigationLink("查看任务详情") { AdminAITasksView(taskID: task.id) }
+                    .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+            } else {
                 if let error = task.error, !error.isEmpty {
                     AccountSettingsNote(error, isError: true)
                 }
@@ -171,7 +174,7 @@ struct AdminAITasksView: View {
                 .font(.footnote)
                 .foregroundStyle(ReadingSpace.profileMuted)
             }
-            if ["continue", "write_chapter", "write_outline"].contains(task.kind ?? ""), focusedTaskID != nil {
+            if ["continue", "write_chapter", "write_outline"].contains(task.kind ?? "") {
                 NavigationLink("查看本次草稿与发布", destination: AdminAIGenerationsView(taskID: task.id))
                     .accessibilityIdentifier("admin.task.results.\(task.id)")
                     .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
@@ -182,9 +185,8 @@ struct AdminAITasksView: View {
                     .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
             }
             if let novelID = task.novelId, !novelID.isEmpty {
-                NavigationLink { AdminNovelWorkspaceLoader(novelID: novelID) } label: {
-                    WorkspaceDirectoryEntry(title: "管理关联作品")
-                }
+                NavigationLink("管理关联作品") { AdminNovelWorkspaceLoader(novelID: novelID) }
+                    .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
             }
             if let prompt = task.prompt, !prompt.isEmpty {
                 if focusedTaskID != nil {
@@ -203,15 +205,38 @@ struct AdminAITasksView: View {
                         .appTextLineLimit(1)
                 }
             }
-            if focusedTaskID == nil { taskListActions(task) }
+            HStack {
+                Spacer(minLength: 8)
+                if busyId == task.id {
+                    AdminInlineProgress()
+                } else {
+                    Menu {
+                        if task.isRunning {
+                            Button("取消任务", systemImage: "stop.circle") {
+                                requestCancel(task)
+                            }
+                        } else {
+                            if task.kind != "novel_analysis_review", task.kind != "chapter_edit" {
+                                Button("重试", systemImage: "arrow.clockwise") {
+                                    Task { await retry(task) }
+                                }
+                            }
+                            Button("删除记录", systemImage: "trash", role: .destructive) {
+                                pendingDelete = task
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.title3)
+                            .foregroundStyle(ReadingSpace.profileMuted)
+                            .frame(width: 44, height: 44)
+                    }
+                    .disabled(busyId != nil)
+                    .accessibilityLabel("任务操作")
+                }
+            }
         }
-        .padding(.vertical, 5)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(ReadingSpace.profileMuted.opacity(0.14))
-                .frame(height: 0.5)
-                .accessibilityHidden(true)
-        }
+        .padding(.vertical, 2)
         .buttonStyle(.borderless)
         .contextMenu {
             if task.isRunning {
@@ -227,44 +252,6 @@ struct AdminAITasksView: View {
                 Button("删除记录", systemImage: "trash", role: .destructive) {
                     pendingDelete = task
                 }
-            }
-        }
-    }
-
-    private func taskListActions(_ task: AiTaskInfo) -> some View {
-        HStack(spacing: 12) {
-            NavigationLink { AdminAITasksView(taskID: task.id) } label: {
-                Text("查看任务详情")
-            }
-            .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
-            Spacer(minLength: 8)
-            taskMenu(task)
-        }
-        .buttonStyle(.borderless)
-    }
-
-    private func taskMenu(_ task: AiTaskInfo) -> some View {
-        Group {
-            if busyId == task.id {
-                AdminInlineProgress()
-            } else {
-                Menu {
-                    if task.isRunning {
-                        Button("取消任务", systemImage: "stop.circle") { requestCancel(task) }
-                    } else {
-                        if task.kind != "novel_analysis_review", task.kind != "chapter_edit" {
-                            Button("重试", systemImage: "arrow.clockwise") { Task { await retry(task) } }
-                        }
-                        Button("删除记录", systemImage: "trash", role: .destructive) { pendingDelete = task }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.title3)
-                        .foregroundStyle(ReadingSpace.profileMuted)
-                        .frame(width: 44, height: 44)
-                }
-                .disabled(busyId != nil)
-                .accessibilityLabel("任务操作")
             }
         }
     }

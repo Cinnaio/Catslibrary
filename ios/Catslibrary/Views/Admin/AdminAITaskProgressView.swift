@@ -6,25 +6,17 @@ struct AdminAITaskProgressView: View {
     var compact = false
     var showsPromptPreview = false
     var showsError = true
-    var listStyle = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: task.isRunning ? 1 : 60)) { context in
-            VStack(alignment: .leading, spacing: compact ? 6 : 10) {
-                AppAdaptiveRow(spacing: 10) {
-                    Group {
-                        if listStyle {
-                            Text(AdminFormat.aiTaskKind(task.kind ?? ""))
-                                .font(serifFont(.body, .medium))
-                        } else {
-                            Label {
-                                Text(AdminFormat.aiTaskKind(task.kind ?? ""))
-                            } icon: {
-                                Image(systemName: taskIcon)
-                            }
-                            .font(compact ? .subheadline.weight(.medium) : .headline.weight(.semibold))
-                        }
+            VStack(alignment: .leading, spacing: compact ? 7 : 10) {
+                AppAdaptiveRow {
+                    Label {
+                        Text(AdminFormat.aiTaskKind(task.kind ?? ""))
+                    } icon: {
+                        Image(systemName: taskIcon)
                     }
+                    .font(compact ? .subheadline.weight(.medium) : .headline.weight(.semibold))
                     .foregroundStyle(AppTheme.textPrimary)
 
                     Spacer(minLength: 8)
@@ -32,7 +24,7 @@ struct AdminAITaskProgressView: View {
                     AdminStatusBadge(
                         AdminFormat.aiTaskStatus(task.status ?? ""),
                         tint: statusTint,
-                        systemImage: listStyle ? nil : statusIcon
+                        systemImage: statusIcon
                     )
                 }
 
@@ -52,7 +44,7 @@ struct AdminAITaskProgressView: View {
 
                 progressIndicator
 
-                if !displayStep.isEmpty && (!listStyle || !isRedundantCompletionStep) {
+                if !displayStep.isEmpty {
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: "circle.fill")
                             .font(.system(size: 5, weight: .bold))
@@ -133,12 +125,6 @@ struct AdminAITaskProgressView: View {
             return "正在调用图像模型"
         }
         return step
-    }
-
-    private var isRedundantCompletionStep: Bool {
-        guard task.status == "completed" else { return false }
-        let normalized = task.step?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return ["已完成", "本轮对话已完成", "已回复", "生成完成"].contains(normalized)
     }
 
     private var promptPreview: String? {
