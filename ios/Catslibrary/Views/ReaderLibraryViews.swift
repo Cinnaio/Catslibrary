@@ -121,7 +121,7 @@ struct ReaderBookmarksView: View {
                     .listRowSeparator(.hidden)
             }
             if !isCurrent || (loading && items.isEmpty) {
-                AppLoadingState("正在读取书签…")
+                AppLoadingState("正在读取书签…", skeleton: .rows)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
@@ -428,7 +428,7 @@ struct MyThoughtsView: View {
                 .listRowSeparatorTint(ReadingSpace.profileLine)
             }
             if !isCurrent || (loading && (items.isEmpty || loadingMore)) {
-                AppLoadingState("正在读取想法…", placement: items.isEmpty ? .page : .inline)
+                AppLoadingState("正在读取想法…", placement: items.isEmpty ? .page : .inline, skeleton: .rows)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }

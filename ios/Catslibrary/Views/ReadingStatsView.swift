@@ -223,7 +223,7 @@ struct ReadingStatsView: View {
             }
         }
         if loading && (stats == nil || retrying) {
-            AppLoadingState(retrying ? "正在重试…" : "正在读取统计…", placement: .inline)
+            AppLoadingState(retrying ? "正在重试…" : "正在读取统计…", placement: stats == nil ? .page : .inline, skeleton: .stats)
         }
     }
 

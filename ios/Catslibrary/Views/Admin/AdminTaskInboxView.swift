@@ -65,7 +65,7 @@ struct AdminTaskInboxView: View {
             if overview.hasCompleteTaskSnapshot {
                 ContentUnavailableView("没有匹配的近期任务", systemImage: "tray")
             } else if overview.loading || overview.errors.isEmpty {
-                ProgressView("读取近期任务…")
+                AppLoadingState("读取近期任务…", skeleton: .rows)
             }
         } else {
             ForEach(Array(tasks.enumerated()), id: \.element.id) { index, item in

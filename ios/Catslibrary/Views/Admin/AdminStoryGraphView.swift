@@ -93,7 +93,7 @@ private struct StoryGraphWorkspace: View {
             }
             if model.generating {
                 ProgressView(model.progress).accessibilityIdentifier("storyGraph.progress")
-            } else if model.busy && model.response == nil { ProgressView("读取故事星图…") }
+            } else if model.busy && model.response == nil { AppLoadingState("读取故事星图…") }
             if let error = model.error {
                 LoadErrorNotice(message: error, isLoading: model.busy) { Task { await refresh() } }
             }

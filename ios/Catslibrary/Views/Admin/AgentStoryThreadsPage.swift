@@ -29,7 +29,7 @@ struct AgentStoryThreadsPage: View {
     var body: some View {
         AgentPanelForm {
             AgentPanelNotice("这些是作者的创作安排，不是已经发生的剧情。是否回收由你确认。")
-            if loading { ProgressView("读取线索…") }
+            if loading && state == nil { AppLoadingState("读取线索…", skeleton: .rows) }
             if let error { AgentPanelNotice(error, isError: true) }
             AppAdaptiveRow(spacing: 12) {
                 Button("重新读取") { Task { await load() } }.disabled(busy || loading || editing)

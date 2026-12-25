@@ -126,7 +126,7 @@ struct InspirationsView: View {
                             }.foregroundStyle(ReadingSpace.ink)
                         }.readingSpaceEntrance(index)
                     }.id([category, query])
-                } else if error == nil { ProgressView("加载灵感") }
+                } else if error == nil { AppLoadingState("加载灵感", skeleton: .rows) }
             }
             .scrollContentBackground(.hidden)
             .background(ReadingSpace.profilePaper)

@@ -371,7 +371,7 @@ private struct PlanChapterComparison: View {
                     if let error {
                         AgentPanelNotice(error, isError: true)
                         Button("重新读取") { Task { await load() } }.buttonStyle(AgentPanelButtonStyle())
-                    } else { ProgressView("正在读取两版正文…") }
+                    } else { AppLoadingState("正在读取两版正文…", skeleton: .text) }
                 }
             }
         }.agentPanelSurface()
@@ -450,7 +450,7 @@ private struct AgentOutlinePage: View {
                     else { error = model.messageError }
                 } }.buttonStyle(AgentPanelButtonStyle()).disabled(busy || loading || !model.canChangeChapterPlan)
             }
-            if loading { ProgressView("正在读取作品大纲…") }
+            if loading && outline == nil { AppLoadingState("正在读取作品大纲…", skeleton: .text) }
             if let error {
                 AgentPanelNotice(error, isError: true)
                 Button("重新读取大纲") { Task { await load(); await model.refresh() } }
@@ -660,7 +660,7 @@ private struct AgentOutlineConversationDestination: View {
                 AdminAIAgentConversationView(session: session, userID: model.userID, token: model.api.token,
                     onOpenContinuation: { self.session = $0 }).id(session.id)
             } else if let error { AgentPanelNotice(error, isError: true) }
-            else { ProgressView("读取创作对话…") }
+            else { AppLoadingState("读取创作对话…", skeleton: .rows) }
         }.task(id: sessionID) {
             do { let result = try await model.api.detail(sessionID)
                 if model.isCurrentAccount, !Task.isCancelled { session = result.session }

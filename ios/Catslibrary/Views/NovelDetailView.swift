@@ -264,7 +264,7 @@ struct NovelDetailView: View {
     @ViewBuilder
     private var chapterEmptyState: some View {
         if isLoading {
-            AppLoadingState("正在读取章节目录…", placement: .inline)
+            AppLoadingState("正在读取章节目录…", skeleton: .chapters)
         } else if let errorMessage {
             ContentUnavailableView {
                 Label("章节加载失败", systemImage: "wifi.slash")

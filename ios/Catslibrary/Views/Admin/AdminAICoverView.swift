@@ -208,7 +208,7 @@ struct AdminAICoverView: View {
             AdminWorkspaceHeading("封面生成", detail: "选择作品与视觉方向，审阅候选后再采纳。")
             if isLoading && selectedNovelId.isEmpty {
                 Group {
-                    ProgressView("加载中…")
+                    AppLoadingState("加载中…", skeleton: .settings)
                         .frame(maxWidth: .infinity, minHeight: 160)
                         .listRowBackground(Color.clear)
                 }
@@ -2015,7 +2015,7 @@ private struct AdminCoverHistoryPreviewSheet: View {
                     } else if failed {
                         ContentUnavailableView("图片不可用", systemImage: "photo.slash")
                     } else {
-                        ProgressView("加载历史图片…")
+                        AppLoadingState("加载历史图片…")
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 300)

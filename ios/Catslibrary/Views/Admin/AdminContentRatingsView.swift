@@ -228,7 +228,7 @@ private struct AdminContentRatingCatalogView: View {
             }
             if isLoading && items.isEmpty {
                 Group {
-                    ProgressView("加载中…")
+                    AppLoadingState("加载中…", skeleton: .rows)
                         .frame(maxWidth: .infinity, minHeight: 160)
                         .listRowBackground(Color.clear)
                 }
@@ -559,7 +559,7 @@ private struct AdminContentRatingHistorySheet: View {
             AdminWorkspaceList {
                 AdminWorkspaceHeading("分级历史")
                 if isLoading {
-                    ProgressView("加载审计历史…")
+                    AppLoadingState("加载审计历史…", skeleton: .rows)
                         .frame(maxWidth: .infinity, minHeight: 120)
                         .listRowBackground(Color.clear)
                 } else if let errorMessage {
@@ -827,7 +827,7 @@ private struct AdminContentRatingRuleCandidatesView: View {
             }
             if isLoading && items.isEmpty {
                 Group {
-                    ProgressView("加载规则候选…")
+                    AppLoadingState("加载规则候选…", skeleton: .rows)
                         .frame(maxWidth: .infinity, minHeight: 140)
                         .listRowBackground(Color.clear)
                 }
@@ -1263,7 +1263,7 @@ private struct AdminContentRatingAISuggestionsView: View {
             }
             if isLoading && items.isEmpty {
                 Group {
-                    ProgressView("加载 LLM 建议…")
+                    AppLoadingState("加载 LLM 建议…", skeleton: .rows)
                         .frame(maxWidth: .infinity, minHeight: 140)
                         .listRowBackground(Color.clear)
                 }

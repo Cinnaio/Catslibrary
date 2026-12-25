@@ -9,7 +9,7 @@ struct AdminBackupsView: View {
         AdminWorkspaceList {
             AdminWorkspaceHeading("备份与恢复")
             if let error { LoadErrorNotice(message: error, isLoading: loading) { Task { await load() } } }
-            if loading && overview == nil { ProgressView("读取备份状态…") }
+            if loading && overview == nil { AppLoadingState("读取备份状态…", skeleton: .stats) }
             if let overview {
                 AdminWorkspaceSection("备份状态") {
                     LabeledContent("自动备份", value: overview.policy.enabled ? "已开启" : "已关闭")

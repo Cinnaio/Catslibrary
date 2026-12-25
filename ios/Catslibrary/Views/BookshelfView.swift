@@ -277,7 +277,7 @@ struct BookshelfView: View {
         if isLoading && (response == nil || displayedQuery != shelfQuery || errorMessage != nil) {
             AppLoadingState(
                 errorMessage != nil ? "正在重试…" : response == nil ? "正在读取书架…" : "正在载入结果…",
-                placement: response == nil ? .page : .inline
+                placement: response == nil ? .page : .inline, skeleton: .books
             )
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)

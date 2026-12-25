@@ -66,7 +66,7 @@ struct AdminAIAgentConversationView: View {
                     Button("重试") { Task { await model.refresh() } }.buttonStyle(AgentPanelButtonStyle())
                 }
             } else {
-                AppLoadingState("正在读取对话…")
+                AppLoadingState("正在读取对话…", skeleton: .rows)
                     .frame(maxHeight: .infinity)
             }
         }

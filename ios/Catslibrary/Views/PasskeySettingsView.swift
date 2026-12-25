@@ -33,7 +33,7 @@ struct PasskeySettingsView: View {
                 .padding(.bottom, 20)
             }
             if isLoading && configuration == nil && errorMessage == nil {
-                AppLoadingState("正在读取 Passkey 设置…")
+                AppLoadingState("正在读取 Passkey 设置…", skeleton: .settings)
             }
 
             if let configuration, !configuration.enabled {

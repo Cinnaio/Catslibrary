@@ -481,7 +481,7 @@ struct HomeView: View {
     @ViewBuilder
     private var catalogContent: some View {
         if visibleNovels.isEmpty && (waitingForInitialAccess || isLoading || (catalogScope == nil && errorMessage == nil)) {
-            AppLoadingState("正在读取书库…")
+            AppLoadingState("正在读取书库…", skeleton: .covers)
                 .frame(minHeight: 220)
         } else if let errorMessage, visibleNovels.isEmpty {
             ContentUnavailableView {

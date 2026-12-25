@@ -87,7 +87,7 @@ struct AgentWritingStudioView: View {
     @ViewBuilder private var status: some View {
         if let error { AgentPanelNotice(error, isError: true) }
         if let notice { AgentPanelNotice(notice) }
-        if loading { ProgressView("读取写作资料…") }
+        if loading && !loaded { AppLoadingState("读取写作资料…", skeleton: .rows) }
         if !omitted.isEmpty { AgentPanelNotice("暂未带入写作：" + omitted.joined(separator: "、") + "。请重新核对来源或移除不再使用的资料。") }
     }
 

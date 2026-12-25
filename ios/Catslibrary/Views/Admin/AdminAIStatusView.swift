@@ -18,7 +18,7 @@ struct AdminAIStatusView: View {
             }
             if isLoading && status == nil {
                 Group {
-                    ProgressView("加载中…")
+                    AppLoadingState("加载中…", skeleton: .stats)
                         .frame(maxWidth: .infinity, minHeight: 160)
                         .listRowBackground(Color.clear)
                 }

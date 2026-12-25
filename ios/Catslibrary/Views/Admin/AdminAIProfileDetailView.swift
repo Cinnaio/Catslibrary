@@ -46,7 +46,7 @@ struct AdminAIProfileDetailView: View {
     var body: some View {
         Group {
             if loading {
-                ProgressView("正在加载画像…")
+                AppLoadingState("正在加载画像…", skeleton: .text)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage {
                 ContentUnavailableView {

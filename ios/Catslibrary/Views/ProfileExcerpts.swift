@@ -96,7 +96,7 @@ private struct ExcerptSection<Item: Identifiable, Row: View>: View {
                     row(item).readingSpaceEntrance(index)
                 }
             } else if error == nil {
-                AppLoadingState("正在读取\(title)…", placement: .inline)
+                AppLoadingState("正在读取\(title)…", skeleton: .rows)
             }
         }
         .task(id: changes.scope + [attempt]) {

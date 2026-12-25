@@ -47,7 +47,7 @@ struct AdminAIUsageView: View {
             }
             if isLoading && users.isEmpty && calls.isEmpty && trend.isEmpty {
                 Group {
-                    ProgressView("正在读取调用与用量…")
+                    AppLoadingState("正在读取调用与用量…", skeleton: .stats)
                         .frame(maxWidth: .infinity, minHeight: 160)
                         .listRowBackground(Color.clear)
                 }

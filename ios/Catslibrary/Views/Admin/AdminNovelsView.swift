@@ -38,7 +38,7 @@ struct AdminNovelsView: View {
             listContext
             if isLoading && novels.isEmpty {
                 Section {
-                    AppLoadingState("正在读取作品列表…")
+                    AppLoadingState("正在读取作品列表…", skeleton: .books)
                         .frame(minHeight: 160)
                         .listRowBackground(Color.clear)
                 }

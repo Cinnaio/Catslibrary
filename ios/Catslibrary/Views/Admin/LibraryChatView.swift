@@ -1196,7 +1196,9 @@ private struct LibrarySearchView: View {
                     resources(status)
                     if status.enabled { searchForm }
                 }
-                if busy { ProgressView("正在处理…") }
+                if busy && status == nil {
+                    AppLoadingState("正在读取索引状态…", skeleton: .settings)
+                } else if busy { ProgressView("正在处理…") }
                 if let results {
                     Section("候选片段 · \(results.hits.count)") {
                         AgentPanelNotice(results.notice)

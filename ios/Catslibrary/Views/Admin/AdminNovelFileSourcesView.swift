@@ -30,7 +30,7 @@ struct AdminNovelFileSourcesView: View {
                         .readingSpaceEntrance(index)
                     }
                 }
-            } else if busy { ProgressView("正在读取附加文件…") }
+            } else if busy { AppLoadingState("正在读取附加文件…", skeleton: .rows) }
             AdminWorkspaceSection("来源管理") {
                 AccountSettingsNote("新增绑定、共享目录设置与需要人工下载的文件，请在 Web 的小说管理中打开本书「更新与来源 → 附加文件」。")
                 AdminWebLink(title: "在 Web 管理附加来源", path: "/admin/novels")

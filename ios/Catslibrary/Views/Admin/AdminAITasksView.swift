@@ -107,7 +107,7 @@ struct AdminAITasksView: View {
     @ViewBuilder
     private var taskResults: some View {
         if isLoading && tasks.isEmpty {
-            ProgressView("加载中…")
+            AppLoadingState("加载中…", skeleton: .rows)
                 .frame(maxWidth: .infinity, minHeight: 160)
         } else if let errorMessage, tasks.isEmpty {
             ContentUnavailableView {

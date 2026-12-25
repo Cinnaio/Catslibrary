@@ -54,7 +54,7 @@ struct AdminModerationView: View {
 
             if isLoading && itemsEmpty {
                 Group {
-                    ProgressView("加载中…")
+                    AppLoadingState("加载中…", skeleton: .rows)
                         .frame(maxWidth: .infinity, minHeight: 120)
                         .listRowBackground(Color.clear)
                 }

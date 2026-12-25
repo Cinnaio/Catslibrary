@@ -179,7 +179,7 @@ struct AdminAIWritingView: View {
         AdminWorkspaceList {
             AdminWorkspaceHeading("AI 创作", detail: "选择作品、填写要求，核对后再启动生成。")
             if isLoading {
-                ProgressView("加载中…").frame(maxWidth: .infinity, minHeight: 160)
+                AppLoadingState("加载中…", skeleton: .settings).frame(maxWidth: .infinity, minHeight: 160)
             } else {
                 workflowSections.disabled(starting).buttonStyle(.borderless)
                 taskProgressSection
@@ -1568,7 +1568,7 @@ struct AdminNovelPickerSheet: View {
                 if let loadError, let retry {
                     LoadErrorNotice(message: loadError, isLoading: loading, retry: retry)
                 } else if loading && options.isEmpty {
-                    ProgressView("正在加载书目…")
+                    AppLoadingState("正在加载书目…", skeleton: .books)
                 }
                 if !stale && options.isEmpty {
                     AgentPanelSection("暂无可用作品") {

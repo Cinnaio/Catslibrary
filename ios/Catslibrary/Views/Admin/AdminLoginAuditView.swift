@@ -47,7 +47,7 @@ struct AdminLoginAuditView: View {
 
             if isLoading && audits.isEmpty {
                 Group {
-                    ProgressView("加载中…")
+                    AppLoadingState("加载中…", skeleton: .rows)
                         .frame(maxWidth: .infinity, minHeight: 160)
                         .listRowBackground(Color.clear)
                 }

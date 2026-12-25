@@ -26,7 +26,7 @@ struct AdminProxyView: View {
             AdminWorkspaceHeading("代理设置")
             if isLoading {
                 Group {
-                    ProgressView("加载中…")
+                    AppLoadingState("加载中…", skeleton: .settings)
                         .frame(maxWidth: .infinity, minHeight: 160)
                         .listRowBackground(Color.clear)
                 }

@@ -163,7 +163,7 @@ struct AdminChaptersView: View {
     @ViewBuilder
     private var chapterResults: some View {
         if isLoading && chapters.isEmpty {
-            AppLoadingState(selectedNovel == nil ? "正在读取作品…" : "正在读取章节…")
+            AppLoadingState(selectedNovel == nil ? "正在读取作品…" : "正在读取章节…", skeleton: selectedNovel == nil ? .books : .chapters)
                 .frame(minHeight: 160)
         } else if let errorMessage, chapters.isEmpty {
             ContentUnavailableView {

@@ -49,7 +49,7 @@ struct AdminScrapeSourcesView: View {
                 }
             }
         } else if errorMessage == nil {
-            ProgressView("正在读取书源…")
+            AppLoadingState("正在读取书源…", skeleton: .rows)
                 .frame(maxWidth: .infinity, minHeight: 160)
         }
     }

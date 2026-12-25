@@ -28,7 +28,7 @@ struct StoryGraphChapterRangeSheet: View {
             AdminWorkspaceList(maximumWidth: 760) {
                 AdminWorkspaceHeading("查看到哪一章", detail: "选择已读章节，只使用截至该章的分析报告。")
                 if loading {
-                    ProgressView("读取章节目录…").accessibilityIdentifier("storyGraph.rangeLoading")
+                    AppLoadingState("读取章节目录…", skeleton: .chapters).accessibilityIdentifier("storyGraph.rangeLoading")
                 } else if let error {
                     LoadErrorNotice(message: error, isLoading: false) { reload += 1 }
                 } else if chapters.isEmpty {

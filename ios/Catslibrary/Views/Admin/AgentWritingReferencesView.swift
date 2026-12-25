@@ -81,7 +81,7 @@ struct AgentWritingReferencesView: View {
                     Toggle("持续用于当前对话", isOn: Binding(get: { choice.scope == "session" },
                         set: { choice.scope = $0 ? "session" : "turn" })).disabled(blocked)
                 }
-                if loading { ProgressView("读取参考库…") }
+                if loading && references.isEmpty && projectItems.isEmpty { AppLoadingState("读取参考库…", skeleton: .rows) }
                 if !projectItems.isEmpty {
                     Section("项目参考") {
                         ForEach(projectItems) { item in referenceRow(item, personal: false) }
@@ -415,7 +415,8 @@ private struct AgentReferenceSource: View {
     @State private var showingDetail = false
     @State private var kind = "chapter"
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var searching = false
+    @State private var searching = true
+    @State private var loadedFilter: String?
     @State private var books: [Book] = []
     @State private var book: Book?
     @State private var mode = "scenes"
@@ -446,7 +447,7 @@ private struct AgentReferenceSource: View {
                 }
             }
             status
-            if searching { ProgressView("正在搜索…") }
+            if searching && loadedFilter != filter { AppLoadingState("正在搜索…", skeleton: route == .passage ? .chapters : .books) }
             else if route == .passage { targetRows }
             else { bookRows }
         }
@@ -477,7 +478,7 @@ private struct AgentReferenceSource: View {
     }
 
     @ViewBuilder private var status: some View {
-        if busy { ProgressView("正在读取…") }
+        if busy { AppLoadingState("正在读取…", placement: .inline) }
         if let failure { AgentPanelNotice(failure, isError: true) }
         if !notice.isEmpty { AgentPanelNotice(notice) }
     }
@@ -492,21 +493,25 @@ private struct AgentReferenceSource: View {
         searching = true
         failure = nil
         notice = ""
-        targets = []
-        books = []
+        if loadedFilter != term {
+            targets = []
+            books = []
+            loadedFilter = nil
+        }
         defer { if searchID == request { searching = false } }
         do {
-            try await Task.sleep(for: .milliseconds(250))
+            if !term.isEmpty && loadedFilter != term { try await Task.sleep(for: .milliseconds(250)) }
             guard model.isCurrentAccount, searchID == request else { return }
             if route == .passage {
                 let result: Options = try await post(["action": "targets", "query": term])
-                guard !Task.isCancelled, searchID == request, term == filter else { return }
+                guard model.isCurrentAccount, !Task.isCancelled, searchID == request, term == filter else { return }
                 targets = result.targets
             } else {
                 let result: Books = try await AdminAPI.parityRequest("GET", "/api/ai/agent/library/books?" + HomeView.query(["q": term]), token: model.api.token)
                 guard model.isCurrentAccount, !Task.isCancelled, searchID == request, term == filter else { return }
                 books = result.books.filter { $0.id != model.session.novelId }
             }
+            loadedFilter = term
         } catch {
             if !Task.isCancelled, model.isCurrentAccount, searchID == request { failure = AppCopy.friendlyError(error) }
         }

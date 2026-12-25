@@ -24,7 +24,7 @@ struct AgentPlanBranchesView: View {
     var body: some View {
         AgentPanelForm {
             AgentPanelNotice("保存当前走向，再试写另一版计划。选定分支后，仍需回到计划确认写作。")
-            if loading { ProgressView("读取分支…") }
+            if loading && data == nil { AppLoadingState("读取分支…", skeleton: .rows) }
             if busy { ProgressView("正在保存分支变更…") }
             if let error {
                 VStack(alignment: .leading, spacing: 10) {

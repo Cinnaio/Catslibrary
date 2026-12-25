@@ -12,13 +12,17 @@ struct AdminNovelUpdatesView: View {
     @State private var notice: String?
     @State private var loadRequest = UUID()
     @State private var updateRequest = UUID()
-    @State private var stateOwner: UUID?
+    @State private var stateOwner: FollowupSnapshot?
+    @State private var verified = false
     @State private var allowsPolling = false
     @State private var pendingJobID: String?
 
     private var running: Bool { updating || pendingJobID != nil || state?.isRunning == true }
-    private var refreshContext: String { "\(ContentAccessStore.shared.accountRevision)-\(scenePhase)" }
-    private var ownsState: Bool { stateOwner == ContentAccessStore.shared.accountRevision }
+    private var refreshContext: [String] {
+        [ContentAccessStore.shared.accountRevision.uuidString, novel.id, ServerConfig.shared.baseURL?.absoluteString ?? "",
+         String(describing: scenePhase), String(appState.user?.isAdmin == true)]
+    }
+    private var ownsState: Bool { stateOwner?.current == true && stateOwner?.novelID == novel.id }
 
     var body: some View {
         Group {
@@ -28,9 +32,10 @@ struct AdminNovelUpdatesView: View {
         .task(id: refreshContext) {
             guard !Task.isCancelled else { return }
             if !ownsState {
-                stateOwner = ContentAccessStore.shared.accountRevision
+                stateOwner = FollowupSnapshot(novel.id)
+                verified = false
                 updateRequest = UUID(); updating = false
-                state = nil; error = nil; notice = nil; pendingJobID = nil
+                state = stateOwner?.cached; error = nil; notice = nil; pendingJobID = nil
             }
             loadRequest = UUID(); loading = false
             allowsPolling = scenePhase == .active
@@ -66,7 +71,7 @@ struct AdminNovelUpdatesView: View {
                         AdminWorkspaceEntry(running ? "正在检查更新…" : "检查并更新章节",
                                             systemImage: "arrow.triangle.2.circlepath", isWorking: running)
                     }
-                    .disabled(loading || running || !state.hasConfig)
+                    .disabled(!verified || loading || running || !state.hasConfig)
                     .accessibilityIdentifier("admin.updates.check")
                     if !state.hasConfig {
                         AccountSettingsNote("请先在抓取中心配置网页目录与正文，再检查主备来源更新。")
@@ -111,7 +116,7 @@ struct AdminNovelUpdatesView: View {
                     }
                 }
             } else if loading || !ownsState {
-                ProgressView("正在读取更新路径…")
+                AppLoadingState("正在读取更新路径…", skeleton: .stats)
             }
         }
         .refreshable { await load() }
@@ -233,18 +238,21 @@ struct AdminNovelUpdatesView: View {
         do {
             let value = try await AdminAPI.followup(novelID: novel.id, token: token)
             guard !Task.isCancelled, ownsState, loadRequest == id, APIClient.shared.token == token else { return }
+            stateOwner?.remember(value)
+            verified = true
             state = value; error = nil
             if let jobID = pendingJobID, value.result != "running" || value.jobId == jobID || value.paths?.contains(where: { $0.jobId == jobID }) == true {
                 pendingJobID = nil
             }
         } catch {
             guard !Task.isCancelled, ownsState, loadRequest == id, APIClient.shared.token == token else { return }
+            if ReaderSnapshot.accessDenied(error) { state = nil; verified = false; stateOwner?.discard() }
             self.error = AppCopy.friendlyError(error)
         }
     }
 
     @MainActor private func checkUpdates() async {
-        guard ownsState, allowsPolling, !loading, !running, state?.hasConfig == true,
+        guard ownsState, verified, allowsPolling, !loading, !running, state?.hasConfig == true,
               let token = APIClient.shared.token, appState.user?.isAdmin == true else { return }
         let id = UUID(); updateRequest = id; updating = true; error = nil; notice = nil
         defer { if updateRequest == id { updating = false } }
@@ -258,6 +266,7 @@ struct AdminNovelUpdatesView: View {
             await load()
         } catch {
             guard !Task.isCancelled, ownsState, updateRequest == id, APIClient.shared.token == token else { return }
+            if ReaderSnapshot.accessDenied(error) { state = nil; verified = false; stateOwner?.discard() }
             self.error = AppCopy.friendlyError(error)
         }
     }
@@ -333,7 +342,6 @@ private struct ChapterOriginsView: View {
     @State private var directory: Directory?
     @State private var limit = 20
     @State private var loading = true
-    @State private var showProgress = false
     @State private var showingHelp = false
     @State private var error: String?
     @State private var request = UUID()
@@ -352,10 +360,10 @@ private struct ChapterOriginsView: View {
                         .opacity(input == term || reduceMotion ? 1 : 0.55)
                         .animation(reduceMotion ? nil : AppMotion.state, value: input == term)
                     if !data.complete && loading {
-                        ProgressView("正在读取其余章节…").frame(maxWidth: .infinity)
+                        AppLoadingState("正在读取其余章节…", placement: .inline).frame(maxWidth: .infinity)
                     }
-                } else if showProgress && loading {
-                    ProgressView("正在读取章节来源…")
+                } else if loading {
+                    AppLoadingState("正在读取章节来源…", skeleton: .rows)
                         .frame(maxWidth: .infinity, minHeight: 220)
                         .transition(.identity)
                 }
@@ -478,16 +486,8 @@ private struct ChapterOriginsView: View {
         request = ticket
         let scope = account
         loading = true
-        showProgress = false
         error = nil
-        let delay = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(200))
-            if !Task.isCancelled, request == ticket, visible == nil { showProgress = true }
-        }
-        defer {
-            delay.cancel()
-            if ticket == request { loading = false; showProgress = false }
-        }
+        defer { if ticket == request { loading = false } }
         guard app.user?.isAdmin == true, let token = APIClient.shared.token else { directory = nil; return }
         do {
             var runs: [SourceRun] = []

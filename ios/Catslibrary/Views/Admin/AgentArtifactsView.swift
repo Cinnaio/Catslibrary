@@ -104,7 +104,7 @@ private struct AgentArtifactsView: View {
             }
             if model.artifacts.isEmpty, model.actions.isEmpty, model.loadError == nil {
                 if model.isRefreshing {
-                    ProgressView("正在读取产出…")
+                    AppLoadingState("正在读取产出…", skeleton: .rows)
                 } else {
                     AgentOutputRow(title: "还没有产出", subtitle: "在对话中生成草稿、改写建议或封面后，可以在这里查看和采纳。",
                                    symbol: "doc.on.doc")
@@ -196,7 +196,7 @@ struct AgentArtifactDetail: View {
                 }
                 .refreshable { await load() }
             } else if !attemptedLoad || isLoading {
-                ProgressView("读取产出…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                AppLoadingState("读取产出…", skeleton: .text).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView {
                     Label("暂时无法读取这项产出", systemImage: "doc.text.magnifyingglass")
@@ -843,7 +843,7 @@ private struct AgentContinuationView: View {
 
     var body: some View {
         AgentPanelPage("继续下一章") {
-            if loading { ProgressView("正在读取续写起点和承接事项…") }
+            if loading { AppLoadingState("正在读取续写起点和承接事项…", skeleton: .rows) }
             if let error {
                 AgentPanelNotice(error, isError: true)
                 Button("重新读取") { Task { await load() } }

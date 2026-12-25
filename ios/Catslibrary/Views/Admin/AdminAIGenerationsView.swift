@@ -217,7 +217,7 @@ struct AdminAIGenerationsView: View {
     @ViewBuilder
     private var generationResults: some View {
         if isLoading && items.isEmpty {
-            ProgressView("加载中…")
+            AppLoadingState("加载中…", skeleton: .rows)
                 .frame(maxWidth: .infinity, minHeight: 160)
         } else if let errorMessage, items.isEmpty {
             ContentUnavailableView {

@@ -44,7 +44,7 @@ private struct MessageBookSubscriptionsContent: View {
                 .readingSpaceEntrance(0)
             if requests.isLoading {
                 AppLoadingState(items.isEmpty ? "正在读取收藏…" : "正在更新结果…",
-                                placement: items.isEmpty ? .page : .inline)
+                                placement: items.isEmpty ? .page : .inline, skeleton: .books)
             }
             if displayedQuery != nil && !resultsCurrent {
                 Text("当前显示上次载入的收藏，检索成功后可继续操作。")

@@ -64,7 +64,7 @@ struct AdminUsersView: View {
             }
             if isLoading && overview == nil {
                 Group {
-                    ProgressView("加载中…")
+                    AppLoadingState("加载中…", skeleton: .rows)
                         .frame(maxWidth: .infinity, minHeight: 200)
                         .listRowBackground(Color.clear)
                 }

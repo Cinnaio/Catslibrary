@@ -49,7 +49,7 @@ struct AdminDashboardView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             } else {
-                AppLoadingState("正在读取后台总览…")
+                AppLoadingState("正在读取后台总览…", skeleton: .stats)
                     .frame(minHeight: 160)
                     .listRowBackground(Color.clear)
             }

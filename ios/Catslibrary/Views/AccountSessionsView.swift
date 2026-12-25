@@ -40,7 +40,7 @@ struct AccountSessionsView: View {
                 .padding(.bottom, 20)
             }
             if loading && sessions.isEmpty && error == nil {
-                AppLoadingState("正在读取登录设备…")
+                AppLoadingState("正在读取登录设备…", skeleton: .rows)
             } else if !loading && sessions.isEmpty && error == nil {
                 AccountSettingsNote("暂无可显示的登录设备，下拉可重新读取。")
                     .padding(.vertical, 16)

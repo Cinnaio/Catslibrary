@@ -68,7 +68,7 @@ struct ChapterHistoryView: View {
                                     Task { await openOnline(item) }
                                 }
                             }
-                            if loading { ProgressView().accessibilityLabel("正在读取章节版本") }
+                            if loading { AppLoadingState("正在读取章节版本", placement: online.isEmpty ? .page : .inline, skeleton: .rows) }
                             if let error { ReaderPanelNote(error) }
                             if !onlineLoaded || before != nil {
                                 Button(onlineLoaded ? "查看更早版本" : "联网查看历史", systemImage: "clock") {

@@ -34,7 +34,7 @@ struct AgentMemoryView: View {
             AgentSelectionList("作品记忆", detail: model.session.novelTitle) {
                 if model.replying { AgentPanelNotice("请等待或停止回复后再调整记忆。") }
                 if !loaded && loading {
-                    ProgressView("读取记忆…").frame(maxWidth: .infinity, minHeight: 100)
+                    AppLoadingState("读取记忆…", skeleton: .rows).frame(maxWidth: .infinity, minHeight: 100)
                 }
                 if busy { ProgressView("正在更新记忆…").font(.footnote) }
                 if let error { AgentPanelNotice(error, isError: true) }

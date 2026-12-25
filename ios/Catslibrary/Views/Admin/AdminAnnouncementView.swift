@@ -16,7 +16,7 @@ struct AdminAnnouncementView: View {
         AdminWorkspaceList {
             AdminWorkspaceHeading("站点公告")
             if isLoading {
-                ProgressView("加载中…")
+                AppLoadingState("加载中…", skeleton: .text)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage {
                 ContentUnavailableView {

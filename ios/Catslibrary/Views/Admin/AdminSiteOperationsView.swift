@@ -31,7 +31,7 @@ struct AdminSiteOperationsView: View {
             }
             if isLoading && overview == nil {
                 Group {
-                    ProgressView("加载中…")
+                    AppLoadingState("加载中…", skeleton: .stats)
                         .frame(maxWidth: .infinity, minHeight: 200)
                         .listRowBackground(Color.clear)
                 }

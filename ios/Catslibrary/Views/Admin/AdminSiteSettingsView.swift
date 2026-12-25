@@ -11,7 +11,7 @@ struct AdminSiteSettingsView: View {
         AdminWorkspaceList {
             AdminWorkspaceHeading("站点设置")
             if let error { LoadErrorNotice(message: error, isLoading: loading) { Task { await load() } } }
-            if loading && branding == nil { ProgressView("读取站点设置…") }
+            if loading && branding == nil { AppLoadingState("读取站点设置…", skeleton: .settings) }
             if let branding {
                 AdminWorkspaceSection("站点信息") {
                     LabeledContent("站点名称", value: branding.name)

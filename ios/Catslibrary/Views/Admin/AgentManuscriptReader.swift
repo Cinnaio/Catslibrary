@@ -229,7 +229,7 @@ private struct ManuscriptVersions: View {
                 .buttonStyle(.plain)
             }
             if let loadError { AgentPanelNotice(loadError, isError: true) }
-            if loading { ProgressView("读取版本…") }
+            if loading { AppLoadingState("读取版本…", placement: changes.isEmpty ? .page : .inline, skeleton: .rows) }
             else if loadError != nil || more {
                 Button(loadError != nil ? "重新读取" : "更早的记录") {
                     Task { await load(reset: loadError != nil) }

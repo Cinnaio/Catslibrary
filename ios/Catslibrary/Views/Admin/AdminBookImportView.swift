@@ -45,7 +45,7 @@ struct AdminBookImportView: View {
             if existingRunID == nil {
                 addressSection
             } else {
-                if busy && preview == nil { ProgressView("正在读取导入预览…") }
+                if busy && preview == nil { AppLoadingState("正在读取导入预览…", skeleton: .rows) }
                 if let error, lastAction == .preview {
                     LoadErrorNotice(message: error, isLoading: busy) { Task { await loadExistingPreview() } }
                 }

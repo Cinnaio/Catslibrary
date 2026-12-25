@@ -77,7 +77,7 @@ struct ChapterListView: View {
         NavigationStack {
             Group {
                 if isLoading && availableChapters.isEmpty {
-                    AppLoadingState("正在读取目录…")
+                    AppLoadingState("正在读取目录…", skeleton: .chapters)
                         .frame(maxHeight: .infinity)
                 } else if let errorMessage, availableChapters.isEmpty {
                     ContentUnavailableView {

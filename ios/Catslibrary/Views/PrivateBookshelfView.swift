@@ -127,7 +127,7 @@ struct PrivateBookshelfView: View {
     @ViewBuilder private var shelfRows: some View {
         let entries = visible
         if busy && !loaded {
-            AppLoadingState("正在打开书架…")
+            AppLoadingState("正在打开书架…", skeleton: .books)
         } else if loaded && entries.isEmpty {
             let message = groupID.isEmpty ? "暂无收藏" : "这个分组还没有书"
             ContentUnavailableView {

@@ -95,7 +95,7 @@ struct AdminJobsView: View {
     @ViewBuilder
     private var jobResults: some View {
         if isLoading && jobs.isEmpty {
-            ProgressView("加载中…")
+            AppLoadingState("加载中…", skeleton: .rows)
                 .frame(maxWidth: .infinity, minHeight: 160)
         } else if let errorMessage, jobs.isEmpty {
             ContentUnavailableView {

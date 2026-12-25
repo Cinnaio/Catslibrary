@@ -1167,7 +1167,7 @@ struct AdminAIAgentCreateSheet: View {
                     .accessibilityLabel("续写起点")
                     .accessibilityValue(anchorTitle)
                     .disabled((!loaded && chapters.isEmpty) || creating)
-                    if loading { ProgressView("读取目录…") }
+                    if loading && chapters.isEmpty { AppLoadingState("读取目录…", skeleton: .chapters) }
                     if !loaded && !chapters.isEmpty { AgentPanelNotice("正在显示本机目录，联网核对后可开始对话。") }
                     AgentPanelNotice("此起点用于本次对话取材；生成结果先保存为草稿。")
                     if let error { AgentPanelNotice(error, isError: true) }

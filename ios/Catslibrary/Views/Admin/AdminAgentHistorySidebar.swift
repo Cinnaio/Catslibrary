@@ -149,7 +149,7 @@ struct AdminAgentHistorySidebar: View {
                         Text(deleteError).font(.footnote).foregroundStyle(AppTheme.danger).textSelection(.enabled)
                     }
                     if loading && !loadingEarlier && (sessions.isEmpty || error != nil) {
-                        ProgressView(error == nil ? "正在读取对话…" : "正在重试…")
+                        AppLoadingState(error == nil ? "正在读取对话…" : "正在重试…", skeleton: .rows)
                             .font(.footnote)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }

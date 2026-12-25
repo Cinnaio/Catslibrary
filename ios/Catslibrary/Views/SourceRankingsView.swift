@@ -270,7 +270,7 @@ struct SourceRankingsView: View {
             }
             .transition(.identity)
         } else if isLoading {
-            AppLoadingState("正在读取榜单…")
+            AppLoadingState("正在读取榜单…", skeleton: .books)
         } else if errorMessage == nil {
             ContentUnavailableView(
                 selected?.refreshedAt == nil && selected != nil ? "榜单等待更新" : "暂无可展示的上榜作品",

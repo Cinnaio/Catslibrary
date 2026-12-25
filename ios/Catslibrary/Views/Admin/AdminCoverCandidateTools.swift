@@ -208,7 +208,7 @@ struct AdminCoverExcerptSheet: View {
                 AgentPanelHeading("引用章节原文")
                 AgentPanelNotice("选择适合公开封面的片段，避开希望留给读者的情节。可复制章内原文再粘贴到选段框。")
                 if let error { AgentPanelNotice(error, isError: true); Button("重新读取目录") { Task { await loadChapters() } }.buttonStyle(AgentPanelButtonStyle()) }
-                if loading { ProgressView("正在读取…") }
+                if loading && chapters.isEmpty { AppLoadingState("正在读取章节…", skeleton: .chapters) }
                 AgentPanelField("搜索章节") { TextField("输入章号或标题", text: $search) }
                 Picker("取材章节", selection: $chapterID) {
                     Text("选择本书章节").tag("")

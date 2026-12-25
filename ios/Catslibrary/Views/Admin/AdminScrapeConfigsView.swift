@@ -25,7 +25,7 @@ struct AdminScrapeConfigsView: View {
             AdminWorkspaceHeading("配置导入导出")
             if isLoading && !hasLoaded {
                 Group {
-                    ProgressView("加载中…")
+                    AppLoadingState("加载中…", skeleton: .rows)
                         .frame(maxWidth: .infinity, minHeight: 160)
                         .listRowBackground(Color.clear)
                 }

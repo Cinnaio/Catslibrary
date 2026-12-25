@@ -44,38 +44,155 @@ enum AppLayout {
     }
 }
 
-/// 页面与局部结果共用轻量原生加载行，不为未知时长状态额外铺设装饰底色。
+/// 仅给首次读取的未知内容占位。整个区域共享一个呼吸周期，不逐行启动计时器。
+struct AppSkeleton: View {
+    enum Layout { case books, covers, rows, chapters, settings, followup, stats, text }
+    let layout: Layout
+    let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 12
+
+    private var strength: Double { contrast == .increased ? 0.29 : 0.17 }
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                content.foregroundStyle(tint.opacity(strength))
+            } else {
+                content.phaseAnimator([false, true]) { view, bright in
+                    view.foregroundStyle(tint.opacity(strength * (bright ? 1 : 0.62)))
+                } animation: { _ in .easeInOut(duration: 0.9) }
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func bar(_ fraction: CGFloat, height: CGFloat? = nil) -> some View {
+        GeometryReader { space in
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .frame(width: space.size.width * fraction)
+        }
+        .frame(height: height ?? line)
+    }
+
+    private func row(_ index: Int) -> some View {
+        HStack(spacing: 14) {
+            if layout == .books {
+                RoundedRectangle(cornerRadius: 7).frame(width: 40, height: 56)
+            } else if layout == .chapters {
+                RoundedRectangle(cornerRadius: 4).frame(width: 28, height: line)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                bar([0.74, 0.56, 0.85, 0.63][index % 4])
+                if layout != .chapters { bar(index.isMultiple(of: 2) ? 0.38 : 0.49, height: line * 0.75) }
+            }
+        }
+        .frame(minHeight: AppLayout.minimumTouchTarget)
+    }
+
+    @ViewBuilder private var content: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            switch layout {
+            case .covers:
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(0..<3, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: 10) {
+                            RoundedRectangle(cornerRadius: 10).aspectRatio(0.71, contentMode: .fit)
+                            bar(index == 1 ? 0.9 : 0.72)
+                            bar(0.48, height: line * 0.75)
+                        }
+                    }
+                }.frame(maxWidth: 560)
+            case .followup:
+                // 固定字段直接使用系统文字，不显示未确认的开关值。
+                ForEach(["自动追更", "检查频率", "上次检查", "下次检查"], id: \.self) { label in
+                    HStack {
+                        Text(label).foregroundStyle(ReadingSpace.ink)
+                        Spacer()
+                        RoundedRectangle(cornerRadius: label == "自动追更" ? 16 : 5)
+                            .frame(width: label == "自动追更" ? 50 : 82, height: label == "自动追更" ? 30 : line)
+                    }
+                    .frame(minHeight: AppLayout.minimumTouchTarget)
+                }
+            case .settings:
+                ForEach(0..<4, id: \.self) { index in
+                    HStack(spacing: 12) {
+                        bar(index == 1 ? 0.64 : 0.46)
+                        Spacer(minLength: 10)
+                        RoundedRectangle(cornerRadius: index == 0 ? 16 : 5)
+                            .frame(width: index == 0 ? 50 : 82, height: index == 0 ? 30 : line)
+                    }.frame(minHeight: AppLayout.minimumTouchTarget)
+                }
+            case .stats:
+                RoundedRectangle(cornerRadius: 16).frame(height: 116)
+                ForEach(0..<2, id: \.self) { row($0) }
+            case .text:
+                bar(0.48, height: line * 1.4).padding(.bottom, 10)
+                ForEach(0..<8, id: \.self) { i in bar(i == 3 || i == 7 ? 0.56 : 0.96) }
+            case .books, .rows, .chapters:
+                ForEach(0..<(layout == .chapters ? 6 : 4), id: \.self) { row($0) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// 延时只影响视觉反馈，数据就绪即可移除，不给保存、下载等操作增加等待。
 struct AppLoadingState: View {
     enum Placement { case page, inline }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var indicatorSize: CGFloat = 20
+    @State private var visible = false
+    @State private var slow = false
     private let title: String
     private let placement: Placement
     private let tint: Color?
+    private let skeleton: AppSkeleton.Layout?
 
-    init(_ title: String, placement: Placement = .page, tint: Color? = nil) {
+    init(_ title: String, placement: Placement = .page, tint: Color? = nil, skeleton: AppSkeleton.Layout? = nil) {
         self.title = title
         self.placement = placement
         self.tint = tint
+        self.skeleton = skeleton
     }
 
     var body: some View {
-        Group {
-            switch placement {
-            case .page:
-                statusRow
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 20)
-                    .frame(maxWidth: .infinity, minHeight: 80)
-            case .inline:
+        VStack(spacing: 12) {
+            if placement == .inline {
                 statusRow
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+            } else if visible {
+                if let skeleton {
+                    AppSkeleton(layout: skeleton, tint: tint ?? AppTheme.textSecondary)
+                } else {
+                    statusRow.padding(.horizontal, 16)
+                }
+                if slow {
+                    Text("加载时间较长，请稍候…").font(.footnote)
+                        .foregroundStyle(tint ?? AppTheme.textSecondary)
+                }
             }
         }
+        .frame(maxWidth: .infinity, minHeight: placement == .inline ? AppLayout.minimumTouchTarget : 80)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
+        .accessibilityLabel(slow && placement == .page ? title + " 加载时间较长，请稍候。" : title)
+        .accessibilityHidden(placement == .page && !visible)
+        .transition(.identity)
+        .task(id: placement == .page) {
+            guard placement == .page else { return }
+            visible = false
+            slow = false
+            do {
+                try await Task.sleep(for: .milliseconds(200))
+                visible = true
+                try await Task.sleep(for: .milliseconds(4800))
+                slow = true
+            } catch { return }
+        }
     }
 
     private var statusRow: some View {

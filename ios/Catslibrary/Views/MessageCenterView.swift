@@ -96,7 +96,7 @@ private struct MessageInboxView: View {
             }
             if requests.isLoading && (!resultsCurrent || items.isEmpty) {
                 AppLoadingState(items.isEmpty ? "正在读取消息…" : "正在更新消息…",
-                                placement: items.isEmpty ? .page : .inline)
+                                placement: items.isEmpty ? .page : .inline, skeleton: .rows)
             }
             if !items.isEmpty && !resultsCurrent {
                 Text("当前显示上次载入的消息，筛选成功后可继续操作。")
@@ -296,7 +296,7 @@ private struct MessageDetailView: View {
                 Text("本机记录").font(.caption).foregroundStyle(.secondary)
             } else {
                 AccountSettingsHeading("消息详情")
-                if error == nil { AppLoadingState("正在读取消息详情…") }
+                if error == nil { AppLoadingState("正在读取消息详情…", skeleton: .text) }
             }
             if let error {
                 AccountSettingsNote(error, isError: true)

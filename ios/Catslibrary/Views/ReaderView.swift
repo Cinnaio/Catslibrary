@@ -753,7 +753,7 @@ struct ReaderView: View {
     @ViewBuilder
     private func readingContent(width: CGFloat) -> some View {
         if isLoading && chapter == nil {
-            AppLoadingState("正在读取本章…", tint: ink)
+            AppLoadingState("正在读取本章…", tint: ink, skeleton: .text)
                 .frame(minHeight: 300)
         } else if let errorMessage, chapter == nil {
             ContentUnavailableView {
@@ -1157,7 +1157,7 @@ struct ReaderView: View {
 
         return Group {
             if isLoading && chapter == nil {
-                AppLoadingState("正在读取本章…", tint: ink)
+                AppLoadingState("正在读取本章…", tint: ink, skeleton: .text)
                     .frame(minHeight: 300)
             } else if let errorMessage, chapter == nil {
                 ContentUnavailableView {
