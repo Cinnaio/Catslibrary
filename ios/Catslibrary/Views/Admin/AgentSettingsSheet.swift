@@ -23,18 +23,14 @@ struct AgentSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelForm {
-                Section("取材范围") {
-                    LabeledContent("作品", value: model.session.novelTitle.isEmpty ? "当前作品" : model.session.novelTitle)
-                    LabeledContent("续写起点", value: anchorTitle)
-                }
-                Section {
-                    TextField("文风、情节方向、需要保留的设定…", text: $brief, axis: .vertical)
-                        .lineLimit(5...12).focused($briefFocused)
-                        .accessibilityLabel("创作约定")
-                } header: {
-                    Text("创作约定")
-                } footer: {
+            AgentSelectionList("会话设置", detail: model.session.novelTitle.isEmpty ? "当前作品" : model.session.novelTitle) {
+                AgentPanelFact(title: "续写起点", value: anchorTitle)
+                VStack(alignment: .leading, spacing: 6) {
+                    AgentInputField("创作约定", isFocused: briefFocused) {
+                        TextField("文风、情节方向、需要保留的设定…", text: $brief, axis: .vertical)
+                            .lineLimit(5...12).focused($briefFocused)
+                            .accessibilityLabel("创作约定")
+                    }
                     Text("\(brief.utf16.count) / 4000")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(brief.utf16.count > 4000 ? AppTheme.danger : ReadingSpace.profileMuted)
@@ -92,7 +88,6 @@ struct AgentSettingsSheet: View {
                     }
                 }
             }
-            .navigationTitle("会话设置")
             .disabled(saving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
@@ -111,6 +106,8 @@ struct AgentSettingsSheet: View {
             .onChange(of: preferences.adultContentMode) { _, _ in preferences = preferences.normalized }
             .interactiveDismissDisabled(saving)
         }
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDragIndicator(.visible)
     }
 
     private var contentModePicker: some View {

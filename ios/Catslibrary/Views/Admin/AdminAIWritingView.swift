@@ -1564,10 +1564,7 @@ struct AdminNovelPickerSheet: View {
         let results = filtered
         let stale = options.isEmpty && (loading || loadError != nil)
         return NavigationStack {
-            AdminWorkspaceList(maximumWidth: 760) {
-                AgentPanelHeading("选择小说", detail: selection.detail)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
+            AgentSelectionList("选择小说", detail: selection.detail) {
                 if let loadError, let retry {
                     LoadErrorNotice(message: loadError, isLoading: loading, retry: retry)
                 } else if loading && options.isEmpty {
@@ -1614,18 +1611,39 @@ struct AdminNovelPickerSheet: View {
             selected = ids.contains(novel.id)
             unavailable = selected || ids.count >= 3
         }
-        return Button {
+        return AgentNovelPickerRow(id: novel.id, title: novel.title, author: novel.author,
+                                   updatedAt: novel.updatedAt, chapterCount: novel.chapterCount, selected: selected) {
             onSelect(novel)
             if dismissOnSelect { dismiss() }
-        } label: {
+        }
+        .disabled(unavailable)
+    }
+}
+
+struct AgentNovelPickerRow: View {
+    let id: String
+    let title: String
+    let author: String
+    let updatedAt: Int64?
+    let chapterCount: Int?
+    var selected = false
+    let action: () -> Void
+
+    private var byline: String {
+        let name = author.isEmpty ? "佚名" : author
+        return chapterCount.map { "\(name) · \($0) 章" } ?? name
+    }
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: 14) {
-                NovelCoverView(novelID: novel.id, updatedAt: novel.updatedAt, size: CGSize(width: 40, height: 56))
+                NovelCoverView(novelID: id, updatedAt: updatedAt, size: CGSize(width: 40, height: 56))
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(novel.title)
+                    Text(title)
                         .font(serifFont(.headline, .medium))
                         .foregroundStyle(ReadingSpace.ink)
                         .appTextLineLimit(2)
-                    Text("\(novel.author.isEmpty ? "佚名" : novel.author) · \(novel.chapterCount) 章")
+                    Text(byline)
                         .font(.caption)
                         .foregroundStyle(ReadingSpace.profileMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1642,7 +1660,6 @@ struct AdminNovelPickerSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(unavailable)
         .listRowBackground(
             RoundedRectangle(cornerRadius: 16)
                 .fill(selected ? ReadingSpace.profileFill : Color.clear)

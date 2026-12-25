@@ -47,6 +47,28 @@ struct AgentDifferencePicker: View {
     }
 }
 
+/// 与创作选书共用纸面和页首，搜索、导航和工具栏由各页面提供。
+struct AgentSelectionList<Content: View>: View {
+    let title: String
+    let detail: String
+    private let content: Content
+
+    init(_ title: String, detail: String = "", @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.detail = detail
+        self.content = content()
+    }
+
+    var body: some View {
+        AdminWorkspaceList(maximumWidth: 760) {
+            AgentPanelHeading(title, detail: detail)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+            content
+        }
+    }
+}
+
 struct AgentPanelHeading: View {
     let title: String
     var detail: String = ""

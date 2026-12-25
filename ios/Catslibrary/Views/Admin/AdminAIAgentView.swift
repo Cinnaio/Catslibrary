@@ -474,6 +474,7 @@ struct AdminAIAgentView: View {
                     openSession(next)
                     Task { await loadSessions() }
                 }
+                .environment(\.creationBookIndex, books)
                 .id(session.id)
             case .library(let draft, let search, let notebook):
                 LibraryChatView(message: draft, startSearch: search, startNotebook: notebook,

@@ -3,6 +3,11 @@ import UIKit
 import UniformTypeIdentifiers
 import CatslibraryCore
 
+extension EnvironmentValues {
+    /// 仅给服务端允许查阅的作品补充封面版本与章数。
+    @Entry var creationBookIndex: [AdminNovelSummary] = []
+}
+
 struct ConversationReferenceSeed: Identifiable {
     let id = UUID()
     let text: String
@@ -15,7 +20,10 @@ struct AgentWritingReferencesView: View {
     var seed: ConversationReferenceSeed? = nil
     var startsWithLookup = false
     var startsWithPassage = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var route: ReferenceRoute?
+    @State private var detent: PresentationDetent = .large
     @Environment(\.dismiss) private var dismiss
     @State private var references: [AIAgentWritingReference] = []
     @State private var selected: [AIAgentWritingReference] = []
@@ -36,7 +44,7 @@ struct AgentWritingReferencesView: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelForm {
+            AgentSelectionList("写作参考", detail: "勾选要使用的材料，点标题查看原文。") {
                 if let error { AgentPanelNotice(error, isError: true) }
                 if let selectedTarget = choice.target {
                     if !targetTitle.isEmpty { Text(targetTitle).font(.headline) }
@@ -60,13 +68,6 @@ struct AgentWritingReferencesView: View {
                         }
                     }
                 }
-                Section("添加参考") {
-                    if model.supportsCrossBook {
-                        Button { route = .passage } label: { Label("从本书选择原文", systemImage: "book") }
-                        Button { route = .library } label: { Label("从其他作品选原文", systemImage: "books.vertical") }
-                    }
-                    Button("导入文档", systemImage: "doc") { importing = true }
-                }.disabled(busy || !model.canChangeChapterPlan)
                 if model.supportsCrossBook {
                     DisclosureGroup {
                         scopeSettings
@@ -105,19 +106,31 @@ struct AgentWritingReferencesView: View {
                     Text("个人参考可跨作品使用，发送时读取最新版本，已提交任务保留快照。")
                 }
             }
-            .navigationTitle("写作参考")
+            .animation(reduceMotion ? nil : AppMotion.state, value: query)
             .searchable(text: $query, prompt: "名称、标签或正文")
             .refreshable { if !busy { await load() } }
             .safeAreaInset(edge: .bottom) { selectionBar }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { editing = ReferenceDraft() } label: { AppNavigationIcon("新建参考", systemName: "plus") }
-                        .disabled(blocked)
+                    Menu {
+                        Button("新建参考", systemImage: "square.and.pencil") { editing = ReferenceDraft() }
+                        if model.supportsCrossBook {
+                            Button("从本书选择原文", systemImage: "book") { route = .passage }
+                            Button("从其他作品选原文", systemImage: "books.vertical") { route = .library }
+                        }
+                        Button("导入文档", systemImage: "doc") { importing = true }
+                    } label: {
+                        AppNavigationIcon("添加参考", systemName: "plus")
+                    }
+                    .disabled(blocked)
                 }
             }
+            .onChange(of: route) { _, destination in
+                detent = destination == .library && !typeSize.isAccessibilitySize ? .medium : .large
+            }
             .navigationDestination(item: $route) { destination in
-                AgentReferenceSource(model: model, choice: $choice, busy: $busy, route: destination,
+                AgentReferenceSource(model: model, choice: $choice, busy: $busy, route: destination, detent: $detent,
                                      finish: { title in
                                          if let title { targetTitle = title }
                                          route = nil
@@ -176,6 +189,9 @@ struct AgentWritingReferencesView: View {
             } message: { _ in Text("已提交任务中的参考快照仍然保留。") }
             .interactiveDismissDisabled(busy)
         }
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
     }
     private var projectItems: [AIAgentWritingReference] {
         model.projectReferences.filter {
@@ -228,9 +244,9 @@ struct AgentWritingReferencesView: View {
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title).foregroundStyle(ReadingSpace.ink)
+                    Text(item.title).font(serifFont(.headline, .medium)).foregroundStyle(ReadingSpace.ink)
                     Text(unavailable ? "需重新查阅" : (item.tags + ["\(item.content.utf16.count) 字"]).joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
                 }.frame(minHeight: 44)
             }
         }
@@ -325,7 +341,7 @@ private struct AgentWritingReferenceEditor: View {
     @State private var initialized = false
     var body: some View {
         NavigationStack {
-            AgentPanelForm {
+            AgentSelectionList(original.referenceID == nil ? "新建写作参考" : "编辑写作参考") {
                 if let error { AgentPanelNotice(error + " 编辑内容仍保留；版本冲突时可放弃编辑后重新读取核对。", isError: true) }
                 if original.selectAfterSave {
                     AgentPanelNotice("保存到个人参考库后，请核对已选参考和使用范围，再点「使用选中参考」。")
@@ -333,12 +349,11 @@ private struct AgentWritingReferenceEditor: View {
                         AgentPanelNotice("材料较长，请选留 8000 字以内的内容。", isError: true)
                     }
                 }
-                Section("名称 · 最多 100 字") { TextField("参考名称", text: $draft.title) }
-                Section("标签 · 最多 12 个，每个 32 字") { TextField("以顿号分隔", text: $draft.tags) }
-                Section("参考正文 · 最多 8000 字") { TextField("写下可复用的材料", text: $draft.content, axis: .vertical).lineLimit(6...18) }
-                Section("使用说明 · 最多 1000 字") { TextField("说明想借鉴的方面", text: $draft.usage, axis: .vertical).lineLimit(3...6) }
+                AgentInputField("名称 · 最多 100 字") { TextField("参考名称", text: $draft.title) }
+                AgentInputField("标签 · 最多 12 个，每个 32 字") { TextField("以顿号分隔", text: $draft.tags) }
+                AgentInputField("参考正文 · 最多 8000 字") { TextField("写下可复用的材料", text: $draft.content, axis: .vertical).lineLimit(6...18) }
+                AgentInputField("使用说明 · 最多 1000 字") { TextField("说明想借鉴的方面", text: $draft.usage, axis: .vertical).lineLimit(3...6) }
             }.disabled(busy)
-            .navigationTitle(original.referenceID == nil ? "新建写作参考" : "编辑写作参考")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { discard = true }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
@@ -373,15 +388,30 @@ private struct AgentReferenceSource: View {
     }
     struct Preview: Decodable, Sendable { let sources: [Hit]; let style: String? }
     struct Saved: Decodable, Sendable { let reference: AIAgentWritingReference }
-    struct Target: Decodable, Identifiable, Sendable { let id, kind, title: String }
+    struct Target: Decodable, Identifiable, Sendable {
+        let id, kind, title: String
+
+        // 接口给原题加了目录序号。仅折叠相同章号，保留与目录序号不同的原题。
+        var displayTitle: String {
+            guard kind == "chapter", let separator = title.range(of: " · ") else { return title }
+            let prefix = String(title[..<separator.lowerBound])
+            let name = title[separator.upperBound...]
+            guard name.hasPrefix(prefix) else { return title }
+            let remaining = name.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+            return remaining.isEmpty ? prefix : prefix + " · " + remaining
+        }
+    }
     struct Options: Decodable, Sendable { let targets: [Target] }
     struct Original: Decodable, Sendable { let revision, content, title: String }
     let model: AdminAIAgentConversationModel
     @Binding var choice: AIAgentReferenceSelection
     @Binding var busy: Bool
     let route: ReferenceRoute
+    @Binding var detent: PresentationDetent
     let finish: (String?) -> Void
     let saved: (AIAgentWritingReference) -> Void
+    @Environment(\.creationBookIndex) private var bookIndex
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingDetail = false
     @State private var kind = "chapter"
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -406,7 +436,8 @@ private struct AgentReferenceSource: View {
     private var endpoint: String { AdminAgentAPI.path(model.sessionID) + "/references" }
 
     var body: some View {
-        AgentPanelForm {
+        AgentSelectionList(route == .passage ? "添加本书选段" : "选择小说",
+                           detail: route == .passage ? model.session.novelTitle : "选择要查阅的其他作品。") {
             if route == .passage {
                 if typeSize.isAccessibilitySize {
                     kindPicker.pickerStyle(.menu)
@@ -419,20 +450,20 @@ private struct AgentReferenceSource: View {
             else if route == .passage { targetRows }
             else { bookRows }
         }
-        .navigationTitle(route == .passage ? "添加本书选段" : "搜索书库")
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: route == .passage ? "章名、章号或草稿名" : "书名或作者")
+        .animation(reduceMotion ? nil : AppMotion.state, value: filter)
+        .animation(reduceMotion ? nil : AppMotion.state, value: kind)
+        .searchable(text: $filter, prompt: route == .passage ? "章名、章号或草稿名" : "搜索书名 / 作者")
         .task(id: filter) { await search() }
         .refreshable { await search() }
         .disabled(busy || !model.canChangeChapterPlan)
         .navigationBarBackButtonHidden(busy)
         .navigationDestination(isPresented: $showingDetail) {
-            AgentPanelForm {
+            AgentSelectionList(route == .passage ? "选择原文" : "查阅片段",
+                               detail: route == .passage ? (target?.displayTitle ?? "") : (book?.title ?? "")) {
                 status
                 if route == .passage { passageDetail }
                 else { bookControls }
             }
-            .navigationTitle(route == .passage ? "选择原文" : "查阅片段")
             .disabled(busy || !model.canChangeChapterPlan)
             .navigationBarBackButtonHidden(busy)
         }
@@ -495,8 +526,14 @@ private struct AgentReferenceSource: View {
                         showingDetail = true
                     }
                 } label: {
-                    Text(item.title).foregroundStyle(ReadingSpace.ink).frame(minHeight: 44)
-                }.readingSpaceEntrance(index)
+                    Text(item.displayTitle)
+                        .font(serifFont(.headline, .medium))
+                        .foregroundStyle(ReadingSpace.ink)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .readingSpaceEntrance(index)
             }
         } footer: {
             Text("每类最多显示 20 条匹配结果，可搜索其他章节或草稿。")
@@ -505,16 +542,16 @@ private struct AgentReferenceSource: View {
 
     @ViewBuilder private var passageDetail: some View {
         if let target, let original {
-            Section(target.title) {
-                ReferenceOriginal(text: original.content, quote: $quote)
-                    .frame(height: 300)
-            }
-            Section {
+            ReferenceOriginal(text: original.content, quote: $quote)
+                .frame(height: 300)
+            AgentInputField("指定选段") {
                 TextField("选中上方原文，或粘贴连续文字", text: $quote, axis: .vertical)
                     .lineLimit(2...8)
+            }
+            AppAdaptiveRow(spacing: 12) {
                 if !quote.isEmpty { Button("清除选段") { quote = "" } }
-            } header: { Text("指定选段") } footer: {
                 Text("留空使用整章 · \(quote.utf16.count) / 6000")
+                    .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
             }
             Button(quote.isEmpty ? "只读审阅本章" : "只读审阅选段") { apply(target, original, review: true) }
             Button(quote.isEmpty ? "限定改写本章" : "限定改写选段") { apply(target, original, review: false) }
@@ -534,13 +571,16 @@ private struct AgentReferenceSource: View {
         choice.target = .init(kind: item.kind, id: item.id, revision: text.revision, quote: quote.isEmpty ? nil : quote)
         choice.reviewOnly = review ? true : nil
         failure = nil
-        finish(item.title)
+        finish(item.displayTitle)
     }
 
     @ViewBuilder private var bookRows: some View {
         if books.isEmpty && failure == nil { Text("搜索书名或作者，查找其他作品。").foregroundStyle(.secondary) }
         ForEach(Array(books.enumerated()), id: \.element.id) { index, item in
-            Button {
+            let metadata = bookIndex.first { $0.id == item.id }
+            AgentNovelPickerRow(id: item.id, title: item.title, author: item.author,
+                                updatedAt: metadata?.updatedAt, chapterCount: metadata?.chapterCount) {
+                detent = .large
                 book = item
                 preview = nil
                 failure = nil
@@ -548,21 +588,12 @@ private struct AgentReferenceSource: View {
                 keep = ""
                 avoid = ""
                 showingDetail = true
-            } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title).foregroundStyle(ReadingSpace.ink)
-                        Text(item.author).font(.caption).foregroundStyle(.secondary)
-                    }
-                } icon: { Image(systemName: "book.closed") }
-                .frame(minHeight: 44)
             }.readingSpaceEntrance(index)
         }
     }
 
     @ViewBuilder private var bookControls: some View {
         if let book {
-            Text("查阅《" + book.title + "》").font(.headline)
             Picker("查阅方式", selection: $mode) {
                 Text("人物").tag("scenes")
                 Text("情节").tag("plot")
@@ -572,10 +603,10 @@ private struct AgentReferenceSource: View {
             .onChange(of: mode) { _, _ in preview = nil }
             .onChange(of: [query, related, ordinal]) { _, _ in preview = nil }
             if chapterMode {
-                Section("目录序号") { TextField("从 1 开始", text: $ordinal).keyboardType(.numberPad) }
+                AgentInputField("目录序号") { TextField("从 1 开始", text: $ordinal).keyboardType(.numberPad) }
             } else {
-                Section(mode == "scenes" ? "人物姓名" : "铺垫关键词") { TextField("关键词", text: $query) }
-                Section(mode == "scenes" ? "关系对象或处境" : "后果关键词") { TextField("可留空", text: $related) }
+                AgentInputField(mode == "scenes" ? "人物姓名" : "铺垫关键词") { TextField("关键词", text: $query) }
+                AgentInputField(mode == "scenes" ? "关系对象或处境" : "后果关键词") { TextField("可留空", text: $related) }
             }
             Button("查阅片段") {
                 perform {
@@ -588,8 +619,8 @@ private struct AgentReferenceSource: View {
         }
         if let preview, !preview.sources.isEmpty {
             if let style = preview.style { Text(verbatim: style).textSelection(.enabled) }
-            Section("想借鉴什么") { TextField("例如替人留台阶", text: $keep, axis: .vertical) }
-            Section("排除项") { TextField("不要带入什么", text: $avoid, axis: .vertical) }
+            AgentInputField("想借鉴什么") { TextField("例如替人留台阶", text: $keep, axis: .vertical) }
+            AgentInputField("排除项") { TextField("不要带入什么", text: $avoid, axis: .vertical) }
             ForEach(Array(preview.sources.enumerated()), id: \.element.id) { index, hit in
                 VStack(alignment: .leading, spacing: 12) {
                     Text("《" + hit.book + "》 · " + hit.title).font(.headline)
