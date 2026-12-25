@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 import CatslibraryCore
 
 struct ConversationReferenceSeed: Identifiable {
@@ -13,8 +15,7 @@ struct AgentWritingReferencesView: View {
     var seed: ConversationReferenceSeed? = nil
     var startsWithLookup = false
     var startsWithPassage = false
-    @State private var passageExpanded = false
-    @State private var lookupExpanded = false
+    @State private var route: ReferenceRoute?
     @Environment(\.dismiss) private var dismiss
     @State private var references: [AIAgentWritingReference] = []
     @State private var selected: [AIAgentWritingReference] = []
@@ -26,22 +27,29 @@ struct AgentWritingReferencesView: View {
     @State private var initialized = false
     @State private var error: String?
     @State private var requestID = UUID()
+    @State private var importing = false
     @State private var editing: ReferenceDraft?
     @State private var removing: AIAgentWritingReference?
-    private var blocked: Bool { busy || loading || !model.canChangeChapterPlan }
+    private var blocked: Bool { !initialized || busy || loading || !model.canChangeChapterPlan }
     private var characters: Int { selected.reduce(0) { $0 + ($1.title + $1.content + $1.usage + $1.tags.joined(separator: " ")).utf16.count } }
 
     var body: some View {
         NavigationStack {
-            AgentPanelPage {
-                AgentPanelHeading(startsWithPassage ? "添加本书选段" : (startsWithLookup ? "搜索书库" : "写作参考"), detail: "个人参考库可跨作品使用。本轮最多选择 6 份、合计 24000 字；发送时读取最新版本，已提交任务保留原快照。")
+            AgentPanelForm {
                 if let error { AgentPanelNotice(error, isError: true) }
+                if let selectedTarget = choice.target {
+                    Text(selectedTarget.quote.map { String($0.prefix(100)) } ?? "已选整章，仅下一次发送生效。")
+                        .font(.footnote).lineLimit(3)
+                }
+                if choice.scope == "book" {
+                    AgentPanelNotice("发送时会替换本书新对话的默认参考。")
+                }
                 if !model.canChangeChapterPlan { AgentPanelNotice("请先等待回复完成，或核对待重试消息。") }
                 if seed != nil && selected.count >= 6 {
                     AgentPanelNotice("已选满 6 份。如需更换，请先取消一份，再从参考库勾选。")
                 }
                 if !selected.isEmpty {
-                    AgentPanelSection("已选参考", count: selected.count) {
+                    Section("已选参考 · \(selected.count)") {
                         ForEach(selected) { item in
                             HStack {
                                 Text(item.title).frame(maxWidth: .infinity, alignment: .leading)
@@ -50,85 +58,107 @@ struct AgentWritingReferencesView: View {
                         }
                     }
                 }
+                Section("添加参考") {
+                    if model.supportsCrossBook {
+                        Button { route = .passage } label: { Label("从本书选择原文", systemImage: "book") }
+                        Button { route = .library } label: { Label("从其他作品选原文", systemImage: "books.vertical") }
+                    }
+                    Button("导入文档", systemImage: "doc") { importing = true }
+                }.disabled(busy || !model.canChangeChapterPlan)
                 if model.supportsCrossBook {
-                    AgentReferenceScope(model: model, choice: $choice, busy: $busy, lookupExpanded: $lookupExpanded, passageExpanded: $passageExpanded) { card in
-                        references.insert(card, at: 0)
-                        if selected.count < 6 { selected.append(card) }
-                        else { error = "已保存到个人参考库。请先减少选择再勾选。" }
+                    DisclosureGroup {
+                        scopeSettings
+                    } label: {
+                        LabeledContent("参考设置", value: scopeSummary)
                     }.disabled(blocked)
+                    if choice.browse == true {
+                        Text("本轮允许查阅其他作品").font(.footnote).foregroundStyle(AppTheme.primary)
+                    }
                 } else {
                     Toggle("持续用于当前对话", isOn: Binding(get: { choice.scope == "session" },
                         set: { choice.scope = $0 ? "session" : "turn" })).disabled(blocked)
                 }
-                Text("已选 \(selected.count)/6 · \(characters)/24000 字").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                if characters > 24000 { AgentPanelNotice("参考内容超过本轮容量，请减少选择。", isError: true) }
-                Button("使用选中参考") {
-                    model.selectReferences(selected, scope: choice.scope, options: choice)
-                    dismiss()
-                }.buttonStyle(AgentPanelButtonStyle(prominent: true)).disabled(blocked || characters > 24000)
-                AgentPanelField("搜索参考") { TextField("名称、标签或正文", text: $query).submitLabel(.search) }
-                AppAdaptiveRow(spacing: 12) {
-                    Button("新建参考", systemImage: "plus") { editing = ReferenceDraft() }.disabled(blocked)
-                    Button("重新读取") { Task { await load() } }.disabled(loading || busy)
-                }.buttonStyle(AgentPanelButtonStyle())
                 if loading { ProgressView("读取参考库…") }
-                ForEach(model.projectReferences.filter { query.isEmpty || ($0.title + $0.usage + $0.content).localizedCaseInsensitiveContains(query) }) { item in
-                    AgentPanelSection("项目参考 · " + item.title) {
-                        DisclosureGroup("参考正文与使用说明") {
-                            Text(verbatim: item.content).textSelection(.enabled)
-                            Text(verbatim: item.usage)
-                        }
-                        Toggle("用于写作", isOn: Binding(get: { selected.contains { $0.id == item.id } }, set: { value in
-                            if value { selected.append(item) } else { selected.removeAll { $0.id == item.id } }
-                        })).frame(minHeight: 44).disabled(blocked || (!selected.contains { $0.id == item.id } && selected.count >= 6))
+                if !projectItems.isEmpty {
+                    Section("项目参考") {
+                        ForEach(projectItems) { item in referenceRow(item, personal: false) }
                     }
                 }
-                ForEach(Array(references.enumerated()), id: \.element.id) { index, item in
-                    AgentPanelSection(item.title) {
-                        let unavailable = item.sourceUnavailable == true || item.source?.novelId == model.session.novelId
-                        if unavailable { AgentPanelNotice("原章已变化、不可用或来自本书，请重新查阅。", isError: true) }
-                        if !item.tags.isEmpty { Text(item.tags.joined(separator: " · ")).font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
-                        DisclosureGroup("参考正文与使用说明") {
-                            Text(verbatim: item.content).textSelection(.enabled).lineSpacing(6).padding(.top, 12)
-                            if !item.usage.isEmpty { AgentPanelFact(title: "使用说明", value: item.usage) }
-                        }
-                        Toggle("用于写作", isOn: Binding(get: { selected.contains { $0.id == item.id } }, set: { value in
-                            if value { selected.append(item) } else { selected.removeAll { $0.id == item.id } }
-                        })).frame(minHeight: 44)
-                            .disabled(blocked || (!selected.contains { $0.id == item.id } && (unavailable || selected.count >= 6)))
-                        AppAdaptiveRow(spacing: 12) {
-                            if item.source == nil { Button("编辑") { editing = ReferenceDraft(item) } }
-                            Button("移除", role: .destructive) { removing = item }
-                        }.buttonStyle(AgentPanelButtonStyle()).disabled(blocked)
-                    }.readingSpaceEntrance(index)
+                Section {
+                    ForEach(Array(references.enumerated()), id: \.element.id) { index, item in
+                        referenceRow(item, personal: true)
+                            .readingSpaceEntrance(index)
+                            .swipeActions(allowsFullSwipe: false) {
+                                Button("移除", role: .destructive) { removing = item }.disabled(blocked)
+                                if item.source == nil {
+                                    Button("编辑") { editing = ReferenceDraft(item) }.disabled(blocked)
+                                }
+                            }
+                    }
+                    if !loading && references.isEmpty && projectItems.isEmpty {
+                        Text(query.isEmpty ? "点右上角加号，新建第一份参考。" : "没有匹配的参考。").foregroundStyle(.secondary)
+                    }
+                    if hasMore { Button("加载更多") { Task { await load(more: true) } }.disabled(loading || busy) }
+                } header: { Text("个人参考库") } footer: {
+                    Text("个人参考可跨作品使用，发送时读取最新版本，已提交任务保留快照。")
                 }
-                if !loading && references.isEmpty && model.projectReferences.isEmpty { AgentPanelNotice(query.isEmpty ? "还没有写作参考，可以先保存一段自己的创作材料。" : "没有匹配的参考。") }
-                if hasMore { Button("加载更多") { Task { await load(more: true) } }.buttonStyle(AgentPanelButtonStyle()).disabled(loading || busy) }
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(busy) } }
+            .navigationTitle("写作参考")
+            .searchable(text: $query, prompt: "名称、标签或正文")
+            .refreshable { if !busy { await load() } }
+            .safeAreaInset(edge: .bottom) { selectionBar }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { editing = ReferenceDraft() } label: { AppNavigationIcon("新建参考", systemName: "plus") }
+                        .disabled(blocked)
+                }
+            }
+            .navigationDestination(item: $route) { destination in
+                AgentReferenceSource(model: model, choice: $choice, busy: $busy, route: destination,
+                                     finish: { route = nil }) { card in
+                    references.removeAll { $0.id == card.id }
+                    references.insert(card, at: 0)
+                    if selected.count < 6 { selected.append(card) }
+                    else { error = "已保存到个人参考库。请先减少选择再勾选。" }
+                }
+            }
             .task(id: query) {
                 if !initialized {
                     selected = model.selectedReferences
                     choice = model.referenceSelection ?? .init(ids: [])
-                    lookupExpanded = startsWithLookup
-                    passageExpanded = startsWithPassage
+                    if model.supportsCrossBook {
+                        if startsWithPassage { route = .passage }
+                        else if startsWithLookup { route = .library }
+                    }
                     initialized = true
                     if let seed {
                         var draft = ReferenceDraft()
                         draft.title = seed.title
                         draft.content = seed.text
-                        draft.fromReply = true
+                        draft.selectAfterSave = true
                         editing = draft
                     }
                 }
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                 await load()
             }
+            .fileImporter(isPresented: $importing,
+                          allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { result in
+                do {
+                    let url = try result.get()
+                    var draft = ReferenceDraft()
+                    draft.content = try ConversationMaterial.readDocument(url)
+                    draft.title = String(url.deletingPathExtension().lastPathComponent.prefix(100))
+                    draft.selectAfterSave = true
+                    editing = draft
+                } catch { self.error = "请选择不超过 256 KB 的 UTF-8 文本文件。" }
+            }
             .sheet(item: $editing) { draft in
                 AgentWritingReferenceEditor(model: model, original: draft) { reference in
                     if let index = selected.firstIndex(where: { $0.id == reference.id }) {
                         selected[index] = reference
-                    } else if draft.fromReply, selected.count < 6 {
+                    } else if draft.selectAfterSave, selected.count < 6 {
                         selected.append(reference)
                     }
                     Task { await load() }
@@ -141,6 +171,96 @@ struct AgentWritingReferencesView: View {
             .interactiveDismissDisabled(busy)
         }
     }
+    private var projectItems: [AIAgentWritingReference] {
+        model.projectReferences.filter {
+            query.isEmpty || ($0.title + $0.usage + $0.content + $0.tags.joined()).localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private var selectionBar: some View {
+        AppAdaptiveRow(spacing: 12) {
+            Text("已选 \(selected.count)/6 · \(characters)/24000 字")
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(characters > 24000 ? AppTheme.danger : ReadingSpace.profileMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("使用参考") {
+                model.selectReferences(selected, scope: choice.scope, options: choice)
+                dismiss()
+            }
+            .buttonStyle(.borderedProminent).tint(AppTheme.primary)
+            .disabled(!initialized || blocked || characters > 24000)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func referenceRow(_ item: AIAgentWritingReference, personal: Bool) -> some View {
+        let checked = selected.contains { $0.id == item.id }
+        let unavailable = item.sourceUnavailable == true || item.source?.novelId == model.session.novelId
+        return HStack(alignment: .top, spacing: 8) {
+            Button {
+                if checked { selected.removeAll { $0.id == item.id } }
+                else { selected.append(item) }
+            } label: {
+                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                    .font(.title3).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(item.title)
+            .accessibilityAddTraits(checked ? .isSelected : [])
+            .disabled(blocked || (!checked && (unavailable || selected.count >= 6)))
+            DisclosureGroup {
+                if unavailable { AgentPanelNotice("原章已变化、不可用或来自本书，请重新查阅。", isError: true) }
+                Text(verbatim: item.content).textSelection(.enabled).lineSpacing(5)
+                if !item.usage.isEmpty { AgentPanelFact(title: "使用说明", value: item.usage) }
+                if personal {
+                    HStack {
+                        if item.source == nil { Button("编辑") { editing = ReferenceDraft(item) } }
+                        Button("移除", role: .destructive) { removing = item }
+                    }.buttonStyle(.borderless).disabled(blocked)
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title).foregroundStyle(ReadingSpace.ink)
+                    Text(unavailable ? "需重新查阅" : (item.tags + ["\(item.content.utf16.count) 字"]).joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }.frame(minHeight: 44)
+            }
+        }
+    }
+
+    private var scopeSummary: String {
+        let names = ["turn": "仅本轮", "session": "当前对话", "book": "本书长期", "chapter": "指定章节", "passage": "指定选段"]
+        return (choice.reviewOnly == true ? "只读审阅 · " : "") + (names[choice.scope] ?? "选择范围")
+    }
+
+    private var scopeSettings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("本轮允许助手按要求查阅其他作品", isOn: Binding(get: { choice.browse == true },
+                set: { choice.browse = $0 ? true : nil }))
+            AgentPanelNotice("查书最多三本，节选合计 6000 字。发送后模型可看到所选资料和查阅结果，工具对话可能增加用量。")
+            Menu {
+                Button("仅本轮") { reset("turn") }
+                Button("当前对话") { reset("session") }
+                Button("本书长期") { reset("book") }
+            } label: {
+                Label(scopeSummary, systemImage: "chevron.up.chevron.down").frame(minHeight: 44)
+            }
+            if choice.scope == "book" {
+                AgentPanelNotice("发送时替换当前对话和本书以后新对话的默认选择，清空后发送可停用。其他已有对话保留原选择。")
+            }
+            if choice.target != nil {
+                AgentPanelNotice("仅下一次发送生效。改写建议由你确认后采纳。")
+            }
+        }
+    }
+    private func reset(_ scope: String) {
+        choice.scope = scope
+        choice.target = nil
+        choice.reviewOnly = nil
+        choice.bookRevision = scope == "book" ? (model.session.bookReferenceRevision ?? 0) : nil
+    }
+
     @MainActor private func load(more: Bool = false) async {
         guard model.isCurrentAccount else { return }
         let request = UUID(); requestID = request; loading = true; error = nil
@@ -166,7 +286,7 @@ struct AgentWritingReferencesView: View {
 
 private struct ReferenceDraft: Identifiable {
     let id = UUID()
-    var fromReply = false
+    var selectAfterSave = false
     var referenceID: String?
     var revision: Int?
     var title = ""
@@ -197,22 +317,26 @@ private struct AgentWritingReferenceEditor: View {
     @State private var initialized = false
     var body: some View {
         NavigationStack {
-            AgentPanelPage {
-                AgentPanelHeading(original.referenceID == nil ? "新建写作参考" : "编辑写作参考")
+            AgentPanelForm {
                 if let error { AgentPanelNotice(error + " 编辑内容仍保留；版本冲突时可放弃编辑后重新读取核对。", isError: true) }
-                if original.fromReply {
+                if original.selectAfterSave {
                     AgentPanelNotice("保存到个人参考库后，请核对已选参考和使用范围，再点「使用选中参考」。")
                     if !ConversationReferencePolicy.fitsPersonalLibrary(draft.content) {
-                        AgentPanelNotice("回复较长，请选留 8000 字以内的内容。", isError: true)
+                        AgentPanelNotice("材料较长，请选留 8000 字以内的内容。", isError: true)
                     }
                 }
-                AgentPanelField("名称 · 最多 100 字") { TextField("参考名称", text: $draft.title) }
-                AgentPanelField("标签 · 最多 12 个，每个 32 字") { TextField("以顿号分隔", text: $draft.tags) }
-                AgentPanelField("参考正文 · 最多 8000 字") { TextField("写下可复用的材料", text: $draft.content, axis: .vertical).lineLimit(6...18) }
-                AgentPanelField("使用说明 · 最多 1000 字") { TextField("说明想借鉴的方面", text: $draft.usage, axis: .vertical).lineLimit(3...6) }
-                Button("保存参考") { Task { await save() } }.buttonStyle(AgentPanelButtonStyle(prominent: true)).disabled(!draft.valid || busy || !model.canChangeChapterPlan)
+                Section("名称 · 最多 100 字") { TextField("参考名称", text: $draft.title) }
+                Section("标签 · 最多 12 个，每个 32 字") { TextField("以顿号分隔", text: $draft.tags) }
+                Section("参考正文 · 最多 8000 字") { TextField("写下可复用的材料", text: $draft.content, axis: .vertical).lineLimit(6...18) }
+                Section("使用说明 · 最多 1000 字") { TextField("说明想借鉴的方面", text: $draft.usage, axis: .vertical).lineLimit(3...6) }
             }.disabled(busy)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { discard = true }.disabled(busy) } }
+            .navigationTitle(original.referenceID == nil ? "新建写作参考" : "编辑写作参考")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { discard = true }.disabled(busy) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { Task { await save() } }.disabled(!draft.valid || busy || !model.canChangeChapterPlan)
+                }
+            }
             .onAppear { if !initialized { draft = original; initialized = true } }
             .interactiveDismissDisabled()
             .confirmationDialog("放弃未保存的编辑？", isPresented: $discard, titleVisibility: .visible) {
@@ -230,7 +354,9 @@ private struct AgentWritingReferenceEditor: View {
     }
 }
 
-private struct AgentReferenceScope: View {
+private enum ReferenceRoute: Hashable { case passage, library }
+
+private struct AgentReferenceSource: View {
     struct Book: Decodable, Identifiable, Sendable { let id, title, author: String }
     struct Books: Decodable, Sendable { let books: [Book] }
     struct Hit: Decodable, Identifiable, Sendable {
@@ -245,10 +371,12 @@ private struct AgentReferenceScope: View {
     let model: AdminAIAgentConversationModel
     @Binding var choice: AIAgentReferenceSelection
     @Binding var busy: Bool
-    @Binding var lookupExpanded: Bool
-    @Binding var passageExpanded: Bool
+    let route: ReferenceRoute
+    let finish: () -> Void
     let saved: (AIAgentWritingReference) -> Void
-    @State private var term = ""
+    @State private var showingDetail = false
+    @State private var kind = "chapter"
+    @State private var searching = false
     @State private var books: [Book] = []
     @State private var book: Book?
     @State private var mode = "scenes"
@@ -269,67 +397,113 @@ private struct AgentReferenceScope: View {
     private var endpoint: String { AdminAgentAPI.path(model.sessionID) + "/references" }
 
     var body: some View {
-        AgentPanelSection("使用范围") {
-            Toggle("本轮允许助手按要求查阅其他作品", isOn: Binding(get: { choice.browse == true },
-                set: { choice.browse = $0 ? true : nil }))
-            AgentPanelNotice("查书最多三本，节选合计 6000 字。发送后模型可看到所选资料和查阅结果，工具对话可能增加用量。")
-            Menu {
-                Button("仅本轮") { reset("turn") }
-                Button("当前对话") { reset("session") }
-                Button("本书长期") { reset("book") }
-            } label: {
-                let names = ["turn": "仅本轮", "session": "当前对话", "book": "本书长期", "chapter": "指定章节", "passage": "指定选段"]
-                Label((choice.reviewOnly == true ? "只读审阅 · " : "") + (names[choice.scope] ?? "选择范围"), systemImage: "chevron.up.chevron.down").frame(minHeight: 44)
+        AgentPanelForm {
+            if route == .passage {
+                Picker("来源", selection: $kind) {
+                    Text("已发布章节").tag("chapter")
+                    Text("草稿").tag("draft")
+                }.pickerStyle(.segmented).listRowBackground(Color.clear)
             }
-            if choice.scope == "book" {
-                AgentPanelNotice("发送时替换当前对话和本书以后新对话的默认选择，清空后发送可停用。其他已有对话保留原选择。")
+            status
+            if searching { ProgressView("正在搜索…") }
+            else if route == .passage { targetRows }
+            else { bookRows }
+        }
+        .navigationTitle(route == .passage ? "添加本书选段" : "搜索书库")
+        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: route == .passage ? "章名、章号或草稿名" : "书名或作者")
+        .task(id: filter) { await search() }
+        .refreshable { await search() }
+        .disabled(busy || !model.canChangeChapterPlan)
+        .navigationBarBackButtonHidden(busy)
+        .navigationDestination(isPresented: $showingDetail) {
+            AgentPanelForm {
+                status
+                if route == .passage { passageDetail }
+                else { bookControls }
             }
-            if let selected = choice.target {
-                AgentPanelNotice("仅下一次发送生效。改写建议由你确认后采纳。")
-                if let passage = selected.quote { Text(verbatim: String(passage.prefix(100))) }
-            }
-            DisclosureGroup("限定本书章节、草稿或选段", isExpanded: $passageExpanded) { targetControls }
-            DisclosureGroup("从其他作品选原文", isExpanded: $lookupExpanded) { bookControls }
-            if busy { ProgressView("正在读取…") }
-            if let failure { AgentPanelNotice(failure, isError: true) }
-            if !notice.isEmpty { AgentPanelNotice(notice) }
+            .navigationTitle(route == .passage ? "选择原文" : "查阅片段")
+            .disabled(busy || !model.canChangeChapterPlan)
+            .navigationBarBackButtonHidden(busy)
         }
     }
-    private func reset(_ scope: String) {
-        choice.scope = scope
-        choice.target = nil
-        choice.reviewOnly = nil
-        choice.bookRevision = scope == "book" ? (model.session.bookReferenceRevision ?? 0) : nil
+
+    @ViewBuilder private var status: some View {
+        if busy { ProgressView("正在读取…") }
+        if let failure { AgentPanelNotice(failure, isError: true) }
+        if !notice.isEmpty { AgentPanelNotice(notice) }
     }
-    @ViewBuilder private var targetControls: some View {
-        AgentPanelField("查找正文") { TextField("章名、章号或草稿名", text: $filter) }
-        Button("查找正文") {
-            perform {
-                let response: Options = try await post(["action": "targets", "query": filter])
-                targets = response.targets
-                if targets.isEmpty { notice = "没有匹配的正文。" }
+
+    @State private var searchID = UUID()
+
+    @MainActor private func search() async {
+        guard !showingDetail, model.isCurrentAccount, !busy else { return }
+        let request = UUID()
+        searchID = request
+        let term = filter
+        searching = true
+        failure = nil
+        notice = ""
+        targets = []
+        books = []
+        defer { if searchID == request { searching = false } }
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+            guard model.isCurrentAccount, searchID == request else { return }
+            if route == .passage {
+                let result: Options = try await post(["action": "targets", "query": term])
+                guard !Task.isCancelled, searchID == request, term == filter else { return }
+                targets = result.targets
+            } else {
+                let result: Books = try await AdminAPI.parityRequest("GET", "/api/ai/agent/library/books?" + HomeView.query(["q": term]), token: model.api.token)
+                guard model.isCurrentAccount, !Task.isCancelled, searchID == request, term == filter else { return }
+                books = result.books.filter { $0.id != model.session.novelId }
             }
-        }.buttonStyle(AgentPanelButtonStyle())
-        ForEach(Array(targets.enumerated()), id: \.element.id) { index, item in
-            Button((item.kind == "draft" ? "草稿 · " : "") + item.title) {
-                perform {
-                    let text: Original = try await post(["action": "text", "kind": item.kind, "id": item.id])
-                    target = item
-                    original = text
-                    quote = ""
-                }
-            }.frame(minHeight: 44).readingSpaceEntrance(index)
+        } catch {
+            if !Task.isCancelled, model.isCurrentAccount, searchID == request { failure = AppCopy.friendlyError(error) }
         }
+    }
+
+    @ViewBuilder private var targetRows: some View {
+        let items = targets.filter { $0.kind == kind }
+        if items.isEmpty && failure == nil { Text("没有匹配的正文。").foregroundStyle(.secondary) }
+        Section {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                Button {
+                    perform {
+                        let text: Original = try await post(["action": "text", "kind": item.kind, "id": item.id])
+                        target = item
+                        original = text
+                        quote = ""
+                        showingDetail = true
+                    }
+                } label: {
+                    Text(item.title).foregroundStyle(ReadingSpace.ink).frame(minHeight: 44)
+                }.readingSpaceEntrance(index)
+            }
+        } footer: {
+            Text("每类最多显示 20 条匹配结果，可搜索其他章节或草稿。")
+        }
+    }
+
+    @ViewBuilder private var passageDetail: some View {
         if let target, let original {
-            Text(target.title).font(.headline)
-            ScrollView { Text(verbatim: original.content).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 240)
-            AgentPanelField("指定选段，留空使用整章") { TextField("粘贴连续原文，最多 6000 字", text: $quote, axis: .vertical).lineLimit(2...8) }
-            AppAdaptiveRow(spacing: 12) {
-                Button(quote.isEmpty ? "只读审阅本章" : "只读审阅选段") { apply(target, original, review: true) }
-                Button(quote.isEmpty ? "限定改写本章" : "限定改写选段") { apply(target, original, review: false) }
-            }.buttonStyle(AgentPanelButtonStyle())
+            Section(target.title) {
+                ReferenceOriginal(text: original.content, quote: $quote)
+                    .frame(height: 300)
+            }
+            Section {
+                TextField("选中上方原文，或粘贴连续文字", text: $quote, axis: .vertical)
+                    .lineLimit(2...8)
+                if !quote.isEmpty { Button("清除选段") { quote = "" } }
+            } header: { Text("指定选段") } footer: {
+                Text("留空使用整章 · \(quote.utf16.count) / 6000")
+            }
+            Button(quote.isEmpty ? "只读审阅本章" : "只读审阅选段") { apply(target, original, review: true) }
+            Button(quote.isEmpty ? "限定改写本章" : "限定改写选段") { apply(target, original, review: false) }
         }
     }
+
     private func apply(_ item: Target, _ text: Original, review: Bool) {
         let original = text.content as NSString
         let match = original.range(of: quote, options: .literal)
@@ -338,28 +512,38 @@ private struct AgentReferenceScope: View {
             failure = "请复制正文中能唯一定位的连续原文，最多 6000 字。"
             return
         }
-        reset(quote.isEmpty ? "chapter" : "passage")
+        choice.scope = quote.isEmpty ? "chapter" : "passage"
+        choice.bookRevision = nil
         choice.target = .init(kind: item.kind, id: item.id, revision: text.revision, quote: quote.isEmpty ? nil : quote)
         choice.reviewOnly = review ? true : nil
-        notice = "已选择「" + item.title + "」。使用选中参考后，在对话中输入要求并发送。"
         failure = nil
+        finish()
     }
-    @ViewBuilder private var bookControls: some View {
-        AgentPanelField("参考作品") { TextField("书名或作者", text: $term) }
-        Button("查找作品") {
-            perform {
-                let response: Books = try await AdminAPI.parityRequest("GET", "/api/ai/agent/library/books?" + HomeView.query(["q": term]), token: model.api.token)
-                guard model.isCurrentAccount else { return }
-                book = nil
-                preview = nil
-                books = response.books.filter { $0.id != model.session.novelId }
-                if books.isEmpty { notice = "没有匹配的其他作品。" }
-            }
-        }.buttonStyle(AgentPanelButtonStyle())
+
+    @ViewBuilder private var bookRows: some View {
+        if books.isEmpty && failure == nil { Text("搜索书名或作者，查找其他作品。").foregroundStyle(.secondary) }
         ForEach(Array(books.enumerated()), id: \.element.id) { index, item in
-            Button("《" + item.title + "》 · " + item.author) { book = item; preview = nil }
-                .frame(minHeight: 44).readingSpaceEntrance(index)
+            Button {
+                book = item
+                preview = nil
+                failure = nil
+                notice = ""
+                keep = ""
+                avoid = ""
+                showingDetail = true
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title).foregroundStyle(ReadingSpace.ink)
+                        Text(item.author).font(.caption).foregroundStyle(.secondary)
+                    }
+                } icon: { Image(systemName: "book.closed") }
+                .frame(minHeight: 44)
+            }.readingSpaceEntrance(index)
         }
+    }
+
+    @ViewBuilder private var bookControls: some View {
         if let book {
             Text("查阅《" + book.title + "》").font(.headline)
             Picker("查阅方式", selection: $mode) {
@@ -367,12 +551,12 @@ private struct AgentReferenceScope: View {
                 Text("情节").tag("plot")
                 Text("文风").tag("style")
                 Text("按章").tag("lookup")
-            }.onChange(of: mode) { _, _ in preview = nil }
+            }.pickerStyle(.segmented).onChange(of: mode) { _, _ in preview = nil }
             if chapterMode {
-                AgentPanelField("目录序号") { TextField("从 1 开始", text: $ordinal).keyboardType(.numberPad) }
+                Section("目录序号") { TextField("从 1 开始", text: $ordinal).keyboardType(.numberPad) }
             } else {
-                AgentPanelField(mode == "scenes" ? "人物姓名" : "铺垫关键词") { TextField("关键词", text: $query) }
-                AgentPanelField(mode == "scenes" ? "关系对象或处境" : "后果关键词") { TextField("可留空", text: $related) }
+                Section(mode == "scenes" ? "人物姓名" : "铺垫关键词") { TextField("关键词", text: $query) }
+                Section(mode == "scenes" ? "关系对象或处境" : "后果关键词") { TextField("可留空", text: $related) }
             }
             Button("查阅片段") {
                 perform {
@@ -381,12 +565,12 @@ private struct AgentReferenceScope: View {
                     preview = result
                     if result.sources.isEmpty { notice = "未找到原文，请换个词或指定目录序号。" }
                 }
-            }.buttonStyle(AgentPanelButtonStyle())
+            }
         }
         if let preview, !preview.sources.isEmpty {
             if let style = preview.style { Text(verbatim: style).textSelection(.enabled) }
-            AgentPanelField("想借鉴什么") { TextField("例如替人留台阶", text: $keep, axis: .vertical) }
-            AgentPanelField("排除项") { TextField("不要带入什么", text: $avoid, axis: .vertical) }
+            Section("想借鉴什么") { TextField("例如替人留台阶", text: $keep, axis: .vertical) }
+            Section("排除项") { TextField("不要带入什么", text: $avoid, axis: .vertical) }
             ForEach(Array(preview.sources.enumerated()), id: \.element.id) { index, hit in
                 VStack(alignment: .leading, spacing: 12) {
                     Text("《" + hit.book + "》 · " + hit.title).font(.headline)
@@ -403,7 +587,7 @@ private struct AgentReferenceScope: View {
                 "offset": hit.offset, "keep": keep, "avoid": avoid]
             let result: Saved = try await post(["action": "save", "source": source])
             saved(result.reference)
-            notice = "已保存到个人参考库，请核对上方已选参考。"
+            finish()
         }
     }
     @MainActor private func post<T: Decodable & Sendable>(_ body: [String: Any]) async throws -> T {
@@ -420,6 +604,37 @@ private struct AgentReferenceScope: View {
             defer { busy = false }
             do { try await operation() }
             catch { if model.isCurrentAccount { failure = AppCopy.friendlyError(error) } }
+        }
+    }
+}
+
+/// Keep the source immutable. Only an explicit selection replaces the editable excerpt.
+private struct ReferenceOriginal: UIViewRepresentable {
+    let text: String
+    @Binding var quote: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(quote: $quote) }
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.backgroundColor = .clear
+        view.delegate = context.coordinator
+        return view
+    }
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.quote = $quote
+        if view.text != text { view.text = text }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var quote: Binding<String>
+        init(quote: Binding<String>) { self.quote = quote }
+        func textViewDidChangeSelection(_ view: UITextView) {
+            guard let range = view.selectedTextRange, !range.isEmpty, let value = view.text(in: range) else { return }
+            quote.wrappedValue = value
         }
     }
 }

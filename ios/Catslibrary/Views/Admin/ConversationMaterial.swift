@@ -9,6 +9,19 @@ struct ConversationMaterial: Identifiable {
     var title: String
     var text = ""
     var importsFile = false
+
+    static func readDocument(_ url: URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let data = try file.read(upToCount: 256_001) ?? Data()
+        guard data.count <= 256_000, let value = String(data: data, encoding: .utf8),
+              !value.contains("\0") else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return value
+    }
 }
 
 struct ConversationMaterialEditor: View {
@@ -84,20 +97,11 @@ struct ConversationMaterialEditor: View {
                           allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { selection in
                 do {
                     let url = try selection.get()
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    let file = try FileHandle(forReadingFrom: url)
-                    defer { try? file.close() }
-                    let data = try file.read(upToCount: 256_001) ?? Data()
-                    guard data.count <= 256_000, let value = String(data: data, encoding: .utf8),
-                          !value.contains("\0") else {
-                        error = "请选择不超过 256 KB 的 UTF-8 文本文件，或直接粘贴选段。"
-                        return
-                    }
+                    let value = try ConversationMaterial.readDocument(url)
                     fileName = url.lastPathComponent
                     text = value
                     error = nil
-                } catch { self.error = "无法读取文档，请重新选择或粘贴选段。" }
+                } catch { self.error = "请选择不超过 256 KB 的 UTF-8 文本文件，或直接粘贴选段。" }
             }
         }
     }
