@@ -17,6 +17,7 @@ struct ConversationMaterialEditor: View {
     var canInsert = true
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var fileName: String?
     @State private var importing = false
     @State private var initialized = false
     @State private var error: String?
@@ -28,31 +29,51 @@ struct ConversationMaterialEditor: View {
     var body: some View {
         let message = result
         return NavigationStack {
-            AgentPanelPage {
-                AgentPanelHeading(material.title, detail: "内容加入输入框后可以继续编辑，点发送才会提交。")
+            VStack(alignment: .leading, spacing: 12) {
                 if material.importsFile {
-                    Button("选择纯文本或 Markdown 文件", systemImage: "doc") { importing = true }
-                        .buttonStyle(AgentPanelButtonStyle())
+                    Button {
+                        importing = true
+                    } label: {
+                        Label(fileName ?? "选择纯文本或 Markdown 文件", systemImage: "doc")
+                            .lineLimit(2).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
                 }
                 if !canInsert { AgentPanelNotice("请先核对待发送的消息。") }
                 if let error { AgentPanelNotice(error, isError: true) }
-                AgentPanelField("选段") {
-                    TextField("粘贴或编辑文字", text: $text, axis: .vertical).lineLimit(5...14)
-                }
+                TextEditor(text: $text)
+                    .scrollContentBackground(.hidden)
+                    .scrollDismissesKeyboard(.interactively)
+                    .font(.body).lineSpacing(4)
+                    .accessibilityLabel("选段")
+                    .overlay(alignment: .topLeading) {
+                        if text.isEmpty {
+                            Text("粘贴或编辑文字…").foregroundStyle(.tertiary)
+                                .padding(.top, 8).padding(.leading, 5)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                 if message.utf16.count > 8000 {
                     AgentPanelNotice("超出消息长度，请删减选段后再加入。", isError: true)
                 }
-                Text("合并后 \(message.utf16.count) / 8000")
-                    .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-                Button("加入输入框") {
-                    input = message
-                    dismiss()
+                AppAdaptiveRow(spacing: 8) {
+                    Text("加入后可编辑，发送时才提交。")
+                    Spacer(minLength: 0)
+                    Text("合并后 \(message.utf16.count) / 8000").monospacedDigit()
                 }
-                .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                .disabled(!canInsert || !ConversationReferencePolicy.canInsert(text, result: message))
+                .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
             }
+            .padding(.horizontal, 20).padding(.bottom, 12)
+            .frame(maxWidth: 760).frame(maxWidth: .infinity)
+            .background(ReadingSpace.profilePaper)
+            .tint(AppTheme.primary)
+            .navigationTitle(material.title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("加入") { input = message; dismiss() }
+                        .accessibilityLabel("加入输入框")
+                        .disabled(!canInsert || !ConversationReferencePolicy.canInsert(text, result: message))
+                }
             }
             .onAppear {
                 guard !initialized else { return }
@@ -73,6 +94,7 @@ struct ConversationMaterialEditor: View {
                         error = "请选择不超过 256 KB 的 UTF-8 文本文件，或直接粘贴选段。"
                         return
                     }
+                    fileName = url.lastPathComponent
                     text = value
                     error = nil
                 } catch { self.error = "无法读取文档，请重新选择或粘贴选段。" }

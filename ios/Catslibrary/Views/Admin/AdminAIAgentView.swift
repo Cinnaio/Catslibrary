@@ -1137,46 +1137,28 @@ struct AdminAIAgentCreateSheet: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelPage {
+            AgentPanelForm {
+                Section("当前作品") {
+                    Text(novelTitle).font(serifFont(.headline, .medium))
+                }
                 if libraryID != nil {
-                    AgentPanelHeading("关联已有作品", detail: "关联后可回看原讨论。每段讨论只能关联一本作品。")
+                    Text("关联后可回看原讨论。每段讨论只能关联一本作品。").font(.footnote)
                     Toggle("带入近期讨论", isOn: $includeDiscussion)
                     AgentPanelNotice(includeDiscussion
                         ? "最多带入三轮可用讨论的节选，仅供理解上下文。受限、已归档或资料失效的内容会跳过。不会写入作品记忆。"
                         : "只保留回看入口，不将原讨论发给作品助手。")
                     AgentPanelNotice("未发送的文字和引用留在原讨论。关联后新增的书库消息不会自动带入。")
-                } else {
-                    AgentPanelHeading("新建对话", detail: "选定续写起点，开始这本作品的新对话。")
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("当前作品").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                    Text(novelTitle)
-                        .font(serifFont(.title3, .medium))
-                        .foregroundStyle(ReadingSpace.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-
-                AgentPanelSection("续写起点") {
-                    Menu {
-                        Picker("续写起点", selection: $anchor) {
-                            Text(chapters.isEmpty ? "从头创作" : "最新正式章节").tag("")
-                            ForEach(chapters) { chapter in Text(chapter.title).tag(chapter.id) }
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text(anchorTitle)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if loading { ProgressView() }
-                            else { Image(systemName: "chevron.up.chevron.down").font(.caption) }
-                        }
+                Section("续写起点") {
+                    Picker("起始章节", selection: $anchor) {
+                        Text(chapters.isEmpty ? "从头创作" : "最新正式章节").tag("")
+                        ForEach(chapters) { chapter in Text(chapter.title).tag(chapter.id) }
                     }
-                    .buttonStyle(AgentPanelButtonStyle())
+                    .pickerStyle(.navigationLink)
                     .accessibilityLabel("续写起点")
                     .accessibilityValue(anchorTitle)
                     .disabled((!loaded && chapters.isEmpty) || creating)
+                    if loading { ProgressView("读取目录…") }
                     if !loaded && !chapters.isEmpty { AgentPanelNotice("正在显示本机目录，联网核对后可开始对话。") }
                     AgentPanelNotice("此起点用于本次对话取材；生成结果先保存为草稿。")
                     if let error { AgentPanelNotice(error, isError: true) }
@@ -1186,21 +1168,17 @@ struct AdminAIAgentCreateSheet: View {
                     }
                 }
 
-                Button { Task { await create() } } label: {
-                    HStack(spacing: 10) {
-                        Group {
-                            if creating { ProgressView() }
-                            else { Image(systemName: "bubble.left.and.bubble.right") }
-                        }
-                        .accessibilityHidden(true)
-                        Text(libraryID == nil ? "开始对话" : "确认关联并继续").fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                .accessibilityValue(creating ? "正在创建对话" : "")
-                .disabled(!loaded || creating || (!anchor.isEmpty && !chapters.contains { $0.id == anchor }))
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(creating) } }
+            .navigationTitle(libraryID == nil ? "新建对话" : "关联已有作品")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(creating) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(libraryID == nil ? "开始" : "关联") { Task { await create() } }
+                        .accessibilityLabel(libraryID == nil ? "开始对话" : "确认关联并继续")
+                        .accessibilityValue(creating ? "正在创建对话" : "")
+                        .disabled(!loaded || creating || (!anchor.isEmpty && !chapters.contains { $0.id == anchor }))
+                }
+            }
             .task { anchor = initialAnchor; await load() }
             .interactiveDismissDisabled(creating)
         }

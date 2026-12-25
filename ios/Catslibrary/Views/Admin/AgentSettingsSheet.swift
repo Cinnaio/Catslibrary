@@ -4,7 +4,6 @@ import CatslibraryCore
 struct AgentSettingsSheet: View {
     let model: AdminAIAgentConversationModel
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var brief: String
     @State private var preferences: AIAgentPreferences
     @State private var updatedAt: Int64
@@ -24,35 +23,25 @@ struct AgentSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelPage {
-                AgentPanelHeading("会话设置", detail: "为这次创作定下方向。")
-                AgentPanelSection("取材范围") {
-                    AppAdaptiveRow(spacing: 20) {
-                        AgentPanelFact(title: "作品", value: model.session.novelTitle.isEmpty ? "当前作品" : model.session.novelTitle)
-                        AgentPanelFact(title: "续写起点", value: anchorTitle)
-                    }
+            AgentPanelForm {
+                Section("取材范围") {
+                    LabeledContent("作品", value: model.session.novelTitle.isEmpty ? "当前作品" : model.session.novelTitle)
+                    LabeledContent("续写起点", value: anchorTitle)
                 }
-                AgentPanelSection("创作约定") {
-                    AgentPanelField("文风与情节方向", isFocused: briefFocused) {
-                        TextField("文风、情节方向、需要保留的设定…", text: $brief, axis: .vertical)
-                            .lineLimit(5...12).focused($briefFocused)
-                            .accessibilityLabel("创作约定")
-                    }
+                Section {
+                    TextField("文风、情节方向、需要保留的设定…", text: $brief, axis: .vertical)
+                        .lineLimit(5...12).focused($briefFocused)
+                        .accessibilityLabel("创作约定")
+                } header: {
+                    Text("创作约定")
+                } footer: {
                     Text("\(brief.utf16.count) / 4000")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(brief.utf16.count > 4000 ? AppTheme.danger : ReadingSpace.profileMuted)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                AgentPanelSection("内容偏好") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("内容尺度").font(.subheadline.weight(.medium))
-                        if dynamicTypeSize >= .xxxLarge {
-                            contentModePicker.themedMenuPicker()
-                                .frame(minHeight: 44).labelsHidden().accessibilityLabel("内容尺度")
-                        } else {
-                            contentModePicker.pickerStyle(.segmented).frame(minHeight: 44)
-                        }
-                    }
+                Section {
+                    contentModePicker.pickerStyle(.menu)
                     if preferences.adultContentMode == "explicit" {
                         AppAdaptiveRow(spacing: 12) {
                             Text("亲密描写比重").frame(maxWidth: .infinity, alignment: .leading)
@@ -64,7 +53,6 @@ struct AgentSettingsSheet: View {
                             .themedMenuPicker().labelsHidden().accessibilityLabel("亲密描写比重")
                         }
                         .frame(minHeight: 44)
-                        Divider().overlay(ReadingSpace.profileLine)
                         AppAdaptiveRow(spacing: 12) {
                             Text("叙事约束").frame(maxWidth: .infinity, alignment: .leading)
                             Picker("叙事约束", selection: Binding(get: { preferences.consentRuleTier ?? "default" }, set: { preferences.consentRuleTier = $0 })) {
@@ -76,10 +64,13 @@ struct AgentSettingsSheet: View {
                         .frame(minHeight: 44)
                         AgentPanelNotice("所有涉及成人内容的角色均为成年人。")
                     }
-                    AgentPanelNotice("作品发布仍遵循现有分级规则。")
+                } header: {
+                    Text("内容偏好")
+                } footer: {
+                    Text("作品发布仍遵循现有分级规则。")
                 }
                 if bookSettingsRevision != nil {
-                    AgentPanelSection("下次创作") {
+                    Section("下次创作") {
                         Toggle(isOn: $useForNewConversations) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("设为本书新对话的默认设置").font(.subheadline.weight(.medium))
@@ -101,6 +92,7 @@ struct AgentSettingsSheet: View {
                     }
                 }
             }
+            .navigationTitle("会话设置")
             .disabled(saving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
@@ -111,7 +103,9 @@ struct AgentSettingsSheet: View {
                     } label: {
                         HStack(spacing: 6) { Text("保存"); if saving { ProgressView() } }
                     }
-                    .disabled(saving || model.working || model.replying || model.sending || brief.utf16.count > 4000)
+                    .disabled(saving || model.working || model.replying || model.sending || brief.utf16.count > 4000
+                              || (brief == model.session.brief && preferences == model.session.contentPreferences
+                                  && !(useForNewConversations && bookSettingsRevision != nil)))
                 }
             }
             .onChange(of: preferences.adultContentMode) { _, _ in preferences = preferences.normalized }
