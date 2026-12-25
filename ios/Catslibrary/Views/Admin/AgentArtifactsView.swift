@@ -12,6 +12,12 @@ struct AgentOutputSheet: View {
     let onOpenContinuation: (AIAgentSession) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var path: [AgentOutputRoute] = []
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var compact: Bool {
+        artifactID == nil && path.isEmpty && !typeSize.isAccessibilitySize
+            && model.artifacts.isEmpty && model.actions.isEmpty && model.loadError == nil
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -46,6 +52,9 @@ struct AgentOutputSheet: View {
                 }
             }
         }
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDetents(compact ? [.medium, .large] : [.large])
+        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(model.working || model.selectedAction != nil)
         .onChange(of: model.selectedAction?.id) { _, id in
             if id != nil, path.last != .action { path.append(.action) }
@@ -62,7 +71,7 @@ private struct AgentArtifactsView: View {
     private var history: [AIAgentAction] { model.actions.filter { !$0.canConfirm } }
 
     var body: some View {
-        AgentPanelForm {
+        AgentSelectionList("产出与采纳", detail: model.session.novelTitle) {
             if let error = model.operationError { AgentPanelNotice(error, isError: true) }
             if let error = model.loadError {
                 LoadErrorNotice(message: error, isLoading: model.isRefreshing) { Task { await model.refresh() } }
@@ -94,11 +103,14 @@ private struct AgentArtifactsView: View {
                 }
             }
             if model.artifacts.isEmpty, model.actions.isEmpty, model.loadError == nil {
-                AgentPanelEmptyState(title: "还没有产出", symbol: "doc.on.doc",
-                    detail: "生成的草稿、改写建议和封面候选会出现在这里。")
+                if model.isRefreshing {
+                    ProgressView("正在读取产出…")
+                } else {
+                    AgentOutputRow(title: "还没有产出", subtitle: "在对话中生成草稿、改写建议或封面后，可以在这里查看和采纳。",
+                                   symbol: "doc.on.doc")
+                }
             }
         }
-        .navigationTitle("产出与采纳")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await model.refresh() } } label: {

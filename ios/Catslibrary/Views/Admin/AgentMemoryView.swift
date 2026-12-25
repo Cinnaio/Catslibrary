@@ -4,6 +4,8 @@ import CatslibraryCore
 struct AgentMemoryView: View {
     let model: AdminAIAgentConversationModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
     @State private var memories: [AIAgentMemory] = []
     @State private var summary: AIAgentSummary?
@@ -29,7 +31,7 @@ struct AgentMemoryView: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelForm {
+            AgentSelectionList("作品记忆", detail: model.session.novelTitle) {
                 if model.replying { AgentPanelNotice("请等待或停止回复后再调整记忆。") }
                 if !loaded && loading {
                     ProgressView("读取记忆…").frame(maxWidth: .infinity, minHeight: 100)
@@ -37,16 +39,9 @@ struct AgentMemoryView: View {
                 if busy { ProgressView("正在更新记忆…").font(.footnote) }
                 if let error { AgentPanelNotice(error, isError: true) }
                 if loaded && current.isEmpty && query.isEmpty {
-                    ContentUnavailableView {
-                        Label("还没有作品记忆", systemImage: "bookmark")
-                    } description: {
-                        Text("添加约定，或在对话中告诉助手「请记住」。")
-                    } actions: {
-                        Button("添加记忆") { editing = MemoryDraft(memory: nil) }.disabled(blocked)
-                    }
-                    .listRowBackground(Color.clear)
+                    AgentPanelFact(title: "暂无生效约定", value: "点右上角的加号添加约定，或在对话中告诉助手「请记住」。")
                 } else if loaded && !query.isEmpty && pending.isEmpty && active.isEmpty && history.isEmpty {
-                    ContentUnavailableView.search(text: query)
+                    AgentPanelFact(title: "没有匹配的记忆", value: hasMore ? "可展开历史约定，加载更多后再查找。" : "试试其他标题或内容。")
                 }
                 if !pending.isEmpty {
                     Section("待确认 · \(pending.count)") {
@@ -95,7 +90,7 @@ struct AgentMemoryView: View {
                     Text("记忆如何生效").font(.subheadline).frame(minHeight: 44)
                 }
             }
-            .navigationTitle("作品记忆")
+            .animation(reduceMotion ? nil : AppMotion.state, value: query)
             .searchable(text: $query, prompt: "搜索已载入的记忆")
             .buttonStyle(.borderless)
             .toolbar {
@@ -115,6 +110,9 @@ struct AgentMemoryView: View {
                 }
             }
         }
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDetents(typeSize.isAccessibilitySize || !memories.isEmpty || hasMore ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(busy)
     }
 
@@ -289,27 +287,25 @@ private struct AgentMemoryEditor: View {
     }
     var body: some View {
         NavigationStack {
-            AgentPanelForm {
+            AgentSelectionList(draft.memory == nil ? "添加约定" : "编辑约定") {
                 if draft.memory?.status == "pending" {
                     AgentPanelNotice("保存后仍是待确认提议，确认后才会生效。")
                 }
-                Section {
-                    TextField("给这条约定起个名字", text: $title, axis: .vertical)
-                        .lineLimit(1...3).focused($focusedField, equals: .title).accessibilityLabel("记忆标题")
-                } header: {
-                    Text("记忆标题")
-                } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    AgentPanelField("记忆标题", isFocused: focusedField == .title, isEditor: true) {
+                        TextField("给这条约定起个名字", text: $title, axis: .vertical)
+                            .lineLimit(1...3).focused($focusedField, equals: .title).accessibilityLabel("记忆标题")
+                    }
                     Text("\(title.unicodeScalars.count) / 100")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(title.unicodeScalars.count > 100 ? AppTheme.danger : ReadingSpace.profileMuted)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Section {
-                    TextField("希望后续对话遵循的具体约定", text: $content, axis: .vertical)
-                        .lineLimit(6...16).focused($focusedField, equals: .content).accessibilityLabel("记忆内容")
-                } header: {
-                    Text("记忆内容")
-                } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    AgentPanelField("记忆内容", isFocused: focusedField == .content, isEditor: true) {
+                        TextField("希望后续对话遵循的具体约定", text: $content, axis: .vertical)
+                            .lineLimit(6...16).focused($focusedField, equals: .content).accessibilityLabel("记忆内容")
+                    }
                     Text("\(content.unicodeScalars.count) / 1000")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(content.unicodeScalars.count > 1000 ? AppTheme.danger : ReadingSpace.profileMuted)
@@ -317,7 +313,6 @@ private struct AgentMemoryEditor: View {
                 }
                 if let error { AgentPanelNotice(error, isError: true) }
             }
-            .navigationTitle(draft.memory == nil ? "添加约定" : "编辑约定")
             .disabled(saving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
@@ -341,6 +336,7 @@ private struct AgentMemoryEditor: View {
                 }
             }
         }
+        .presentationBackground(ReadingSpace.profilePaper)
         .interactiveDismissDisabled(saving)
     }
 }

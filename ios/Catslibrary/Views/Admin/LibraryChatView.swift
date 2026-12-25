@@ -1136,6 +1136,7 @@ private struct LibrarySearchHit: Decodable, Identifiable {
 
 private struct LibrarySearchView: View {
     @FocusState private var queryFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private struct Status: Decodable {
         let enabled, paused, scanning, canManage: Bool
         let total, indexed, skipped, queued, passages, batchSize, budgetMiB: Int
@@ -1183,12 +1184,13 @@ private struct LibrarySearchView: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelForm {
-                AgentPanelNotice("在服务器本地找相似片段。加入引用后需另行发送。")
+            AgentSelectionList("全库检索", detail: "在服务器本地查找相似片段。加入引用后，需回到对话发送。") {
                 if !error.isEmpty {
                     AgentPanelNotice(error, isError: true)
-                    Button("刷新状态") { Task { await update() } }
-                        .buttonStyle(AgentPanelButtonStyle())
+                    if status == nil {
+                        Button("重试") { Task { await update() } }
+                            .buttonStyle(AgentPanelButtonStyle())
+                    }
                 }
                 if let status {
                     resources(status)
@@ -1205,8 +1207,17 @@ private struct LibrarySearchView: View {
                 }
             }
             .disabled(busy)
-            .navigationTitle("全库检索")
-            .toolbar { Button("完成") { dismiss() }.disabled(busy) }
+            .onChange(of: query) { _, _ in results = nil }
+            .onChange(of: facet) { _, _ in results = nil }
+            .animation(reduceMotion ? nil : AppMotion.state, value: results?.hits.map(\.id))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await update() } } label: {
+                        AppNavigationIcon("刷新进度", systemName: "arrow.clockwise")
+                    }.disabled(busy)
+                }
+            }
             .task { await update() }
             .confirmationDialog("清除全库索引", isPresented: $confirmation, titleVisibility: .visible) {
                 Button(rebuild ? "确认重建" : "确认停用并清理", role: .destructive) {
@@ -1216,55 +1227,94 @@ private struct LibrarySearchView: View {
             } message: {
                 Text("仅清除检索索引，保留小说、对话与参考。" + (rebuild ? "将分批重新建立索引。" : "此后停止更新。"))
             }
-        }.interactiveDismissDisabled(busy)
+        }
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(busy)
     }
 
-    private func resources(_ info: Status) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("\(info.label) · 已索引 \(info.indexed) / \(info.total) 章")
-            Button("刷新进度") { Task { await update() } }
-            if !info.failure.isEmpty { AgentPanelNotice(info.failure, isError: true) }
-            DisclosureGroup("索引与资源", isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: 12) {
-                    let size = String(format: "%.2f", info.bytes / 1048576)
-                    Text("\(info.passages) 个片段 · 待更新 \(info.queued) 章 · 占用 \(size) MiB / \(info.budgetMiB) MiB")
-                    AgentPanelNotice("每 3 秒最多处理 \(info.batchSize) 章。超过 128 KiB 的章节暂不处理，已跳过 \(info.skipped) 章。每批开始前检查空间预算，达到后暂停。请为单批增量、队列与数据库日志预留空间。建索引不调用模型。")
-                    if info.canManage {
-                        Menu("每批章数 · \(info.batchSize)") {
-                            ForEach(1...12, id: \.self) { count in
-                                Button("\(count) 章") { Task { await update("pace", count: count) } }
-                            }
-                        }
-                        Menu("空间预算 · \(info.budgetMiB) MiB") {
-                            ForEach([256, 1024, 4096, 16384, 65536], id: \.self) { size in
-                                Button("\(size) MiB") { Task { await update("budget", count: size) } }
-                            }
-                        }
-                        if info.enabled {
-                            Button(info.paused ? "继续索引" : "暂停索引") {
-                                Task { await update(info.paused ? "resume" : "pause") }
-                            }
-                            Button("重建") { rebuild = true; confirmation = true }
-                            Button("停用并清理", role: .destructive) { rebuild = false; confirmation = true }
-                        } else {
-                            Button("开启本地索引") { Task { await update("start") } }
-                        }
-                    } else {
-                        Text("索引设置由超级管理员管理。").font(.footnote)
-                    }
-                }.padding(.vertical, 10)
+    @ViewBuilder private func resources(_ info: Status) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AppAdaptiveRow {
+                Text("本地索引").font(serifFont(.headline, .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(info.label).font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
             }
+            ProgressView(value: Double(min(info.indexed, info.total)), total: Double(max(1, info.total)))
+                .accessibilityLabel("索引进度")
+                .accessibilityValue("已索引 \(info.indexed) 章，共 \(info.total) 章")
+            Text("已索引 \(info.indexed) / \(info.total) 章 · \(info.passages) 个片段")
+                .font(.footnote.monospacedDigit()).foregroundStyle(ReadingSpace.profileMuted)
+        }
+        if !info.failure.isEmpty { AgentPanelNotice(info.failure, isError: true) }
+        if !info.enabled && info.canManage {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("开启后每 3 秒最多处理 \(info.batchSize) 章，空间预算为 \(info.budgetMiB) MiB。建立索引不调用模型。")
+                    .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                Button("开启本地索引") { Task { await update("start") } }
+                    .buttonStyle(AgentPanelButtonStyle(prominent: true))
+            }
+        } else if !info.canManage {
+            Text("索引设置由超级管理员管理。").font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+        }
+        DisclosureGroup(isExpanded: $expanded) {
+            indexSettings(info)
+        } label: {
+            Text("索引与资源").font(.subheadline.weight(.medium)).frame(minHeight: 44)
         }
     }
 
+    private func indexSettings(_ info: Status) -> some View {
+        let size = String(format: "%.2f", info.bytes / 1048576)
+        return VStack(alignment: .leading, spacing: 14) {
+            LabeledContent("待更新", value: "\(info.queued) 章")
+            LabeledContent("已跳过", value: "\(info.skipped) 章")
+            LabeledContent("空间占用", value: "\(size) / \(info.budgetMiB) MiB")
+            if info.canManage {
+                LabeledContent("每批章数") {
+                    Menu("\(info.batchSize) 章") {
+                        ForEach(1...12, id: \.self) { count in
+                            Button("\(count) 章") { Task { await update("pace", count: count) } }
+                        }
+                    }
+                }.frame(minHeight: 44)
+                LabeledContent("空间预算") {
+                    Menu("\(info.budgetMiB) MiB") {
+                        ForEach([256, 1024, 4096, 16384, 65536], id: \.self) { budget in
+                            Button("\(budget) MiB") { Task { await update("budget", count: budget) } }
+                        }
+                    }
+                }.frame(minHeight: 44)
+            }
+            Text("每 3 秒最多处理 \(info.batchSize) 章，跳过超过 128 KiB 的章节。每批开始前检查预算，达到后暂停。请为单批增量、队列和数据库日志预留空间。建立索引不调用模型。")
+                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted).lineSpacing(3)
+            if info.canManage && info.enabled {
+                Button(info.paused ? "继续索引" : "暂停索引") {
+                    Task { await update(info.paused ? "resume" : "pause") }
+                }.buttonStyle(AgentPanelButtonStyle())
+                Button("重建索引") { rebuild = true; confirmation = true }
+                    .buttonStyle(AgentPanelButtonStyle())
+                Button("停用并清理", role: .destructive) { rebuild = false; confirmation = true }
+                    .buttonStyle(AgentPanelButtonStyle())
+            }
+        }
+        .font(.subheadline)
+        .buttonStyle(.borderless)
+        .padding(.vertical, 10)
+    }
+
     private var searchForm: some View {
-        Section("查找片段") {
-            Picker("检索侧重", selection: $facet) {
-                ForEach(Facet.allCases, id: \.self) { item in Text(item.label).tag(item) }
-            }.themedMenuPicker()
-            TextField("描述人物、情节、情绪或输入原句", text: $query, axis: .vertical)
-                .lineLimit(1...5).focused($queryFocused)
-                .accessibilityLabel("检索内容")
+        Group {
+            LabeledContent("检索侧重") {
+                Picker("检索侧重", selection: $facet) {
+                    ForEach(Facet.allCases, id: \.self) { item in Text(item.label).tag(item) }
+                }.themedMenuPicker().labelsHidden().accessibilityLabel("检索侧重")
+            }
+            AgentInputField("检索内容", isFocused: queryFocused) {
+                TextField("描述人物、情节、情绪或输入原句", text: $query, axis: .vertical)
+                    .lineLimit(1...5).focused($queryFocused)
+                    .accessibilityLabel("检索内容")
+            }
             Button("查找片段") { Task { await search() } }
                 .buttonStyle(AgentPanelButtonStyle(prominent: true))
                 .disabled(!(2...160).contains(query.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count))
@@ -1276,8 +1326,6 @@ private struct LibrarySearchView: View {
                 }
             }
         }
-        .onChange(of: query) { _, _ in results = nil }
-        .onChange(of: facet) { _, _ in results = nil }
     }
 
     private func evidence(_ hit: LibrarySearchHit) -> some View {
@@ -1314,7 +1362,8 @@ private struct LibrarySearchView: View {
                 root + "/index", body: action == nil ? nil : body, token: token)
             guard APIClient.shared.token == token, !Task.isCancelled else { return }
             status = info
-            if !info.enabled || !info.failure.isEmpty { expanded = true }
+            if !info.failure.isEmpty { expanded = true }
+            else if action == "start" || action == "clear" { expanded = false }
             if !info.enabled || action == "rebuild" { results = nil }
         } catch { self.error = error.localizedDescription }
     }
