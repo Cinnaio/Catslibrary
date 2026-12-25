@@ -84,8 +84,9 @@ struct AdminOperationsView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("筛选", systemImage: "line.3.horizontal.decrease") { showFilters = true }
-                    .labelStyle(AppNavigationIconStyle())
+                Button { showFilters = true } label: {
+                    AppNavigationIcon("筛选", systemName: "line.3.horizontal.decrease")
+                }
             }
         }
         .sheet(isPresented: $showFilters) {

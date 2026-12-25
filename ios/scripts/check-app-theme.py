@@ -25,9 +25,9 @@ def navigation_icon_issues(source):
         elif stack:
             blocks[stack.pop()] = brace.start()
 
-    item = r"\bToolbarItem(?:Group)?\s*\(\s*placement:\s*\.(?:topBarLeading|topBarTrailing|primaryAction|confirmationAction|cancellationAction)\s*\)\s*\{"
+    item = r"\bToolbarItem(?:Group)?\s*\(\s*placement:\s*\.(?:topBarLeading|topBarTrailing|principal|primaryAction|confirmationAction|cancellationAction)\s*\)\s*\{"
     symbol = r"\b(?:systemImage\s*:|Image\s*\(\s*systemName\s*:)"
-    style = r"\.(?:labelStyle\s*\(\s*AppNavigationIconStyle\s*\(\s*\)\s*\)|scaleEffect\s*\(\s*AppNavigationIconStyle\.symbolScale\s*\))"
+    style = r"\.scaleEffect\s*\(\s*AppNavigationIcon\.symbolScale\s*\)"
     for match in re.finditer(item, code):
         start = match.end()
         body = code[start:blocks.get(start - 1, start)]
@@ -40,7 +40,7 @@ def navigation_icon_issues(source):
         icons = list(re.finditer(symbol, body))
         for index, icon in enumerate(icons):
             end = icons[index + 1].start() if index + 1 < len(icons) else len(body)
-            if not re.search(style, body[icon.start():end]):
+            if icon[0].startswith("systemImage") or not re.search(style, body[icon.start():end]):
                 yield source.count("\n", 0, start + icon.start()) + 1
 
 
@@ -50,7 +50,8 @@ def main():
             "主应用未配置 AccentColor")
     theme = (APP / "Theme/Theme.swift").read_text(encoding="utf-8")
     require(re.search(r"static let symbolScale: CGFloat = 0\.8\s*$", theme, re.M)
-            and "configuration.icon.scaleEffect(Self.symbolScale)" in theme,
+            and re.search(r"Image\(systemName: systemName\)\s*\.scaleEffect\(Self\.symbolScale\)\s*"
+                          r"\.accessibilityLabel\(Text\(title\)\)", theme),
             "顶部导航符号应使用 80% 缩放")
     tokens = re.search(r'static let primary = Color\(light: "(\w{6})", dark: "(\w{6})"\)', theme)
     require(tokens, "无法读取 AppTheme.primary")
@@ -78,7 +79,7 @@ def main():
     for path in swift:
         source = path.read_text(encoding="utf-8")
         for number in navigation_icon_issues(source):
-            hits.append(f"{path.relative_to(IOS)}:{number} 导航图标缺少 AppNavigationIconStyle")
+            hits.append(f"{path.relative_to(IOS)}:{number} 导航图标应使用 AppNavigationIcon 或直接缩放 Image")
         for number, line in enumerate(source.splitlines(), 1):
             if override.search(line.split("//", 1)[0]):
                 hits.append(f"{path.relative_to(IOS)}:{number} {line.strip()}")

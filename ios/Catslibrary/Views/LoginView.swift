@@ -106,8 +106,9 @@ struct LoginView: View {
                 OfflineReadingView()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("关闭", systemImage: "xmark") { showOfflineReading = false }
-                                .labelStyle(AppNavigationIconStyle())
+                            Button { showOfflineReading = false } label: {
+                                AppNavigationIcon("关闭", systemName: "xmark")
+                            }
                         }
                     }
             }

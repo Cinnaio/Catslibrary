@@ -73,19 +73,22 @@ struct NovelDetailView: View {
         .toolbar {
             if appState.user != nil && !isShowingOffline {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("合上书以后", systemImage: "book.closed") { showKeepsakes = true }
-                        .labelStyle(AppNavigationIconStyle())
+                    Button { showKeepsakes = true } label: {
+                        AppNavigationIcon("合上书以后", systemName: "book.closed")
+                    }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button(isShowingOffline ? "离线正文搜索" : "正文搜索", systemImage: "text.magnifyingglass") { showBodySearch = true }
-                    .labelStyle(AppNavigationIconStyle())
+                Button { showBodySearch = true } label: {
+                    AppNavigationIcon(isShowingOffline ? "离线正文搜索" : "正文搜索", systemName: "text.magnifyingglass")
+                }
             }
             if appState.user?.isAdmin == true {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("管理这本书", systemImage: "slider.horizontal.3") { showAdminWorkspace = true }
-                        .labelStyle(AppNavigationIconStyle())
-                        .accessibilityIdentifier("detail.manage")
+                    Button { showAdminWorkspace = true } label: {
+                        AppNavigationIcon("管理这本书", systemName: "slider.horizontal.3")
+                    }
+                    .accessibilityIdentifier("detail.manage")
                 }
             }
             if showsCloseButton {
@@ -94,10 +97,11 @@ struct NovelDetailView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("离线下载", systemImage: "arrow.down.circle") {
+                Button {
                     showOfflineOptions = true
+                } label: {
+                    AppNavigationIcon("离线下载", systemName: "arrow.down.circle")
                 }
-                .labelStyle(AppNavigationIconStyle())
                 .disabled(chapters.isEmpty || isSelectingOffline || currentNovel.isRestricted)
                 .help(currentNovel.isRestricted ? "限制级作品暂不提供离线下载" : "离线下载")
             }
@@ -389,9 +393,10 @@ struct NovelDetailView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("关闭", systemImage: "xmark") { showOfflineOptions = false }
-                        .labelStyle(AppNavigationIconStyle())
-                        .help("关闭下载面板")
+                    Button { showOfflineOptions = false } label: {
+                        AppNavigationIcon("关闭", systemName: "xmark")
+                    }
+                    .help("关闭下载面板")
                 }
             }
         }
@@ -1348,9 +1353,10 @@ private struct NovelDetailCloseButton: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Button("关闭", systemImage: "xmark") { dismiss() }
-            .labelStyle(AppNavigationIconStyle())
-            .help("关闭详情")
+        Button { dismiss() } label: {
+            AppNavigationIcon("关闭", systemName: "xmark")
+        }
+        .help("关闭详情")
     }
 }
 

@@ -60,9 +60,10 @@ struct AgentWritingStudioView: View {
                     else { Button("关闭") { dismiss() }.disabled(busy) }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("刷新", systemImage: "arrow.clockwise") { Task { await load() } }
-                        .labelStyle(AppNavigationIconStyle())
-                        .disabled(busy || loading)
+                    Button { Task { await load() } } label: {
+                        AppNavigationIcon("刷新", systemName: "arrow.clockwise")
+                    }
+                    .disabled(busy || loading)
                 }
             }
             .interactiveDismissDisabled(busy || editor != nil)

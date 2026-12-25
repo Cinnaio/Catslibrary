@@ -313,9 +313,10 @@ struct HomeView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     categoryMenu
                     if !ReadingSpaceWindowLayout.usesIPadLayout {
-                        Button("搜索", systemImage: "magnifyingglass", action: openSearch)
-                            .labelStyle(AppNavigationIconStyle())
-                            .accessibilityIdentifier("discovery.search.open")
+                        Button(action: openSearch) {
+                            AppNavigationIcon("搜索", systemName: "magnifyingglass")
+                        }
+                        .accessibilityIdentifier("discovery.search.open")
                     }
                 }
             }
@@ -759,7 +760,7 @@ struct HomeView: View {
             Image(systemName: selectedCategory == nil && selectedStatus.isEmpty && selectedSort == "updated_at"
                 ? "line.3.horizontal.decrease.circle"
                 : "line.3.horizontal.decrease.circle.fill")
-                .scaleEffect(AppNavigationIconStyle.symbolScale)
+                .scaleEffect(AppNavigationIcon.symbolScale)
                 .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 .frame(width: isSearchOpen ? AppLayout.minimumTouchTarget : nil,
                        height: isSearchOpen ? AppLayout.minimumTouchTarget : nil)

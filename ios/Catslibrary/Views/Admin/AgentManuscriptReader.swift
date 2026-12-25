@@ -93,15 +93,16 @@ struct AgentManuscriptReader: View {
         .background(settings.backgroundColor(systemDark: scheme == .dark).ignoresSafeArea())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("阅读设置", systemImage: "textformat.size") { settingsOpen = true }
-                    .labelStyle(AppNavigationIconStyle())
+                Button { settingsOpen = true } label: {
+                    AppNavigationIcon("阅读设置", systemName: "textformat.size")
+                }
             }
             if isChapter && model.supportsManuscript {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
                         ManuscriptVersions(model: model, draft: draft)
                     } label: {
-                        Label("版本对照", systemImage: "clock.arrow.circlepath").labelStyle(AppNavigationIconStyle())
+                        AppNavigationIcon("版本对照", systemName: "clock.arrow.circlepath")
                     }
                 }
             }

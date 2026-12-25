@@ -125,10 +125,11 @@ private struct StoryGraphWorkspace: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("刷新星图", systemImage: "arrow.clockwise") { Task { await refresh() } }
-                    .labelStyle(AppNavigationIconStyle())
-                    .disabled(model.busy)
-                    .accessibilityIdentifier("storyGraph.refresh")
+                Button { Task { await refresh() } } label: {
+                    AppNavigationIcon("刷新星图", systemName: "arrow.clockwise")
+                }
+                .disabled(model.busy)
+                .accessibilityIdentifier("storyGraph.refresh")
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()

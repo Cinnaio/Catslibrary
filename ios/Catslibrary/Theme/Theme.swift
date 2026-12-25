@@ -2,16 +2,21 @@ import SwiftUI
 import UIKit
 
 /// 仅缩放符号，保留原始布局尺寸和系统导航栏的点击范围。
-struct AppNavigationIconStyle: LabelStyle {
+struct AppNavigationIcon: View {
     static let symbolScale: CGFloat = 0.8
 
-    func makeBody(configuration: Configuration) -> some View {
-        Label {
-            configuration.title
-        } icon: {
-            configuration.icon.scaleEffect(Self.symbolScale)
-        }
-        .labelStyle(.iconOnly)
+    private let title: String
+    private let systemName: String
+
+    init(_ title: String, systemName: String) {
+        self.title = title
+        self.systemName = systemName
+    }
+
+    var body: some View {
+        Image(systemName: systemName)
+            .scaleEffect(Self.symbolScale)
+            .accessibilityLabel(Text(title))
     }
 
     // 系统返回按钮不使用 SwiftUI Label，保留原生返回手势和历史菜单。

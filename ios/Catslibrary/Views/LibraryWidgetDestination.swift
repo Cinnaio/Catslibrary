@@ -33,8 +33,9 @@ struct LibraryWidgetDestination: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("返回书房", systemImage: "chevron.down") { dismiss() }
-                        .labelStyle(AppNavigationIconStyle())
+                    Button { dismiss() } label: {
+                        AppNavigationIcon("返回书房", systemName: "chevron.down")
+                    }
                 }
             }
             .task(id: retry) { await resolve() }

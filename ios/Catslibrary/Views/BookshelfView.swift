@@ -501,9 +501,8 @@ struct BookshelfView: View {
                     Text("已开始").tag("started")
                 }
             } label: {
-                Label("筛选与排序", systemImage: sort == "manual" && reading.isEmpty && groupID.isEmpty
+                AppNavigationIcon("筛选与排序", systemName: sort == "manual" && reading.isEmpty && groupID.isEmpty
                     ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                    .labelStyle(AppNavigationIconStyle())
             }
         }
         if hasEditableItems || editMode.isEditing || isPerformingAction {

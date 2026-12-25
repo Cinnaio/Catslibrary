@@ -25,9 +25,10 @@ struct AgentOutputSheet: View {
             .toolbar {
                 if path.isEmpty {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("关闭", systemImage: "xmark") { dismiss() }
-                            .labelStyle(AppNavigationIconStyle())
-                            .disabled(model.working)
+                        Button { dismiss() } label: {
+                            AppNavigationIcon("关闭", systemName: "xmark")
+                        }
+                        .disabled(model.working)
                     }
                 }
             }
@@ -102,7 +103,7 @@ private struct AgentArtifactsView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await model.refresh() } } label: {
-                    if model.isRefreshing { ProgressView() } else { Image(systemName: "arrow.clockwise").scaleEffect(AppNavigationIconStyle.symbolScale) }
+                    if model.isRefreshing { ProgressView() } else { Image(systemName: "arrow.clockwise").scaleEffect(AppNavigationIcon.symbolScale) }
                 }
                 .accessibilityLabel("刷新列表").disabled(model.isRefreshing)
             }
@@ -211,9 +212,10 @@ struct AgentArtifactDetail: View {
                 if isLoading, artifact != nil {
                     ProgressView().accessibilityLabel("正在刷新产出")
                 } else if artifact != nil {
-                    Button("刷新产出", systemImage: "arrow.clockwise") { Task { await load() } }
-                        .labelStyle(AppNavigationIconStyle())
-                        .disabled(model.working)
+                    Button { Task { await load() } } label: {
+                        AppNavigationIcon("刷新产出", systemName: "arrow.clockwise")
+                    }
+                    .disabled(model.working)
                 }
             }
         }

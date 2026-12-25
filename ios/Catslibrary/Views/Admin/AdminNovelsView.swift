@@ -113,15 +113,15 @@ struct AdminNovelsView: View {
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    Label("筛选小说", systemImage: statusFilter == "all" ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-                        .labelStyle(AppNavigationIconStyle())
+                    AppNavigationIcon("筛选小说", systemName: statusFilter == "all" ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                 }
                 .accessibilityValue(novelStatusLabel)
 
-                Button("新建小说", systemImage: "plus") {
+                Button {
                     editorDestination = NovelEditorDestination(novel: nil)
+                } label: {
+                    AppNavigationIcon("新建小说", systemName: "plus")
                 }
-                .labelStyle(AppNavigationIconStyle())
             }
         }
         .sheet(item: $followupNovel) { novel in

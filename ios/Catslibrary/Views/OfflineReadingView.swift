@@ -169,8 +169,7 @@ struct OfflineReadingView: View {
                         Button {
                             enterBookSelection()
                         } label: {
-                            Label("选择", systemImage: "checkmark.circle")
-                                .labelStyle(AppNavigationIconStyle())
+                            AppNavigationIcon("选择", systemName: "checkmark.circle")
                         }
                         .disabled(offlineStore.isBatchDownloading)
                         .accessibilityLabel("选择书籍批量删除")
@@ -181,7 +180,7 @@ struct OfflineReadingView: View {
                             if isRemovingAll || offlineStore.isRemovingAll {
                                 ProgressView()
                             } else {
-                                Image(systemName: "trash").scaleEffect(AppNavigationIconStyle.symbolScale)
+                                Image(systemName: "trash").scaleEffect(AppNavigationIcon.symbolScale)
                             }
                         }
                         .disabled(isRemovingAll || offlineStore.isRemovingAll)

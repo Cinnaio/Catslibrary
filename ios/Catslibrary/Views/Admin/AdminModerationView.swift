@@ -152,8 +152,7 @@ struct AdminModerationView: View {
                         }
                     }
                 } label: {
-                    Label(statusLabel, systemImage: "line.3.horizontal.decrease.circle")
-                        .labelStyle(AppNavigationIconStyle())
+                    AppNavigationIcon(statusLabel, systemName: "line.3.horizontal.decrease.circle")
                 }
             }
         }

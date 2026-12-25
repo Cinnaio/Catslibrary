@@ -81,13 +81,13 @@ struct AdminChaptersView: View {
                     }
                     .disabled(selectedNovel == nil || isTransitioning)
                 } label: {
-                    Label("更多", systemImage: "ellipsis")
-                        .labelStyle(AppNavigationIconStyle())
+                    AppNavigationIcon("更多", systemName: "ellipsis")
                 }
-                Button("新建章节", systemImage: "plus") {
+                Button {
                     editorIntent = .create
+                } label: {
+                    AppNavigationIcon("新建章节", systemName: "plus")
                 }
-                .labelStyle(AppNavigationIconStyle())
                 .disabled(selectedNovel == nil || isTransitioning || busyChapterId != nil)
             }
         }

@@ -45,8 +45,7 @@ struct ReaderPanelCloseButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label("关闭", systemImage: "xmark")
-                .labelStyle(AppNavigationIconStyle())
+            AppNavigationIcon("关闭", systemName: "xmark")
                 .foregroundStyle(.primary)
                 .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                 .contentShape(Rectangle())

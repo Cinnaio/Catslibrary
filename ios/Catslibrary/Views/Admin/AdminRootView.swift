@@ -125,10 +125,11 @@ struct AdminRootView: View {
         .searchable(text: Binding(get: { searchText }, set: updateSearch), prompt: "搜索管理功能")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("刷新工作台", systemImage: "arrow.clockwise") {
+                Button {
                     Task { await overview.load(forceMetadata: true) }
+                } label: {
+                    AppNavigationIcon("刷新工作台", systemName: "arrow.clockwise")
                 }
-                .labelStyle(AppNavigationIconStyle())
                 .disabled(overview.loading)
             }
         }

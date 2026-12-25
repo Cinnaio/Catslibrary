@@ -114,9 +114,8 @@ struct ChapterListView: View {
                                         hasScrolledToCurrent = false
                                         scrollToCurrent(proxy)
                                     } label: {
-                                        Label("定位当前章", systemImage: "bookmark")
+                                        AppNavigationIcon("定位当前章", systemName: "bookmark")
                                     }
-                                    .labelStyle(AppNavigationIconStyle())
                                     .accessibilityIdentifier("reader.contents.current")
                                 }
                             }
@@ -151,8 +150,7 @@ struct ChapterListView: View {
                             showJump = true
                         }
                     } label: {
-                        Label("目录选项", systemImage: "line.3.horizontal.decrease.circle")
-                            .labelStyle(AppNavigationIconStyle())
+                        AppNavigationIcon("目录选项", systemName: "line.3.horizontal.decrease.circle")
                     }
                     .disabled(availableChapters.isEmpty)
                 }

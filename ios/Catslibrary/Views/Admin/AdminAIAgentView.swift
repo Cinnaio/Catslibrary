@@ -369,8 +369,9 @@ struct AdminAIAgentView: View {
                             historyToggle(isWide: isWide, historyVisible: historyVisible)
                         }
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button("新建对话", systemImage: "square.and.pencil", action: beginNewConversation)
-                                .labelStyle(AppNavigationIconStyle())
+                            Button(action: beginNewConversation) {
+                                AppNavigationIcon("新建对话", systemName: "square.and.pencil")
+                            }
                         }
                     }
                     // Only the presence of a conversation changes the stack depth.
@@ -383,8 +384,9 @@ struct AdminAIAgentView: View {
                                     historyToggle(isWide: isWide, historyVisible: historyVisible)
                                 }
                                 ToolbarItem(placement: .topBarTrailing) {
-                                    Button("新建对话", systemImage: "square.and.pencil", action: beginNewConversation)
-                                        .labelStyle(AppNavigationIconStyle())
+                                    Button(action: beginNewConversation) {
+                                        AppNavigationIcon("新建对话", systemName: "square.and.pencil")
+                                    }
                                 }
                             }
                     }
@@ -403,8 +405,9 @@ struct AdminAIAgentView: View {
                 }
                 if destination != nil {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("助手首页", systemImage: "house", action: returnHome)
-                            .labelStyle(AppNavigationIconStyle())
+                        Button(action: returnHome) {
+                            AppNavigationIcon("助手首页", systemName: "house")
+                        }
                     }
                 }
             }
@@ -413,7 +416,7 @@ struct AdminAIAgentView: View {
 
     private func historyToggle(isWide: Bool, historyVisible: Bool) -> some View {
         Button { toggleHistory(isWide: isWide) } label: {
-            Image(systemName: "line.3.horizontal").scaleEffect(AppNavigationIconStyle.symbolScale)
+            Image(systemName: "line.3.horizontal").scaleEffect(AppNavigationIcon.symbolScale)
         }
         .accessibilityLabel(historyVisible ? "收起对话历史" : "打开对话历史")
         .accessibilityValue(historyVisible ? "已展开" : "已收起")

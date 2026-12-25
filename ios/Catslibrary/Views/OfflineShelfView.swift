@@ -92,10 +92,11 @@ struct OfflineShelfView: View {
             .toolbar {
                 if !guest && (!books.isEmpty || page == .profile) {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("重新连接", systemImage: "arrow.clockwise") { home.reconnect(app, manual: true) }
-                            .labelStyle(AppNavigationIconStyle())
-                            .disabled(app.restoring)
-                            .accessibilityIdentifier("session.retry")
+                        Button { home.reconnect(app, manual: true) } label: {
+                            AppNavigationIcon("重新连接", systemName: "arrow.clockwise")
+                        }
+                        .disabled(app.restoring)
+                        .accessibilityIdentifier("session.retry")
                     }
                 }
             }

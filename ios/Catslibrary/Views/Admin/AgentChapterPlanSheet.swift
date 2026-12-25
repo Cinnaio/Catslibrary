@@ -78,9 +78,10 @@ struct AgentChapterPlanSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if showOutline || showBranches || showThreads {
-                        Button("返回计划", systemImage: "chevron.backward") { showOutline = false; showBranches = false; showThreads = false }
-                            .labelStyle(AppNavigationIconStyle())
-                            .disabled(busy || outlineEditing || threadEditing)
+                        Button { showOutline = false; showBranches = false; showThreads = false } label: {
+                            AppNavigationIcon("返回计划", systemName: "chevron.backward")
+                        }
+                        .disabled(busy || outlineEditing || threadEditing)
                     } else if editing {
                         Button("取消编辑") { confirmation = .discard }.disabled(busy)
                     } else {

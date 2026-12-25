@@ -12,7 +12,7 @@ struct CatslibraryApp: App {
     private let feedbackCenter = AppFeedbackCenter.shared
 
     init() {
-        AppNavigationIconStyle.installBackIndicator()
+        AppNavigationIcon.installBackIndicator()
         fontStore.registerCachedFonts()
     }
 

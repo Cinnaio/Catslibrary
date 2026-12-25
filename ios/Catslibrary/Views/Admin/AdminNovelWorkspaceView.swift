@@ -79,8 +79,9 @@ struct AdminNovelWorkspaceView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("修改作品资料", systemImage: "pencil") { showEditor = true }
-                    .labelStyle(AppNavigationIconStyle())
+                Button { showEditor = true } label: {
+                    AppNavigationIcon("修改作品资料", systemName: "pencil")
+                }
             }
         }
         .refreshable { await refresh() }

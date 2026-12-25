@@ -353,11 +353,12 @@ struct ReaderView: View {
             }
             if showChrome {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("阅读设置", systemImage: "textformat.size") {
+                    Button {
                         showSettings = true
                         interactionFeedback += 1
+                    } label: {
+                        AppNavigationIcon("阅读设置", systemName: "textformat.size")
                     }
-                    .labelStyle(AppNavigationIconStyle())
                     .accessibilityIdentifier("reader.toolbar.settings")
 
                     readerMoreMenu
@@ -1510,8 +1511,7 @@ struct ReaderView: View {
             else { return }
             toggleChrome()
         } label: {
-            Label("显示阅读控制", systemImage: "ellipsis.circle")
-                .labelStyle(AppNavigationIconStyle())
+            AppNavigationIcon("显示阅读控制", systemName: "ellipsis.circle")
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glassClear))
@@ -1598,8 +1598,7 @@ struct ReaderView: View {
                 }
             }
         } label: {
-            Label("更多阅读操作", systemImage: hasIllustrationNotice ? "exclamationmark.circle" : "ellipsis.circle")
-                .labelStyle(AppNavigationIconStyle())
+            AppNavigationIcon("更多阅读操作", systemName: hasIllustrationNotice ? "exclamationmark.circle" : "ellipsis.circle")
         }
         .accessibilityValue(hasIllustrationNotice ? "有插图加载提示" : "")
         .accessibilityIdentifier("reader.toolbar.more")

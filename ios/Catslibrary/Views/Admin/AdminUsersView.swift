@@ -128,8 +128,7 @@ struct AdminUsersView: View {
                     if inviteBusy {
                         AdminInlineProgress()
                     } else {
-                        Label("邀请码操作", systemImage: "plus")
-                            .labelStyle(AppNavigationIconStyle())
+                        AppNavigationIcon("邀请码操作", systemName: "plus")
                     }
                 }
                 .disabled(inviteBusy)
