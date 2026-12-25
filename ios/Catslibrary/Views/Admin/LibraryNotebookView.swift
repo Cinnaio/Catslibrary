@@ -56,6 +56,9 @@ struct LibraryNotebookView: View {
         draft.kind == "参考" && !ConversationReferencePolicy.fitsNotebook(draft.content)
     }
     @State private var didPrepareReference = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var managingProject = false
+    @State private var showingHelp = false
     @State private var expandSummary = false
     @Environment(\.dismiss) private var dismiss
     @State private var page: NotebookPage?
@@ -84,27 +87,57 @@ struct LibraryNotebookView: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelForm {
-                if busy { ProgressView("正在同步资料…") }
-                if !error.isEmpty {
-                    AgentPanelNotice(error, isError: true)
-                    Button("刷新") { Task { await run() } }.buttonStyle(AgentPanelButtonStyle())
+            Group {
+                if editing {
+                    AgentPanelForm { feedback; editor }
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            feedback
+                            if let page { contents(page) }
+                        }
+                        .frame(maxWidth: 700)
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .background(ReadingSpace.profilePaper)
                 }
-                if editing { editor }
-                else if let page { contents(page) }
             }
             .disabled(busy)
-            .navigationTitle(current?.title ?? "创作项目与参考库")
+            .navigationTitle(editing ? "编辑与历史" : "创作手记")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                Button(editing ? "放弃修改" : "完成") {
-                    if editing { editing = false; error = "" } else { dismiss() }
-                }.disabled(busy)
+                ToolbarItem(placement: .cancellationAction) {
+                    if editing {
+                        Button("放弃修改") { editing = false; error = "" }.disabled(busy)
+                    } else {
+                        Button { dismiss() } label: { AppNavigationIcon("关闭", systemName: "xmark") }
+                            .disabled(busy)
+                    }
+                }
+                if !editing, page != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu {
+                            if current != nil { Button("新增项目资料") { begin() } }
+                            Button("新建参考卡") { begin(reference: true) }
+                            Button("使用说明") { showingHelp = true }
+                        } label: { AppNavigationIcon("添加资料", systemName: "plus") }
+                        .disabled(busy)
+                    }
+                }
+            }
+            .alert("手记使用说明", isPresented: $showingHelp) {
+                Button("知道了", role: .cancel) {}
+            } message: {
+                Text("在对话中提到资料标题可优先调取。搁置后暂停提供资料，可编辑状态恢复。只有已确定且有效的参考卡参与查书。修改个人卡会更新所有引用。")
             }
             .task {
                 expandSummary = reviewing
                 await run()
-                if current == nil && name.isEmpty { name = suggestedName }
+                if current == nil && name.isEmpty {
+                    name = suggestedName
+                    managingProject = reviewing || !name.isEmpty
+                }
             }
             .alert("永久删除资料、全部版本和引用？", isPresented: present($removing), presenting: removing) { entry in
                 Button("删除", role: .destructive) {
@@ -122,83 +155,184 @@ struct LibraryNotebookView: View {
                 }
                 Button("取消", role: .cancel) {}
             }
-        }.interactiveDismissDisabled(busy || editing)
+        }.tint(AppTheme.primary).interactiveDismissDisabled(busy || editing)
     }
 
     private func present<T>(_ value: Binding<T?>) -> Binding<Bool> {
         Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
     }
 
+    @ViewBuilder private var feedback: some View {
+        if busy { ProgressView("正在同步资料…").padding(.vertical, 8) }
+        if !error.isEmpty {
+            AgentPanelNotice(error, isError: true)
+            Button("刷新") { Task { await run() } }.buttonStyle(AgentPanelButtonStyle())
+        }
+    }
+
     @ViewBuilder private func contents(_ page: NotebookPage) -> some View {
-        Section("项目内共享资料，聊天记录保持独立") {
-            TextField("项目代号，不必是书名", text: $name)
+        Button { managingProject.toggle() } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Text(current?.title ?? "本次对话").font(serifFont(.title, .semibold))
+                            .foregroundStyle(ReadingSpace.ink).multilineTextAlignment(.leading)
+                        Image(systemName: managingProject ? "chevron.up" : "chevron.down").font(.caption.bold())
+                    }
+                    Text("\(page.entries.count) 份资料 · " + (current == nil ? "建立或加入项目" : "项目内共享"))
+                        .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                }
+                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize {
+                    NotebookCat().frame(width: 104, height: 76).accessibilityHidden(true)
+                }
+            }.frame(minHeight: 56).contentShape(Rectangle())
+        }
+        .accessibilityHint(managingProject ? "收起项目管理" : "展开项目管理")
+        .padding(.bottom, 16)
+        if managingProject { projectControls(page).padding(.bottom, 16) }
+        if let points = page.discussion, !points.isEmpty {
+            DisclosureGroup(isExpanded: $expandSummary) {
+                ForEach(points) { point in
+                    Divider()
+                    discussionRow(point, page.entries).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                }
+            } label: {
+                HStack {
+                    Label("讨论摘要", systemImage: "sparkles")
+                    Spacer()
+                    Text("\(points.filter { $0.reviewed.isEmpty }.count) 条待核对")
+                        .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                }.frame(minHeight: 46)
+            }
+            .padding(.horizontal, 14).background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 16))
+            .padding(.bottom, 14)
+        }
+        if page.entries.isEmpty && error.isEmpty && !busy {
+            VStack(spacing: 12) {
+                Text("还没有收藏的资料").font(serifFont(.title3, .semibold))
+                Text("把喜欢的片段、人物设定和灵感留在这里吧。")
+                    .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                Button("新建参考卡", systemImage: "plus") { begin(reference: true) }
+                    .buttonStyle(.borderedProminent)
+            }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 44)
+        } else if !page.entries.isEmpty {
+            library(page.entries)
+        }
+    }
+
+    private func projectControls(_ page: NotebookPage) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("项目内共享资料，聊天记录保持独立").font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            TextField("项目代号，不必是书名", text: $name).textFieldStyle(.roundedBorder)
             Button(current == nil ? "从本对话建立项目" : "修改项目名") {
                 Task { await run(["action":current == nil ? "attach" : "rename","title":name]) }
             }
             .buttonStyle(AgentPanelButtonStyle())
-            .disabled(name.isEmpty)
+            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if current == nil && !page.workspaces.isEmpty {
                 Menu("加入已有项目") {
                     ForEach(page.workspaces) { w in Button(w.title) { target = w } }
-                }
-            }
-            if current != nil { Button("新增项目资料") { begin() } }
-            Button("新建参考卡") { begin(reference: true) }
-        }
-        if let points = page.discussion, !points.isEmpty {
-            Section {
-                DisclosureGroup("讨论摘要 · \(points.filter { $0.reviewed.isEmpty }.count) 条待核对", isExpanded: $expandSummary) {
-                    ForEach(points) { point in discussionRow(point, page.entries) }
-                }
+                }.frame(minHeight: 44)
             }
         }
-        Section("在对话中提到资料标题可优先调取。搁置后暂停提供资料，可编辑状态恢复。只有已确定且有效的参考卡参与查书。修改个人卡会更新所有引用。") {
+    }
+
+    @ViewBuilder private func library(_ items: [NotebookItem]) -> some View {
+        HStack {
+            Image(systemName: "magnifyingglass").foregroundStyle(ReadingSpace.profileMuted)
+            TextField("搜索资料、设定与摘录", text: $searchText)
+            if !searchText.isEmpty {
+                Button("清除搜索", systemImage: "xmark.circle.fill") { searchText = "" }
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44)
+            }
+        }.padding(.horizontal, 14).frame(minHeight: 44)
+            .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 14))
+        filters.padding(.top, 8)
+        Divider()
+        let entries = items.filter {
+            (filter.isEmpty || $0.data.kind == filter || $0.data.state == filter) &&
+            (searchText.isEmpty || $0.data.title.localizedCaseInsensitiveContains(searchText) ||
+                $0.data.content.localizedCaseInsensitiveContains(searchText))
+        }
+        if entries.isEmpty {
+            Button("没有符合条件的资料，清除筛选") { filter = ""; searchText = "" }.frame(minHeight: 52)
+        }
+        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+            entryRow(entry).readingSpaceEntrance(index)
+        }
+        .id([filter, searchText])
+        .animation(reduceSearchMotion ? nil : .easeOut(duration: 0.18), value: [filter, searchText])
+    }
+
+    private var filters: some View {
+        let common = ["", "人物", "世界观", "情节"]
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                ForEach(common, id: \.self) { key in
+                    Button { filter = key } label: {
+                        Text(key.isEmpty ? "全部" : key).fixedSize().frame(minWidth: 44, minHeight: 44)
+                            .foregroundStyle(filter == key ? ReadingSpace.ink : ReadingSpace.profileMuted)
+                            .overlay(alignment: .bottom) {
+                                if filter == key { Rectangle().fill(AppTheme.primary).frame(height: 2) }
+                            }
+                    }.accessibilityAddTraits(filter == key ? .isSelected : [])
+                    Spacer(minLength: 0)
+                }
+                filterMenu(common.contains(filter) ? "更多" : filter).fixedSize()
+            }
+            filterMenu(filter.isEmpty ? "全部资料" : filter)
+        }
+    }
+
+    private func filterMenu(_ title: String) -> some View {
+        Menu {
             Picker("筛选", selection: $filter) {
                 Text("全部资料").tag("")
                 ForEach(kinds + ["参考"] + states, id: \.self) { Text($0).tag($0) }
-            }.themedMenuPicker()
-            HStack {
-                TextField("搜索标题或正文", text: $searchText)
-                if !searchText.isEmpty {
-                    Button("清除搜索", systemImage: "xmark.circle.fill") { searchText = "" }.labelStyle(.iconOnly)
-                }
             }
-            let entries = page.entries.filter {
-                (filter.isEmpty || $0.data.kind == filter || $0.data.state == filter) &&
-                (searchText.isEmpty || $0.data.title.localizedCaseInsensitiveContains(searchText) ||
-                    $0.data.content.localizedCaseInsensitiveContains(searchText))
-            }
-            if entries.isEmpty {
-                AgentPanelNotice(filter.isEmpty && searchText.isEmpty ? "还没有资料。" : "没有符合筛选条件的资料。")
-            }
-            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                entryRow(entry).readingSpaceEntrance(index)
-            }
-            .id([filter, searchText])
-            .animation(reduceSearchMotion ? nil : .easeOut(duration: 0.18), value: [filter, searchText])
+        } label: {
+            HStack(spacing: 4) { Text(title); Image(systemName: "chevron.down").font(.caption) }
+                .frame(minWidth: 44, minHeight: 44)
         }
     }
 
     private func entryRow(_ entry: NotebookItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(entry.data.kind) · \(entry.data.state) · 第 \(entry.revision) 版").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-            Text(entry.data.title).font(.headline)
-            Text(entry.data.content).lineLimit(4)
-            if let source = entry.data.source { Text(source.label).font(.caption) }
-            if let review = entry.review { Text("待核对 · " + review).font(.caption).foregroundStyle(ReadingSpace.profileMuted) }
-            if !entry.warning.isEmpty { Text(entry.warning + " · 已暂停").foregroundStyle(AppTheme.warning) }
-            if entry.data.kind == "参考" {
-                Menu("使用范围 · " + entry.usage) {
-                    ForEach(choices, id: \.self) { choice in
-                        Button(choice) { nextUsage = choice; usageChange = entry }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 6) {
+                Button { begin(entry) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(entry.data.title).font(serifFont(.title3, .semibold)).foregroundStyle(ReadingSpace.ink)
+                            Spacer(minLength: 0)
+                            Circle().fill(entry.data.state == "已确定" ? AppTheme.primary : ReadingSpace.profileMuted)
+                                .frame(width: 7, height: 7)
+                            Text(entry.data.state).font(.footnote).layoutPriority(1)
+                        }
+                        Text(entry.data.content).font(.subheadline).lineLimit(2)
+                        Text("\(entry.data.kind) · \(entry.data.kind == "参考" ? entry.usage : "项目共享") · 第 \(entry.revision) 版")
+                            .font(.caption)
+                        if let source = entry.data.source { Text(source.label).font(.caption) }
+                        if let review = entry.review { Text("待核对 · " + review).font(.caption) }
+                        if !entry.warning.isEmpty { Text(entry.warning + " · 已暂停").foregroundStyle(AppTheme.warning) }
+                    }.multilineTextAlignment(.leading).foregroundStyle(ReadingSpace.profileMuted)
+                        .padding(.vertical, 14).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityHint("编辑与历史")
+                Menu {
+                    Button("编辑与历史") { begin(entry) }
+                    if entry.data.kind == "参考" {
+                        Menu("使用范围 · " + entry.usage) {
+                            ForEach(choices, id: \.self) { choice in
+                                Button(choice) { nextUsage = choice; usageChange = entry }
+                            }
+                        }
                     }
-                }
+                    Button("删除", role: .destructive) { removing = entry }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel(entry.data.title + "的更多操作")
             }
-            HStack {
-                Button("编辑与历史") { begin(entry) }
-                Spacer()
-                Button("删除", role: .destructive) { removing = entry }
-            }.buttonStyle(.borderless)
+            Divider()
         }
     }
 
@@ -258,6 +392,10 @@ struct LibraryNotebookView: View {
             }
         }
         Section("试写不会发布，已否决的方向会作为禁用设定保留") {
+            if draft.kind == "参考" {
+                Text("只有已确定且有效的参考卡参与查书。修改个人卡会更新所有引用。")
+                    .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            }
             if draft.kind != "参考" {
                 Picker("资料分类", selection: $draft.kind) {
                     ForEach(kinds, id: \.self) { Text($0).tag($0) }
@@ -266,6 +404,9 @@ struct LibraryNotebookView: View {
             Picker("资料状态", selection: $draft.state) {
                 ForEach(states, id: \.self) { Text($0).tag($0) }
             }.themedMenuPicker()
+            if draft.state == "已搁置" {
+                Text("搁置后暂停提供资料，修改状态可恢复。").font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            }
             TextField("资料标题", text: $draft.title)
             Menu("从对话或草案追加") {
                 ForEach(clips.indices, id: \.self) { i in
@@ -354,7 +495,11 @@ struct LibraryNotebookView: View {
                     return
                 }
                 await cache?.invalidateLibrary(SavedLibraryIndex.key)
-                editing = false; name = ""
+                editing = false
+                if let action = body["action"] as? String, ["attach", "rename"].contains(action) {
+                    managingProject = false
+                    name = ""
+                }
             }
             let result: NotebookPage = try await AdminAPI.parityRequest("GET", path, token: token)
             page = result
@@ -368,5 +513,59 @@ struct LibraryNotebookView: View {
                 }
             }
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// 线稿使用归一化画布，随手记页头缩放。
+private struct NotebookCat: View {
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 120, y: size.height / 86)
+            var lines = Path()
+            func move(_ x: CGFloat, _ y: CGFloat) { lines.move(to: CGPoint(x: x, y: y)) }
+            func line(_ x: CGFloat, _ y: CGFloat) { lines.addLine(to: CGPoint(x: x, y: y)) }
+            func curve(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat, _ x: CGFloat, _ y: CGFloat) {
+                lines.addCurve(to: CGPoint(x: x, y: y), control1: CGPoint(x: x1, y: y1),
+                               control2: CGPoint(x: x2, y: y2))
+            }
+            // 书脊、封面与纸页
+            move(30, 54); line(13, 55); curve(2, 56, 2, 73, 12, 75)
+            line(51, 80); line(114, 73); curve(109, 69, 109, 60, 114, 56)
+            line(101, 54)
+            move(11, 56); line(51, 61); line(114, 56)
+            move(51, 61); curve(45, 65, 45, 75, 51, 80)
+            move(45, 61); curve(40, 65, 40, 74, 45, 79)
+            move(109, 61); line(64, 65); move(52, 76); line(108, 70)
+            move(108, 67); line(86, 69)
+            // 蜷起的身体与尾巴
+            move(48, 33); curve(69, 6, 108, 19, 107, 41)
+            curve(107, 56, 90, 57, 68, 55)
+            curve(56, 54, 61, 46, 72, 48)
+            curve(97, 52, 99, 39, 88, 35)
+            move(63, 47); curve(64, 37, 74, 32, 83, 34)
+            move(49, 49); curve(52, 53, 56, 54, 61, 53)
+            move(69, 49); line(68, 53); move(74, 50); line(73, 54)
+            // 耳朵、闭眼与胡须
+            move(18, 39); line(15, 23); line(28, 31)
+            curve(32, 30, 36, 30, 39, 31); line(50, 23); line(48, 39)
+            curve(56, 59, 11, 62, 18, 39)
+            move(19, 29); line(21, 35); move(46, 29); line(44, 35)
+            move(23, 42); curve(25, 45, 28, 45, 30, 42)
+            move(36, 42); curve(38, 45, 41, 45, 43, 42)
+            move(31, 47); line(33, 49); line(35, 47); line(31, 47)
+            move(24, 47); line(10, 44); move(24, 49); line(10, 51)
+            move(42, 47); line(55, 44); move(42, 49); line(54, 51)
+            context.stroke(lines, with: .color(AppTheme.primary.opacity(0.87)),
+                           style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round))
+            for (x, y, r) in [(35.0, 15.0, 3.0), (55.0, 10.0, 6.0), (106.0, 20.0, 3.5)] {
+                var star = Path()
+                star.move(to: CGPoint(x: x, y: y - r))
+                for (dx, dy) in [(0.2, -0.2), (0.8, 0), (0.2, 0.2), (0, 1), (-0.2, 0.2), (-0.8, 0), (-0.2, -0.2)] {
+                    star.addLine(to: CGPoint(x: x + dx * r, y: y + dy * r))
+                }
+                star.closeSubpath()
+                context.fill(star, with: .color(AppTheme.primary))
+            }
+        }
     }
 }

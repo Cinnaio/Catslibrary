@@ -258,7 +258,7 @@ struct LibraryChatView: View {
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
     @State private var planReady = false
-    private enum Tool { case reference, search, excerpt, document }
+    private enum Tool { case reference, search, excerpt, document, notebook }
     @State private var material: ConversationMaterial?
     @State private var followsBottom = true
     @State private var awayFromEnd = false
@@ -791,6 +791,10 @@ struct LibraryChatView: View {
     private func openSelectedTool() {
         defer { selectedTool = nil }
         switch selectedTool {
+        case .notebook:
+            guard current != nil else { return }
+            reviewing = false
+            showingNotebook = true
         case .reference: picking = true
         case .search: searchingLibrary = true
         case .excerpt: material = ConversationMaterial(title: "参考")
@@ -800,19 +804,14 @@ struct LibraryChatView: View {
     }
 
     private var tools: some View {
-        ConversationTools {
-            Button("添加书籍", systemImage: "book") { chooseTool(.reference) }
-                .disabled(!message.allowSearch || !message.canAddReference)
-            Button("添加参考", systemImage: "text.quote") { chooseTool(.excerpt) }
-                .disabled(message.pending != nil)
-            Button("添加文档", systemImage: "doc") { chooseTool(.document) }
-                .disabled(message.pending != nil)
-            if searchAvailable {
-                Button("搜索书库", systemImage: "magnifyingglass") { chooseTool(.search) }
-                    .disabled(!message.allowSearch || active || !message.canAddReference)
-            }
-            Section { Toggle("允许查书", isOn: $message.allowSearch) }
-        }
+        LibraryToolSheet(allowSearch: $message.allowSearch,
+                         canReference: message.canAddReference,
+                         canAttach: message.pending == nil,
+                         searchAvailable: searchAvailable, active: active,
+                         context: current.map { index?.context(for: $0) ?? "当前对话" },
+                         onBook: { chooseTool(.reference) }, onExcerpt: { chooseTool(.excerpt) },
+                         onDocument: { chooseTool(.document) }, onSearch: { chooseTool(.search) },
+                         onNotebook: { chooseTool(.notebook) })
     }
 
     private var composer: some View {
@@ -898,7 +897,7 @@ struct LibraryChatView: View {
                 prepareReview(.book, answer: "")
                 message.input = ""
                 return
-            case "查看创作项目", "打开创作项目", "打开参考库":
+            case "查看创作项目", "打开创作项目", "打开参考库", "打开创作手记", "查看创作手记":
                 reviewing = false
                 showingNotebook = true
             default: break
@@ -1382,5 +1381,107 @@ private struct LibrarySearchView: View {
             guard APIClient.shared.token == token, !Task.isCancelled else { return }
             results = data
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct LibraryToolSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Binding var allowSearch: Bool
+    let canReference, canAttach, searchAvailable, active: Bool
+    let context: String?
+    let onBook, onExcerpt, onDocument, onSearch, onNotebook: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                HStack {
+                    Text("添加到对话").font(serifFont(.title2, .semibold)).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.body.weight(.medium))
+                            .frame(width: 32, height: 32).background(ReadingSpace.profileFill, in: Circle())
+                            .frame(width: 44, height: 44)
+                    }.accessibilityLabel("关闭")
+                }
+                Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                    GridRow {
+                        tile("book", "引用书籍", "选择书库作品", onBook)
+                            .disabled(!allowSearch || !canReference)
+                        if !typeSize.isAccessibilitySize { excerpt }
+                    }
+                    if typeSize.isAccessibilitySize { excerpt }
+                    GridRow {
+                        tile("doc", "导入文档", "从文件中导入", onDocument)
+                            .disabled(!canAttach)
+                            .gridCellColumns(searchAvailable || typeSize.isAccessibilitySize ? 1 : 2)
+                        if searchAvailable && !typeSize.isAccessibilitySize { search }
+                    }
+                    if searchAvailable && typeSize.isAccessibilitySize { search }
+                }
+                Divider()
+                Button(action: onNotebook) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "book.closed").foregroundStyle(AppTheme.primary)
+                        Text("创作手记").layoutPriority(1)
+                        Spacer(minLength: 0)
+                        Text(context ?? "发送后可用").font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                            .lineLimit(2)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(LibraryToolButtonStyle()).disabled(context == nil || active || !canAttach)
+                Divider()
+                Toggle(isOn: $allowSearch) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "books.vertical").foregroundStyle(AppTheme.primary)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("允许 AI 查书")
+                            Text("回答时可检索书库内容").font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                        }
+                    }
+                }.frame(minHeight: 48)
+            }.padding(.horizontal, 20).padding(.vertical, 22)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .foregroundStyle(ReadingSpace.ink)
+        .tint(AppTheme.primary)
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(472), .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var excerpt: some View {
+        tile("text.quote", "添加摘录", "粘贴参考内容", onExcerpt).disabled(!canAttach)
+    }
+
+    private var search: some View {
+        tile("magnifyingglass", "搜索书库", "查找相关内容", onSearch)
+            .disabled(!allowSearch || active || !canReference)
+    }
+
+    private func tile(_ symbol: String, _ title: String, _ detail: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: symbol).font(.title2).foregroundStyle(AppTheme.primary)
+                    .frame(minHeight: 28).accessibilityHidden(true)
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 17))
+            .contentShape(Rectangle())
+        }.buttonStyle(LibraryToolButtonStyle())
+    }
+}
+
+private struct LibraryToolButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
