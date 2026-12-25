@@ -41,40 +41,39 @@ struct AdminNovelWorkspaceView: View {
                     .foregroundStyle(.secondary)
             }
             AdminWorkspaceSection("作品与章节") {
-                workspaceLink("管理章节", systemImage: "doc.text") { AdminChaptersView(initialNovel: book) }
-                workspaceLink("追更设置", systemImage: "clock.arrow.circlepath") { AdminFollowupView(novel: book) }
-                workspaceLink("更新与来源", systemImage: "arrow.triangle.branch") { AdminNovelUpdatesView(novel: book) }
+                workspaceLink("管理章节") { AdminChaptersView(initialNovel: book) }
+                workspaceLink("追更设置") { AdminFollowupView(novel: book) }
+                workspaceLink("更新与来源") { AdminNovelUpdatesView(novel: book) }
                     .accessibilityIdentifier("admin.workspace.updates")
                 Button {
                     Task { await updateChapters() }
                 } label: {
-                    AdminWorkspaceEntry(updating ? "正在检查更新…" : "检查并更新章节",
-                                        systemImage: "arrow.triangle.2.circlepath", isWorking: updating)
+                    WorkspaceDirectoryEntry(updating ? "正在检查更新…" : "检查并更新章节", action: true)
                 }
                 .buttonStyle(.plain)
                 .disabled(updating)
                 .accessibilityIdentifier("admin.workspace.update")
             }
             AdminWorkspaceSection("创作与封面") {
-                workspaceLink(afterChapterID == nil ? "创作与续写" : "从当前章节续写", systemImage: "pencil.and.outline") {
+                workspaceLink(afterChapterID == nil ? "创作与续写" : "从当前章节续写") {
                     AdminAIWritingView(initialNovel: book, afterChapterID: afterChapterID)
                 }
                 .accessibilityIdentifier("admin.workspace.writing")
-                workspaceLink("对话创作", systemImage: "bubble.left.and.bubble.right") {
+                workspaceLink("对话创作") {
                     AdminAIAgentView(initialNovel: book, afterChapterID: afterChapterID)
                 }
                 .accessibilityIdentifier("admin.workspace.agent")
-                workspaceLink("故事星图", systemImage: "point.3.connected.trianglepath.dotted") {
+                workspaceLink("故事星图") {
                     AdminStoryGraphView(novelID: book.id, novelTitle: book.title, afterChapterID: afterChapterID)
                 }
                 .accessibilityIdentifier("admin.workspace.storyGraph")
-                workspaceLink("生成与管理封面", systemImage: "photo.on.rectangle.angled") { AdminAICoverView(initialNovel: book) }
+                workspaceLink("生成与管理封面") { AdminAICoverView(initialNovel: book) }
                     .accessibilityIdentifier("admin.workspace.cover")
-                workspaceLink("本书草稿与发布记录", systemImage: "doc.text.magnifyingglass") { AdminAIGenerationsView(novelID: book.id) }
+                workspaceLink("本书草稿与发布记录") { AdminAIGenerationsView(novelID: book.id) }
                     .accessibilityIdentifier("admin.workspace.generations")
             }
             AdminWorkspaceSection("任务记录") {
-                workspaceLink("本书任务", systemImage: "shippingbox") { AdminTaskInboxView(novelID: book.id) }
+                workspaceLink("本书任务") { AdminTaskInboxView(novelID: book.id) }
             }
         }
         .toolbar {
@@ -137,11 +136,10 @@ struct AdminNovelWorkspaceView: View {
 
     private func workspaceLink<Destination: View>(
         _ title: String,
-        systemImage: String,
         @ViewBuilder destination: () -> Destination
     ) -> some View {
         NavigationLink(destination: destination) {
-            AdminWorkspaceEntry(title, systemImage: systemImage)
+            WorkspaceDirectoryEntry(title)
         }
     }
 
@@ -175,6 +173,28 @@ struct AdminNovelWorkspaceView: View {
             notice = "更新已提交，可在本书任务中查看进度。"
             error = nil
         } catch { if APIClient.shared.token == token { self.error = AppCopy.friendlyError(error) } }
+    }
+}
+
+/// 作品工作台的纯文字目录行，仅影响当前页面。
+private struct WorkspaceDirectoryEntry: View {
+    let title: String
+    var action = false
+
+    var body: some View {
+        Text(title)
+            .font(.body.weight(.regular))
+            .foregroundStyle(action ? AppTheme.primary : ReadingSpace.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(ReadingSpace.profileMuted.opacity(0.14))
+                    .frame(height: 0.5)
+                    .accessibilityHidden(true)
+            }
     }
 }
 
