@@ -1183,8 +1183,8 @@ private struct LibrarySearchView: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelPage {
-                AgentPanelHeading("全库检索", detail: "在服务器本地找相似片段。加入引用后需另行发送。")
+            AgentPanelForm {
+                AgentPanelNotice("在服务器本地找相似片段。加入引用后需另行发送。")
                 if !error.isEmpty {
                     AgentPanelNotice(error, isError: true)
                     Button("刷新状态") { Task { await update() } }
@@ -1196,7 +1196,7 @@ private struct LibrarySearchView: View {
                 }
                 if busy { ProgressView("正在处理…") }
                 if let results {
-                    AgentPanelSection("候选片段", count: results.hits.count) {
+                    Section("候选片段 · \(results.hits.count)") {
                         AgentPanelNotice(results.notice)
                         ForEach(Array(results.hits.enumerated()), id: \.element.id) { index, hit in
                             evidence(hit).readingSpaceEntrance(index)
@@ -1205,7 +1205,7 @@ private struct LibrarySearchView: View {
                 }
             }
             .disabled(busy)
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("全库检索")
             .toolbar { Button("完成") { dismiss() }.disabled(busy) }
             .task { await update() }
             .confirmationDialog("清除全库索引", isPresented: $confirmation, titleVisibility: .visible) {
@@ -1258,14 +1258,13 @@ private struct LibrarySearchView: View {
     }
 
     private var searchForm: some View {
-        AgentPanelSection("查找片段") {
+        Section("查找片段") {
             Picker("检索侧重", selection: $facet) {
                 ForEach(Facet.allCases, id: \.self) { item in Text(item.label).tag(item) }
             }.themedMenuPicker()
-            AgentPanelField("检索内容", isFocused: queryFocused) {
-                TextField("描述人物、情节、情绪或输入原句", text: $query, axis: .vertical)
-                    .lineLimit(1...5).focused($queryFocused)
-            }
+            TextField("描述人物、情节、情绪或输入原句", text: $query, axis: .vertical)
+                .lineLimit(1...5).focused($queryFocused)
+                .accessibilityLabel("检索内容")
             Button("查找片段") { Task { await search() } }
                 .buttonStyle(AgentPanelButtonStyle(prominent: true))
                 .disabled(!(2...160).contains(query.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count))

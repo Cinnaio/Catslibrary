@@ -149,8 +149,8 @@ private struct PassageRewriteSheet: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelPage {
-                AgentPanelHeading("改写选段", detail: "调用文本模型生成建议。核对差异并确认采纳后才会修改草稿。")
+            AgentPanelForm {
+                AgentPanelNotice("调用文本模型生成建议。核对差异并确认采纳后才会修改草稿。")
                 AgentPlainPreview(title: "所选原文", text: passage.text)
                 Picker("改写方式", selection: $mode) {
                     Text("润色").tag("polish")
@@ -160,7 +160,7 @@ private struct PassageRewriteSheet: View {
                 }
                 .pickerStyle(.menu)
                 TextField(mode == "custom" ? "填写改写要求" : "补充要求（可选）", text: $instruction, axis: .vertical)
-                    .lineLimit(2...6).textFieldStyle(.roundedBorder)
+                    .lineLimit(3...8).textFieldStyle(.plain)
                 if overLimit { AgentPanelNotice("改写要求最多 2000 个 Unicode 标量。", isError: true) }
                 if let error { AgentPanelNotice(error, isError: true) }
                 if model.replying || model.sending { AgentPanelNotice("请等待当前回复结束。") }
@@ -169,6 +169,7 @@ private struct PassageRewriteSheet: View {
                     .disabled(model.working || model.replying || model.sending || overLimit ||
                               (mode == "custom" && instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
             }
+            .navigationTitle("改写选段")
             .disabled(busy)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
@@ -202,8 +203,8 @@ private struct ManuscriptVersions: View {
     @State private var loadError: String?
 
     var body: some View {
-        AgentPanelPage {
-            AgentPanelHeading("版本对照", detail: "仅显示本对话中已确认的改写和恢复。未采纳的建议保留在产出列表。")
+        AgentPanelForm {
+            AgentPanelNotice("仅显示本对话中已确认的改写和恢复。未采纳的建议保留在产出列表。")
             if let revision, revision != draft.revision {
                 AgentPanelNotice("当前正文与打开时不同，请返回产出刷新后再改写。")
             }
@@ -222,7 +223,6 @@ private struct ManuscriptVersions: View {
                             if change.canRestore { Text("修改后与当前稿一致").font(.footnote).foregroundStyle(AppTheme.primary) }
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").accessibilityHidden(true)
                     }
                     .foregroundStyle(ReadingSpace.ink).frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -236,6 +236,7 @@ private struct ManuscriptVersions: View {
                 }.buttonStyle(AgentPanelButtonStyle())
             }
         }
+        .navigationTitle("版本对照")
         .task { await load(reset: true) }
         .refreshable { await load(reset: true) }
     }
@@ -270,9 +271,9 @@ private struct ManuscriptComparison: View {
 
     var body: some View {
         GeometryReader { proxy in
-            AgentPanelPage {
-                AgentPanelHeading(change.label, detail: change.date.formatted(date: .abbreviated, time: .standard))
-                Toggle("只看改动", isOn: $changesOnly)
+            AgentPanelPage(change.label) {
+                Text(change.date.formatted(date: .abbreviated, time: .standard)).font(.caption).foregroundStyle(.secondary)
+                AgentDifferencePicker(changesOnly: $changesOnly)
                 if change.differences.allSatisfy({ $0.kind == "equal" }) {
                     AgentPanelNotice("两个版本的正文一致。")
                 }

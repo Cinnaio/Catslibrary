@@ -2,11 +2,15 @@ import SwiftUI
 import CatslibraryCore
 import UIKit
 
-/// 创作面板共用连续纸面，标题在内容区，导航栏只承载操作。
+/// 长文使用连续纸面，页面标题交给系统导航栏，段落标题留在正文。
 struct AgentPanelPage<Content: View>: View {
     private let content: Content
+    private let title: String
 
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    init(_ title: String = "", @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
 
     var body: some View {
         ScrollView {
@@ -18,7 +22,28 @@ struct AgentPanelPage<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .agentPanelSurface()
+        .tint(AppTheme.primary)
+        .background(ReadingSpace.profilePaper)
+        .readingSpaceNavigation(title: title)
+    }
+}
+
+struct AgentDifferencePicker: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Binding var changesOnly: Bool
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            picker.pickerStyle(.menu)
+        } else {
+            picker.pickerStyle(.segmented)
+        }
+    }
+
+    private var picker: some View {
+        Picker("对照范围", selection: $changesOnly) {
+            Text("只看改动").tag(true)
+            Text("完整正文").tag(false)
+        }
     }
 }
 
@@ -223,6 +248,40 @@ extension View {
     }
 }
 
+struct AgentInputField<Content: View>: View {
+    let title: String
+    let isFocused: Bool
+    private let content: Content
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(_ title: String, isFocused: Bool = false, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.isFocused = isFocused
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.subheadline.weight(.medium))
+                .foregroundStyle(isFocused ? AppTheme.primary : ReadingSpace.ink)
+            content
+                .font(.body)
+                .foregroundStyle(ReadingSpace.ink)
+                .textFieldStyle(.plain)
+                .tint(AppTheme.primary)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 14))
+                .overlay {
+                    if contrast == .increased {
+                        RoundedRectangle(cornerRadius: 14).strokeBorder(ReadingSpace.profileMuted)
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
+    }
+}
+
 struct AgentPanelField<Content: View>: View {
     let title: String
     let isFocused: Bool
@@ -241,20 +300,26 @@ struct AgentPanelField<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.subheadline.weight(.medium))
                 .foregroundStyle(isFocused ? AppTheme.primary : ReadingSpace.ink)
-            content
-                .font(.body)
-                .foregroundStyle(ReadingSpace.ink)
-                .textFieldStyle(.plain)
-                .tint(AppTheme.primary)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: isEditor ? 88 : 44, alignment: .topLeading)
-                .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 14))
-                .overlay {
-                    if contrast == .increased {
-                        RoundedRectangle(cornerRadius: 14).strokeBorder(ReadingSpace.profileMuted)
+            if isEditor {
+                content
+                    .font(.body).foregroundStyle(ReadingSpace.ink)
+                    .textFieldStyle(.plain)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(isFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
+                                          lineWidth: isFocused || contrast == .increased ? 1.5 : 0.75)
                             .allowsHitTesting(false)
                     }
-                }
+            } else {
+                content
+                    .font(.body)
+                    .textFieldStyle(.roundedBorder)
+                    .tint(AppTheme.primary)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
         }
     }
 }

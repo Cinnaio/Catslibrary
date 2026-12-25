@@ -111,15 +111,18 @@ struct InspirationsView: View {
                 }
                 if let page {
                     if results.isEmpty {
-                        AgentPanelNotice(page.items.isEmpty ? "点右上角加号记下灵感，也可以从对话和手稿中收藏。" : "没有匹配的灵感。")
+                        ContentUnavailableView(page.items.isEmpty ? "还没有灵感" : "没有匹配的灵感",
+                                               systemImage: "lightbulb",
+                                               description: Text(page.items.isEmpty ? "点加号记下灵感，也可以从对话和手稿中收藏。" : "换个关键词或分类试试。"))
+                            .listRowBackground(Color.clear)
                     }
                     ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
                         Button { editing = item } label: {
                             VStack(alignment: .leading, spacing: 6) {
+                                Text(item.title).font(.system(.headline, design: .serif))
+                                Text(item.content).font(.subheadline).lineLimit(3)
                                 Text(item.category + (item.origin.isEmpty ? "" : " · " + item.origin))
                                     .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                                Text(item.title).font(.system(.headline, design: .serif))
-                                Text(item.content).lineLimit(3)
                             }.foregroundStyle(ReadingSpace.ink)
                         }.readingSpaceEntrance(index)
                     }.id([category, query])
@@ -218,7 +221,7 @@ struct InspirationEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AgentPanelForm {
                 Section {
                     TextField("标题（最多 100）", text: $item.title)
                     Picker("分类", selection: $item.category) {
@@ -228,7 +231,8 @@ struct InspirationEditor: View {
                 } footer: { Text("个人收藏最多 200 条，不会自动提供给创作 AI。") }
                 Section("正文 · \(item.content.utf16.count) / 4000") {
                     TextEditor(text: $item.content, selection: $selection)
-                        .frame(minHeight: 180).accessibilityLabel("灵感正文")
+                        .scrollContentBackground(.hidden).font(serifFont(.body)).lineSpacing(5)
+                        .frame(minHeight: 220).accessibilityLabel("灵感正文")
                     if let selection, case .selection(let range) = selection.indices, !range.isEmpty {
                         let excerpt = String(item.content[range])
                         Button("仅保留选段") {

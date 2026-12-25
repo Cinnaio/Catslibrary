@@ -62,25 +62,23 @@ private struct AgentArtifactsView: View {
     private var history: [AIAgentAction] { model.actions.filter { !$0.canConfirm } }
 
     var body: some View {
-        AgentPanelPage {
-            AgentPanelHeading("产出与采纳", detail: "先读内容，再决定如何用到作品里。")
+        AgentPanelForm {
             if let error = model.operationError { AgentPanelNotice(error, isError: true) }
             if let error = model.loadError {
                 LoadErrorNotice(message: error, isLoading: model.isRefreshing) { Task { await model.refresh() } }
             }
             if !pendingActions.isEmpty {
-                AgentPanelSection("等待你的确认", count: pendingActions.count) {
+                Section("等待你的确认 · \(pendingActions.count)") {
                     ForEach(Array(pendingActions.enumerated()), id: \.element.id) { index, action in
                         actionRow(action).readingSpaceEntrance(index)
                     }
                 }
             }
             if !model.artifacts.isEmpty {
-                AgentPanelSection("生成产出", count: model.artifacts.count) {
+                Section("生成产出 · \(model.artifacts.count)") {
                     ForEach(Array(model.artifacts.enumerated()), id: \.element.id) { index, artifact in
                         NavigationLink(value: AgentOutputRoute.artifact(artifact.id)) { outputRow(artifact) }
                             .buttonStyle(.plain).disabled(model.working).readingSpaceEntrance(index)
-                        if index < model.artifacts.count - 1 { Divider().overlay(ReadingSpace.profileLine) }
                     }
                 }
             }
@@ -100,6 +98,7 @@ private struct AgentArtifactsView: View {
                     detail: "生成的草稿、改写建议和封面候选会出现在这里。")
             }
         }
+        .navigationTitle("产出与采纳")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await model.refresh() } } label: {
@@ -115,13 +114,6 @@ private struct AgentArtifactsView: View {
         Button { Task { await model.openAction(action.id) } } label: {
             AgentOutputRow(title: action.title, subtitle: AgentDisplay.status(action.status),
                            symbol: action.canConfirm ? "checkmark.circle" : "clock.arrow.circlepath", highlighted: action.canConfirm)
-                .padding(action.canConfirm ? 16 : 0)
-                .background(action.canConfirm ? ReadingSpace.paper : Color.clear, in: RoundedRectangle(cornerRadius: 20))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20)
-                        .strokeBorder(action.canConfirm ? ReadingSpace.profileLine : Color.clear, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
         }
         .buttonStyle(.plain).disabled(model.working)
     }
@@ -163,8 +155,6 @@ private struct AgentOutputRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            Image(systemName: "chevron.right").font(.caption.weight(.medium))
-                .foregroundStyle(ReadingSpace.profileMuted).accessibilityHidden(true)
         }
         .font(.headline)
         .padding(.vertical, 10)
@@ -486,7 +476,7 @@ private struct AgentDraftResultView: View {
     private var publishFields: some View {
         DisclosureGroup(isExpanded: $showsPublishFields) {
             VStack(alignment: .leading, spacing: 16) {
-                AgentPanelField("发布章节标题", isFocused: titleFocused) {
+                AgentInputField("发布章节标题", isFocused: titleFocused) {
                     TextField("输入章节标题", text: $title, axis: .vertical).lineLimit(1...3).focused($titleFocused)
                         .accessibilityLabel("发布章节标题").disabled(model.working)
                 }
@@ -765,8 +755,8 @@ private struct AgentActionPreview: View {
     }
 
     var body: some View {
-        AgentPanelPage {
-            AgentPanelHeading(action.title, detail: action.preview.description)
+        AgentPanelPage(action.title) {
+            Text(action.preview.description).font(.subheadline).foregroundStyle(.secondary)
             AppAdaptiveRow(spacing: 20) {
                 AgentPanelFact(title: "作品", value: model.session.novelTitle)
                 if let draftTitle { AgentPanelFact(title: "草稿", value: draftTitle) }
@@ -801,7 +791,6 @@ private struct AgentActionPreview: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 16) {
             if action.canConfirm {
-                Text("确认操作").font(serifFont(.title3, .medium)).accessibilityAddTraits(.isHeader)
                 Button { Task { await model.confirm(action) } } label: {
                     HStack(spacing: 8) { Text(confirmLabel); if model.working { ProgressView() } }
                 }
@@ -841,8 +830,7 @@ private struct AgentContinuationView: View {
     @FocusState private var noteFocused: Bool
 
     var body: some View {
-        AgentPanelPage {
-            AgentPanelHeading("继续下一章")
+        AgentPanelPage("继续下一章") {
             if loading { ProgressView("正在读取续写起点和承接事项…") }
             if let error {
                 AgentPanelNotice(error, isError: true)
@@ -901,7 +889,7 @@ private struct AgentContinuationView: View {
                         .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
                 }
             }
-            AgentPanelField("补充给下一章（选填）", isFocused: noteFocused) {
+            AgentInputField("补充给下一章（选填）", isFocused: noteFocused) {
                 TextField("补充给下一章", text: $note, axis: .vertical)
                     .lineLimit(3...7).focused($noteFocused)
             }

@@ -22,8 +22,8 @@ struct AgentPlanBranchesView: View {
     private var blocked: Bool { busy || loading || pending != nil || stale || !model.canChangeChapterPlan }
 
     var body: some View {
-        AgentPanelPage {
-            AgentPanelHeading("分支对比", detail: "保存当前走向，再试写另一版计划。选定分支后，仍需回到计划确认写作。")
+        AgentPanelForm {
+            AgentPanelNotice("保存当前走向，再试写另一版计划。选定分支后，仍需回到计划确认写作。")
             if loading { ProgressView("读取分支…") }
             if busy { ProgressView("正在保存分支变更…") }
             if let error {
@@ -50,6 +50,8 @@ struct AgentPlanBranchesView: View {
                 }
             }
         }
+        .navigationTitle("分支对比")
+        .buttonStyle(.borderless)
         .task { await load() }
         .confirmationDialog("移除这个分支？", isPresented: Binding(
             get: { confirmRemoval != nil }, set: { if !$0 { confirmRemoval = nil } }
@@ -70,7 +72,7 @@ struct AgentPlanBranchesView: View {
     private func saveBranch(_ plan: AIAgentChapterPlan, count: Int) -> some View {
         AgentPanelSection("保存当前走向", count: count) {
             AgentPanelFact(title: "第 \(plan.revision) 版", value: plan.input.title)
-            AgentPanelField("分支名称", isFocused: nameFocused) {
+            AgentInputField("分支名称", isFocused: nameFocused) {
                 TextField("例如：独自赴约", text: $name)
                     .focused($nameFocused).accessibilityLabel("分支名称")
             }

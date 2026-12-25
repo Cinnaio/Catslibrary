@@ -52,7 +52,7 @@ struct AgentRewriteSelectionView: View {
                 Button("全部采用") { select(Set(0..<count)) }
                 Button("全部保留原文") { select([]) }
             }.buttonStyle(AgentPanelButtonStyle()).disabled(!ready || !valid || locked || model.working)
-            Toggle("只看改动", isOn: $changesOnly).frame(minHeight: 44)
+            AgentDifferencePicker(changesOnly: $changesOnly)
             LazyVStack(alignment: .leading, spacing: 24) {
                 ForEach(Array(differences.enumerated()), id: \.offset) { index, part in
                     if part.kind != "equal" || !changesOnly {
@@ -123,7 +123,7 @@ struct AgentRewriteSelectionView: View {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let canRefine = !trimmed.isEmpty && trimmed.unicodeScalars.count <= 6000
         if target == index {
-            AgentPanelField("这一处想怎么改", isFocused: instructionFocused) {
+            AgentInputField("这一处想怎么改", isFocused: instructionFocused) {
                 TextField("输入修改要求", text: $instruction, axis: .vertical)
                     .lineLimit(3...6).focused($instructionFocused)
                     .disabled(model.working)

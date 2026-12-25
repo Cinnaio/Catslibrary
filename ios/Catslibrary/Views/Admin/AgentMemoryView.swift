@@ -4,6 +4,7 @@ import CatslibraryCore
 struct AgentMemoryView: View {
     let model: AdminAIAgentConversationModel
     @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
     @State private var memories: [AIAgentMemory] = []
     @State private var summary: AIAgentSummary?
     @State private var hasMore = false
@@ -19,7 +20,6 @@ struct AgentMemoryView: View {
 
     private var blocked: Bool { busy || loading || model.replying || model.sending || model.working || !model.isCurrentAccount }
     private var current: [AIAgentMemory] { memories.filter(\.canEdit) }
-    @State private var query = ""
     private func matches(_ memory: AIAgentMemory) -> Bool {
         query.isEmpty || memory.title.localizedCaseInsensitiveContains(query) || memory.content.localizedCaseInsensitiveContains(query)
     }
@@ -293,21 +293,23 @@ private struct AgentMemoryEditor: View {
                 if draft.memory?.status == "pending" {
                     AgentPanelNotice("保存后仍是待确认提议，确认后才会生效。")
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    AgentPanelField("记忆标题", isFocused: focusedField == .title) {
-                        TextField("给这条约定起个名字", text: $title, axis: .vertical)
-                            .lineLimit(1...3).focused($focusedField, equals: .title).accessibilityLabel("记忆标题")
-                    }
+                Section {
+                    TextField("给这条约定起个名字", text: $title, axis: .vertical)
+                        .lineLimit(1...3).focused($focusedField, equals: .title).accessibilityLabel("记忆标题")
+                } header: {
+                    Text("记忆标题")
+                } footer: {
                     Text("\(title.unicodeScalars.count) / 100")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(title.unicodeScalars.count > 100 ? AppTheme.danger : ReadingSpace.profileMuted)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    AgentPanelField("记忆内容", isFocused: focusedField == .content) {
-                        TextField("希望后续对话遵循的具体约定", text: $content, axis: .vertical)
-                            .lineLimit(6...16).focused($focusedField, equals: .content).accessibilityLabel("记忆内容")
-                    }
+                Section {
+                    TextField("希望后续对话遵循的具体约定", text: $content, axis: .vertical)
+                        .lineLimit(6...16).focused($focusedField, equals: .content).accessibilityLabel("记忆内容")
+                } header: {
+                    Text("记忆内容")
+                } footer: {
                     Text("\(content.unicodeScalars.count) / 1000")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(content.unicodeScalars.count > 1000 ? AppTheme.danger : ReadingSpace.profileMuted)

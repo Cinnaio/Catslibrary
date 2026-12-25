@@ -27,8 +27,8 @@ struct AgentStoryThreadsPage: View {
         }
     }
     var body: some View {
-        AgentPanelPage {
-            AgentPanelHeading("线索安排", detail: "这些是作者的创作安排，不是已经发生的剧情。是否回收由你确认。")
+        AgentPanelForm {
+            AgentPanelNotice("这些是作者的创作安排，不是已经发生的剧情。是否回收由你确认。")
             if loading { ProgressView("读取线索…") }
             if let error { AgentPanelNotice(error, isError: true) }
             AppAdaptiveRow(spacing: 12) {
@@ -50,9 +50,8 @@ struct AgentStoryThreadsPage: View {
                 Button("清空本章选择") { selected = [] }.buttonStyle(AgentPanelButtonStyle()).disabled(blocked || editing || selected.isEmpty)
                 Button("保存本章线索选择（\(selected.count)/6）") { Task { await apply() } }
                     .buttonStyle(AgentPanelButtonStyle(prominent: true)).disabled(blocked || editing || !selectionValid || model.chapterPlan == nil)
-                AgentPanelSection("从星图加入") {
+                Section("从星图加入") {
                     if state.graphStatus != "ready" { AgentPanelNotice("当前起点没有有效星图。请先打开星图，选择相同阅读范围并生成，再回来读取。") }
-                    AgentPanelField("查找线索") { TextField("名称或内容", text: $query) }
                     ForEach(Array(candidates.enumerated()), id: \.element.id) { index, thread in
                         VStack(alignment: .leading, spacing: 12) {
                             Text(thread.title).font(.headline)
@@ -67,6 +66,9 @@ struct AgentStoryThreadsPage: View {
                 }
             }
         }
+        .navigationTitle("线索安排")
+        .searchable(text: $query, prompt: "搜索可加入的星图线索")
+        .buttonStyle(.borderless)
         .task {
             if !initialized { selected = Set(model.chapterPlan?.storyThreads?.map(\.id) ?? []); initialized = true }
             await load()
@@ -80,7 +82,7 @@ struct AgentStoryThreadsPage: View {
         } message: { _ in Text("已经提交的章节计划快照仍然保留。") }
     }
     private func planRow(_ plan: AIAgentStoryThreadPlan) -> some View {
-        AgentPanelSection(plan.thread.title) {
+        Section(plan.thread.title) {
             Toggle("带入本章 · \(plan.label)", isOn: Binding(get: { selected.contains(plan.id) }, set: { value in
                 if value { selected.insert(plan.id) } else { selected.remove(plan.id) }
             })).frame(minHeight: 44)
@@ -137,7 +139,7 @@ struct AgentStoryThreadsPage: View {
                 if value.tracking || value.disposition == "partial" { Text("部分回收").tag("partial") }
                 Text("已回收").tag("resolved")
             }.themedMenuPicker().frame(minHeight: 44)
-            AgentPanelField("安排说明 · 最多 1200 字") {
+            AgentInputField("安排说明 · 最多 1200 字") {
                 TextField("补充推进方式或回收依据", text: Binding(get: { edit?.note ?? "" }, set: { edit?.note = $0 }), axis: .vertical).lineLimit(3...6)
             }
             if value.tracking { trackingEditor }
@@ -169,22 +171,22 @@ struct AgentStoryThreadsPage: View {
                 }
                 AgentPanelNotice("请选择当前星图中的对应线索，核对后保存。原有计划和推进记录保留。")
             }
-            AgentPanelField("计划目录位置 · 选填") {
+            AgentInputField("计划目录位置 · 选填") {
                 TextField("目录中的第几章（1–100000）", text: Binding(get: { edit?.targetPosition ?? "" }, set: { edit?.targetPosition = $0 })).keyboardType(.numberPad)
             }
-            AgentPanelField("计划剧情阶段 · 最多 200 字") {
+            AgentInputField("计划剧情阶段 · 最多 200 字") {
                 TextField("例如：门派身份揭晓时", text: Binding(get: { edit?.targetStage ?? "" }, set: { edit?.targetStage = $0 }), axis: .vertical)
             }
             AgentPanelNotice("位置可以尚未创作，目录调整后请核对。剧情阶段不会自动触发提醒。")
             DisclosureGroup("记录一次实际推进") {
                 VStack(alignment: .leading, spacing: 16) {
-                    AgentPanelField("推进发生的目录位置") {
+                    AgentInputField("推进发生的目录位置") {
                         TextField("本书目录中的第几章", text: Binding(get: { edit?.recordPosition ?? "" }, set: { edit?.recordPosition = $0 })).keyboardType(.numberPad)
                     }
-                    AgentPanelField("原文摘录 · 最多 500 字") {
+                    AgentInputField("原文摘录 · 最多 500 字") {
                         TextField("从章节中复制连续的一段", text: Binding(get: { edit?.recordQuote ?? "" }, set: { edit?.recordQuote = $0 }), axis: .vertical).lineLimit(3...6)
                     }
-                    AgentPanelField("这次推进了什么 · 最多 1200 字") {
+                    AgentInputField("这次推进了什么 · 最多 1200 字") {
                         TextField("揭示了什么，还有什么未揭晓", text: Binding(get: { edit?.recordNote ?? "" }, set: { edit?.recordNote = $0 }), axis: .vertical).lineLimit(3...6)
                     }
                     AgentPanelNotice("可引用当前起点以前或本对话已发布的章节。原文匹配只核对出处，回收判断由你确认。")

@@ -1057,34 +1057,42 @@ private struct CreationProjectsSheet: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelPage {
-                AgentPanelHeading("创作项目")
-                VStack(alignment: .leading, spacing: 12) {
+            AgentPanelForm {
+                Section {
                     Button("新建项目对话", systemImage: "plus") { Task { await start(nil) } }
-                        .buttonStyle(AgentPanelButtonStyle(prominent: true))
                     if starting { ProgressView("正在创建对话…") }
                     if let error { AgentPanelNotice(error, isError: true) }
-                    AgentPanelNotice("在对话中说「创建创作项目」，再从助手的回复中核对并命名。")
+                } footer: {
+                    Text("在对话中说「创建创作项目」，再从助手的回复中核对并命名。")
                 }
                 ForEach(index?.workspaces ?? []) { project in
-                    AgentPanelSection(project.title) {
-                        Button("在此项目中新开对话", systemImage: "square.and.pencil") {
-                            Task { await start(project) }
-                        }
-                        .buttonStyle(AgentPanelButtonStyle())
-                        ForEach(index?.sessions.filter { $0.workspaceId == project.id } ?? []) { session in
-                            Button { onSelect(session, false) } label: {
-                                Text(session.title.isEmpty ? "未命名对话" : session.title)
-                                    .foregroundStyle(ReadingSpace.ink)
-                                    .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
+                    NavigationLink {
+                        AgentPanelForm {
+                            Button("在此项目中新开对话", systemImage: "square.and.pencil") {
+                                Task { await start(project) }
                             }
-                            .buttonStyle(.plain)
+                            ForEach(index?.sessions.filter { $0.workspaceId == project.id } ?? []) { session in
+                                Button { onSelect(session, false) } label: {
+                                    Text(session.title.isEmpty ? "未命名对话" : session.title)
+                                        .foregroundStyle(ReadingSpace.ink)
+                                        .multilineTextAlignment(.leading)
+                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if let error { AgentPanelNotice(error, isError: true) }
+                            if starting { ProgressView("正在创建对话…") }
                         }
+                        .navigationTitle(project.title)
+                        .disabled(starting)
+                        .navigationBarBackButtonHidden(starting)
+                    } label: {
+                        Label(project.title, systemImage: "folder")
                     }
                 }
             }
+            .navigationTitle("创作项目")
             .disabled(starting)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(starting) }

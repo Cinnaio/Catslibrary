@@ -114,9 +114,9 @@ struct AgentChapterPlanSheet: View {
     }
 
     private var planPage: some View {
-        AgentPanelPage {
-            AgentPanelHeading("章节计划", detail: model.chapterPlan.map { "第 \($0.revision) 版" }
-                ?? "每段对话有一份当前计划。可以先请助手拟定，也可以手动填写。")
+        AgentPanelForm {
+            Text(model.chapterPlan.map { "第 \($0.revision) 版" }
+                ?? "请助手拟定计划，或手动填写。").font(.footnote).foregroundStyle(.secondary)
             if model.replying { AgentPanelNotice("助手正在处理这段对话，回复结束后可以修改计划。") }
             if !model.sending && model.localDraft.pending != nil {
                 AgentPanelNotice("请先回到对话核对上次的发送状态。")
@@ -143,7 +143,6 @@ struct AgentChapterPlanSheet: View {
                             } label: {
                                 HStack {
                                     AgentPanelFact(title: "续写起点", value: "\(anchor.title) · 正文第 \(anchor.revision) 版")
-                                    Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
                                 }
                                 .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
                             }
@@ -156,7 +155,7 @@ struct AgentChapterPlanSheet: View {
                     if let branch = plan.sourceBranch {
                         AgentPanelNotice("当前走向来自分支「\(branch.name)」。")
                     }
-                    AgentPanelSection("核对计划") {
+                    Section("核对计划") {
                         ForEach(PlanTextField.allCases) { field in
                             AgentPanelFact(title: field.title, value: plan.input.displayValue(for: field))
                         }
@@ -171,6 +170,7 @@ struct AgentChapterPlanSheet: View {
                 planActions
             }
         }
+        .navigationTitle(editing ? "编辑计划" : "章节计划")
     }
 
     @ViewBuilder
@@ -236,65 +236,53 @@ struct AgentChapterPlanSheet: View {
     }
 
     private var planActions: some View {
-        VStack(spacing: 10) {
-            Button {
-                Task { await submit() }
-            } label: {
-                HStack(spacing: 8) {
-                    if busy { ProgressView() }
+        Section {
+            Button { Task { await submit() } } label: {
+                HStack {
                     Label(model.chapterPlan == nil ? "请助手拟定计划" : "请助手完善计划", systemImage: "sparkles")
+                    if busy { ProgressView() }
                 }
             }
-            .buttonStyle(AgentPanelButtonStyle(prominent: model.chapterPlan == nil))
             .disabled(busy || !model.canChangeChapterPlan)
-            AppAdaptiveRow(spacing: 10) {
-                Button(model.chapterPlan == nil ? "手动填写" : "编辑计划") { beginEditing() }
-                    .buttonStyle(AgentPanelButtonStyle())
-                    .disabled(busy || !model.canChangeChapterPlan)
-                if model.chapterPlan != nil && model.supportsPlanBranches {
-                    Button("分支对比", systemImage: "arrow.branch") {
-                        error = nil
-                        showBranches = true
-                    }
-                    .buttonStyle(AgentPanelButtonStyle())
-                    .disabled(busy)
-                }
+            Button(model.chapterPlan == nil ? "手动填写" : "编辑计划", systemImage: "pencil") { beginEditing() }
+                .disabled(busy || !model.canChangeChapterPlan)
+            if model.chapterPlan != nil && model.supportsPlanBranches {
+                Button("分支对比", systemImage: "arrow.branch") { error = nil; showBranches = true }.disabled(busy)
             }
             if model.supportsStoryThreads {
                 Button("线索安排", systemImage: "point.3.connected.trianglepath.dotted") { error = nil; showThreads = true }
-                    .buttonStyle(AgentPanelButtonStyle()).disabled(busy)
+                    .disabled(busy)
             }
             if model.supportsOutline {
-                Button("多章大纲", systemImage: "list.bullet.rectangle") {
-                    error = nil
-                    showOutline = true
-                }
-                .buttonStyle(AgentPanelButtonStyle())
-                .disabled(busy)
+                Button("多章大纲", systemImage: "list.bullet.rectangle") { error = nil; showOutline = true }.disabled(busy)
             }
-            AgentPanelNotice("请助手拟定或完善计划会调用当前选定的文本模型。")
+        } footer: {
+            Text("请助手拟定或完善计划会调用当前选定的文本模型。")
         }
     }
 
     private var editor: some View {
-        AgentPanelSection("编辑计划") {
+        Group {
             ForEach(PlanTextField.allCases) { field in
                 let label = field.required ? "\(field.title)（必填）" : field.title
                 let count = input[keyPath: field.keyPath].utf16.count
-                AgentPanelField(label, isFocused: focusedField == field.id) {
+                Section {
                     TextField(field.title, text: $input[dynamicMember: field.keyPath], axis: .vertical)
                         .lineLimit(field == .title ? 1...3 : 3...8)
                         .focused($focusedField, equals: field.id)
                         .accessibilityLabel(label)
-                }
-                if focusedField == field.id || count > field.limit {
-                    Text("\(count) / \(field.limit)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(count > field.limit ? AppTheme.danger : ReadingSpace.profileMuted)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                } header: {
+                    Text(label)
+                } footer: {
+                    if focusedField == field.id || count > field.limit {
+                        Text("\(count) / \(field.limit)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(count > field.limit ? AppTheme.danger : ReadingSpace.profileMuted)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                 }
             }
-            AgentPanelField("目标字数（300–30000）", isFocused: focusedField == "wordCount") {
+            Section("目标字数（300–30000）") {
                 TextField("目标字数", text: $wordCount)
                     .keyboardType(.numberPad)
                     .focused($focusedField, equals: "wordCount")
@@ -454,8 +442,8 @@ private struct AgentOutlinePage: View {
     }
 
     var body: some View {
-        AgentPanelPage {
-            AgentPanelHeading("多章大纲", detail: "按顺序安排接下来 3 至 5 章。设为章节计划后，可以继续核对和编辑。")
+        AgentPanelPage(editing ? "编辑大纲" : "多章大纲") {
+            AgentPanelNotice("按顺序安排接下来 3 至 5 章。设为章节计划后，可以继续核对和编辑。")
             if model.supportsOutlineWorkflow && !editing {
                 Button(outline == nil ? "请助手拟定多章大纲" : "请助手核对进度并完善大纲") { Task {
                     if await model.discussWorkflow("请先读取本书多章大纲及实际草稿、发布进度，结合我们的讨论拟定或完善未来 3 至 5 章安排。保留已有章节标识，核对实际写出的情节，指出后续哪些安排需要调整，再用 propose_outline 保存待核对大纲。只做规划，暂不生成正文。") { onDiscussed() }
@@ -505,29 +493,38 @@ private struct AgentOutlinePage: View {
             }
             ForEach(outline.chapters.indices, id: \.self) { index in
                 let chapter = outline.chapters[index]
-                AgentPanelSection("\(index + 1). \(chapter.title)") {
-                    if let progress = chapter.progress {
-                        Text(progress.label + (index == outline.chapters.firstIndex(where: { $0.progress?.status != "published" }) ? " · 下一项" : ""))
-                            .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                        if progress.changedSinceWriting { AgentPanelNotice("大纲在写作后有更新，已有稿件仍保留当时的计划。请核对后续安排。") }
-                        ForEach(progress.drafts) { draft in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(draft.title + " · " + (draft.status == "published" ? draft.chapterId == nil ? "正式章节已不可用" : "已发布" : "草稿")).font(.subheadline)
-                                if let chapterID = draft.chapterId {
-                                    NavigationLink("阅读已发布章节") { SavedChapterDestination(novelID: model.session.novelId, chapterID: chapterID) }
-                                }
-                                if !draft.sessionId.isEmpty {
-                                    NavigationLink("打开创作对话") { AgentOutlineConversationDestination(model: model, sessionID: draft.sessionId) }
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if let progress = chapter.progress {
+                            Text(progress.label + (index == outline.chapters.firstIndex(where: { $0.progress?.status != "published" }) ? " · 下一项" : ""))
+                                .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                            if progress.changedSinceWriting { AgentPanelNotice("大纲在写作后有更新，已有稿件仍保留当时的计划。请核对后续安排。") }
+                            ForEach(progress.drafts) { draft in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(draft.title + " · " + (draft.status == "published" ? draft.chapterId == nil ? "正式章节已不可用" : "已发布" : "草稿")).font(.subheadline)
+                                    if let chapterID = draft.chapterId {
+                                        NavigationLink("阅读已发布章节") { SavedChapterDestination(novelID: model.session.novelId, chapterID: chapterID) }
+                                    }
+                                    if !draft.sessionId.isEmpty {
+                                        NavigationLink("打开创作对话") { AgentOutlineConversationDestination(model: model, sessionID: draft.sessionId) }
+                                    }
                                 }
                             }
                         }
-                    }
-                    AgentPanelFact(title: "本章目标", value: chapter.goal)
-                    AgentPanelFact(title: "情节步骤", value: chapter.beats)
-                    Button("选作章节计划") { chosen = index }
-                        .buttonStyle(AgentPanelButtonStyle(prominent: chosen == index))
-                        .accessibilityAddTraits(chosen == index ? .isSelected : [])
-                        .disabled(!model.canChangeChapterPlan)
+                        AgentPanelFact(title: "本章目标", value: chapter.goal)
+                        AgentPanelFact(title: "情节步骤", value: chapter.beats)
+                        Button("选作章节计划") { chosen = index }
+                            .buttonStyle(AgentPanelButtonStyle(prominent: chosen == index))
+                            .accessibilityAddTraits(chosen == index ? .isSelected : [])
+                            .disabled(!model.canChangeChapterPlan)
+                    }.padding(.vertical, 10)
+                } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("\(index + 1). \(chapter.title)").font(serifFont(.headline, .medium))
+                            .foregroundStyle(ReadingSpace.ink)
+                        Text(chosen == index ? "已选择，等待确认" : chapter.progress?.label ?? chapter.goal)
+                            .font(.caption).foregroundStyle(ReadingSpace.profileMuted).lineLimit(2)
+                    }.frame(minHeight: 44)
                 }.readingSpaceEntrance(index)
             }
         }
@@ -543,7 +540,7 @@ private struct AgentOutlinePage: View {
                 AgentPanelSection("大纲第 \(index + 1) 章") {
                     ForEach(Field.allCases, id: \.self) { field in
                         let value = text(index, field)
-                        AgentPanelField(field.label) {
+                        AgentInputField(field.label) {
                             TextField(field.label, text: value, axis: .vertical)
                                 .lineLimit(field == .title ? 1...3 : 2...6)
                         }

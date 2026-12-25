@@ -21,6 +21,7 @@ struct AgentWritingReferencesView: View {
     @State private var selected: [AIAgentWritingReference] = []
     @State private var choice = AIAgentReferenceSelection(ids: [])
     @State private var query = ""
+    @State private var targetTitle = ""
     @State private var hasMore = false
     @State private var loading = false
     @State private var busy = false
@@ -38,6 +39,7 @@ struct AgentWritingReferencesView: View {
             AgentPanelForm {
                 if let error { AgentPanelNotice(error, isError: true) }
                 if let selectedTarget = choice.target {
+                    if !targetTitle.isEmpty { Text(targetTitle).font(.headline) }
                     Text(selectedTarget.quote.map { String($0.prefix(100)) } ?? "已选整章，仅下一次发送生效。")
                         .font(.footnote).lineLimit(3)
                 }
@@ -116,10 +118,14 @@ struct AgentWritingReferencesView: View {
             }
             .navigationDestination(item: $route) { destination in
                 AgentReferenceSource(model: model, choice: $choice, busy: $busy, route: destination,
-                                     finish: { route = nil }) { card in
+                                     finish: { title in
+                                         if let title { targetTitle = title }
+                                         route = nil
+                                     }) { card in
                     references.removeAll { $0.id == card.id }
                     references.insert(card, at: 0)
-                    if selected.count < 6 { selected.append(card) }
+                    if let index = selected.firstIndex(where: { $0.id == card.id }) { selected[index] = card }
+                    else if selected.count < 6 { selected.append(card) }
                     else { error = "已保存到个人参考库。请先减少选择再勾选。" }
                 }
             }
@@ -179,16 +185,17 @@ struct AgentWritingReferencesView: View {
 
     private var selectionBar: some View {
         AppAdaptiveRow(spacing: 12) {
-            Text("已选 \(selected.count)/6 · \(characters)/24000 字")
+            Text(characters > 24000 ? "超出 \(characters - 24000) 字，请减少选择" : "已选 \(selected.count)/6 · \(characters)/24000 字")
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(characters > 24000 ? AppTheme.danger : ReadingSpace.profileMuted)
+                .accessibilityHint(characters > 24000 ? "参考内容超过本轮容量，请减少选择" : "")
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("使用参考") {
                 model.selectReferences(selected, scope: choice.scope, options: choice)
                 dismiss()
             }
-            .buttonStyle(.borderedProminent).tint(AppTheme.primary)
-            .disabled(!initialized || blocked || characters > 24000)
+            .buttonStyle(.borderedProminent).tint(AppTheme.primary).controlSize(.large)
+            .disabled(blocked || characters > 24000)
         }
         .padding(.horizontal, 20).padding(.vertical, 10)
         .background(.bar)
@@ -256,6 +263,7 @@ struct AgentWritingReferencesView: View {
     }
     private func reset(_ scope: String) {
         choice.scope = scope
+        targetTitle = ""
         choice.target = nil
         choice.reviewOnly = nil
         choice.bookRevision = scope == "book" ? (model.session.bookReferenceRevision ?? 0) : nil
@@ -372,10 +380,11 @@ private struct AgentReferenceSource: View {
     @Binding var choice: AIAgentReferenceSelection
     @Binding var busy: Bool
     let route: ReferenceRoute
-    let finish: () -> Void
+    let finish: (String?) -> Void
     let saved: (AIAgentWritingReference) -> Void
     @State private var showingDetail = false
     @State private var kind = "chapter"
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var searching = false
     @State private var books: [Book] = []
     @State private var book: Book?
@@ -399,10 +408,11 @@ private struct AgentReferenceSource: View {
     var body: some View {
         AgentPanelForm {
             if route == .passage {
-                Picker("来源", selection: $kind) {
-                    Text("已发布章节").tag("chapter")
-                    Text("草稿").tag("draft")
-                }.pickerStyle(.segmented).listRowBackground(Color.clear)
+                if typeSize.isAccessibilitySize {
+                    kindPicker.pickerStyle(.menu)
+                } else {
+                    kindPicker.pickerStyle(.segmented).listRowBackground(Color.clear)
+                }
             }
             status
             if searching { ProgressView("正在搜索…") }
@@ -425,6 +435,13 @@ private struct AgentReferenceSource: View {
             .navigationTitle(route == .passage ? "选择原文" : "查阅片段")
             .disabled(busy || !model.canChangeChapterPlan)
             .navigationBarBackButtonHidden(busy)
+        }
+    }
+
+    private var kindPicker: some View {
+        Picker("来源", selection: $kind) {
+            Text("已发布章节").tag("chapter")
+            Text("草稿").tag("draft")
         }
     }
 
@@ -517,7 +534,7 @@ private struct AgentReferenceSource: View {
         choice.target = .init(kind: item.kind, id: item.id, revision: text.revision, quote: quote.isEmpty ? nil : quote)
         choice.reviewOnly = review ? true : nil
         failure = nil
-        finish()
+        finish(item.title)
     }
 
     @ViewBuilder private var bookRows: some View {
@@ -551,7 +568,9 @@ private struct AgentReferenceSource: View {
                 Text("情节").tag("plot")
                 Text("文风").tag("style")
                 Text("按章").tag("lookup")
-            }.pickerStyle(.segmented).onChange(of: mode) { _, _ in preview = nil }
+            }.pickerStyle(.menu)
+            .onChange(of: mode) { _, _ in preview = nil }
+            .onChange(of: [query, related, ordinal]) { _, _ in preview = nil }
             if chapterMode {
                 Section("目录序号") { TextField("从 1 开始", text: $ordinal).keyboardType(.numberPad) }
             } else {
@@ -587,7 +606,7 @@ private struct AgentReferenceSource: View {
                 "offset": hit.offset, "keep": keep, "avoid": avoid]
             let result: Saved = try await post(["action": "save", "source": source])
             saved(result.reference)
-            finish()
+            finish(nil)
         }
     }
     @MainActor private func post<T: Decodable & Sendable>(_ body: [String: Any]) async throws -> T {
@@ -627,6 +646,7 @@ private struct ReferenceOriginal: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.quote = $quote
         if view.text != text { view.text = text }
+        if quote.isEmpty && view.selectedRange.length > 0 { view.selectedRange = NSRange(location: 0, length: 0) }
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {

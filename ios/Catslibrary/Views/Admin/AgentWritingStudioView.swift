@@ -43,15 +43,20 @@ struct AgentWritingStudioView: View {
 
     var body: some View {
         NavigationStack {
-            AgentPanelPage {
-                AgentPanelHeading("写作工坊", detail: "把一场戏写细，让人物和写法逐渐成形。助手建议经采纳后才参与后续写作。")
-                if let error { AgentPanelNotice(error, isError: true) }
-                if let notice { AgentPanelNotice(notice) }
-                if loading { ProgressView("读取写作资料…") }
-                if !omitted.isEmpty { AgentPanelNotice("暂未带入写作：" + omitted.joined(separator: "、") + "。请重新核对来源或移除不再使用的资料。") }
-                if editor != nil { editorPage }
-                else if assembling { assemblyPage }
-                else { libraryPage }
+            Group {
+                if editor != nil || assembling {
+                    AgentPanelPage(editor != nil ? "编辑资料" : "合成章节") {
+                        status
+                        if editor != nil { editorPage } else { assemblyPage }
+                    }
+                } else {
+                    AgentPanelForm {
+                        status
+                        libraryPage
+                    }
+                    .navigationTitle("写作工坊")
+                    .searchable(text: $query, prompt: "搜索标题或内容")
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -79,23 +84,30 @@ struct AgentWritingStudioView: View {
             }
         }
     }
-    private var libraryPage: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            AgentPanelField("分类") {
-                Picker("分类", selection: $kind) { ForEach(AIAgentStudioKind.allCases) { Text($0.title).tag($0) } }.themedMenuPicker()
-            }
+    @ViewBuilder private var status: some View {
+        if let error { AgentPanelNotice(error, isError: true) }
+        if let notice { AgentPanelNotice(notice) }
+        if loading { ProgressView("读取写作资料…") }
+        if !omitted.isEmpty { AgentPanelNotice("暂未带入写作：" + omitted.joined(separator: "、") + "。请重新核对来源或移除不再使用的资料。") }
+    }
+
+    @ViewBuilder private var libraryPage: some View {
+        Section {
+            Picker("分类", selection: $kind) {
+                ForEach(AIAgentStudioKind.allCases) { Text($0.title).tag($0) }
+            }.themedMenuPicker()
             .disabled(busy)
             .onChange(of: kind) { _, _ in selectedID = ""; query = ""; versions = nil; notice = nil }
-            AgentPanelNotice(kind.detail)
-            AgentPanelField("搜索资料") { TextField("标题或内容", text: $query) }
-            AppAdaptiveRow(spacing: 12) {
-                if kind != .reading {
-                    Button("手动添加", systemImage: "plus") { editor = .blank(kind, position: kind == .scene ? min(9999, (scenes.map(\.position).max() ?? -1) + 1) : 0) }.disabled(blocked)
-                }
-                if kind == .scene && !scenes.isEmpty {
-                    Button("合成章节") { assemblyTitle = ""; assemblyScenes = scenes; seam = nil; useSeam = false; assembling = true }.disabled(blocked)
-                }
-            }.buttonStyle(AgentPanelButtonStyle())
+            if kind != .reading {
+                Button("手动添加", systemImage: "plus") { editor = .blank(kind, position: kind == .scene ? min(9999, (scenes.map(\.position).max() ?? -1) + 1) : 0) }.disabled(blocked)
+            }
+            if kind == .scene && !scenes.isEmpty {
+                Button("合成章节") { assemblyTitle = ""; assemblyScenes = scenes; seam = nil; useSeam = false; assembling = true }.disabled(blocked)
+            }
+        } footer: {
+            Text(kind.detail + " 助手建议经采纳后才参与写作。")
+        }
+        Section(kind.title) {
             ForEach(Array(filtered.enumerated()), id: \.element.id) { index, card in
                 Button {
                     selectedID = card.id; versions = nil
@@ -114,10 +126,10 @@ struct AgentWritingStudioView: View {
                 .readingSpaceEntrance(index)
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: query)
-            if let selected { detail(selected) }
-            else if loaded { AgentPanelNotice(query.isEmpty ? "还没有这类资料。可填写要求，让助手查阅并整理建议。" : "没有匹配的资料。") }
-            requestForm
+            if selected == nil && loaded { AgentPanelNotice(query.isEmpty ? "还没有这类资料。可填写要求，让助手查阅并整理建议。" : "没有匹配的资料。") }
         }
+        if let selected { Section { detail(selected) } }
+        Section { requestForm }
     }
     @ViewBuilder private func detail(_ card: AIAgentWritingCard) -> some View {
         AgentPanelSection(card.title) {
@@ -176,7 +188,7 @@ struct AgentWritingStudioView: View {
     }
     private var requestForm: some View {
         AgentPanelSection("这次想怎么写") {
-            AgentPanelField("补充要求") { TextField("指定人物、章节、场景或改稿方向", text: $instruction, axis: .vertical).lineLimit(3...8) }
+            AgentInputField("补充要求") { TextField("指定人物、章节、场景或改稿方向", text: $instruction, axis: .vertical).lineLimit(3...8) }
             AgentPanelNotice("带到对话后可继续补充，发送时才调用模型。")
             Button("带到对话中整理") { prepare() }.buttonStyle(AgentPanelButtonStyle()).disabled(blocked || instruction.utf16.count > 3000)
             if let selected, selected.kind == .scene && !selected.locked && selected.status == "active" {
@@ -195,18 +207,18 @@ struct AgentWritingStudioView: View {
     }
     private var editorPage: some View {
         VStack(alignment: .leading, spacing: 24) {
-            AgentPanelField("标题") { TextField("给这项资料取个名字", text: Binding(get: { editor?.title ?? "" }, set: { editor?.title = $0 })) }
+            AgentInputField("标题") { TextField("给这项资料取个名字", text: Binding(get: { editor?.title ?? "" }, set: { editor?.title = $0 })) }
             if let item = editor {
                 if item.kind == .preference {
-                    AgentPanelField("使用范围") { Picker("使用范围", selection: Binding(get: { editor?.scope ?? "book" }, set: { editor?.scope = $0 })) {
+                    AgentInputField("使用范围") { Picker("使用范围", selection: Binding(get: { editor?.scope ?? "book" }, set: { editor?.scope = $0 })) {
                         Text("仅本书").tag("book"); Text("我的所有作品").tag("personal")
                     }.themedMenuPicker().disabled(item.replaces != nil) }
                 }
                 if item.kind == .scene {
-                    AgentPanelField("场景顺序") { TextField("顺序", value: Binding(get: { editor?.position ?? 0 }, set: { editor?.position = $0 }), format: .number).keyboardType(.numberPad) }
+                    AgentInputField("场景顺序") { TextField("顺序", value: Binding(get: { editor?.position ?? 0 }, set: { editor?.position = $0 }), format: .number).keyboardType(.numberPad) }
                 }
                 ForEach(item.kind.fields) { field in
-                    AgentPanelField(field.title + (field.required ? "（必填）" : "")) {
+                    AgentInputField(field.title + (field.required ? "（必填）" : "")) {
                         if field.options.isEmpty { TextField(field.title, text: valueBinding(field.id), axis: .vertical).lineLimit(field.id == "prose" ? 8...24 : 2...10) }
                         else { Picker(field.title, selection: valueBinding(field.id)) { ForEach(field.options, id: \.self) { Text($0).tag($0) } }.themedMenuPicker() }
                     }
@@ -219,7 +231,7 @@ struct AgentWritingStudioView: View {
     }
     private var assemblyPage: some View {
         AgentPanelSection("合成草稿预览") {
-            AgentPanelField("章节标题") { TextField("章节标题", text: $assemblyTitle) }
+            AgentInputField("章节标题") { TextField("章节标题", text: $assemblyTitle) }
             AgentPanelNotice("勾选的场景按当前顺序合成，正文之间保留空行。合成后可在「产出与采纳」中审阅。")
             ForEach(scenes) { scene in
                 Toggle(scene.title + ((scene.values["prose"] ?? "").isEmpty ? " · 尚无正文" : ""), isOn: Binding(
@@ -239,8 +251,8 @@ struct AgentWritingStudioView: View {
             }
             if let seam {
                 DisclosureGroup("对照两个原段") { Text(seam.beforeLeft + "\n\n" + seam.beforeRight).textSelection(.enabled) }
-                AgentPanelField("上一场的结尾") { TextField("结尾", text: Binding(get: { self.seam?.leftText ?? "" }, set: { self.seam?.leftText = $0 }), axis: .vertical) }
-                AgentPanelField("下一场的开头") { TextField("开头", text: Binding(get: { self.seam?.rightText ?? "" }, set: { self.seam?.rightText = $0 }), axis: .vertical) }
+                AgentInputField("上一场的结尾") { TextField("结尾", text: Binding(get: { self.seam?.leftText ?? "" }, set: { self.seam?.leftText = $0 }), axis: .vertical) }
+                AgentInputField("下一场的开头") { TextField("开头", text: Binding(get: { self.seam?.rightText ?? "" }, set: { self.seam?.rightText = $0 }), axis: .vertical) }
                 Toggle("合成时应用这两处修改", isOn: $useSeam)
             }
             Button("确认合成草稿") { Task { await assemble() } }.buttonStyle(AgentPanelButtonStyle(prominent: true))
