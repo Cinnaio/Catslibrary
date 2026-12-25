@@ -142,6 +142,7 @@ struct ConversationActionIcon: View {
 }
 
 struct ConversationInputBar<Field: View, Action: View>: View {
+    let showsAction: Bool
     let openTools: () -> Void
     @ViewBuilder let field: () -> Field
     @ViewBuilder let action: () -> Action
@@ -156,8 +157,8 @@ struct ConversationInputBar<Field: View, Action: View>: View {
             .accessibilityLabel("添加资料")
             .accessibilityIdentifier("agent.tools")
             HStack(alignment: .bottom, spacing: 4) {
-                field().padding(.leading, 16)
-                action()
+                field().padding(.leading, 16).padding(.trailing, showsAction ? 0 : 16)
+                if showsAction { action() }
             }
             .appGlassEffect(.regular, fallback: ReadingSpace.paper,
                             in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -240,26 +241,20 @@ struct AgentPanelField<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.subheadline.weight(.medium))
                 .foregroundStyle(isFocused ? AppTheme.primary : ReadingSpace.ink)
-            if isEditor {
-                content
-                    .font(.body).foregroundStyle(ReadingSpace.ink)
-                    .textFieldStyle(.plain)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                    .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(isFocused ? AppTheme.primary : contrast == .increased ? ReadingSpace.profileMuted : ReadingSpace.profileLine,
-                                          lineWidth: isFocused || contrast == .increased ? 1.5 : 0.75)
+            content
+                .font(.body)
+                .foregroundStyle(ReadingSpace.ink)
+                .textFieldStyle(.plain)
+                .tint(AppTheme.primary)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: isEditor ? 88 : 44, alignment: .topLeading)
+                .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 14))
+                .overlay {
+                    if contrast == .increased {
+                        RoundedRectangle(cornerRadius: 14).strokeBorder(ReadingSpace.profileMuted)
                             .allowsHitTesting(false)
                     }
-            } else {
-                content
-                    .font(.body)
-                    .textFieldStyle(.roundedBorder)
-                    .tint(AppTheme.primary)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            }
+                }
         }
     }
 }

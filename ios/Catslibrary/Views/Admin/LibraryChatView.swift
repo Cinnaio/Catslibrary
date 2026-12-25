@@ -830,7 +830,7 @@ struct LibraryChatView: View {
                 .onChange(of: message.quote?.label) { _, label in
                     if label != nil { inputFocus = .message }
                 }
-            ConversationInputBar(openTools: {
+            ConversationInputBar(showsAction: active || !message.input.isEmpty, openTools: {
                 inputFocus = nil
                 toolsPresented = true
             }) {

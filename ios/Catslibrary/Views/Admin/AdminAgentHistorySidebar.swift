@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import CatslibraryCore
 
 /// 仅保留侧栏展示字段。继续创作前必须重新读取对话，不能恢复上次的任务状态。
@@ -87,11 +88,8 @@ struct AdminAgentHistorySidebar: View {
     let onDelete: (AIAgentSession) -> Void
     let onRefresh: () async -> Void
     let onLoadMore: () async -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isSearching = false
     @State private var loadingEarlier = false
     @State private var showsStatusBarBackdrop = false
-    @FocusState private var searchFocused: Bool
 
     private var searchTerm: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -125,6 +123,10 @@ struct AdminAgentHistorySidebar: View {
                     }
                     .padding(.vertical, 6)
 
+                    HistorySearchBar(text: $search, presented: isPresented)
+                        .frame(height: 52)
+                        .padding(.horizontal, -8)
+
                     Button(action: onNewConversation) {
                         Label("新建对话", systemImage: "square.and.pencil")
                             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -133,34 +135,12 @@ struct AdminAgentHistorySidebar: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("agent.history.new")
 
-                    if isSearching || !search.isEmpty {
-                        searchField
-                    } else {
-                        Button {
-                            withAnimation(reduceMotion ? nil : AppMotion.state) { isSearching = true }
-                        } label: {
-                            Label("搜索对话", systemImage: "magnifyingglass")
-                                .font(.body)
-                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(ReadingSpace.ink)
-                        .accessibilityIdentifier("agent.history.search.open")
-                    }
                     if hasCurrentNovel { scopeMenu }
                     if !searchTerm.isEmpty {
                         Text("仅搜索已载入的记录")
                             .font(.caption)
                             .foregroundStyle(ReadingSpace.profileMuted)
                     }
-
-                    Text(searchTerm.isEmpty ? "最近对话" : "搜索结果")
-                        .font(.caption)
-                        .foregroundStyle(ReadingSpace.profileMuted)
-                        .padding(.top, 20)
-                        .padding(.bottom, 6)
-                        .accessibilityAddTraits(.isHeader)
 
                     if let error {
                         LoadErrorNotice(message: error, isLoading: loading) { Task { await onRefresh() } }
@@ -175,7 +155,14 @@ struct AdminAgentHistorySidebar: View {
                     }
                     if matches.isEmpty && (!loading || !sessions.isEmpty) && error == nil { emptyState }
 
-                    ForEach(Array(matches.enumerated()), id: \.element.id) { index, session in
+                    let rows = matches
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, session in
+                        if index == 0 || period(rows[index - 1]) != period(session) {
+                            Text(period(session)).font(.caption.weight(.medium))
+                                .foregroundStyle(ReadingSpace.profileMuted)
+                                .padding(.top, 16).padding(.bottom, 4)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         sessionButton(session)
                             .readingSpaceEntrance(index)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -243,10 +230,6 @@ struct AdminAgentHistorySidebar: View {
                 .allowsHitTesting(false)
             }
         }
-        .onChange(of: isSearching) { _, value in searchFocused = value && isPresented }
-        .onChange(of: isPresented) { _, value in
-            if !value { searchFocused = false }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("对话历史侧栏")
     }
@@ -298,31 +281,14 @@ struct AdminAgentHistorySidebar: View {
         .padding(.vertical, 12)
     }
 
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(ReadingSpace.profileMuted)
-                .accessibilityHidden(true)
-            TextField("搜索已载入的对话", text: $search)
-                .textFieldStyle(.roundedBorder)
-                .font(.subheadline)
-                .foregroundStyle(ReadingSpace.ink)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($searchFocused)
-                .accessibilityLabel("搜索已载入的对话")
-                .accessibilityIdentifier("agent.history.search")
-            Button("清除并收起搜索", systemImage: "xmark") {
-                search = ""
-                searchFocused = false
-                withAnimation(reduceMotion ? nil : AppMotion.state) { isSearching = false }
-            }
-            .labelStyle(.iconOnly)
-            .foregroundStyle(ReadingSpace.profileMuted)
-            .frame(minWidth: 44, minHeight: 44)
-            .buttonStyle(.plain)
-        }
-        .frame(minHeight: 48)
+    private func period(_ session: CreationHistoryItem) -> String {
+        guard let time = session.updatedAt else { return "更早" }
+        let calendar = Calendar.current
+        let date = Date(timeIntervalSince1970: Double(time) / 1000)
+        if calendar.isDateInToday(date) { return "今天" }
+        if calendar.isDateInYesterday(date) { return "昨天" }
+        let start = calendar.startOfDay(for: Date())
+        return date >= (calendar.date(byAdding: .day, value: -6, to: start) ?? start) ? "过去七天" : "更早"
     }
 
     private func sessionButton(_ session: CreationHistoryItem) -> some View {
@@ -354,5 +320,45 @@ struct AdminAgentHistorySidebar: View {
         .accessibilityValue(updated.map { "更新于 \($0.formatted(.dateTime.year().month().day()))" } ?? "")
         .accessibilityHint(session.anchorTitle.isEmpty ? "打开对话" : "续写起点：\(session.anchorTitle)")
         .accessibilityIdentifier("agent.history.session.\(session.id)")
+    }
+}
+
+// The drawer shares its navigation stack with the conversation. Keep search local.
+private struct HistorySearchBar: UIViewRepresentable {
+    @Binding var text: String
+    let presented: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeUIView(context: Context) -> UISearchBar {
+        let bar = UISearchBar()
+        bar.searchBarStyle = .minimal
+        bar.placeholder = "搜索对话"
+        bar.autocorrectionType = .no
+        bar.autocapitalizationType = .none
+        bar.searchTextField.accessibilityIdentifier = "agent.history.search"
+        bar.searchTextField.accessibilityLabel = "搜索已载入的对话"
+        bar.delegate = context.coordinator
+        bar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return bar
+    }
+
+    func updateUIView(_ bar: UISearchBar, context: Context) {
+        context.coordinator.text = $text
+        if bar.text != text { bar.text = text }
+        if !presented { bar.resignFirstResponder() }
+    }
+
+    final class Coordinator: NSObject, UISearchBarDelegate {
+        var text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+        func searchBar(_ bar: UISearchBar, textDidChange value: String) { text.wrappedValue = value }
+        func searchBarTextDidBeginEditing(_ bar: UISearchBar) { bar.showsCancelButton = true }
+        func searchBarTextDidEndEditing(_ bar: UISearchBar) { bar.showsCancelButton = false }
+        func searchBarSearchButtonClicked(_ bar: UISearchBar) { bar.resignFirstResponder() }
+        func searchBarCancelButtonClicked(_ bar: UISearchBar) {
+            text.wrappedValue = ""
+            bar.resignFirstResponder()
+        }
     }
 }

@@ -883,7 +883,7 @@ private struct AgentComposerView: View {
                 .onChange(of: model.localDraft.quote?.label) { _, label in
                     if label != nil { messageFocused = true }
                 }
-            ConversationInputBar(openTools: {
+            ConversationInputBar(showsAction: model.replying || model.sending || model.canSend || !model.localDraft.input.isEmpty, openTools: {
                 messageFocused = false
                 toolsPresented = true
             }) {

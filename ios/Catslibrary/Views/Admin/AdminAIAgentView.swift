@@ -603,7 +603,7 @@ struct AdminAIAgentView: View {
                 }
                 LibraryReferenceRows(message: draft, inputFocus: $homeFocus)
             }
-            ConversationInputBar(openTools: {
+            ConversationInputBar(showsAction: !input.wrappedValue.isEmpty, openTools: {
                 homeFocus = nil
                 showAttachments = true
             }) {
