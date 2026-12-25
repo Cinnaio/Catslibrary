@@ -142,7 +142,7 @@ struct AdminRootView: View {
     private var shortcuts: some View {
         AdminWorkspaceSection("常用操作") {
             if let novels = moduleGroups(for: "").flatMap(\.modules).first(where: { $0.destination == .novels }) {
-                moduleLink(novels, showsSummary: false)
+                moduleLink(novels, showsSummary: false, directoryRow: true)
             }
             NavigationLink {
                 if canOpen(.moderation) {
@@ -151,7 +151,7 @@ struct AdminRootView: View {
                     ContentUnavailableView("需要管理员权限", systemImage: "lock.shield")
                 }
             } label: {
-                AdminWorkspaceEntry("处理举报", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                WorkspaceDirectoryEntry(title: "处理举报")
             }
             .accessibilityIdentifier("admin.home.reports")
             NavigationLink {
@@ -170,7 +170,7 @@ struct AdminRootView: View {
                     }
                 }
             } label: {
-                AdminWorkspaceEntry("全部功能", systemImage: "square.grid.2x2")
+                WorkspaceDirectoryEntry(title: "全部功能")
             }
             .accessibilityIdentifier("admin.allModules")
         }
@@ -208,7 +208,7 @@ struct AdminRootView: View {
         appState.user?.isAdmin == true && (!restricted.contains(destination) || appState.user?.isSuperAdmin == true)
     }
 
-    private func moduleLink(_ module: AdminModule, showsSummary: Bool) -> some View {
+    private func moduleLink(_ module: AdminModule, showsSummary: Bool, directoryRow: Bool = false) -> some View {
         NavigationLink {
             if canOpen(module.destination) {
                 destination(for: module.destination)
@@ -216,8 +216,12 @@ struct AdminRootView: View {
                 ContentUnavailableView("需要管理员权限", systemImage: "lock.shield")
             }
         } label: {
-            AdminWorkspaceEntry(module.title, systemImage: module.systemImage,
-                                detail: showsSummary ? module.summary : "")
+            if directoryRow {
+                WorkspaceDirectoryEntry(title: module.title)
+            } else {
+                AdminWorkspaceEntry(module.title, systemImage: module.systemImage,
+                                    detail: showsSummary ? module.summary : "")
+            }
         }
         .accessibilityIdentifier("admin.module.\(module.id)")
     }

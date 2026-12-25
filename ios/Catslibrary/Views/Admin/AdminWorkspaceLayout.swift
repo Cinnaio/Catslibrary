@@ -149,3 +149,45 @@ struct AdminWorkspaceEntry: View {
         .contentShape(Rectangle())
     }
 }
+
+/// 纯文字目录由原生 NavigationLink 提供箭头与按下反馈。
+struct WorkspaceDirectoryEntry: View {
+    let title: String
+    var detail = ""
+    var bookTitle = false
+    var action = false
+    var isWorking = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(bookTitle ? serifFont(.body, .medium) : .body)
+                    .foregroundStyle(action ? AppTheme.primary : ReadingSpace.ink)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(ReadingSpace.profileMuted)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if isWorking { AdminInlineProgress().accessibilityHidden(true) }
+        }
+        .workspaceDirectoryRow()
+    }
+}
+
+extension View {
+    func workspaceDirectoryRow() -> some View {
+        padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(ReadingSpace.profileMuted.opacity(0.14))
+                    .frame(height: 0.5)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+    }
+}

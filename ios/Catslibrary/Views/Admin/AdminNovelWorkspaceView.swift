@@ -176,28 +176,6 @@ struct AdminNovelWorkspaceView: View {
     }
 }
 
-/// 作品工作台的纯文字目录行，仅影响当前页面。
-private struct WorkspaceDirectoryEntry: View {
-    let title: String
-    var action = false
-
-    var body: some View {
-        Text(title)
-            .font(.body.weight(.regular))
-            .foregroundStyle(action ? AppTheme.primary : ReadingSpace.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(ReadingSpace.profileMuted.opacity(0.14))
-                    .frame(height: 0.5)
-                    .accessibilityHidden(true)
-            }
-    }
-}
-
 struct AdminNovelWorkspaceSheet: View {
     let novel: Novel
     var afterChapterID: String? = nil

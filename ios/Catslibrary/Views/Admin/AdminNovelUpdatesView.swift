@@ -60,17 +60,17 @@ struct AdminNovelUpdatesView: View {
             if ownsState, let error { LoadErrorNotice(message: error, isLoading: loading) { Task { await load() } } }
             if ownsState, let state {
                 AdminWorkspaceSection("本书来源") {
-                    sourceSummary(state)
                     NavigationLink { AdminFollowupView(novel: novel) } label: {
-                        AdminWorkspaceEntry("追更设置", systemImage: "clock.arrow.circlepath")
+                        WorkspaceDirectoryEntry(title: "追更设置", detail: primarySummary(state))
                     }
                     NavigationLink { AdminNovelFileSourcesView(novel: novel, supportsBackup: state.paths != nil) } label: {
-                        AdminWorkspaceEntry("附加文件与备用源", systemImage: "doc.on.doc")
+                        WorkspaceDirectoryEntry(title: "附加文件与备用源", detail: backupSummary(state))
                     }
                     Button { Task { await checkUpdates() } } label: {
-                        AdminWorkspaceEntry(running ? "正在检查更新…" : "检查并更新章节",
-                                            systemImage: "arrow.triangle.2.circlepath", isWorking: running)
+                        WorkspaceDirectoryEntry(title: running ? "正在检查更新…" : "检查并更新章节",
+                                                action: true, isWorking: running)
                     }
+                    .buttonStyle(.plain)
                     .disabled(!verified || loading || running || !state.hasConfig)
                     .accessibilityIdentifier("admin.updates.check")
                     if !state.hasConfig {
@@ -83,8 +83,8 @@ struct AdminNovelUpdatesView: View {
                         NavigationLink {
                             ChapterOriginsView(novel: novel)
                         } label: {
-                            AdminWorkspaceEntry("当前章节来源", systemImage: "list.bullet.rectangle",
-                                                detail: "逐章查看当前正文的写入渠道和时间")
+                            WorkspaceDirectoryEntry(title: "当前章节来源",
+                                                    detail: "按章节或来源查看正文写入时间")
                         }
                         .accessibilityIdentifier("admin.updates.origins")
                     } else {
@@ -104,15 +104,17 @@ struct AdminNovelUpdatesView: View {
                             }
                         } else {
                             AccountSettingsNote((state.backupLabel ?? "").isEmpty
-                                ? "尚无主备更新记录。在「附加文件与备用源」中设置备用源后，下一次检查会显示实际更新路径。"
+                                ? "暂无主备更新记录。设置备用源后，下次检查会显示更新路径。"
                                 : "尚无更新记录。下一次检查会先更新网页，再由蓝奏备用源核对并补齐连续的新章。")
                         }
                     } else {
                         AccountSettingsNote("当前站点尚未提供更新路径。更新站点后，可在这里查看网页、备用源和书库的入库明细。")
                     }
-                    if !state.message.isEmpty { AccountSettingsNote(state.message) }
+                    if !state.message.isEmpty, state.message != notice { AccountSettingsNote(state.message) }
                     if let jobID = pendingJobID ?? state.jobId, !jobID.isEmpty {
-                        NavigationLink("查看最近网页任务") { AdminJobsView(jobID: jobID) }
+                        NavigationLink { AdminJobsView(jobID: jobID) } label: {
+                            WorkspaceDirectoryEntry(title: "查看最近网页任务")
+                        }
                     }
                 }
             } else if loading || !ownsState {
@@ -122,27 +124,15 @@ struct AdminNovelUpdatesView: View {
         .refreshable { await load() }
     }
 
-    private func sourceSummary(_ state: NovelFollowup) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sourceRow("网页主来源", symbol: "globe",
-                      detail: URL(string: state.sourceUrl ?? "")?.host ?? (state.hasConfig ? "已配置网页来源" : "尚未配置"))
-            sourceRow("蓝奏备用源", symbol: "doc.on.doc",
-                      detail: state.paths == nil ? "当前站点暂不支持" : (state.backupLabel.flatMap { $0.isEmpty ? nil : $0 } ?? "尚未设置"))
-        }
-        .fixedSize(horizontal: false, vertical: true)
+    private func primarySummary(_ state: NovelFollowup) -> String {
+        let host = URL(string: state.sourceUrl ?? "")?.host
+        return "网页主来源 · \(host ?? (state.hasConfig ? "已配置" : "尚未配置"))"
     }
 
-    private func sourceRow(_ title: String, symbol: String, detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
-            AppRowIcon(symbol).foregroundStyle(ReadingSpace.profileMuted)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).fontWeight(.medium)
-                Text(detail).font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.subheadline)
-        .accessibilityElement(children: .combine)
+    private func backupSummary(_ state: NovelFollowup) -> String {
+        guard state.paths != nil else { return "蓝奏备用源 · 当前站点暂不支持" }
+        let label = state.backupLabel.flatMap { $0.isEmpty ? nil : $0 } ?? "尚未设置"
+        return "蓝奏备用源 · \(label)"
     }
 
     private func pathRun(_ path: NovelFollowupPath) -> some View {

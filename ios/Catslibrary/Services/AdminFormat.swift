@@ -99,6 +99,13 @@ enum AdminFormat {
     /// AI 任务类型中文文案（对齐 web/src/pages/admin/ai 各面板）。
     static func aiTaskKind(_ kind: String) -> String {
         switch kind {
+        case "agent_chat": return "创作对话"
+        case "selection_image": return "划选插画"
+        case "content_rating_review": return "LLM 分级建议"
+        case "plot_state": return "情节状态分析"
+        case "story_memory": return "章节增量记忆"
+        case "relationship_profile": return "关系画像分析"
+        case "story_graph": return "故事图谱整理"
         case "summary": return "前情提要"
         case "catchup": return "回顾总结"
         case "continue": return "续写"

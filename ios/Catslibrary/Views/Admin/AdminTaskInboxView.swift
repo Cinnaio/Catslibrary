@@ -19,8 +19,7 @@ struct AdminTaskInboxView: View {
 
     var body: some View {
         AdminWorkspaceList {
-            AdminWorkspaceHeading(novelID == nil ? "任务中心" : "本书任务",
-                                  detail: "先处理失败与中断，再查看正在进行的任务。")
+            AdminWorkspaceHeading(novelID == nil ? "任务中心" : "本书任务")
             taskFilters
             if !overview.errors.isEmpty {
                 LoadErrorNotice(message: overview.errors.joined(separator: "\n"), isLoading: overview.loading) {
@@ -79,21 +78,21 @@ struct AdminTaskInboxView: View {
     private var records: some View {
         AdminWorkspaceSection(novelID == nil ? "完整记录" : "继续查看") {
             NavigationLink { AdminAIGenerationsView(novelID: novelID, initialStatus: "draft") } label: {
-                AdminWorkspaceEntry(novelID == nil ? "待处理草稿" : "本书待处理草稿", systemImage: "doc.text")
+                WorkspaceDirectoryEntry(title: novelID == nil ? "待处理草稿" : "本书待处理草稿")
             }
             if novelID != nil {
                 NavigationLink { AdminTaskInboxView() } label: {
-                    AdminWorkspaceEntry("全部作品的任务", systemImage: "tray.full")
+                    WorkspaceDirectoryEntry(title: "全部作品的任务")
                 }
             } else {
                 NavigationLink { AdminDownloadRecordsView() } label: {
-                    AdminWorkspaceEntry("下载记录", systemImage: "arrow.down.circle")
+                    WorkspaceDirectoryEntry(title: "下载记录")
                 }
                 NavigationLink { AdminAITasksView() } label: {
-                    AdminWorkspaceEntry("AI 任务", systemImage: "sparkles")
+                    WorkspaceDirectoryEntry(title: "AI 任务")
                 }
                 NavigationLink { AdminJobsView() } label: {
-                    AdminWorkspaceEntry("抓取任务", systemImage: "scope")
+                    WorkspaceDirectoryEntry(title: "抓取任务")
                 }
             }
             AccountSettingsNote("近期任务汇总最近 100 项 AI 任务及服务端返回的抓取任务。")
@@ -104,6 +103,7 @@ struct AdminTaskInboxView: View {
 struct AdminInboxTaskLink: View {
     let item: AdminInboxItem
     let bookTitle: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationLink {
@@ -112,37 +112,53 @@ struct AdminInboxTaskLink: View {
             case .scrape(let job): AdminJobsView(jobID: job.id)
             }
         } label: {
-            switch item {
-            case .ai:
-                taskRow(status: AdminFormat.aiTaskStatus(item.status), systemImage: "sparkles")
-            case .scrape:
-                taskRow(status: AdminFormat.jobStatus(item.status), systemImage: "scope")
-            }
+            taskRow
         }
         .accessibilityIdentifier("admin.inbox.\(item.id)")
     }
 
-    private func taskRow(status: String, systemImage: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: AppLayout.rowIconSpacing) {
-            AppRowIcon(systemImage).foregroundStyle(ReadingSpace.profileMuted)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(bookTitle ?? item.title)
-                    .font(bookTitle == nil ? .body.weight(.medium) : serifFont(.body, .medium))
-                    .foregroundStyle(ReadingSpace.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(bookTitle == nil ? status : "\(item.title) · \(status)")
-                    .font(.subheadline)
-                    .foregroundStyle(ReadingSpace.profileMuted)
-                if !item.detail.isEmpty {
-                    Text(item.detail)
-                        .font(.footnote)
-                        .foregroundStyle(ReadingSpace.profileMuted)
-                        .appTextLineLimit(2)
+    private var statusLabel: String {
+        switch item {
+        case .ai: return AdminFormat.aiTaskStatus(item.status)
+        case .scrape: return AdminFormat.jobStatus(item.status)
+        }
+    }
+
+    private var statusColor: Color {
+        if AdminInboxFilter.attention.includes(item) { return AppTheme.warning }
+        if AdminInboxFilter.active.includes(item) { return AppTheme.primary }
+        return ReadingSpace.profileMuted
+    }
+
+    private var taskRow: some View {
+        let title = bookTitle.flatMap { $0.isEmpty ? nil : $0 }
+        let detail = item.detail
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(title ?? item.title)
+                .font(title == nil ? .body : serifFont(.body, .medium))
+                .foregroundStyle(ReadingSpace.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            AppAdaptiveRow(spacing: 10) {
+                if title != nil {
+                    Text(item.title)
+                }
+                Text(statusLabel)
+                    .foregroundStyle(statusColor)
+                if item.timestamp > 0 {
+                    Text(AdminFormat.relativeTime(item.timestamp))
+                        .frame(maxWidth: .infinity, alignment: dynamicTypeSize >= .xxxLarge ? .leading : .trailing)
                 }
             }
+            .font(.footnote)
+            .foregroundStyle(ReadingSpace.profileMuted)
+            .fixedSize(horizontal: false, vertical: true)
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(ReadingSpace.profileMuted)
+                    .appTextLineLimit(2)
+            }
         }
-        .font(.body)
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
+        .workspaceDirectoryRow()
     }
 }

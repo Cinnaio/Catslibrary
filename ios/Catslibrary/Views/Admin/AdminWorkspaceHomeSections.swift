@@ -25,8 +25,8 @@ struct AdminWorkspaceHomeSections<Shortcuts: View>: View {
             AdminWorkspaceSection("待处理") {
                 taskSummary(attention: countsAvailable ? attention.count : nil)
                 NavigationLink { AdminTaskInboxView() } label: {
-                    AdminWorkspaceEntry(
-                        "任务中心", systemImage: "tray.full",
+                    WorkspaceDirectoryEntry(
+                        title: "任务中心",
                         detail: countsAvailable && !active.isEmpty ? "\(active.count) 项进行中" : ""
                     )
                 }
@@ -55,19 +55,25 @@ struct AdminWorkspaceHomeSections<Shortcuts: View>: View {
     private func taskSummary(attention: Int?) -> some View {
         let layout = dynamicTypeSize >= .xxxLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 0))
         return layout {
             NavigationLink { AdminTaskInboxView(initialFilter: .attention) } label: {
                 summaryValue("失败与中断", count: attention,
                              color: (attention ?? 0) > 0 ? AppTheme.warning : ReadingSpace.ink)
             }
+            Rectangle()
+                .fill(ReadingSpace.profileMuted.opacity(0.18))
+                .frame(width: dynamicTypeSize >= .xxxLarge ? nil : 1,
+                       height: dynamicTypeSize >= .xxxLarge ? 1 : 40)
+                .accessibilityHidden(true)
             NavigationLink { AdminAIGenerationsView(initialStatus: "draft") } label: {
                 summaryValue("待处理草稿", count: overview.draftCount)
             }
             .accessibilityIdentifier("admin.home.drafts")
         }
+        .fixedSize(horizontal: false, vertical: true)
         .buttonStyle(.plain)
-        .padding(4)
+        .padding(8)
         .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 18))
         .overlay {
             RoundedRectangle(cornerRadius: 18)
@@ -77,7 +83,11 @@ struct AdminWorkspaceHomeSections<Shortcuts: View>: View {
     }
 
     private func summaryValue(_ title: String, count: Int?, color: Color = ReadingSpace.ink) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(ReadingSpace.profileMuted)
+                .fixedSize(horizontal: false, vertical: true)
             Group {
                 if let count {
                     Text(count, format: .number)
@@ -89,12 +99,10 @@ struct AdminWorkspaceHomeSections<Shortcuts: View>: View {
             }
             .font(.title2.weight(.semibold).monospacedDigit())
             .foregroundStyle(color)
-            Text(title)
-                .font(.footnote)
-                .foregroundStyle(ReadingSpace.profileMuted)
-                .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 28, alignment: .leading)
         }
-        .padding(12)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -122,9 +130,8 @@ struct AdminWorkspaceHomeSections<Shortcuts: View>: View {
 
     private func draftLink(_ draft: AdminWritingDraft) -> some View {
         NavigationLink { AdminAIWritingView(draftContextID: draft.id) } label: {
-            AdminWorkspaceEntry(
-                draft.values["novelTitle"].flatMap { $0.isEmpty ? nil : $0 } ?? "新建创作",
-                systemImage: "pencil.and.outline",
+            WorkspaceDirectoryEntry(
+                title: draft.values["novelTitle"].flatMap { $0.isEmpty ? nil : $0 } ?? "新建创作",
                 detail: "继续填写 · \(AdminFormat.relativeTime(draft.updatedAt))"
             )
         }
@@ -133,10 +140,10 @@ struct AdminWorkspaceHomeSections<Shortcuts: View>: View {
 
     private func recentBookLink(_ book: AdminRecentBook) -> some View {
         NavigationLink { AdminNovelWorkspaceLoader(novelID: book.id) } label: {
-            AdminWorkspaceEntry(
-                book.title,
-                systemImage: "book.closed",
-                detail: book.author.isEmpty ? "最近管理" : "最近管理 · \(book.author)"
+            WorkspaceDirectoryEntry(
+                title: book.title,
+                detail: book.author.isEmpty ? "最近管理" : "最近管理 · \(book.author)",
+                bookTitle: true
             )
         }
         .accessibilityIdentifier("admin.home.book.\(book.id)")

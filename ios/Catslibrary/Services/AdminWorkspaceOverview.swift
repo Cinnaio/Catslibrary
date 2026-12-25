@@ -36,7 +36,18 @@ enum AdminInboxItem: Identifiable {
         switch self { case .ai(let task): return AdminFormat.aiTaskKind(task.kind ?? ""); case .scrape: return "抓取与更新" }
     }
     var detail: String {
-        switch self { case .ai(let task): return task.error?.isEmpty == false ? task.error! : task.step ?? ""; case .scrape(let job): return job.error?.isEmpty == false ? job.error! : job.step ?? "" }
+        let error: String?
+        let step: String?
+        switch self {
+        case .ai(let task): (error, step) = (task.error, task.step)
+        case .scrape(let job): (error, step) = (job.error, job.step)
+        }
+        if let error, !error.isEmpty { return error }
+        let message = step?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if status == "completed", ["已完成", "抓取完成", "本轮对话已完成", "已回复"].contains(message) {
+            return ""
+        }
+        return message
     }
 }
 
