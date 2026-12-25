@@ -181,7 +181,7 @@ scrapeRoutes.get('/', async (c) => {
   if (action === 'chapter-origins' && novelId) {
     const page = Number(c.req.query('page') || 0)
     if (!Number.isSafeInteger(page) || page < 0 || page > 1000000) return c.json({ error: '页码无效' }, 400)
-    return c.json(await chapterOrigins(db, novelId, page, c.req.query('q') || ''))
+    return c.json(await chapterOrigins(db, novelId, page, c.req.query('q') || '', c.req.query('view') === 'directory'))
   }
   if (action === 'followup' && novelId) {
     const result = await getFollowup(db, novelId)

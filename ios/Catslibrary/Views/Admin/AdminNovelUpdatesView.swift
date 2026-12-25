@@ -264,75 +264,213 @@ struct AdminNovelUpdatesView: View {
 }
 
 private struct ChapterOriginsView: View {
-    private struct Page: Decodable {
-        struct Item: Decodable, Identifiable {
-            let id, title, origin: String
-            let order: Int
-            let savedAt: Int64?
+    private struct Item: Decodable, Identifiable {
+        let id, title: String
+        let order: Int
+        let savedAt: Int64?
+        let origin: String? // 旧站点逐章返回来源
+    }
+
+    private struct SourceRun: Decodable, Identifiable {
+        let origin, kind: String
+        var chapters: [Item]
+        var id: String { chapters.first?.id ?? origin }
+        var symbol: String {
+            switch origin.components(separatedBy: " · ").first {
+            case "网页抓取", "网页来源（推断）": return "globe"
+            case "蓝奏备用源", "蓝奏附加源": return "icloud"
+            case "手动编辑", "手动新增": return "pencil"
+            case "AI 发布", "AI 改写": return "sparkles"
+            case "来源未记录": return "questionmark.circle"
+            default: return "doc.text"
+            }
         }
+
+        var range: String {
+            guard let first = chapters.first, let last = chapters.last else { return "" }
+            return chapters.count == 1 ? "第 \(first.order) 章" : "第 \(first.order) 至 \(last.order) 章 · \(chapters.count) 章"
+        }
+    }
+
+    private struct Page: Decodable {
+        let groups: [SourceRun]?
         let items: [Item]
         let hasMore: Bool
+    }
+
+    private struct Directory {
+        let runs: [SourceRun]
+        let total: Int
+        let known: Int
+        let unknown: Int
+        let complete: Bool
+
+        init(_ runs: [SourceRun], complete: Bool = true) {
+            self.runs = runs
+            self.complete = complete
+            total = runs.reduce(0) { $0 + $1.chapters.count }
+            known = runs.filter { $0.kind == "known" }.reduce(0) { $0 + $1.chapters.count }
+            unknown = runs.filter { $0.kind == "unknown" }.reduce(0) { $0 + $1.chapters.count }
+        }
+
+        func matching(_ term: String) -> [SourceRun] {
+            guard !term.isEmpty else { return runs }
+            return runs.compactMap { run in
+                let hits = run.chapters.filter { String($0.order) == term || $0.title.localizedCaseInsensitiveContains(term) }
+                return hits.isEmpty ? nil : SourceRun(origin: run.origin, kind: run.kind, chapters: hits)
+            }
+        }
     }
 
     let novel: Novel
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
-    @State private var page = 0
-    @State private var data: Page?
+    @State private var term = ""
+    @State private var bySource = false
+    @State private var expanded: Set<String> = []
+    @State private var directory: Directory?
+    @State private var limit = 20
     @State private var loading = true
+    @State private var showProgress = false
+    @State private var showingHelp = false
     @State private var error: String?
     @State private var request = UUID()
     @State private var owner: UUID?
-
     private var account: UUID { ContentAccessStore.shared.accountRevision }
+    private var visible: Directory? { owner == account && app.user?.isAdmin == true ? directory : nil }
+    private var input: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         ScrollViewReader { scroll in
-            origins
-                .onChange(of: page) { _, _ in scroll.scrollTo("origins-heading", anchor: .top) }
-        }
-    }
-
-    private var origins: some View {
-        AdminWorkspaceList(maximumWidth: 760) {
-            AgentPanelHeading("当前章节来源", detail: novel.title + " · 按目录倒序，改标题或顺序不改变正文来源。")
-                .id("origins-heading")
-            if loading { ProgressView("正在读取章节来源…") }
-            if let error {
-                LoadErrorNotice(message: error, isLoading: loading) { Task { await load() } }
-            }
-            if let data, !loading, owner == account, app.user?.isAdmin == true {
-                if data.items.isEmpty { AccountSettingsNote("没有找到章节。") }
-                ForEach(Array(data.items.enumerated()), id: \.element.id) { index, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Text("\(item.order)").font(.subheadline.monospacedDigit()).foregroundStyle(ReadingSpace.profileMuted)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(item.title).font(serifFont(.headline, .medium))
-                            Text(item.origin).font(.subheadline).foregroundStyle(AppTheme.primary)
-                            if let saved = item.savedAt {
-                                Text(Date(timeIntervalSince1970: Double(saved) / 1000).formatted(date: .numeric, time: .shortened))
-                                    .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                            }
-                        }
+            AdminWorkspaceList(maximumWidth: 760) {
+                AgentPanelHeading("当前章节来源", detail: novel.title).id("origins-heading")
+                if let data = visible { controls(data) }
+                if let data = visible {
+                    results(data.matching(term))
+                        .opacity(input == term || reduceMotion ? 1 : 0.55)
+                        .animation(reduceMotion ? nil : AppMotion.state, value: input == term)
+                    if !data.complete && loading {
+                        ProgressView("正在读取其余章节…").frame(maxWidth: .infinity)
                     }
-                    .accessibilityElement(children: .combine)
-                    .readingSpaceEntrance(index)
+                } else if showProgress && loading {
+                    ProgressView("正在读取章节来源…")
+                        .frame(maxWidth: .infinity, minHeight: 220)
+                        .transition(.identity)
+                }
+                if let error {
+                    LoadErrorNotice(message: error, isLoading: loading) { Task { await load() } }
                 }
             }
-            if !loading && (page > 0 || data?.hasMore == true) {
-                AppAdaptiveRow {
-                    Button("上一页") { page -= 1 }.disabled(page == 0 || loading)
-                    Text("第 \(page + 1) 页").frame(maxWidth: .infinity)
-                    Button("下一页") { page += 1 }.disabled(data?.hasMore != true || loading)
-                }.buttonStyle(.borderless)
+            .onChange(of: bySource) { _, _ in
+                limit = 20
+                scroll.scrollTo("origins-heading", anchor: .top)
+            }
+            .task(id: query) {
+                if !input.isEmpty {
+                    do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                }
+                guard !Task.isCancelled else { return }
+                expanded.removeAll()
+                term = input
+                limit = 20
+                scroll.scrollTo("origins-heading", anchor: .top)
             }
         }
         .searchable(text: $query, prompt: "章号或章名")
-        .onChange(of: query) { _, _ in page = 0 }
-        .animation(reduceMotion ? nil : AppMotion.state, value: data?.items.map(\.id))
-        .task(id: [novel.id, account.uuidString, query, String(page)]) { await load() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showingHelp = true } label: { AppNavigationIcon("来源说明", systemName: "info.circle") }
+            }
+        }
+        .alert("章节来源如何判定", isPresented: $showingHelp) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("来源取决于最后写入当前正文的渠道。只核对正文、修改标题或调整顺序不会改变来源。时间为正文保存时间。\n\n旧章节仅有网页链接时标为推断，未记录来源的章节只显示章名和序号。按来源查看时，仅合并目录中相邻且来源一致的章节。")
+        }
+        .task(id: account) { await load() }
         .refreshable { await load() }
+    }
+
+    @ViewBuilder private func controls(_ data: Directory) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(data.complete ? "共 \(data.total) 章 · 已记录 \(data.known) 章" : "已读取 \(data.total) 章")
+                .font(.subheadline.monospacedDigit())
+            if data.unknown > 0 { Text("\(data.unknown) 章未保留来源记录，列表中省略来源行。") }
+            let inferred = data.total - data.known - data.unknown
+            if inferred > 0 { Text("另有 \(inferred) 章根据历史链接推断。") }
+        }
+        .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+        let picker = Picker("查看方式", selection: $bySource) {
+            Text("按章节").tag(false)
+            Text("按来源").tag(true)
+        }
+        if typeSize.isAccessibilitySize { picker.pickerStyle(.menu) }
+        else { picker.pickerStyle(.segmented) }
+    }
+
+    @ViewBuilder private func results(_ runs: [SourceRun]) -> some View {
+        let total = runs.reduce(0) { $0 + $1.chapters.count }
+        if total == 0 {
+            if visible?.complete == true {
+                AccountSettingsNote(term.isEmpty ? "还没有章节。" : "没有找到匹配的章节。")
+            }
+        } else if bySource {
+            ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
+                DisclosureGroup(isExpanded: Binding(get: { expanded.contains(run.id) }, set: { open in
+                    if open { expanded.insert(run.id) } else { expanded.remove(run.id) }
+                })) {
+                    ForEach(Array(run.chapters.enumerated()), id: \.element.id) { offset, item in
+                        chapter(item, source: run, showOrigin: false).readingSpaceEntrance(offset)
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        sourceLabel(run)
+                        Text(term.isEmpty ? run.range : "匹配 \(run.chapters.count) 章")
+                            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                    }.frame(minHeight: 44)
+                }
+                .readingSpaceEntrance(index)
+            }
+        } else {
+            let rows = runs.lazy.flatMap { run in run.chapters.lazy.map { (item: $0, source: run) } }
+            ForEach(Array(rows.prefix(limit).enumerated()), id: \.element.item.id) { index, row in
+                chapter(row.item, source: row.source, showOrigin: true)
+                    .readingSpaceEntrance(index % 20)
+                    .onAppear {
+                        if index >= limit - 5 && limit < total { limit += 20 }
+                    }
+            }
+            if limit >= total && visible?.complete == true {
+                Text(term.isEmpty ? "已显示全部 \(total) 章" : "共找到 \(total) 章")
+                    .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func sourceLabel(_ run: SourceRun) -> some View {
+        Label(run.origin, systemImage: run.symbol)
+            .font(.subheadline)
+            .foregroundStyle(run.kind == "known" ? AppTheme.primary : ReadingSpace.profileMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func chapter(_ item: Item, source: SourceRun, showOrigin: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text("\(item.order)").font(.subheadline.monospacedDigit()).foregroundStyle(ReadingSpace.profileMuted)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.title).font(serifFont(.headline, .medium))
+                if showOrigin && source.kind != "unknown" { sourceLabel(source) }
+                if let saved = item.savedAt, !showOrigin || source.kind != "unknown" {
+                    Text(Date(timeIntervalSince1970: Double(saved) / 1000).formatted(date: .numeric, time: .shortened))
+                        .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     @MainActor private func load() async {
@@ -340,19 +478,52 @@ private struct ChapterOriginsView: View {
         request = ticket
         let scope = account
         loading = true
+        showProgress = false
         error = nil
-        defer { if ticket == request { loading = false } }
-        guard app.user?.isAdmin == true, let token = APIClient.shared.token else { data = nil; return }
-        let params = ["action": "chapter-origins", "novelId": novel.id, "page": String(page), "q": query]
+        let delay = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(200))
+            if !Task.isCancelled, request == ticket, visible == nil { showProgress = true }
+        }
+        defer {
+            delay.cancel()
+            if ticket == request { loading = false; showProgress = false }
+        }
+        guard app.user?.isAdmin == true, let token = APIClient.shared.token else { directory = nil; return }
         do {
-            if !query.isEmpty { try await Task.sleep(for: .milliseconds(250)) }
-            let result: Page = try await AdminAPI.parityRequest("GET", "/api/scrape?" + HomeView.query(params), token: token)
-            guard !Task.isCancelled, ticket == request, scope == account, token == APIClient.shared.token else { return }
+            var runs: [SourceRun] = []
+            var page = 0
+            var seen = Set<String>()
+            repeat {
+                let params = ["action": "chapter-origins", "novelId": novel.id, "view": "directory", "page": String(page)]
+                let result: Page = try await AdminAPI.parityRequest("GET", "/api/scrape?" + HomeView.query(params), token: token)
+                guard !Task.isCancelled, request == ticket, scope == account, token == APIClient.shared.token else { return }
+                if let groups = result.groups { runs = groups; break }
+                // 兼容只支持分页的站点。先还原目录，再按搜索词筛选。
+                for item in result.items {
+                    guard seen.insert(item.id).inserted else { throw APIError.invalidResponse }
+                    let label = item.origin ?? "来源未记录"
+                    if runs.last?.origin == label {
+                        runs[runs.count - 1].chapters.append(item)
+                    } else {
+                        let kind = label == "来源未记录" ? "unknown" : label.contains("（推断）") ? "inferred" : "known"
+                        runs.append(SourceRun(origin: label, kind: kind, chapters: [item]))
+                    }
+                }
+                if !result.hasMore { break }
+                guard !result.items.isEmpty else { throw APIError.invalidResponse }
+                if page == 0 && visible == nil {
+                    owner = scope
+                    directory = Directory(runs, complete: false)
+                }
+                page += 1
+            } while true
+            // 已显示的末行不会再次触发 onAppear，刷新或旧站点补齐时接上下一批。
+            if let previous = visible, previous.total <= limit { limit = max(20, previous.total + 20) }
             owner = scope
-            data = result
+            directory = Directory(runs)
         } catch {
-            guard !Task.isCancelled, ticket == request, scope == account else { return }
-            data = nil
+            guard !Task.isCancelled, request == ticket, scope == account, token == APIClient.shared.token else { return }
+            if ReaderSnapshot.accessDenied(error) { directory = nil }
             self.error = AppCopy.friendlyError(error)
         }
     }

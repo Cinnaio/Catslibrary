@@ -674,4 +674,13 @@ it('paginates by current order and never presents a legacy link as proof of a re
   expect(page.items[1]?.origin).toBe('网页来源（推断） · site.test')
   expect(JSON.stringify(page)).not.toContain('secret')
   expect((await chapterOrigins(db, id, 1, '')).items.map(item => item.order)).toEqual([2, 1])
+  const directory = await chapterOrigins(db, id, 0, '', true)
+  expect(directory.groups?.map(g => [g.kind, g.chapters.length])).toEqual([['unknown', 1], ['inferred', 21]])
+  expect(JSON.stringify(directory)).not.toContain('secret')
+  expect(JSON.stringify(directory)).not.toContain('旧内容')
+  await writeLockedChapter(db, 'legacy-10', id, { content: '变更', editor: true })
+  const split = await chapterOrigins(db, id, 0, '', true)
+  expect(split.groups?.map(g => [g.kind, g.chapters.length])).toEqual([
+    ['unknown', 1], ['inferred', 11], ['known', 1], ['inferred', 9],
+  ])
 })

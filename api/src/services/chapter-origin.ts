@@ -35,7 +35,9 @@ function describe(row: OriginRow) {
   return '来源未记录'
 }
 
-export async function chapterOrigins(db: DbClient, novelId: string, page: number, query: string) {
+// The mobile directory groups adjacent chapters before filtering. Read only
+// attribution metadata from one snapshot, without repeating labels per chapter.
+export async function chapterOrigins(db: DbClient, novelId: string, page: number, query: string, directory = false) {
   const rows = await all<OriginRow>(db, `SELECT c.id,c.title,c.sort_order AS position,c.body_origin,
     floor(extract(epoch FROM c.content_saved_at)*1000)::bigint AS saved_at,
     c.source_type,c.source_url,c.followup_backup_number IS NOT NULL AS backup,
@@ -44,9 +46,24 @@ export async function chapterOrigins(db: DbClient, novelId: string, page: number
         AND r.kind='updated' AND (r.content_changed OR r.source_changed)
     ) ELSE false END AS original
     FROM chapters c WHERE c.novel_id=$1 AND ($2='' OR c.sort_order::text=$2 OR strpos(lower(c.title),lower($2))>0)
-    ORDER BY c.sort_order DESC,c.id DESC LIMIT 21 OFFSET $3`, [novelId, query.trim().slice(0, 100), page * 20])
-  return { items: rows.slice(0, 20).map(row => ({
-    id: row.id, title: row.title, order: row.position, origin: describe(row),
-    savedAt: row.saved_at == null ? null : Number(row.saved_at),
-  })), hasMore: rows.length > 20 }
+    ORDER BY c.sort_order DESC,c.id DESC ` + (directory ? '' : 'LIMIT 21 OFFSET $3'),
+  directory ? [novelId, ''] : [novelId, query.trim().slice(0, 100), page * 20])
+  function item(row: OriginRow) {
+    return { id: row.id, title: row.title, order: row.position,
+      savedAt: row.saved_at == null ? null : Number(row.saved_at) }
+  }
+  if (directory) {
+    const groups: Array<{ origin: string; kind: 'known' | 'inferred' | 'unknown'; chapters: ReturnType<typeof item>[] }> = []
+    for (const row of rows) {
+      const origin = describe(row)
+      const last = groups.at(-1)
+      if (last && last.origin === origin) last.chapters.push(item(row))
+      else groups.push({
+        origin, kind: origin === '来源未记录' ? 'unknown' : origin.startsWith('网页来源（推断）') ? 'inferred' : 'known',
+        chapters: [item(row)],
+      })
+    }
+    return { groups, items: [], hasMore: false }
+  }
+  return { items: rows.slice(0, 20).map(row => ({ ...item(row), origin: describe(row) })), hasMore: rows.length > 20 }
 }

@@ -315,6 +315,13 @@ it('主源先入库，蓝奏补连续尾章，网页补齐时确认正文并避�
     { order: 1 },
   ] })
   expect(JSON.stringify(origins)).not.toContain(backupBody)
+  const directory = await (await call('/api/scrape?action=chapter-origins&novelId=supp-book&view=directory')).json()
+  expect(directory).toMatchObject({ groups: [
+    { kind: 'known', origin: '蓝奏备用源 · ' + backupFile.name, chapters: [{ order: 3 }] },
+    { kind: 'known', origin: '网页抓取 · original.example', chapters: [{ order: 2 }] },
+    { chapters: [{ order: 1 }] },
+  ] })
+  expect(JSON.stringify(directory)).not.toContain(backupBody)
   const newerFile = { ...backupFile, key: 'fallback-outage', revision: 4, url: 'https://dudu88.lanzov.com/iOutage' }
   mocks.scan.mockResolvedValue([newerFile])
   mocks.download.mockResolvedValue(new TextEncoder().encode(text.replace('夜归时的新增正文内容。', primaryBody) +
