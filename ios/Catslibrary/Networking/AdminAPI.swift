@@ -580,8 +580,13 @@ enum AdminAPI {
     // MARK: - AI 服务：任务
 
     /// GET /api/ai/tasks；status：queued | running | completed | failed | cancelled | all。
-    static func aiTasks(status: String = "all", limit: Int = 50, offset: Int = 0) async throws -> AiTasksResponse {
-        let path = queryPath("/api/ai/tasks", ["status": status, "limit": "\(limit)", "offset": "\(offset)"])
+    static func aiTasks(status: String = "all", limit: Int = 50, offset: Int = 0,
+                        search: String = "", matchingKinds: [String] = [], activeFirst: Bool = false) async throws -> AiTasksResponse {
+        let path = queryPath("/api/ai/tasks", [
+            "status": status, "limit": "\(limit)", "offset": "\(offset)",
+            "q": search, "matchingKinds": matchingKinds.joined(separator: ","),
+            "activeFirst": activeFirst ? "1" : "",
+        ])
         return try await APIClient.shared.get(path, auth: true)
     }
 
@@ -599,7 +604,7 @@ enum AdminAPI {
     }
 
     /// 按原参数重试失败/取消的创作任务，返回新任务 id。
-    static func retryAiTask(id: String, clientRequestID: String = "") async throws -> AdminJobActionResponse {
+    static func retryAiTask(id: String, clientRequestID: String = "") async throws -> AiTaskStartResponse {
         var payload: [String: Any] = [:]
         if !clientRequestID.isEmpty { payload["clientRequestId"] = clientRequestID }
         return try await APIClient.shared.post(
@@ -832,8 +837,9 @@ enum AdminAPI {
 
     // MARK: - AI 服务：单个任务查询
 
-    static func aiTask(id: String) async throws -> AiTaskDetailResponse {
-        try await APIClient.shared.get("/api/ai/tasks/\(encodePathSegment(id))", auth: true)
+    static func aiTask(id: String, includeReply: Bool = false) async throws -> AiTaskDetailResponse {
+        let path = "/api/ai/tasks/\(encodePathSegment(id))" + (includeReply ? "?includeReply=1" : "")
+        return try await APIClient.shared.get(path, auth: true)
     }
 
     /// GET /api/ai/tasks/:id/generations：精确返回该任务生成的全部草稿/章节。

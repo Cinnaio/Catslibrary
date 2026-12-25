@@ -110,6 +110,8 @@ struct AiTestResponse: Codable {
 // MARK: 任务（GET /api/ai/tasks）
 
 struct AiTaskInfo: Codable, Identifiable, Hashable {
+    var reply: String? = nil
+    var novelTitle: String? = nil
     let id: String
     let userId: String?
     let novelId: String?
@@ -166,6 +168,8 @@ extension AiTaskInfo {
 }
 
 struct AiTasksResponse: Codable {
+    var counts: [String: Int]? = nil
+    var supportsSearch: Bool? = nil
     let items: [AiTaskInfo]
     let total: Int?
     let limit: Int?

@@ -97,30 +97,31 @@ enum AdminFormat {
     // MARK: AI 服务
 
     /// AI 任务类型中文文案（对齐 web/src/pages/admin/ai 各面板）。
+    static let aiTaskKinds = [
+        "agent_chat": "创作对话",
+        "selection_image": "划选插画",
+        "content_rating_review": "LLM 分级建议",
+        "plot_state": "情节状态分析",
+        "story_memory": "章节增量记忆",
+        "relationship_profile": "关系画像分析",
+        "story_graph": "故事图谱整理",
+        "summary": "前情提要",
+        "catchup": "回顾总结",
+        "continue": "续写",
+        "write_outline": "大纲",
+        "write_chapter": "章节创作",
+        "rewrite_selection": "选段改写",
+        "chapter_edit": "原章节改写",
+        "writing_title": "标题生成",
+        "novel_analysis": "小说分析报告",
+        "novel_analysis_review": "小说分析事实核对",
+        "cover": "封面",
+        "cover_prompt": "封面描述词",
+        "test": "连通性测试",
+    ]
+
     static func aiTaskKind(_ kind: String) -> String {
-        switch kind {
-        case "agent_chat": return "创作对话"
-        case "selection_image": return "划选插画"
-        case "content_rating_review": return "LLM 分级建议"
-        case "plot_state": return "情节状态分析"
-        case "story_memory": return "章节增量记忆"
-        case "relationship_profile": return "关系画像分析"
-        case "story_graph": return "故事图谱整理"
-        case "summary": return "前情提要"
-        case "catchup": return "回顾总结"
-        case "continue": return "续写"
-        case "write_outline": return "大纲"
-        case "write_chapter": return "章节创作"
-        case "rewrite_selection": return "选段改写"
-        case "chapter_edit": return "原章节改写"
-        case "writing_title": return "标题生成"
-        case "novel_analysis": return "小说分析报告"
-        case "novel_analysis_review": return "小说分析事实核对"
-        case "cover": return "封面"
-        case "cover_prompt": return "封面描述词"
-        case "test": return "连通性测试"
-        default: return kind.isEmpty ? "未知" : kind
-        }
+        aiTaskKinds[kind] ?? (kind.isEmpty ? "未知" : kind)
     }
 
     /// AI 任务状态中文文案。
