@@ -194,7 +194,10 @@ private final class VisualAuditProtocol: URLProtocol {
             body = ["enabled": false, "registrationEnabled": true, "configured": false, "rpName": "Cat’s Library"]
         case ("GET", "/api/auth/me"):
             Self.restoreRequests += 1
-            if VisualAudit.scenario == "restore-error", Self.restoreRequests <= 2 {
+            if VisualAudit.scenario == "restore-expired" {
+                status = 401
+                body = ["error": "登录已过期"]
+            } else if VisualAudit.scenario == "restore-error", Self.restoreRequests <= 2 {
                 status = 503
                 body = ["error": "暂时无法恢复会话"]
             } else {

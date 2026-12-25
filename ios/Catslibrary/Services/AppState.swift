@@ -11,6 +11,8 @@ final class AppState {
     var user: User?
     var isBooting = true
     private(set) var requiresLogin = false
+    private(set) var sessionExpired = false
+    private(set) var preparingDiscovery = false
     private(set) var restoring = false
     private(set) var activatingSession = false
 
@@ -30,6 +32,7 @@ final class AppState {
         APIClient.shared.onUnauthorized = { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, !APIClient.shared.isAuthenticated else { return }
+                self.sessionExpired = true
                 self.requiresLogin = true
                 self.user = nil
                 self.sessionRestoreFailed = false
@@ -39,18 +42,19 @@ final class AppState {
         }
         #if DEBUG && targetEnvironment(simulator)
         if VisualAudit.enabled {
-            APIClient.shared.token = ["login", "guest-home"].contains(VisualAudit.scenario) ? nil : "audit-token"
+            // 重试用例使用独立凭证，避免命中此前离线测试保存的账号。
+            let token = VisualAudit.scenario == "restore-error" ? "audit-\(VisualAudit.userID)" : "audit-token"
+            APIClient.shared.token = ["login", "guest-home"].contains(VisualAudit.scenario) ? nil : token
             Task {
-                if VisualAudit.scenario == "login" {
-                    requiresLogin = true
-                } else if VisualAudit.scenario == "restore-error" {
-                    sessionRestoreFailed = true
+                if ["login", "guest-home", "restore-error", "restore-success", "restore-expired"].contains(VisualAudit.scenario) {
+                    await startSession()
+                    return
                 } else if VisualAudit.scenario == "offline-home" {
                     OfflineReadingStore.shared.activate(userID: VisualAudit.userID, token: "audit-token")
                     await activateOfflineFallbackIfAvailable()
                     await VisualAudit.seedLocalHome()
                     sessionRestoreFailed = true
-                } else if VisualAudit.scenario != "guest-home" {
+                } else {
                     await activateAccount(VisualAudit.user)
                 }
                 isBooting = false
@@ -58,13 +62,28 @@ final class AppState {
             return
         }
         #endif
-        // 只等待本机命名空间就绪。在线身份由主页出现后的独立任务验证。
-        Task {
-            if APIClient.shared.isAuthenticated {
-                await activateOfflineFallbackIfAvailable()
-            }
-            isBooting = false
+        Task { await startSession() }
+    }
+
+    /// 冷启动只在网络或服务异常且凭证仍在时准备离线书目，避免先呈现临时标签栏。
+    private func startSession() async {
+        defer { isBooting = false }
+        guard APIClient.shared.isAuthenticated else {
+            requiresLogin = true
+            return
         }
+        await bootstrap()
+        if user != nil {
+            preparingDiscovery = true
+        } else if sessionRestoreFailed && APIClient.shared.isAuthenticated {
+            await activateOfflineFallbackIfAvailable()
+        } else {
+            requiresLogin = true
+        }
+    }
+
+    func finishDiscoveryStartup() {
+        preparingDiscovery = false
     }
 
     func bootstrap(canActivate: () -> Bool = { true }) async {
@@ -87,6 +106,7 @@ final class AppState {
             if let api = error as? APIError {
                 switch api {
                 case .unauthorized, .http(401, _), .http(403, _):
+                    sessionExpired = true
                     requiresLogin = true
                     sessionRestoreFailed = false
                     APIClient.shared.invalidateSession(expectedToken: restoreToken)
@@ -246,6 +266,7 @@ final class AppState {
         ReaderProgressStore.shared.activate(userID: user.id)
         ReadingStatsStore.shared.activate(userID: user.id)
         AdminAITaskCoordinator.shared.activate(userID: user.id)
+        sessionExpired = false
         requiresLogin = false
         self.user = user
         LibraryWidgetStore.shared.activate(userID: user.id)
@@ -262,6 +283,7 @@ final class AppState {
     }
 
     private func deactivateLocalAccount(clearOfflineFallback: Bool) async {
+        preparingDiscovery = false
         LibraryWidgetStore.shared.deactivate()
         ReadingReminderStore.shared.deactivate()
         ContentAccessStore.shared.activate(token: nil)

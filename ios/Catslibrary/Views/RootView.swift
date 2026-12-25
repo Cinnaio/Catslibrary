@@ -11,14 +11,30 @@ struct RootView: View {
     }
 
     var body: some View {
-        Group {
-            if appState.isBooting {
-                BootView()
-            } else if appState.requiresLogin {
-                LoginView()
-            } else {
-                MainTabView()
+        let starting = appState.isBooting || appState.preparingDiscovery
+        ZStack {
+            if !appState.isBooting {
+                Group {
+                    if appState.requiresLogin {
+                        LoginView()
+                    } else {
+                        MainTabView()
+                    }
+                }
+                .accessibilityHidden(starting)
+                .allowsHitTesting(!starting)
             }
+            if starting {
+                BootView()
+                    .transition(.opacity)
+            }
+        }
+        .task(id: appState.preparingDiscovery) {
+            guard appState.preparingDiscovery else { return }
+            // 缓存命中、空书库或错误都会提前揭开首页，不为慢请求无限等待。
+            do { try await Task.sleep(for: .milliseconds(1600)) }
+            catch { return }
+            appState.finishDiscoveryStartup()
         }
         .accessibilityHidden(requiresPrivacyCover)
         .overlay {
@@ -38,8 +54,7 @@ struct RootView: View {
         .onChange(of: requiresPrivacyCover, initial: true) { _, required in
             privacyCoverVisible = required
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: appState.isBooting)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: appState.user != nil)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: starting)
     }
 }
 

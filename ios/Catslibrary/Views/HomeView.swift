@@ -28,6 +28,8 @@ struct HomeView: View {
     @State private var totalPages = 1
     @State private var totalNovelCount = 0
     @State private var initialAccessWaitElapsed = false
+    @State private var checkedRecentCache = false
+    @State private var checkedRankingCache = false
     @State private var catalogScope: ContentScope?
     @State private var recentReading: RecentReadingPresentation?
     @State private var recentReadingScope: ContentScope?
@@ -84,6 +86,11 @@ struct HomeView: View {
     private var waitingForInitialAccess: Bool {
         let access = ContentAccessStore.shared
         return !initialAccessWaitElapsed && !access.hasSyncedStatus && access.notice == nil && access.mode == "safe"
+    }
+
+    // 只等本机续读和榜单快照，不让它们的在线刷新阻塞书库首屏。
+    private var initialDiscoveryReady: Bool {
+        errorMessage != nil || (catalogScope != nil && checkedRecentCache && checkedRankingCache)
     }
 
     private var discoveryRevision: UUID? { waitingForInitialAccess ? nil : contentScope.revision }
@@ -333,6 +340,9 @@ struct HomeView: View {
                 await sources
                 await recent
             }
+        }
+        .onChange(of: initialDiscoveryReady, initial: true) { _, ready in
+            if ready && appState.preparingDiscovery { appState.finishDiscoveryStartup() }
         }
         .task(id: waitingForInitialAccess) {
             guard waitingForInitialAccess else { return }
@@ -815,6 +825,7 @@ struct HomeView: View {
             setRecentReading(RecentReadingPresentation(item: item, cover: cover), scope: scope)
         }
         guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
+        checkedRecentCache = true
         do {
             let response: BookshelfResponse = try await APIClient.shared.getReader(
                 "/api/bookshelf?sort=manual&limit=50&offset=0",
@@ -881,6 +892,7 @@ struct HomeView: View {
             setRankingPreview(saved.preview(), scope: scope)
         }
         guard current() else { return }
+        checkedRankingCache = true
         do {
             var response = try await SourceRankingResponse.load(rankingID: rankingID, preview: true)
             guard current() else { return }

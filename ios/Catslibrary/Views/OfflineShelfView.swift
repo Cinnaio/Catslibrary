@@ -28,7 +28,6 @@ final class LocalHome {
 
     func monitor(_ app: AppState) async {
         guard APIClient.shared.isAuthenticated else { return }
-        if !app.sessionRestoreFailed { reconnect(app) }
         let monitor = NWPathMonitor()
         let changes = AsyncStream<Bool> { stream in
             monitor.pathUpdateHandler = { stream.yield($0.status == .satisfied) }
@@ -62,9 +61,8 @@ struct OfflineShelfView: View {
     @State private var showLogin = false
     @State private var showSettings = false
 
-    private var guest: Bool { !APIClient.shared.isAuthenticated }
-    private var connecting: Bool { !guest && (app.restoring || !app.sessionRestoreFailed) }
-    private var showsConnectionStatus: Bool { !guest && (!books.isEmpty || page == .profile) }
+    private var connecting: Bool { app.restoring }
+    private var showsConnectionStatus: Bool { !books.isEmpty || page == .profile }
     private var path: Binding<NavigationPath> {
         Binding(get: { home.paths[page] ?? NavigationPath() }, set: { home.paths[page] = $0 })
     }
@@ -164,16 +162,17 @@ struct OfflineShelfView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        Text(guest ? "欢迎来到 Cat’s Library" : "本机还没有保存的书目")
+        Text("本机还没有保存的书目")
             .font(serifFont(.title3, .medium)).foregroundStyle(ReadingSpace.ink)
-        Text(guest ? "登录后，在这里发现作品、继续阅读。"
-             : home.retryFailed ? "仍然无法连接书库，请稍后重试。" : "暂时离线，连接书库后即可查看书目。")
+        Text(home.retryFailed ? "仍然无法连接书库，请稍后重试。" : "暂时离线，连接书库后即可查看书目。")
             .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
-        Button(guest ? "登录或注册" : "重新连接") {
-            if guest { login() } else { home.reconnect(app, manual: true) }
+        Button("重新连接") {
+            home.reconnect(app, manual: true)
         }
         .buttonStyle(.borderedProminent).controlSize(.large)
-        .accessibilityIdentifier(guest ? "home.login" : "session.retry")
+        .accessibilityIdentifier("session.retry")
+        Button("切换账号", action: login)
+            .disabled(app.restoring)
     }
 
     @ViewBuilder private var profile: some View {
@@ -185,7 +184,7 @@ struct OfflineShelfView: View {
             NavigationLink(value: LocalRoute.statistics) { localRow("阅读统计", "chart.bar") }
             NavigationLink(value: LocalRoute.storage) { localRow("存储管理", "internaldrive") }
         }
-        Button(action: login) { localRow(guest ? "登录或注册" : "切换账号", "person.crop.circle") }
+        Button(action: login) { localRow("切换账号", "person.crop.circle") }
             .disabled(app.restoring)
     }
 

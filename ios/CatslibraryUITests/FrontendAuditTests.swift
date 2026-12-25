@@ -1527,14 +1527,27 @@ final class FrontendAuditTests: XCTestCase {
     @MainActor
     func testGuestHomeDoesNotExposeAccountTabs() {
         let app = launch("guest-home")
-        XCTAssertTrue(app.buttons["home.login"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.tabBars.buttons["助手"].exists)
-        selectTab("书架", app: app)
-        XCTAssertTrue(app.buttons["home.login"].waitForExistence(timeout: 10))
-        selectTab("我的", app: app)
-        XCTAssertFalse(app.buttons["我的书签"].exists)
-        tap(app.buttons["登录或注册"])
-        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        XCTAssertFalse(app.buttons["home.login"].exists)
+        XCTAssertFalse(app.staticTexts["登录已过期，请重新登录。"].exists)
+    }
+
+    @MainActor
+    func testRestoredSessionOpensOnlineDiscovery() {
+        let app = launch("restore-success")
+        XCTAssertTrue(app.buttons["catalog.audit-book-1"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.tabBars.buttons["助手"].exists)
+        XCTAssertFalse(app.buttons["session.retry"].exists)
+        XCTAssertFalse(app.otherElements["session.connecting"].exists)
+    }
+
+    @MainActor
+    func testExpiredSessionOpensLoginDirectly() {
+        let app = launch("restore-expired")
+        XCTAssertTrue(app.staticTexts["session.expired"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.secureTextFields.firstMatch.exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
     }
 
     @MainActor
@@ -1553,7 +1566,7 @@ final class FrontendAuditTests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["发现"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.tabBars.buttons["助手"].exists)
         tap(app.buttons["session.retry"])
-        XCTAssertTrue(app.buttons["session.retry"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["仍然无法连接书库，请稍后重试。"].waitForExistence(timeout: 10))
         tap(app.buttons["session.retry"])
         XCTAssertTrue(app.buttons["catalog.audit-book-1"].waitForExistence(timeout: 20))
     }

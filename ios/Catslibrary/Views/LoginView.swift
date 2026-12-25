@@ -39,6 +39,13 @@ struct LoginView: View {
                         brandHeader
                             .padding(.bottom, 28)
 
+                        if appState.sessionExpired {
+                            Text("登录已过期，请重新登录。")
+                                .font(.subheadline)
+                                .foregroundStyle(AppTheme.textSecondary)
+                                .accessibilityIdentifier("session.expired")
+                        }
+
                         fieldsGroup
                             .padding(.top, 20)
                             .disabled(busy || isRestoringSession)
