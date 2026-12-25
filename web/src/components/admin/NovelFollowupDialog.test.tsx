@@ -204,3 +204,15 @@ it('事件详情保持直接查看和取消设置调整的流程', async () => {
   await user.click(screen.getByRole('button', { name: '调整追更设置' }))
   expect(screen.getByRole('switch', { name: '自动追更' })).not.toBeChecked()
 })
+
+it('没有主备任务也能按章名查询当前正文来源', async () => {
+  const fetch = vi.fn(async (url: string) => ({ ok: true, json: async () => url.includes('chapter-origins')
+    ? { items: [{ id: 'a', order: 42, title: '夜航', origin: '蓝奏备用源 · 更新.txt', savedAt: null }], hasMore: false }
+    : { ...state, hasChapterOrigins: true, paths: [] } }))
+  vi.stubGlobal('fetch', fetch)
+  render(<NovelFollowupDialog novel={{ id: 'n', title: '测试书' }} onClose={() => {}} />)
+  await userEvent.click(await screen.findByRole('tab', { name: '更新路径' }))
+  expect(await screen.findByText('蓝奏备用源 · 更新.txt')).toBeVisible()
+  await userEvent.type(screen.getByRole('searchbox', { name: '查找章节来源' }), '夜航')
+  await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.includes('q=' + encodeURIComponent('夜航')))).toBe(true))
+})

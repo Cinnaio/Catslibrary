@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Novel } from '@shared/types'
 import { createTestDb, type TestDb } from '../test/db'
 import { applyImport, bookImportTestHelpers, createPreview, rollbackImport, type StoredImportRun } from './book-import'
+import { chapterOrigins } from './chapter-origin'
+import { writeLockedChapter } from './chapter-write'
 
 const helpers = bookImportTestHelpers()
 let testDb: TestDb
@@ -624,4 +626,52 @@ describe('book import normalization and diffing', () => {
       .rejects.toThrow('书库已收录')
     expect((await testDb.db.query('SELECT id FROM novels WHERE title=$1', [payload.title])).rows).toHaveLength(1)
   })
+})
+
+it('tracks the last body writer through imports, rollback, identical saves and later edits', async () => {
+  const db = testDb.db
+  const id = 'origin-book'
+  await db.query("INSERT INTO novels(id,title,created_at,updated_at) VALUES($1,'渠道追溯',1,1)", [id])
+  await db.query(`INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at,body_origin)
+    VALUES ('origin-c',$1,'第一章','初版章节足够长的正文测试内容。',1,1,'网页抓取 · first.test')`, [id])
+  const payload = { title: '渠道追溯', author: '作者', chapters: [{ title: '第一章', order: 1, content: '更换后的第一章正文足够长，检查来源。' }] }
+  const preview = await createPreview(db, { sourceType: 'file', sourceLabel: '修订.txt', sourceUrl: '', targetNovelId: id, payload })
+  const stored = await db.query<StoredImportRun>(`INSERT INTO book_import_runs
+    (id,actor_user_id,source_type,source_label,target_novel_id,status,payload_json,preview_json,created_at)
+    VALUES ($1,'test','file','修订.txt',$2,'preview',$3,$4,1) RETURNING *`,
+  [preview.runId, id, JSON.stringify(payload), JSON.stringify(preview)])
+  const result = await applyImport(db, { run: stored.rows[0]!, selectedChapterIds: [preview.chapters[0]!.id],
+    metadataFields: [], metadataMode: 'missing', actorUserId: 'test' })
+  expect(result.updated).toBe(1)
+  const source = async () => (await chapterOrigins(db, id, 0, '第一章')).items[0]?.origin
+  expect(await source()).toBe('文件导入 · 修订.txt')
+  const run = await db.query<StoredImportRun>('SELECT * FROM book_import_runs WHERE id=$1', [preview.runId])
+  expect((await rollbackImport(db, run.rows[0]!)).rolledBack).toBe(1)
+  expect(await source()).toBe('网页抓取 · first.test')
+  await writeLockedChapter(db, 'origin-c', id, { content: '人工正文', editor: true })
+  await writeLockedChapter(db, 'origin-c', id, { content: '人工正文', order: 2 })
+  expect(await source()).toBe('手动编辑')
+  await writeLockedChapter(db, 'origin-c', id, { content: '改写正文' })
+  expect(await source()).toBe('AI 改写')
+  await writeLockedChapter(db, 'origin-c', id, { content: '再次改写' })
+  expect(await source()).toBe('AI 改写')
+  await db.query("UPDATE chapters SET content='旧客户端更新' WHERE id='origin-c'")
+  expect(await source()).toBe('来源未记录')
+  expect((await chapterOrigins(db, id, 0, '2')).items[0]?.savedAt).toEqual(expect.any(Number))
+})
+
+it('paginates by current order and never presents a legacy link as proof of a replaced body', async () => {
+  const db = testDb.db
+  const id = 'origin-legacy'
+  await db.query("INSERT INTO novels(id,title,created_at,updated_at) VALUES($1,'历史目录',1,1)", [id])
+  await db.query(`INSERT INTO chapters(id,novel_id,title,content,sort_order,created_at,source_url)
+    SELECT 'legacy-' || i,$1,'标题','旧内容',i,1,'https://site.test/b?key=secret' FROM generate_series(1,22) i`, [id])
+  await db.query("UPDATE chapters SET content='修改后' WHERE id='legacy-22'")
+  const page = await chapterOrigins(db, id, 0, '')
+  expect(page.hasMore).toBe(true)
+  expect(page.items).toHaveLength(20)
+  expect(page.items[0]?.origin).toBe('来源未记录')
+  expect(page.items[1]?.origin).toBe('网页来源（推断） · site.test')
+  expect(JSON.stringify(page)).not.toContain('secret')
+  expect((await chapterOrigins(db, id, 1, '')).items.map(item => item.order)).toEqual([2, 1])
 })

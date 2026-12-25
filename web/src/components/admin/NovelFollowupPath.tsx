@@ -1,4 +1,7 @@
 import type { FollowupPath, FollowupPathChapter } from '@shared/novel-followup'
+import { useEffect, useRef, useState } from 'react'
+import { SearchField } from '@/components/shared/SearchField'
+import { authFetch } from '@/lib/api'
 import { BookOpen, Files, Globe2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { MotionDetails } from '@/components/ui/motion'
@@ -82,7 +85,73 @@ function PathRun({ path, onTask, onPreview, onFiles }: {
   </article>
 }
 
-export default function NovelFollowupPath({ paths, backupLabel, onFiles, onTask, onPreview }: {
+interface OriginPage {
+  items: Array<{ id: string; order: number; title: string; origin: string; savedAt: number | null }>
+  hasMore: boolean
+}
+
+function ChapterOrigins({ novelId, revision }: { novelId: string; revision: string }) {
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(0)
+  const heading = useRef<HTMLHeadingElement>(null)
+  function changePage(next: number) {
+    setPage(next)
+    heading.current?.focus({ preventScroll: true })
+    heading.current?.scrollIntoView?.({ block: 'nearest' })
+  }
+  const [refresh, setRefresh] = useState(0)
+  const [data, setData] = useState<OriginPage>()
+  const [failed, setFailed] = useState(false)
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const params = new URLSearchParams({ action: 'chapter-origins', novelId, page: String(page), q: query.trim() })
+    setLoading(true)
+    setFailed(false)
+    const timer = setTimeout(async () => {
+      try {
+        const response = await authFetch('/scrape?' + params, { signal })
+        if (!response.ok) throw new Error()
+        const result: OriginPage = await response.json()
+        if (!signal.aborted) setData(result)
+      } catch {
+        if (!signal.aborted) { setFailed(true); setData(undefined) }
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
+    }, query ? 250 : 0)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [novelId, query, page, refresh, revision])
+
+  return <section className={styles.section} aria-label="当前章节来源" aria-busy={loading}>
+    <div className={styles.sectionHead}>
+      <h3 ref={heading} tabIndex={-1}>当前章节来源</h3>
+      <Button variant="ghost" size="sm" disabled={loading} onClick={() => setRefresh(x => x + 1)}>刷新来源</Button>
+    </div>
+    <p className="dialog-frame-hint">按目录倒序显示最后写入当前正文的渠道。仅改标题或顺序不改变来源。</p>
+    <SearchField label="查找章节来源" placeholder="章号或章名" value={query} maxLength={100}
+      onChange={event => { setQuery(event.target.value); setPage(0) }} />
+    {loading && <span role="status">正在读取章节来源…</span>}
+    {failed && <p role="alert">读取失败，请刷新来源重试。</p>}
+    {data && <ul className={styles.origins} key={query + ':' + page}>
+      {data.items.map((item, i) => <li key={item.id} style={{ animationDelay: Math.min(i, 6) * 18 + 'ms' }}>
+        <span>{item.order}</span>
+        <div>{item.title}<small>{item.savedAt != null && new Date(item.savedAt).toLocaleString()}</small></div>
+        <strong>{item.origin}</strong>
+      </li>)}
+    </ul>}
+    {!loading && data && !data.items.length && <p>没有找到章节。</p>}
+    {(page > 0 || data?.hasMore) && <div className={styles.sectionHead}>
+      <Button variant="ghost" disabled={loading || !page} onClick={() => changePage(page - 1)}>上一页</Button>
+      <span>第 {page + 1} 页</span>
+      <Button variant="ghost" disabled={loading || !data?.hasMore} onClick={() => changePage(page + 1)}>下一页</Button>
+    </div>}
+  </section>
+}
+
+export default function NovelFollowupPath({ novelId, paths, backupLabel, onFiles, onTask, onPreview }: {
+  novelId?: string
   paths: FollowupPath[]
   backupLabel?: string
   onFiles: () => void
@@ -91,8 +160,10 @@ export default function NovelFollowupPath({ paths, backupLabel, onFiles, onTask,
 }) {
   const [latest, ...older] = paths
   return <section className={styles.section} aria-labelledby="novel-followup-path-title">
+    {novelId && <ChapterOrigins key={novelId} novelId={novelId}
+      revision={[latest?.jobId, latest?.primary.addedCount, latest?.backup.status, latest?.backup.addedCount].join(':')} />}
     <div className={styles.sectionHead}>
-      <h3 id="novel-followup-path-title">更新路径</h3>
+      <h3 id="novel-followup-path-title">更新记录</h3>
       <Button variant="outline" size="sm" onClick={onFiles}>{backupLabel ? '管理备用源' : '设置备用源'}</Button>
     </div>
     {!latest && <p className="dialog-frame-hint">{backupLabel

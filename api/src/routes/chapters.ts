@@ -289,8 +289,8 @@ async function createChaptersBatch(c: Context, db: ReturnType<typeof getDb>, nov
     const wordCount = content.replace(/<[^>]*>/g, '').length
     metas.push({ id, novelId, title: chapter.title, order, wordCount, sourceUrl, createdAt: now })
     inserts.push([
-      `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at, body_origin)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '批量导入')`,
       [id, novelId, chapter.title, content, order, wordCount, sourceUrl, now],
     ])
   }

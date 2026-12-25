@@ -137,8 +137,8 @@ export async function restoreCreativeProject(db: Db, userId: string, operationId
       JSON.stringify(project.book.categories),project.book.status,project.book.contentRating,project.chapters.length,now])
     const chapterPrefix = newId('ch')
     const chapterIds = new Map(project.chapters.map((chapter,index) => [chapter.id,`${chapterPrefix}_${String(index).padStart(5,'0')}`]))
-    await query(`INSERT INTO chapters(id,novel_id,title,content,sort_order,word_count,created_at)
-      SELECT x.id,$2,x.title,x.content,x."order",x.words,$3
+    await query(`INSERT INTO chapters(id,novel_id,title,content,sort_order,word_count,created_at,body_origin)
+      SELECT x.id,$2,x.title,x.content,x."order",x.words,$3,'创作项目导入'
       FROM jsonb_to_recordset($1::jsonb) x(id text,title text,content text,"order" integer,words integer)`,
     [JSON.stringify(project.chapters.map(chapter => ({ ...chapter,id:chapterIds.get(chapter.id),words:chapter.wordCount }))),novelId,now])
     await restoreCreativeMaterial(tx, project, userId, novelId, chapterIds, now)

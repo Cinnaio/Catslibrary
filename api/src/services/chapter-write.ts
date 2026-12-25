@@ -13,6 +13,7 @@ export async function writeLockedChapter(db: DbClient, id: string, novelId: stri
   const wordCount = fields.content.replace(/<[^>]*>/g, '').length
   const row = await first<Record<string, unknown>>(db, `UPDATE chapters SET title=COALESCE($1,title),
     content=$2, sort_order=COALESCE($3,sort_order), word_count=$4, source_url=COALESCE($5,source_url),
+    incoming_body_origin=CASE WHEN $8 THEN '手动编辑' ELSE 'AI 改写' END,
     source_type=CASE WHEN $8 AND content IS DISTINCT FROM $2 AND source_type<>'ai' AND ai_task_id=''
       THEN 'editor-revised' ELSE source_type END
     WHERE id=$6 AND novel_id=$7 RETURNING *`,

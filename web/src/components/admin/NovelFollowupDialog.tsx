@@ -48,6 +48,7 @@ interface Followup extends PendingChapterCounts {
   ongoing: boolean
   backupLabel?: string
   backupRunning?: boolean
+  hasChapterOrigins?: boolean
   paths?: FollowupPath[]
 }
 async function request(novelId: string, body?: Record<string, unknown>): Promise<Followup> {
@@ -578,7 +579,7 @@ export default function NovelFollowupDialog({
               />
             )}
             {variant === 'settings' && state && <TabsContent value="path" className={styles.panel}>
-              <NovelFollowupPath paths={state.paths ?? []} backupLabel={state.backupLabel} onFiles={() => setActiveTab('files')}
+              <NovelFollowupPath novelId={state.hasChapterOrigins ? novel.id : undefined} paths={state.paths ?? []} backupLabel={state.backupLabel} onFiles={() => setActiveTab('files')}
                 onTask={setTaskId} onPreview={id => void openPathPreview(id)} />
             </TabsContent>}
           </DialogBody>

@@ -15,6 +15,7 @@ struct NovelFollowup: Decodable {
     let sourceUrl: String?
     let backupLabel: String?
     let backupRunning: Bool?
+    let hasChapterOrigins: Bool?
     let paths: [NovelFollowupPath]?
 
     var isRunning: Bool { result == "running" || backupRunning == true }

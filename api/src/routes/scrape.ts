@@ -9,6 +9,7 @@ import { Hono, type Context } from 'hono'
 import { loadConfig } from '../config'
 import { getDb } from '../db/pool'
 import { first } from '../db/query'
+import { chapterOrigins } from '../services/chapter-origin'
 import { newId } from '../services/auth'
 import { requireAdmin, type AuthEnv } from '../middlewares/auth'
 import { fetchHtml as fetchHtmlImpl, resolveProxyUrl } from '../services/scraper/fetch'
@@ -177,6 +178,11 @@ scrapeRoutes.get('/', async (c) => {
   const jobId = c.req.query('jobId') || ''
   const novelId = c.req.query('novelId') || ''
 
+  if (action === 'chapter-origins' && novelId) {
+    const page = Number(c.req.query('page') || 0)
+    if (!Number.isSafeInteger(page) || page < 0 || page > 1000000) return c.json({ error: '页码无效' }, 400)
+    return c.json(await chapterOrigins(db, novelId, page, c.req.query('q') || ''))
+  }
   if (action === 'followup' && novelId) {
     const result = await getFollowup(db, novelId)
     return result ? c.json(result) : c.json({ error: '小说不存在' }, 404)

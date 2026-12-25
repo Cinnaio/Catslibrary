@@ -1,3 +1,4 @@
+import { webOrigin } from '../chapter-origin'
 import { queueSourceThoughtChapter, sourceChapter } from '../source-thought-storage'
 import type { SourceChapterCandidate } from '../novel-update-summary'
 /**
@@ -702,9 +703,9 @@ export class PgScrapeStore implements ScrapeStore {
           if (occupied.rows.length) order = maxOrder + 1
           maxOrder = Math.max(maxOrder, order)
           await q(
-            `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [ch.id, novelId, ch.title, ch.content, order, ch.wordCount, ch.sourceUrl || '', ch.createdAt],
+            `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at, body_origin)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [ch.id, novelId, ch.title, ch.content, order, ch.wordCount, ch.sourceUrl || '', ch.createdAt, webOrigin(ch.sourceUrl || '')],
           )
           const savedChapter = await sourceChapter({ query: q }, ch.id)
           if (savedChapter) await queueSourceThoughtChapter({ query: q }, savedChapter)

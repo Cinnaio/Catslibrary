@@ -83,6 +83,7 @@ export async function getFollowup(db: Db, novelId: string) {
     ongoing: novel.status === 'ongoing',
     backupLabel: backup?.name || '',
     backupRunning,
+    hasChapterOrigins: true,
     paths,
   }
 }

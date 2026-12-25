@@ -1,3 +1,4 @@
+import { importOrigin } from './chapter-origin'
 import { normalizeImportCover, coverSnapshot, coverFingerprint } from './book-import-cover'
 import { prepareCoverDisplays } from './cover-display'
 import { parseExportText } from './novel-export-text'
@@ -358,6 +359,7 @@ export interface ImportPreviewOptions {
 }
 
 export interface ChapterRow {
+  body_origin?: string | null
   id: string
   title: string
   sort_order: number
@@ -1866,7 +1868,7 @@ function snapshotNovel(novel: Novel): Record<string, unknown> {
 }
 
 function snapshotChapter(row: ChapterRow): Record<string, unknown> {
-  return { id: row.id, title: row.title, order: row.sort_order, content: row.content, sourceUrl: row.source_url }
+  return { id: row.id, title: row.title, order: row.sort_order, content: row.content, sourceUrl: row.source_url, bodyOrigin: row.body_origin }
 }
 
 function sameSnapshotChapter(row: Record<string, unknown> | undefined, after: Record<string, unknown>): boolean {
@@ -1948,6 +1950,7 @@ export async function applyImport(
       if (preview.chapters[index]?.variantGroup !== group) throw new Error('旧预览缺少版本选择信息，请重新生成预览后核对')
       chosenVariants.add(group)
     }
+    const origin = importOrigin(lockedRun.rows[0]!)
     const supplementary = !!lockedRun.rows[0]!.supplementary_binding_id
     if (supplementary) {
       if (!novelId || novelId !== lockedRun.rows[0]!.target_novel_id || opts.metadataFields.length) throw new Error('附加源只能更新绑定作品的章节，不能修改作品信息或导入目标')
@@ -2005,7 +2008,7 @@ export async function applyImport(
       applied.push({ id: `novel:${novelId}`, kind: 'create-novel', title: createdNovel.title, novelId, before: null, after: snapshotNovel(currentNovel) })
     }
 
-    const localRows = await q<ChapterRow>('SELECT id, title, sort_order, content, source_url FROM chapters WHERE novel_id = $1 ORDER BY sort_order ASC FOR UPDATE', [novelId])
+    const localRows = await q<ChapterRow>('SELECT id, title, sort_order, content, source_url, body_origin FROM chapters WHERE novel_id = $1 ORDER BY sort_order ASC FOR UPDATE', [novelId])
     const resolutions = preview.chapterResolutions || []
     if (opts.supplementaryAppend) {
       const { scanAt, leaseUntil, backupJobId = '' } = opts.supplementaryAppend
@@ -2096,7 +2099,7 @@ export async function applyImport(
         }
         const before = snapshotChapter(current)
         const next = { id: current.id, title: incoming.title, order: incoming.order, content: incoming.content, sourceUrl: safeSourceUrl(incoming.sourceUrl) }
-        await q('UPDATE chapters SET title=$1, content=$2, sort_order=$3, word_count=$4, source_url=$5 WHERE id=$6 AND novel_id=$7', [next.title, next.content, next.order, normalizeImportContent(next.content).length, next.sourceUrl, current.id, novelId])
+        await q('UPDATE chapters SET title=$1, content=$2, sort_order=$3, word_count=$4, source_url=$5, incoming_body_origin=$8 WHERE id=$6 AND novel_id=$7', [next.title, next.content, next.order, normalizeImportContent(next.content).length, next.sourceUrl, current.id, novelId, origin])
         applied.push({ id: diff.id, kind: 'update-chapter', title: incoming.title, novelId, chapterId: current.id, before, after: next })
         occupiedOrders.set(current.sort_order, (occupiedOrders.get(current.sort_order) || 1) - 1)
         reserveOrder(next.order)
@@ -2107,9 +2110,9 @@ export async function applyImport(
         const chapter = simplifyChapterForSource({ title: incoming.title, content: incoming.content, sourceUrl: safeSourceUrl(incoming.sourceUrl) }, safeSourceUrl(incoming.sourceUrl))
         const next = { id, title: chapter.title, order: incoming.order, content: chapter.content || '', sourceUrl: safeSourceUrl(incoming.sourceUrl) }
         await q(
-          `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at, followup_backup_number, source_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'import')`,
+          `INSERT INTO chapters (id, novel_id, title, content, sort_order, word_count, source_url, created_at, followup_backup_number, source_type, body_origin) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'import',$10)`,
           [id, novelId, next.title, next.content, next.order, normalizeImportContent(next.content).length, next.sourceUrl, now,
-            lockedRun.rows[0]!.supplementary_backup_job_id ? importChapterVersionNumber(incoming.title) : null],
+            lockedRun.rows[0]!.supplementary_backup_job_id ? importChapterVersionNumber(incoming.title) : null, origin],
         )
         applied.push({ id: diff.id, kind: 'create-chapter', title: incoming.title, novelId, chapterId: id, before: null, after: next })
         created++
@@ -2280,7 +2283,7 @@ export async function rollbackImport(db: Db, run: StoredImportRun): Promise<Book
           conflicts.push({ id: change.id, title: change.title, reason: '原章节序号已被占用，未恢复' })
           continue
         }
-        await q('UPDATE chapters SET title=$1, content=$2, sort_order=$3, word_count=$4, source_url=$5 WHERE id=$6', [before.title, before.content, before.order, normalizeImportContent(before.content).length, before.sourceUrl || '', change.chapterId])
+        await q('UPDATE chapters SET title=$1, content=$2, sort_order=$3, word_count=$4, source_url=$5, incoming_body_origin=$7 WHERE id=$6', [before.title, before.content, before.order, normalizeImportContent(before.content).length, before.sourceUrl || '', change.chapterId, before.bodyOrigin ?? null])
         rolledBack++
         continue
       }

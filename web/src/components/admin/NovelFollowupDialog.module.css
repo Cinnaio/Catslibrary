@@ -577,3 +577,33 @@
     animation: none;
   }
 }
+
+.origins {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.origins li {
+  display: grid;
+  grid-template-columns: minmax(3ch, auto) minmax(0, 1fr) minmax(0, 36%);
+  gap: 6px 12px;
+  border-bottom: 1px solid var(--border-light);
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+  animation: originEnter 160ms ease-out both;
+}
+.origins span, .origins small {
+  display: block;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.origins strong { color: var(--accent); font-weight: 500; }
+[aria-busy='true'] > .origins { opacity: .55; }
+@keyframes originEnter { from { opacity: 0; transform: translateY(3px); } }
+@media (max-width: 560px) {
+  .origins li { grid-template-columns: auto minmax(0, 1fr); }
+  .origins strong { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .origins li { animation: none; }
+}

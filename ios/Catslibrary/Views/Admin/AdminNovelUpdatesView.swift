@@ -74,6 +74,19 @@ struct AdminNovelUpdatesView: View {
                     if let notice { AccountSettingsNote(notice) }
                 }
                 AdminWorkspaceSection("更新路径") {
+                    if state.hasChapterOrigins == true {
+                        NavigationLink {
+                            ChapterOriginsView(novel: novel)
+                        } label: {
+                            AdminWorkspaceEntry("当前章节来源", systemImage: "list.bullet.rectangle",
+                                                detail: "逐章查看当前正文的写入渠道和时间")
+                        }
+                        .accessibilityIdentifier("admin.updates.origins")
+                    } else {
+                        AccountSettingsNote("站点升级后可查看每章当前正文的来源。")
+                    }
+                }
+                AdminWorkspaceSection("更新记录") {
                     if let paths = state.paths {
                         if let latest = paths.first {
                             pathRun(latest).readingSpaceEntrance()
@@ -245,6 +258,101 @@ struct AdminNovelUpdatesView: View {
             await load()
         } catch {
             guard !Task.isCancelled, ownsState, updateRequest == id, APIClient.shared.token == token else { return }
+            self.error = AppCopy.friendlyError(error)
+        }
+    }
+}
+
+private struct ChapterOriginsView: View {
+    private struct Page: Decodable {
+        struct Item: Decodable, Identifiable {
+            let id, title, origin: String
+            let order: Int
+            let savedAt: Int64?
+        }
+        let items: [Item]
+        let hasMore: Bool
+    }
+
+    let novel: Novel
+    @Environment(AppState.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var query = ""
+    @State private var page = 0
+    @State private var data: Page?
+    @State private var loading = true
+    @State private var error: String?
+    @State private var request = UUID()
+    @State private var owner: UUID?
+
+    private var account: UUID { ContentAccessStore.shared.accountRevision }
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            origins
+                .onChange(of: page) { _, _ in scroll.scrollTo("origins-heading", anchor: .top) }
+        }
+    }
+
+    private var origins: some View {
+        AdminWorkspaceList(maximumWidth: 760) {
+            AgentPanelHeading("当前章节来源", detail: novel.title + " · 按目录倒序，改标题或顺序不改变正文来源。")
+                .id("origins-heading")
+            if loading { ProgressView("正在读取章节来源…") }
+            if let error {
+                LoadErrorNotice(message: error, isLoading: loading) { Task { await load() } }
+            }
+            if let data, !loading, owner == account, app.user?.isAdmin == true {
+                if data.items.isEmpty { AccountSettingsNote("没有找到章节。") }
+                ForEach(Array(data.items.enumerated()), id: \.element.id) { index, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text("\(item.order)").font(.subheadline.monospacedDigit()).foregroundStyle(ReadingSpace.profileMuted)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(item.title).font(serifFont(.headline, .medium))
+                            Text(item.origin).font(.subheadline).foregroundStyle(AppTheme.primary)
+                            if let saved = item.savedAt {
+                                Text(Date(timeIntervalSince1970: Double(saved) / 1000).formatted(date: .numeric, time: .shortened))
+                                    .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .readingSpaceEntrance(index)
+                }
+            }
+            if !loading && (page > 0 || data?.hasMore == true) {
+                AppAdaptiveRow {
+                    Button("上一页") { page -= 1 }.disabled(page == 0 || loading)
+                    Text("第 \(page + 1) 页").frame(maxWidth: .infinity)
+                    Button("下一页") { page += 1 }.disabled(data?.hasMore != true || loading)
+                }.buttonStyle(.borderless)
+            }
+        }
+        .searchable(text: $query, prompt: "章号或章名")
+        .onChange(of: query) { _, _ in page = 0 }
+        .animation(reduceMotion ? nil : AppMotion.state, value: data?.items.map(\.id))
+        .task(id: [novel.id, account.uuidString, query, String(page)]) { await load() }
+        .refreshable { await load() }
+    }
+
+    @MainActor private func load() async {
+        let ticket = UUID()
+        request = ticket
+        let scope = account
+        loading = true
+        error = nil
+        defer { if ticket == request { loading = false } }
+        guard app.user?.isAdmin == true, let token = APIClient.shared.token else { data = nil; return }
+        let params = ["action": "chapter-origins", "novelId": novel.id, "page": String(page), "q": query]
+        do {
+            if !query.isEmpty { try await Task.sleep(for: .milliseconds(250)) }
+            let result: Page = try await AdminAPI.parityRequest("GET", "/api/scrape?" + HomeView.query(params), token: token)
+            guard !Task.isCancelled, ticket == request, scope == account, token == APIClient.shared.token else { return }
+            owner = scope
+            data = result
+        } catch {
+            guard !Task.isCancelled, ticket == request, scope == account else { return }
+            data = nil
             self.error = AppCopy.friendlyError(error)
         }
     }
