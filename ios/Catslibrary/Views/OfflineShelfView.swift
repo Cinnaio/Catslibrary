@@ -64,6 +64,7 @@ struct OfflineShelfView: View {
 
     private var guest: Bool { !APIClient.shared.isAuthenticated }
     private var connecting: Bool { !guest && (app.restoring || !app.sessionRestoreFailed) }
+    private var showsConnectionStatus: Bool { !guest && (!books.isEmpty || page == .profile) }
     private var path: Binding<NavigationPath> {
         Binding(get: { home.paths[page] ?? NavigationPath() }, set: { home.paths[page] = $0 })
     }
@@ -75,10 +76,8 @@ struct OfflineShelfView: View {
                     heading
                     if page == .profile {
                         profile
-                    } else if loading || (books.isEmpty && connecting) {
-                        AppLoadingState("正在打开书库…", placement: .inline)
                     } else if books.isEmpty {
-                        emptyState
+                        libraryPlaceholder
                     } else {
                         library
                     }
@@ -90,7 +89,7 @@ struct OfflineShelfView: View {
             .background(ReadingSpace.profilePaper)
             .readingSpaceNavigation()
             .toolbar {
-                if !guest && (!books.isEmpty || page == .profile) {
+                if showsConnectionStatus {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { home.reconnect(app, manual: true) } label: {
                             AppNavigationIcon("重新连接", systemName: "arrow.clockwise")
@@ -126,10 +125,14 @@ struct OfflineShelfView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(page.rawValue).font(serifFont(.largeTitle, .medium))
                 .foregroundStyle(ReadingSpace.ink).accessibilityAddTraits(.isHeader)
-            if !guest {
-                Label(connecting ? "正在连接书库…" : home.retryFailed ? "仍然无法连接，请稍后重试" : "暂时离线 · 仅显示本机内容",
-                      systemImage: connecting ? "arrow.triangle.2.circlepath" : "cloud.slash")
-                    .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+            if showsConnectionStatus {
+                if connecting {
+                    AppLoadingState("正在连接书库…", placement: .inline)
+                } else {
+                    Label(home.retryFailed ? "仍然无法连接，请稍后重试" : "暂时离线 · 仅显示本机内容",
+                          systemImage: "cloud.slash")
+                        .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                }
             }
         }
     }
@@ -139,20 +142,38 @@ struct OfflineShelfView: View {
         showLogin = true
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 16) {
-            BrandMark(size: 68).accessibilityHidden(true)
-            Text(guest ? "欢迎来到 Cat’s Library" : "本机还没有保存的书目")
-                .font(serifFont(.title3, .medium)).foregroundStyle(ReadingSpace.ink)
-            Text(guest ? "登录后，在这里发现作品、继续阅读。" : "连接书库后，就可以查看你的书架。")
-                .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
-            Button(guest ? "登录或注册" : "重新连接") {
-                if guest { login() } else { home.reconnect(app, manual: true) }
+    // 用可滚动区域定位，短屏和大字号下由内容撑开，避免截断重试入口。
+    private var libraryPlaceholder: some View {
+        let waitingForBooks = loading || connecting
+        return ZStack {
+            Color.clear
+                .containerRelativeFrame(.vertical) { height, _ in height * 0.68 }
+                .accessibilityHidden(true)
+            VStack(spacing: waitingForBooks ? 0 : 16) {
+                BrandMark(size: 68)
+                if waitingForBooks {
+                    AppLoadingState(connecting ? "正在连接书库…" : "正在读取本机书目…")
+                        .accessibilityIdentifier("local.library.loading")
+                } else {
+                    emptyState
+                }
             }
-            .buttonStyle(.borderedProminent).controlSize(.large)
-            .accessibilityIdentifier(guest ? "home.login" : "session.retry")
+            .multilineTextAlignment(.center)
         }
-        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 72)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        Text(guest ? "欢迎来到 Cat’s Library" : "本机还没有保存的书目")
+            .font(serifFont(.title3, .medium)).foregroundStyle(ReadingSpace.ink)
+        Text(guest ? "登录后，在这里发现作品、继续阅读。"
+             : home.retryFailed ? "仍然无法连接书库，请稍后重试。" : "暂时离线，连接书库后即可查看书目。")
+            .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+        Button(guest ? "登录或注册" : "重新连接") {
+            if guest { login() } else { home.reconnect(app, manual: true) }
+        }
+        .buttonStyle(.borderedProminent).controlSize(.large)
+        .accessibilityIdentifier(guest ? "home.login" : "session.retry")
     }
 
     @ViewBuilder private var profile: some View {
