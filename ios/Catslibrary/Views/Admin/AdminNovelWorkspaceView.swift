@@ -48,7 +48,7 @@ struct AdminNovelWorkspaceView: View {
                 Button {
                     Task { await updateChapters() }
                 } label: {
-                    WorkspaceDirectoryEntry(updating ? "正在检查更新…" : "检查并更新章节", action: true)
+                    WorkspaceDirectoryEntry(title: updating ? "正在检查更新…" : "检查并更新章节", action: true)
                 }
                 .buttonStyle(.plain)
                 .disabled(updating)
@@ -139,7 +139,7 @@ struct AdminNovelWorkspaceView: View {
         @ViewBuilder destination: () -> Destination
     ) -> some View {
         NavigationLink(destination: destination) {
-            WorkspaceDirectoryEntry(title)
+            WorkspaceDirectoryEntry(title: title)
         }
     }
 
