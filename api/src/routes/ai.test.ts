@@ -1499,6 +1499,16 @@ describe('AI API 端到端（pglite + fetch 桩）', () => {
     expect(failedList.counts.failed).toBeGreaterThanOrEqual(failedList.items.length)
     expect(failedList.counts.all).toBeGreaterThanOrEqual(failedList.counts.failed)
 
+    const matches = await jsonOf<{ items: { id: string }[]; total: number; counts: { failed: number } }>(
+      await req(`/api/ai/tasks?status=failed&q=${encodeURIComponent(failed!.novelTitle)}`, json('GET', undefined, adminToken)),
+    )
+    expect(matches.items.some(item => item.id === failed!.id)).toBe(true)
+    expect(matches.total).toBe(matches.counts.failed)
+    const byKind = await jsonOf<{ items: { id: string }[] }>(
+      await req('/api/ai/tasks?q=localized&matchingKinds=continue&activeFirst=1', json('GET', undefined, adminToken)),
+    )
+    expect(byKind.items.some(item => item.id === failed!.id)).toBe(true)
+
     const retried = await req(`/api/ai/tasks/${failed!.id}/retry`, json('POST', {}, adminToken))
     expect(retried.status).toBe(202)
     const { taskId, batchId } = await jsonOf<{ taskId: string; batchId: string }>(retried)

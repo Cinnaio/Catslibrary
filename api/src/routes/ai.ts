@@ -2004,8 +2004,13 @@ aiRoutes.get('/tasks', requireAdmin(), async (c) => {
   const status = TASK_STATUSES.has(c.req.query('status') || '') ? c.req.query('status') : undefined
   const requestedKind = c.req.query('kind') || ''
   const kind = RETRIABLE_TASK_KINDS.has(requestedKind) || ['agent_chat', 'chapter_edit', 'novel_analysis', 'novel_analysis_review'].includes(requestedKind) ? requestedKind : undefined
-  const result = await listAiTasks(getDb(), { limit, offset, status, kind, viewerUserId: c.get('user').id })
-  return c.json({ ...result, limit, offset }, 200, { 'Cache-Control': 'no-store' })
+  const search = c.req.query('q')?.trim()
+  const matchingKinds = c.req.query('matchingKinds')?.split(',').filter(Boolean).slice(0, 40)
+  const result = await listAiTasks(getDb(), {
+    limit, offset, status, kind, viewerUserId: c.get('user').id,
+    search, matchingKinds, activeFirst: c.req.query('activeFirst') === '1',
+  })
+  return c.json({ ...result, limit, offset, supportsSearch: true }, 200, { 'Cache-Control': 'no-store' })
 })
 
 /**
@@ -2023,6 +2028,13 @@ aiRoutes.get('/tasks/:id/stream', requireAdmin(), async (c) => {
 aiRoutes.get('/tasks/:id', requireAdmin(), async (c) => {
   const task = await getAiTask(getDb(), String(c.req.param('id') || '').trim())
   if (!task || (task.kind === 'agent_chat' && task.userId !== c.get('user').id)) return c.json({ error: '任务不存在' }, 404)
+  if (task.kind === 'agent_chat' && task.status === 'completed' && c.req.query('includeReply') === '1') {
+    const reply = await first<{ content: string }>(getDb(),
+      `SELECT e.content FROM ai_agent_events e JOIN ai_agent_sessions s ON s.id = e.session_id
+       WHERE e.task_id = $1 AND s.user_id = $2 AND e.role = 'assistant' ORDER BY e.id DESC LIMIT 1`,
+      [task.id, c.get('user').id])
+    if (reply) return c.json({ task: { ...task, reply: reply.content } }, 200, { 'Cache-Control': 'no-store' })
+  }
   return c.json({ task }, 200, { 'Cache-Control': 'no-store' })
 })
 

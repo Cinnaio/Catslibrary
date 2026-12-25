@@ -1603,6 +1603,19 @@ describe('novel-scoped creative agent', () => {
     expect((await readAgentEvents(t.db, session.id)).events.filter(e => e.role === 'assistant')).toEqual([])
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+  it('searches literal task input and prioritizes active tasks before pagination', async () => {
+    const seed = { userId: 'admin', kind: 'cover', prompt: '夜雨%_封面' }
+    const active = await createAiTask(t.db, seed)
+    const done = await createAiTask(t.db, seed)
+    await updateAiTask(t.db, done.id, { status: 'completed' })
+    const path = '/api/ai/tasks?activeFirst=1&limit=1&q=' + encodeURIComponent('夜雨%_')
+    expect(await (await request(path)).json()).toMatchObject({
+      supportsSearch: true, total: 2, items: [{ id: active.id }], counts: { queued: 1, completed: 1 },
+    })
+    expect(await (await request(path + '&offset=1')).json()).toMatchObject({ items: [{ id: done.id }] })
+    await cancelAiTask(t.db, active.id)
+  })
+
   it('streams a preview, waits for complete tool arguments, executes once and isolates task recovery', async () => {
     const session = await createAgentSession(t.db, 'admin', { novelId: 'novel' })
     const turn = await beginAgentTurn(t.db, 'admin', session.id, '生成雨夜封面', 'streamed-turn')
@@ -1618,6 +1631,8 @@ describe('novel-scoped creative agent', () => {
     await vi.waitFor(() => expect(changes.some((value) => value.includes('正在准备封面'))).toBe(true))
     expect(api).not.toHaveBeenCalled()
     expect((await readAgentEvents(t.db, session.id)).events.some((event) => event.role === 'assistant')).toBe(false)
+    const hidden = await request('/api/ai/tasks?q=chat&matchingKinds=agent_chat', 'GET', undefined, otherToken)
+    expect(await hidden.json()).toMatchObject({ items: [], total: 0, counts: { all: 0 } })
     expect((await request(`/api/ai/tasks/${turn.taskId}/stream`, 'GET', undefined, otherToken)).status).toBe(404)
     expect((await request(`/api/ai/tasks/${turn.taskId}`, 'GET', undefined, otherToken)).status).toBe(404)
     frame({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"雨夜"}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 10, completion_tokens: 20 } })
@@ -1630,6 +1645,9 @@ describe('novel-scoped creative agent', () => {
     const events = (await readAgentEvents(t.db, session.id)).events
     expect(events.filter((event) => event.content === '正在准备封面。')).toHaveLength(1)
     expect(events.at(-1)?.metadata.round).toBe(1)
+    const detail = `/api/ai/tasks/${turn.taskId}?includeReply=1`
+    expect(await (await request(detail, 'GET')).json()).toMatchObject({ task: { reply: events.at(-1)?.content } })
+    expect((await request(detail, 'GET', undefined, otherToken)).status).toBe(404)
   })
   it('requires an administrator and isolates conversations by account and book', async () => {
     expect((await request('/api/ai/agent/sessions?novelId=novel', 'GET', undefined, '')).status).toBe(401)

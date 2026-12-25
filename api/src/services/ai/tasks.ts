@@ -121,7 +121,7 @@ export async function updateAiTask(db: DbClient, id: string, patch: { status?: A
 }
 
 export async function getAiTask(db: DbClient, id: string): Promise<AiTask | undefined> {
-  const row = await first<AiTaskRow>(db, 'SELECT * FROM ai_tasks WHERE id = $1', [id])
+  const row = await first<AiTaskRow>(db, 'SELECT t.*, n.title AS novel_title FROM ai_tasks t LEFT JOIN novels n ON n.id = t.novel_id WHERE t.id = $1', [id])
   return row ? mapTask(row) : undefined
 }
 
@@ -296,7 +296,7 @@ export async function getLatestAiTaskByKind(db: Db, kind: string): Promise<AiTas
 
 export async function listAiTasks(
   db: Db,
-  opts: { limit?: number; offset?: number; status?: string; kind?: string; viewerUserId?: string } = {},
+  opts: { limit?: number; offset?: number; status?: string; kind?: string; viewerUserId?: string; search?: string; matchingKinds?: string[]; activeFirst?: boolean } = {},
 ): Promise<{ items: AiTask[]; total: number; counts: Record<AiTaskStatus | 'all', number> }> {
   const limit = Math.min(Math.max(Math.trunc(opts.limit || 50), 1), 100)
   const offset = Math.max(Math.trunc(opts.offset || 0), 0)
@@ -307,43 +307,46 @@ export async function listAiTasks(
     params.push(opts.viewerUserId)
     conditions.push(`(t.kind <> 'agent_chat' OR t.user_id = $${params.length})`)
   }
-  if (opts.status) {
-    params.push(opts.status)
-    conditions.push(`t.status = $${params.length}`)
-  }
   if (opts.kind) {
     params.push(opts.kind)
     conditions.push(`t.kind = $${params.length}`)
   }
+  if (opts.search) {
+    params.push(opts.search)
+    const needle = `lower($${params.length}::text)`
+    const fields = ['t.prompt', 'n.title', 't.kind'].map(field => `strpos(lower(${field}), ${needle}) > 0`)
+    if (opts.matchingKinds?.length) {
+      params.push(opts.matchingKinds)
+      fields.push(`t.kind = ANY($${params.length}::text[])`)
+    }
+    conditions.push(`(${fields.join(' OR ')})`)
+  }
+  const from = 'FROM ai_tasks t LEFT JOIN novels n ON n.id = t.novel_id'
+  const countFrom = opts.search ? from : 'FROM ai_tasks t'
+  const countWhere = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+  const countParams = [...params]
+  if (opts.status) {
+    params.push(opts.status)
+    conditions.push(`t.status = $${params.length}`)
+  }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+  const priority = opts.activeFirst ? "CASE WHEN t.status IN ('running', 'queued') THEN 0 ELSE 1 END," : ''
 
   const rows = await all<AiTaskRow>(
     db,
     `SELECT t.*, COALESCE(n.title, '') AS novel_title
-     FROM ai_tasks t
-     LEFT JOIN novels n ON n.id = t.novel_id
+     ${from}
      ${where}
-     ORDER BY t.created_at DESC
+     ORDER BY ${priority} t.created_at DESC, t.id DESC
      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset],
   )
-  const total = await first<{ total: number }>(db, `SELECT COUNT(*)::int AS total FROM ai_tasks t ${where}`, params)
+  const total = await first<{ total: number }>(db, `SELECT COUNT(*)::int AS total ${countFrom} ${where}`, params)
 
   // 状态选项显示全量计数；当前 status 筛选不应把其它选项的计数变成 0。
-  const countConditions: string[] = []
-  const countParams: unknown[] = []
-  if (opts.viewerUserId) {
-    countParams.push(opts.viewerUserId)
-    countConditions.push(`(t.kind <> 'agent_chat' OR t.user_id = $${countParams.length})`)
-  }
-  if (opts.kind) {
-    countParams.push(opts.kind)
-    countConditions.push(`t.kind = $${countParams.length}`)
-  }
-  const countWhere = countConditions.length ? `WHERE ${countConditions.join(' AND ')}` : ''
   const statusRows = await all<{ status: string; total: number }>(
     db,
-    `SELECT t.status, COUNT(*)::int AS total FROM ai_tasks t ${countWhere} GROUP BY t.status`,
+    `SELECT t.status, COUNT(*)::int AS total ${countFrom} ${countWhere} GROUP BY t.status`,
     countParams,
   )
   const counts: Record<AiTaskStatus | 'all', number> = {
