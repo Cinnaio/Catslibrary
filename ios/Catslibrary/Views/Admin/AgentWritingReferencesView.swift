@@ -153,7 +153,7 @@ struct AgentWritingReferencesView: View {
                     referenceRow(item, personal: true)
                         .readingSpaceEntrance(index)
                         .swipeActions(allowsFullSwipe: false) {
-                            Button("移除", role: .destructive) { removing = item }.disabled(blocked)
+                            Button("移除") { removing = item }.tint(AppTheme.danger).disabled(blocked)
                             if item.source == nil {
                                 Button("编辑") { editing = ReferenceDraft(item) }.disabled(blocked)
                             }

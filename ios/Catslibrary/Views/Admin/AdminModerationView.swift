@@ -104,7 +104,7 @@ struct AdminModerationView: View {
                                         Button("恢复") { Task { await restore(comment: comment) } }
                                             .tint(AppTheme.success)
                                     }
-                                    Button("删除", role: .destructive) { pendingDeleteComment = comment }
+                                    Button("删除") { pendingDeleteComment = comment }.tint(AppTheme.danger)
                                 }
                         }
                     case .reports:
@@ -127,7 +127,7 @@ struct AdminModerationView: View {
                                         Button("恢复") { Task { await restore(thought: thought) } }
                                             .tint(AppTheme.success)
                                     }
-                                    Button("删除", role: .destructive) { pendingDeleteThought = thought }
+                                    Button("删除") { pendingDeleteThought = thought }.tint(AppTheme.danger)
                                 }
                         }
                     }

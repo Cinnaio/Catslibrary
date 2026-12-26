@@ -281,17 +281,21 @@ struct AdminAITasksView: View {
             }
         }
         .contextMenu { actions(task).disabled(busyId != nil) }
-        .swipeActions(allowsFullSwipe: false) { actions(task).disabled(busyId != nil) }
+        .swipeActions(allowsFullSwipe: false) { actions(task, swipe: true).disabled(busyId != nil) }
     }
 
-    @ViewBuilder private func actions(_ task: AiTaskInfo) -> some View {
+    @ViewBuilder private func actions(_ task: AiTaskInfo, swipe: Bool = false) -> some View {
         if task.isRunning {
             Button("取消任务", systemImage: "stop.circle") { requestCancel(task) }
         } else {
             if task.canRetry {
                 Button("重试", systemImage: "arrow.clockwise") { Task { await retry(task) } }
             }
-            Button("删除记录", systemImage: "trash", role: .destructive) { pendingDelete = task }
+            if swipe {
+                Button("删除记录", systemImage: "trash") { pendingDelete = task }.tint(AppTheme.danger)
+            } else {
+                Button("删除记录", systemImage: "trash", role: .destructive) { pendingDelete = task }
+            }
         }
     }
 

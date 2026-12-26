@@ -167,7 +167,8 @@ struct AdminAgentHistorySidebar: View {
                             .readingSpaceEntrance(index)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 if case .book(let book) = session {
-                                    Button("删除", systemImage: "trash", role: .destructive) { onDelete(book) }
+                                    Button("删除", systemImage: "trash") { onDelete(book) }
+                                        .tint(AppTheme.danger)
                                         .disabled(deleting)
                                 }
                             }

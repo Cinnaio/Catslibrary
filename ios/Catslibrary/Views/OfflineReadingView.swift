@@ -108,8 +108,8 @@ struct OfflineReadingView: View {
                                 .listRowInsets(EdgeInsets(top: 12, leading: 22, bottom: 12, trailing: 22))
                                 .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                                 .listRowSeparatorTint(ReadingSpace.profileLine)
-                                .swipeActions(edge: .trailing) {
-                                    Button(role: .destructive) {
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button {
                                         Task {
                                             let removed = await offlineStore.remove(
                                                 novelID: book.novel.id,
@@ -124,6 +124,7 @@ struct OfflineReadingView: View {
                                     } label: {
                                         Label("删除", systemImage: "trash")
                                     }
+                                    .tint(AppTheme.danger)
                                 }
                             }
                         }

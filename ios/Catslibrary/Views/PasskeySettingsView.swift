@@ -112,9 +112,10 @@ struct PasskeySettingsView: View {
                         Button { editingPasskey = passkey } label: {
                             Label("改名", systemImage: "pencil")
                         }
-                        Button(role: .destructive) { pendingRevoke = passkey } label: {
+                        Button { pendingRevoke = passkey } label: {
                             Label("撤销", systemImage: "trash")
                         }
+                        .tint(AppTheme.danger)
                     }
                     .accessibilityIdentifier("passkey.item.\(passkey.id)")
                     .readingSpaceEntrance(index)

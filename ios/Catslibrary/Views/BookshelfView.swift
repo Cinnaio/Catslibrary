@@ -404,18 +404,13 @@ struct BookshelfView: View {
         } else {
             Section {
                 ForEach(Array(recent.enumerated()), id: \.element.id) { index, item in
-                    recentLink(item, rows: rows, featured: showsCoverGrid && index == 0)
-                        .readingSpaceEntrance(index)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 22, bottom: 8, trailing: 22))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .swipeActions(edge: .trailing) {
-                            Button("删除记录", role: .destructive) { pendingRecentRemove = item }
-                        }
-                }
-                .onDelete { offsets in
-                    guard let index = offsets.first, recent.indices.contains(index) else { return }
-                    pendingRecentRemove = recent[index]
+                    shelfRow("删除记录", title: item.novelTitle, request: { pendingRecentRemove = item }) {
+                        recentLink(item, rows: rows, featured: showsCoverGrid && index == 0)
+                    }
+                    .readingSpaceEntrance(index)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 22, bottom: 8, trailing: 22))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
             }
         }
@@ -439,24 +434,42 @@ struct BookshelfView: View {
         }
     }
 
+    // A swipe only requests confirmation. Native destructive swipes and onDelete
+    // collapse the row immediately, before the user has decided to remove it.
+    private func shelfRow<Row: View>(_ action: LocalizedStringKey, title: String,
+                                     request: @escaping () -> Void, @ViewBuilder row: () -> Row) -> some View {
+        HStack(spacing: 4) {
+            if editMode.isEditing {
+                Button(action: request) {
+                    Label(action, systemImage: "minus.circle.fill")
+                        .labelStyle(.iconOnly)
+                        .font(.title2)
+                        .foregroundStyle(AppTheme.danger)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(Text(verbatim: title))
+                .disabled(isPerformingAction)
+            }
+            row()
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(action, action: request)
+                .tint(AppTheme.danger)
+                .disabled(isPerformingAction)
+        }
+    }
+
     private func favoriteListSection(_ response: BookshelfResponse) -> some View {
         Section("\(response.totals?.favorites ?? response.favorites.count) 本收藏") {
             ForEach(Array(response.favorites.enumerated()), id: \.element.id) { index, favorite in
-                favoriteLink(favorite)
-                    .readingSpaceEntrance(index)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .swipeActions(edge: .trailing) {
-                        Button("移出书架", role: .destructive) {
-                            pendingRemove = favorite
-                        }
-                    }
-            }
-            .onDelete { offsets in
-                guard let index = offsets.first,
-                      response.favorites.indices.contains(index)
-                else { return }
-                pendingRemove = response.favorites[index]
+                shelfRow("移出书架", title: favorite.title, request: { pendingRemove = favorite }) {
+                    favoriteLink(favorite)
+                }
+                .readingSpaceEntrance(index)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             if hasMore {
                 loadMoreButton.listRowBackground(Color.clear).listRowSeparator(.hidden)
