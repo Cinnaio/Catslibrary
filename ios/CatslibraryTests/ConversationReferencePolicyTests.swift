@@ -67,6 +67,20 @@ final class ConversationReferencePolicyTests: XCTestCase {
         XCTAssertEqual(ConversationScroll.end(content: 1200, viewport: 650, visibleEnd: 1199), .reached)
     }
 
+    func testBottomToleranceIsLimitedToTransparentTail() {
+        var scroll = ConversationScroll()
+        scroll.observe(.away)
+        scroll.requestJump()
+        scroll.beganJump()
+        scroll.observe(ConversationScroll.end(content: 1200, viewport: 500, visibleEnd: 1190.5))
+        XCTAssertTrue(scroll.awayFromEnd)
+        XCTAssertEqual(scroll.jump, .verifying)
+        scroll.observe(ConversationScroll.end(content: 1200, viewport: 500, visibleEnd: 1191))
+        XCTAssertFalse(scroll.awayFromEnd)
+        XCTAssertEqual(scroll.jump, .idle)
+        XCTAssertEqual(ConversationScroll.end(content: 1200, viewport: 500, visibleEnd: 1205), .reached)
+    }
+
     func testJumpRemainsAvailableUntilEndIsVisible() {
         var scroll = ConversationScroll()
         scroll.observe(.near)

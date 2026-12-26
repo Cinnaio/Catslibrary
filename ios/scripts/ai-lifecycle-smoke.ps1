@@ -69,6 +69,9 @@ Require-LifecyclePattern "both modes share the conversation surface, navigation 
     $layout.Contains('.readingSpaceNavigation(title: mode.title') -and
     $layout.Contains('.defaultScrollAnchor(.top, for: .alignment)') -and
     $layout.Contains('.safeAreaBar(edge: .bottom, spacing: 0) { composerBar }') -and
+    $layout.Contains('skeleton: .conversation') -and
+    $layout.Contains('.onScrollVisibilityChange(threshold: 0.5)') -and
+    $layout.Contains('latest.observe(.reached)') -and
     $layout.Contains('geometry.conversationEnd') -and
     $layout.Contains('latest.awayFromEnd && !followsBottom') -and
     $layout.Contains('latest.requestJump()') -and

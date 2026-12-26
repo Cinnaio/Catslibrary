@@ -38,6 +38,7 @@ enum ConversationReferencePolicy {
 
 
 struct ConversationScroll {
+    static let markerHeight = 9.0
     enum End: Equatable { case unknown, reached, near, away }
     enum Jump: Equatable { case idle, requested, verifying }
 
@@ -47,7 +48,8 @@ struct ConversationScroll {
     static func end(content: Double, viewport: Double, visibleEnd: Double) -> End {
         guard viewport > 0, content > 0 else { return .unknown }
         let remaining = content - max(viewport, visibleEnd)
-        if remaining <= 1 { return .reached }
+        // Only tolerate rounding within the transparent tail, never within message text.
+        if remaining <= markerHeight { return .reached }
         return remaining > 90 ? .away : .near
     }
 

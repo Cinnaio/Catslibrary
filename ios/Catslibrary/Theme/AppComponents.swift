@@ -46,7 +46,7 @@ enum AppLayout {
 
 /// 仅给首次读取的未知内容占位。整个区域共享一个呼吸周期，不逐行启动计时器。
 struct AppSkeleton: View {
-    enum Layout { case books, covers, rows, chapters, settings, followup, stats, text }
+    enum Layout { case books, covers, rows, chapters, settings, followup, stats, text, conversation }
     let layout: Layout
     let tint: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -95,6 +95,19 @@ struct AppSkeleton: View {
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 18) {
             switch layout {
+            case .conversation:
+                ForEach(0..<2, id: \.self) { turn in
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .frame(width: min(line * (turn == 0 ? 14 : 9), 176), height: min(line * 3, 48))
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        bar(0.88)
+                        bar(turn == 0 ? 0.72 : 0.54)
+                        if turn == 0 { bar(0.38) }
+                    }
+                }
             case .covers:
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(0..<3, id: \.self) { index in

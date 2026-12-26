@@ -602,8 +602,14 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
                     Button("重试", action: retry).buttonStyle(AgentPanelButtonStyle()).disabled(refreshing)
                 }
             } else {
-                AppLoadingState("正在读取对话…", skeleton: .rows)
-                    .frame(maxWidth: 760, maxHeight: .infinity)
+                ScrollView {
+                    AppLoadingState("正在读取对话…", tint: ReadingSpace.profileMuted, skeleton: .conversation)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .frame(maxWidth: 760)
+                        .frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -649,7 +655,14 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
                     if let error {
                         LoadErrorNotice(message: error, isLoading: refreshing, retry: retry)
                     }
-                    Color.clear.frame(height: 9).id("agent-bottom")
+                    Color.clear.frame(height: ConversationScroll.markerHeight)
+                        .id("agent-bottom")
+                        .onScrollVisibilityChange(threshold: 0.5) { visible in
+                            guard visible else { return }
+                            // The last real row is already above this transparent spacer.
+                            latest.observe(.reached)
+                            followsBottom = true
+                        }
                 }
             }
             .defaultScrollAnchor(.top, for: .alignment)
