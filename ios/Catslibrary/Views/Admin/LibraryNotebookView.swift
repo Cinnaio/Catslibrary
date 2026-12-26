@@ -101,82 +101,97 @@ struct LibraryNotebookView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if editing {
-                    AgentPanelForm {
-                        feedback
-                        editor
-                    }
-                    .navigationTitle("编辑与历史")
-                    .accessibilityAction(.escape) { leaveEditor() }
-                    .confirmationDialog("放弃手记修改？", isPresented: $discard, titleVisibility: .visible) {
-                        Button("放弃修改", role: .destructive) { editing = false; error = "" }
-                        Button("继续编辑", role: .cancel) {}
-                    }
-                } else {
-                    AgentSelectionList("创作手记") {
-                        feedback
-                        if let page { contents(page) }
-                    }
-                    .buttonStyle(.borderless)
-                    .searchable(text: $searchText, prompt: "搜索资料、设定与摘录")
-                    .animation(reduceSearchMotion ? nil : AppMotion.state, value: [filter, searchText])
+            notebookPage
+                .disabled(busy)
+                .toolbar { notebookToolbar }
+                .alert("手记使用说明", isPresented: $showingHelp) {
+                    Button("知道了", role: .cancel) {}
+                } message: {
+                    Text("在对话中提到资料标题可优先调取。搁置后暂停提供资料，可编辑状态恢复。只有已确定且有效的参考卡参与查书。修改个人卡会更新所有引用。")
                 }
-            }
-            .disabled(busy)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if editing {
-                        Button("取消编辑", action: leaveEditor).disabled(busy)
-                    } else {
-                        Button("完成") { dismiss() }.disabled(busy)
+                .task {
+                    expandSummary = reviewing
+                    await run()
+                    if current == nil && name.isEmpty {
+                        name = suggestedName
+                        managingProject = reviewing || !name.isEmpty
                     }
                 }
-                if !editing, page != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            if current != nil { Button("新增项目资料") { begin() } }
-                            Button("新建参考卡") { begin(reference: true) }
-                            Button("使用说明") { showingHelp = true }
-                        } label: { AppNavigationIcon("添加资料", systemName: "plus") }
-                        .disabled(busy)
-                    }
-                }
-            }
-            .alert("手记使用说明", isPresented: $showingHelp) {
-                Button("知道了", role: .cancel) {}
-            } message: {
-                Text("在对话中提到资料标题可优先调取。搁置后暂停提供资料，可编辑状态恢复。只有已确定且有效的参考卡参与查书。修改个人卡会更新所有引用。")
-            }
-            .task {
-                expandSummary = reviewing
-                await run()
-                if current == nil && name.isEmpty {
-                    name = suggestedName
-                    managingProject = reviewing || !name.isEmpty
-                }
-            }
-            .alert("永久删除资料、全部版本和引用？", isPresented: present($removing), presenting: removing) { entry in
-                Button("删除", role: .destructive) {
-                    Task { await run(["action":"delete","id":entry.id,"revision":entry.revision]) }
-                }
-                Button("取消", role: .cancel) {}
-            }
-            .alert("加入项目后不能切换归属。原对话不会自动共享。", isPresented: present($target), presenting: target) { project in
-                Button("加入") { Task { await run(["action":"attach","target":project.id]) } }
-                Button("取消", role: .cancel) {}
-            }
-            .alert("更改参考范围可能影响项目中的其他对话", isPresented: present($usageChange), presenting: usageChange) { entry in
-                Button("确定") {
-                    Task { await run(["action":"use","id":entry.id,"revision":entry.revision,"previous":entry.usage,"usage":nextUsage]) }
-                }
-                Button("取消", role: .cancel) {}
-            }
         }
         .tint(AppTheme.primary)
         .presentationBackground(ReadingSpace.profilePaper)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(busy || editing)
+    }
+
+    private var notebookPage: some View {
+        Group {
+            if editing {
+                editorPage
+            } else {
+                notebookList
+            }
+        }
+        .alert("永久删除资料、全部版本和引用？", isPresented: present($removing), presenting: removing) { entry in
+            Button("删除", role: .destructive) {
+                Task { await run(["action":"delete","id":entry.id,"revision":entry.revision]) }
+            }
+            Button("取消", role: .cancel) {}
+        }
+        .alert("加入项目后不能切换归属。原对话不会自动共享。", isPresented: present($target), presenting: target) { project in
+            Button("加入") { Task { await run(["action":"attach","target":project.id]) } }
+            Button("取消", role: .cancel) {}
+        }
+        .alert("更改参考范围可能影响项目中的其他对话", isPresented: present($usageChange), presenting: usageChange) { entry in
+            Button("确定") {
+                Task { await run(["action":"use","id":entry.id,"revision":entry.revision,"previous":entry.usage,"usage":nextUsage]) }
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+
+    private var editorPage: some View {
+        AgentPanelForm {
+            feedback
+            editor
+        }
+        .navigationTitle("编辑与历史")
+        .accessibilityAction(.escape) { leaveEditor() }
+        .confirmationDialog("放弃手记修改？", isPresented: $discard, titleVisibility: .visible) {
+            Button("放弃修改", role: .destructive) { editing = false; error = "" }
+            Button("继续编辑", role: .cancel) {}
+        }
+    }
+
+    private var notebookList: some View {
+        AgentSelectionList("创作手记") {
+            feedback
+            if let page { contents(page) }
+        }
+        .buttonStyle(.borderless)
+        .searchable(text: $searchText, prompt: "搜索资料、设定与摘录")
+        .animation(reduceSearchMotion ? nil : AppMotion.state, value: [filter, searchText])
+    }
+
+    @ToolbarContentBuilder
+    private var notebookToolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            if editing {
+                Button("取消编辑", action: leaveEditor).disabled(busy)
+            } else {
+                Button("完成") { dismiss() }.disabled(busy)
+            }
+        }
+        if !editing, page != nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if current != nil { Button("新增项目资料") { begin() } }
+                    Button("新建参考卡") { begin(reference: true) }
+                    Button("使用说明") { showingHelp = true }
+                } label: { AppNavigationIcon("添加资料", systemName: "plus") }
+                .disabled(busy)
+            }
+        }
     }
 
     private func present<T>(_ value: Binding<T?>) -> Binding<Bool> {
