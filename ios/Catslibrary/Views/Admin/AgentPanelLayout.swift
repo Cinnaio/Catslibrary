@@ -864,12 +864,95 @@ private struct ConversationTitle: View {
     }
 }
 
+struct ConversationCitation {
+    let excerpt: String
+    let offset: Int?
+    let endOffset: Int?
+
+    func range(in text: String) -> NSRange? {
+        guard !excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        // Receipts use JS UTF-16 offsets. The preview endpoint also trims and joins lines.
+        let body = text as NSString
+        if let offset, let endOffset, offset >= 0, endOffset > offset, endOffset <= body.length,
+           endOffset - offset == excerpt.utf16.count {
+            let saved = NSRange(location: offset, length: endOffset - offset)
+            if body.substring(with: saved) == excerpt { return saved }
+        }
+        let first = body.range(of: excerpt, options: .literal)
+        if first.location != NSNotFound {
+            return first == body.range(of: excerpt, options: [.literal, .backwards]) ? first : nil
+        }
+        let matches = ReaderTextHighlight.ranges(in: text, matching: [excerpt])
+        return matches.count == 1 ? matches[0] : nil
+    }
+}
+
+/// Scroll to the first line of the quote, even when the passage spans multiple screens.
+private struct ConversationHighlightedChapter: UIViewRepresentable {
+    let chapter: ChapterFull
+    let range: NSRange
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    final class TextView: UITextView {
+        var initialOffset: Int?
+        var sizeCategory: DynamicTypeSize?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let initialOffset, bounds.width > 0, bounds.height > 0,
+                  let start = position(from: beginningOfDocument, offset: initialOffset) else { return }
+            // TextKit may still have an estimated height for a long chapter on first layout.
+            layoutManager.ensureLayout(for: textContainer)
+            let line = caretRect(for: start)
+            guard line.height > 0, line.minY.isFinite else { return }
+            self.initialOffset = nil
+            let top = -adjustedContentInset.top
+            let bottom = max(top, contentSize.height - bounds.height + adjustedContentInset.bottom)
+            let y = min(bottom, max(top, line.minY - bounds.height * 0.22))
+            setContentOffset(CGPoint(x: 0, y: y), animated: false)
+        }
+    }
+
+    func makeUIView(context: Context) -> TextView {
+        let view = TextView(usingTextLayoutManager: false)
+        view.backgroundColor = .clear
+        view.isEditable = false
+        view.isSelectable = true
+        view.textContainerInset = UIEdgeInsets(top: 20, left: 20, bottom: 32, right: 20)
+        view.textContainer.lineFragmentPadding = 0
+        return view
+    }
+
+    func updateUIView(_ view: TextView, context: Context) {
+        guard view.sizeCategory != typeSize else { return }
+        view.sizeCategory = typeSize
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 7
+        let title = UIFont.preferredFont(forTextStyle: .title3, compatibleWith: view.traitCollection)
+        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
+        let text = NSMutableAttributedString(string: chapter.title + "\n\n", attributes: [
+            .font: UIFont(descriptor: title.fontDescriptor.withDesign(.serif) ?? title.fontDescriptor, size: title.pointSize),
+            .foregroundColor: UIColor(ReadingSpace.ink)
+        ])
+        let mark = NSRange(location: text.length + range.location, length: range.length)
+        text.append(NSAttributedString(string: chapter.content, attributes: [
+            .font: font, .foregroundColor: UIColor(ReadingSpace.ink), .paragraphStyle: paragraph
+        ]))
+        text.addAttribute(.backgroundColor, value: UIColor(AppTheme.primary).withAlphaComponent(0.18), range: mark)
+        view.attributedText = text
+        view.initialOffset = mark.location
+        view.setNeedsLayout()
+    }
+}
+
 /// Conversation previews fetch plain text only. They never create a reader session.
 struct ConversationChapterPreview: View {
     let novelID: String
     let chapterID: String
     let token: String
+    var citation: ConversationCitation? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var highlight: NSRange?
     @State private var chapter: ChapterFull?
     @State private var error: String?
     @State private var retry = 0
@@ -877,9 +960,18 @@ struct ConversationChapterPreview: View {
     var body: some View {
         let access = ContentAccessStore.shared.revision
         Group {
-            if let chapter {
+            if let chapter, let highlight {
+                ConversationHighlightedChapter(chapter: chapter, range: highlight)
+                    .frame(maxWidth: 740)
+            } else if let chapter {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
+                        if let citation {
+                            Text("无法在当前章节唯一定位，以下是引用时的节选。")
+                                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                            Text(verbatim: citation.excerpt).lineSpacing(6).textSelection(.enabled)
+                            Divider()
+                        }
                         Text(verbatim: chapter.title).font(.system(.title3, design: .serif).weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
                         Text(verbatim: chapter.content).font(.body).lineSpacing(7).textSelection(.enabled)
@@ -919,6 +1011,7 @@ struct ConversationChapterPreview: View {
                     error = "章节与引用来源不一致。"
                     return
                 }
+                highlight = citation?.range(in: response.chapter.content)
                 chapter = response.chapter
             } catch {
                 if !Task.isCancelled { self.error = AppCopy.friendlyError(error) }

@@ -46,6 +46,9 @@ private struct LibraryTurn: Decodable, Identifiable {
         let chapterId: String?
         let offset, endOffset: Int?
         let number: Int
+        var citation: ConversationCitation {
+            ConversationCitation(excerpt: excerpt, offset: offset, endOffset: endOffset)
+        }
     }
     struct Input: Decodable {
         struct Reference: Decodable {
@@ -445,9 +448,17 @@ struct LibraryConversationMode: View {
                 }
             }) { request in
                 if let turn = turns.first(where: { $0.id == request.id }) {
-                    LibrarySourcePanel(turn: turn, token: token, number: request.number, canReference: !active && planReady && !busy) {
-                        pendingSource = ConversationReferenceSeed(text: $0.excerpt, evidenceID: $0.id)
-                        sourceRequest = nil
+                    if let number = request.number, let source = turn.sources.first(where: { $0.number == number }),
+                       let chapterID = source.chapterId, !chapterID.isEmpty {
+                        NavigationStack {
+                            ConversationChapterPreview(novelID: source.novelId, chapterID: chapterID,
+                                                       token: token, citation: source.citation)
+                        }
+                    } else {
+                        LibrarySourcePanel(turn: turn, token: token, number: request.number, canReference: !active && planReady && !busy) {
+                            pendingSource = ConversationReferenceSeed(text: $0.excerpt, evidenceID: $0.id)
+                            sourceRequest = nil
+                        }
                     }
                 }
             }
@@ -1525,7 +1536,7 @@ private struct LibrarySourcePanel: View {
             if let chapter = source.chapterId {
                 AppAdaptiveRow(spacing: 12) {
                     NavigationLink("预览原章") {
-                        ConversationChapterPreview(novelID: source.novelId, chapterID: chapter, token: token)
+                        ConversationChapterPreview(novelID: source.novelId, chapterID: chapter, token: token, citation: source.citation)
                             .onAppear { detent = .large }
                     }
                     if canReference && !source.excerpt.isEmpty {
