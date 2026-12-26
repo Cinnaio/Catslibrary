@@ -12,7 +12,7 @@ struct BookConversationMode: View {
     let onOpenContinuation: (AIAgentSession) -> Void
 
     private enum Panel: Identifiable {
-        case outputs, artifact(String), settings, memory, chapterPlan, outline, storyGraph, writingReferences, lookup, passage, writingStudio
+        case outputs, artifact(String), settings, memory, chapterPlan, outline, storyGraph, writingReferences, writingStudio
         var id: String {
             switch self {
             case .outputs: "outputs"
@@ -23,8 +23,6 @@ struct BookConversationMode: View {
             case .outline: "outline"
             case .storyGraph: "story-graph"
             case .writingReferences: "writing-references"
-            case .lookup: "lookup"
-            case .passage: "passage"
             case .writingStudio: "writing-studio"
             }
         }
@@ -76,9 +74,8 @@ struct BookConversationMode: View {
             messages
         } composer: {
             AgentComposerView(model: model, historyPresented: historyPresented, followsBottom: $followsBottom,
-                              toolsPresented: $toolsPresented, material: $material,
-                              showWritingReferences: { panel = .writingReferences },
-                              showLookup: { panel = $0 ? .passage : .lookup })
+                              toolsPresented: $toolsPresented,
+                              showWritingReferences: { panel = .writingReferences })
         }
         .environment(\.openURL, OpenURLAction { url in
             guard let site = ServerConfig.shared.baseURL,
@@ -138,8 +135,6 @@ struct BookConversationMode: View {
                 case .memory: AgentMemoryView(model: model)
                 case .chapterPlan: AgentChapterPlanSheet(model: model)
                 case .outline: AgentChapterPlanSheet(model: model, openOutline: true)
-                case .lookup: AgentWritingReferencesView(model: model, startsWithLookup: true)
-                case .passage: AgentWritingReferencesView(model: model, startsWithPassage: true)
                 case .writingReferences: AgentWritingReferencesView(model: model)
                 case .writingStudio: AgentWritingStudioView(model: model)
                 case .storyGraph:
@@ -726,22 +721,22 @@ private struct AgentComposerView: View {
     let historyPresented: Bool
     @Binding var followsBottom: Bool
     @Binding var toolsPresented: Bool
-    @Binding var material: ConversationMaterial?
     let showWritingReferences: () -> Void
-    let showLookup: (Bool) -> Void
     @FocusState private var inputFocus: ConversationInputFocus?
     @State private var showDiscard = false
 
     @State private var destination: Destination?
-    private enum Destination { case references, lookup, passage, document, excerpt }
+    private enum Destination: Identifiable {
+        case references, lookup, passage, document, excerpt
+        var id: Self { self }
+    }
 
     var body: some View {
         ConversationComposer(
             input: $model.localDraft.input, quote: $model.localDraft.quote, focus: $inputFocus,
             toolsPresented: $toolsPresented, historyPresented: historyPresented,
             inputIdentifier: "agent.composer", overLimit: model.composedInput.utf16.count > 8_000,
-            showsAction: model.replying || model.sending || model.canSend || !model.localDraft.input.isEmpty,
-            openSelection: openDestination
+            showsAction: model.replying || model.sending || model.canSend || !model.localDraft.input.isEmpty
         ) {
             if let error = model.operationError { Text(error).font(.caption).foregroundStyle(AppTheme.danger).textSelection(.enabled) }
             if let error = model.messageError { Text(error).font(.caption).foregroundStyle(AppTheme.danger).textSelection(.enabled) }
@@ -764,23 +759,10 @@ private struct AgentComposerView: View {
 
     private func select(_ target: Destination) {
         destination = target
-        toolsPresented = false
-    }
-
-    private func openDestination() {
-        defer { destination = nil }
-        switch destination {
-        case .references: showWritingReferences()
-        case .lookup: showLookup(false)
-        case .passage: showLookup(true)
-        case .document: material = ConversationMaterial(title: "文档", importsFile: true)
-        case .excerpt: material = ConversationMaterial(title: "参考")
-        case nil: break
-        }
     }
 
     private var tools: some View {
-        ConversationTools {
+        ConversationTools(destination: $destination) {
             ConversationToolGroup {
                 if model.supportsWritingReferences && model.supportsCrossBook {
                     Button("添加本书选段") { select(.passage) }
@@ -802,6 +784,19 @@ private struct AgentComposerView: View {
                         .disabled(!model.canChangeChapterPlan)
                         .accessibilityIdentifier("agent.lookup")
                 }
+            }
+        } page: { target, applied in
+            switch target {
+            case .references, .lookup, .passage:
+                AgentWritingReferencesView(model: model, startsWithLookup: target == .lookup,
+                                           startsWithPassage: target == .passage, onApply: applied)
+            case .document, .excerpt:
+                ConversationMaterialEditor(
+                    material: ConversationMaterial(title: target == .document ? "文档" : "参考",
+                                                   importsFile: target == .document),
+                    input: $model.localDraft.input,
+                    canInsert: model.isCurrentAccount && !model.sending && model.localDraft.pending == nil,
+                    onInsert: applied)
             }
         }
     }

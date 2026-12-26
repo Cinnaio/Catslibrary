@@ -12,8 +12,6 @@ struct AdminAIAgentView: View {
     @FocusState private var homeFocus: ConversationInputFocus?
     @State private var showHomeReferences = false
     @State private var showAttachments = false
-    @State private var homeMaterial: ConversationMaterial?
-    @State private var homeSelection: LibraryTool?
     @State private var selectedID = ""
     @State private var books: [AdminNovelSummary] = []
     @State private var sessions: [AIAgentSession] = []
@@ -130,11 +128,10 @@ struct AdminAIAgentView: View {
                 showInspirations = false
                 showProjects = false
                 showCreate = false
+                selectedForCreation = false
                 showPicker = false
                 showHomeReferences = false
                 showAttachments = false
-                homeMaterial = nil
-                homeSelection = nil
                 indexRevision = ContentAccessStore.shared.revision
             }
             guard appState.user?.isAdmin == true else { return }
@@ -162,30 +159,32 @@ struct AdminAIAgentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showPicker, onDismiss: {
-            if selectedForCreation {
-                selectedForCreation = false
-                showCreate = true
-            }
-        }) {
+        .sheet(isPresented: $showPicker, onDismiss: finishCreation) {
             AdminNovelPickerSheet(options: books, selection: .creation(selectedID), loading: loadingBooks,
-                                  loadError: booksError, retry: { Task { await loadBooks() } }) {
+                                  loadError: booksError, retry: { Task { await loadBooks() } },
+                                  dismissOnSelect: !isTabRoot) {
                 selectedID = $0.id
                 selectedForCreation = isTabRoot
             }
+            .sheet(isPresented: $selectedForCreation, onDismiss: {
+                if created != nil { showPicker = false }
+            }) { creationSheet }
         }
-        .sheet(isPresented: $showCreate, onDismiss: {
-            if let created {
-                openSession(created)
-                self.created = nil
-                Task { await loadSessions() }
-            }
-        }) {
-            if let token = APIClient.shared.token {
-                AdminAIAgentCreateSheet(novelID: selectedID, novelTitle: bookTitle,
-                    initialAnchor: initialNovel?.id == selectedID ? (afterChapterID ?? "") : "", token: token) { created = $0 }
-            }
+        .sheet(isPresented: $showCreate, onDismiss: finishCreation) { creationSheet }
+    }
+
+    @ViewBuilder private var creationSheet: some View {
+        if let token = APIClient.shared.token {
+            AdminAIAgentCreateSheet(novelID: selectedID, novelTitle: bookTitle,
+                initialAnchor: initialNovel?.id == selectedID ? (afterChapterID ?? "") : "", token: token) { created = $0 }
         }
+    }
+
+    private func finishCreation() {
+        guard let created else { return }
+        self.created = nil
+        openSession(created)
+        Task { await loadSessions() }
     }
 
     @ViewBuilder
@@ -610,13 +609,12 @@ struct AdminAIAgentView: View {
         .padding(.horizontal, 16).padding(.bottom, 12)
         .frame(maxWidth: 760).frame(maxWidth: .infinity)
         .disabled(draft?.busy == true)
-        .sheet(isPresented: $showAttachments, onDismiss: openHomeSelection) {
-            if let draft = libraryDrafts[""] {
-                LibraryConversationTools(message: draft, index: library, active: false, chooseTool: selectHome)
+        .sheet(isPresented: $showAttachments) {
+            if let draft = libraryDrafts[""], let token = APIClient.shared.token {
+                LibraryConversationTools(message: draft, index: library, active: false, token: token,
+                                         books: books, loadingBooks: loadingBooks, booksError: booksError,
+                                         retryBooks: { Task { await loadBooks() } })
             }
-        }
-        .sheet(item: $homeMaterial) { material in
-            ConversationMaterialEditor(material: material, input: input)
         }
         .sheet(isPresented: $showHomeReferences) {
             if let draft = libraryDrafts[""] {
@@ -625,22 +623,6 @@ struct AdminAIAgentView: View {
             }
         }
         .onChange(of: showHistory) { _, open in if open { homeFocus = nil } }
-    }
-
-    private func selectHome(_ value: LibraryTool) {
-        homeSelection = value
-        showAttachments = false
-    }
-
-    private func openHomeSelection() {
-        defer { homeSelection = nil }
-        switch homeSelection {
-        case .reference: pickHomeBook()
-        case .excerpt: homeMaterial = ConversationMaterial(title: "参考")
-        case .document: homeMaterial = ConversationMaterial(title: "文档", importsFile: true)
-        case .search: openLibrary(nil, search: true)
-        case .notebook, nil: break // 未发送的首页草稿没有手记。
-        }
     }
 
     private func pickHomeBook() {
@@ -903,11 +885,10 @@ struct AdminAIAgentView: View {
             booksError = AppCopy.friendlyError(error)
             if ReaderSnapshot.deniesBook(error) {
                 books = []
+                selectedForCreation = false
                 showPicker = false
                 showHomeReferences = false
                 showAttachments = false
-                homeMaterial = nil
-                homeSelection = nil
                 await cache?.invalidateLibrary(Self.booksKey)
             }
         }

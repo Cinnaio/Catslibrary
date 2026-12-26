@@ -96,10 +96,23 @@ Require-LifecyclePattern "composer reference and studio panels pause transcript 
     $conversation.Contains('showWritingReferences: { panel = .writingReferences }') -and
     $conversation.Contains('showWritingStudio: { panel = .writingStudio }') -and
     $conversation.Contains('Button("写作参考") { select(.references) }') -and
-    $conversation.Contains('case .references: showWritingReferences()') -and
+    $conversation.Contains('case .references, .lookup, .passage:') -and
     $conversation.Contains('systemImage: "square.and.pencil", action: showWritingStudio') -and
     $libraryChat.Contains('showingNotebook || referenceSeed != nil') -and
     $libraryChat.Contains('picking || searchingLibrary')
+)
+Require-LifecyclePattern "child sheets keep their presenting tools or book picker until a confirmed action" (
+    $layout.Contains('.sheet(isPresented: $toolsPresented) { tools() }') -and
+    $layout.Contains('.sheet(item: $destination, onDismiss:') -and
+    $layout.Contains('if applied {') -and
+    $conversation.Contains('ConversationTools(destination: $destination)') -and
+    $conversation.Contains('onApply: applied') -and
+    $libraryChat.Contains('ConversationTools(destination: $destination)') -and
+    $libraryChat.Contains('.sheet(isPresented: $toolNotebook') -and
+    $libraryChat.Contains('if linkedResult != nil { choosingTarget = false }') -and
+    $workspace.Contains('.sheet(isPresented: $showAttachments)') -and
+    $workspace.Contains('dismissOnSelect: !isTabRoot') -and
+    $workspace.Contains('if created != nil { showPicker = false }')
 )
 Require-LifecyclePattern "creation tab owns a single native conversation destination" (
     $workspace.Contains('.navigationDestination(isPresented: inConversation)') -and

@@ -20,6 +20,7 @@ struct AgentWritingReferencesView: View {
     var seed: ConversationReferenceSeed? = nil
     var startsWithLookup = false
     var startsWithPassage = false
+    var onApply: () -> Void = {}
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var route: ReferenceRoute?
@@ -208,6 +209,7 @@ struct AgentWritingReferencesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("使用参考") {
                 model.selectReferences(selected, scope: choice.scope, options: choice)
+                onApply()
                 dismiss()
             }
             .buttonStyle(.borderedProminent).tint(AppTheme.primary).controlSize(.large)

@@ -258,11 +258,15 @@ private struct ConversationToolStyle: ButtonStyle {
     }
 }
 
-// Wait for the tools sheet to close before presenting the selected destination.
-struct ConversationTools<Content: View>: View {
+// 子页面由添加面板呈现。只有明确应用了资料，才在子页面退出后收起面板。
+struct ConversationTools<Destination: Identifiable, Content: View, Page: View>: View {
+    @Binding var destination: Destination?
+    @State private var applied = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let content: () -> Content
+
+    @ViewBuilder let page: (Destination, @escaping () -> Void) -> Page
 
     var body: some View {
         NavigationStack {
@@ -283,6 +287,14 @@ struct ConversationTools<Content: View>: View {
         .presentationBackground(ReadingSpace.profilePaper)
         .presentationDetents(typeSize >= .xxxLarge ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
+        .sheet(item: $destination, onDismiss: {
+            if applied {
+                applied = false
+                dismiss()
+            }
+        }) { value in
+            page(value) { applied = true }
+        }
     }
 }
 
@@ -797,7 +809,6 @@ struct ConversationComposer<Context: View, Action: View, Tools: View>: View {
     let inputIdentifier: String
     let overLimit: Bool
     let showsAction: Bool
-    let openSelection: () -> Void
     @ViewBuilder let context: () -> Context
     @ViewBuilder let action: () -> Action
     @ViewBuilder let tools: () -> Tools
@@ -821,7 +832,7 @@ struct ConversationComposer<Context: View, Action: View, Tools: View>: View {
                     .accessibilityLabel("消息")
                     .accessibilityIdentifier(inputIdentifier)
             } action: { action() }
-            .sheet(isPresented: $toolsPresented, onDismiss: openSelection) { tools() }
+            .sheet(isPresented: $toolsPresented) { tools() }
         }
         .onChange(of: historyPresented) { _, visible in if visible { focus = nil } }
         .onChange(of: toolsPresented) { _, visible in if visible { focus = nil } }

@@ -28,6 +28,7 @@ struct ConversationMaterialEditor: View {
     let material: ConversationMaterial
     @Binding var input: String
     var canInsert = true
+    var onInsert: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var fileName: String?
@@ -83,7 +84,7 @@ struct ConversationMaterialEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("加入") { input = message; dismiss() }
+                    Button("加入") { input = message; onInsert(); dismiss() }
                         .accessibilityLabel("加入输入框")
                         .disabled(!canInsert || !ConversationReferencePolicy.canInsert(text, result: message))
                 }

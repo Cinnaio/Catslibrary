@@ -194,6 +194,7 @@ struct LibraryReferencePicker: View {
     let loadingBooks: Bool
     let booksError: String?
     let retryBooks: () -> Void
+    var onInsert: () -> Void = {}
 
     var body: some View {
         AdminNovelPickerSheet(
@@ -207,49 +208,78 @@ struct LibraryReferencePicker: View {
                   !message.selection.contains(where: { $0.id == book.id }) else { return }
             message.allowSearch = true
             message.selection.append(LibrarySelection(id: book.id, title: book.title))
+            onInsert()
         }
     }
 }
 
-enum LibraryTool { case reference, search, excerpt, document, notebook }
+private enum LibraryTool: Identifiable {
+    case reference, search, excerpt, document
+    var id: Self { self }
+}
 
 struct LibraryConversationTools: View {
     @Bindable var message: LibraryChatDraft
     let index: LibraryHistory?
     let active: Bool
-    let chooseTool: (LibraryTool) -> Void
+    let token: String
+    let books: [AdminNovelSummary]
+    let loadingBooks: Bool
+    let booksError: String?
+    let retryBooks: () -> Void
+    var openNotebook: (() -> Void)? = nil
+    @State private var destination: LibraryTool?
     private var searchAvailable: Bool { index?.librarySearchAvailable == true }
 
     var body: some View {
-        ConversationTools {
+        ConversationTools(destination: $destination) {
             VStack(spacing: 10) {
                 ConversationToolGroup {
-                    Button("引用书籍") { chooseTool(.reference) }
+                    Button("引用书籍") { destination = .reference }
                         .disabled(!message.allowSearch || !message.canAddReference)
-                    Button("添加摘录") { chooseTool(.excerpt) }
+                    Button("添加摘录") { destination = .excerpt }
                         .disabled(message.pending != nil)
-                    Button("导入文档") { chooseTool(.document) }
+                    Button("导入文档") { destination = .document }
                         .disabled(message.pending != nil)
                     if searchAvailable {
-                        Button("搜索书库") { chooseTool(.search) }
+                        Button("搜索书库") { destination = .search }
                             .disabled(!message.allowSearch || active || !message.canAddReference)
                     }
                 }
                 ConversationToolGroup {
-                    Button { chooseTool(.notebook) } label: {
+                    Button { openNotebook?() } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("创作手记")
                             Text(message.current.map { index?.context(for: $0) ?? "当前对话" } ?? "发送首条消息后可用")
                                 .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
                         }
                     }
-                    .disabled(message.current == nil || active || message.pending != nil)
+                    .disabled(openNotebook == nil || message.current == nil || active || message.pending != nil)
                 }
                 Toggle("允许 AI 查书", isOn: $message.allowSearch)
                     .tint(AppTheme.primary)
                     .accessibilityHint("开启后，AI 可在回答时检索书库内容。")
                     .padding(.horizontal, 16)
                     .frame(minHeight: 44)
+            }
+        } page: { target, applied in
+            switch target {
+            case .reference:
+                LibraryReferencePicker(message: message, books: books, loadingBooks: loadingBooks,
+                                       booksError: booksError, retryBooks: retryBooks, onInsert: applied)
+            case .excerpt, .document:
+                ConversationMaterialEditor(
+                    material: ConversationMaterial(title: target == .document ? "文档" : "参考",
+                                                   importsFile: target == .document),
+                    input: $message.input,
+                    canInsert: !message.busy && message.pending == nil && APIClient.shared.token == token,
+                    onInsert: applied)
+            case .search:
+                LibrarySearchView(token: token, selected: message.selection.map(\.id)) { hit in
+                    guard message.insert(hit) else { return }
+                    applied()
+                    destination = nil
+                }
             }
         }
     }
@@ -315,7 +345,7 @@ struct LibraryConversationMode: View {
         return index?.sessions.first(where: { $0.id == id })?.linkedSessionId
     }
     @State private var toolsPresented = false
-    @State private var selectedTool: LibraryTool?
+    @State private var toolNotebook = false
     @State private var searchingLibrary = false
     @State private var picking = false
     @State private var error = ""
@@ -409,13 +439,16 @@ struct LibraryConversationMode: View {
                     enter(linkedResult)
                 }
             }) {
-                if let book = selectedBook, let id = current?.id {
-                    AdminAIAgentCreateSheet(novelID: book.id, novelTitle: book.title, initialAnchor: "",
-                                            token: token, libraryID: id) { linkedResult = $0 }
-                } else {
-                    AdminNovelPickerSheet(options: books, selection: .creation(""), loading: loadingBooks,
-                                          loadError: booksError, retry: retryBooks, dismissOnSelect: false) {
-                        selectedBook = $0
+                AdminNovelPickerSheet(options: books, selection: .creation(""), loading: loadingBooks,
+                                      loadError: booksError, retry: retryBooks, dismissOnSelect: false) {
+                    selectedBook = $0
+                }
+                .sheet(item: $selectedBook, onDismiss: {
+                    if linkedResult != nil { choosingTarget = false }
+                }) { book in
+                    if let id = current?.id {
+                        AdminAIAgentCreateSheet(novelID: book.id, novelTitle: book.title, initialAnchor: "",
+                                                token: token, libraryID: id) { linkedResult = $0 }
                     }
                 }
             }
@@ -427,9 +460,7 @@ struct LibraryConversationMode: View {
             }
             .sheet(isPresented: $searchingLibrary) {
                 LibrarySearchView(token: token, selected: message.selection.map(\.id)) { hit in
-                    message.allowSearch = true
-                    message.selection.append(LibrarySelection(id: hit.novelId, title: hit.book + " · " + hit.title,
-                        pin: LibraryPin(chapterId: hit.chapterId, revision: hit.revision, offset: hit.offset)))
+                    guard message.insert(hit) else { return }
                     searchingLibrary = false
                 }
             }
@@ -815,32 +846,12 @@ struct LibraryConversationMode: View {
         }
     }
 
-    private func chooseTool(_ tool: LibraryTool) {
-        selectedTool = tool
-        toolsPresented = false
-    }
-
-    private func openSelectedTool() {
-        defer { selectedTool = nil }
-        switch selectedTool {
-        case .notebook:
-            guard current != nil else { return }
-            reviewing = false
-            showingNotebook = true
-        case .reference: picking = true
-        case .search: searchingLibrary = true
-        case .excerpt: material = ConversationMaterial(title: "参考")
-        case .document: material = ConversationMaterial(title: "文档", importsFile: true)
-        case nil: break
-        }
-    }
-
     private var composer: some View {
         ConversationComposer(
             input: $message.input, quote: $message.quote, focus: $inputFocus,
             toolsPresented: $toolsPresented, historyPresented: historyPresented,
             inputIdentifier: "agent.library.input", overLimit: message.composedInput.utf16.count > 8000,
-            showsAction: active || !message.input.isEmpty, openSelection: openSelectedTool
+            showsAction: active || !message.input.isEmpty
         ) {
             if current == nil && !error.isEmpty { AgentPanelNotice(error, isError: true) }
             if !message.allowSearch {
@@ -859,7 +870,13 @@ struct LibraryConversationMode: View {
             .accessibilityLabel(active ? "停止" : "发送")
             .disabled(!active && (message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || message.composedInput.utf16.count > 8000))
         } tools: {
-            LibraryConversationTools(message: message, index: index, active: active, chooseTool: chooseTool)
+            LibraryConversationTools(message: message, index: index, active: active, token: token,
+                                     books: books, loadingBooks: loadingBooks, booksError: booksError,
+                                     retryBooks: retryBooks, openNotebook: { toolNotebook = true })
+                .sheet(isPresented: $toolNotebook, onDismiss: { Task { await refresh() } }) {
+                    LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
+                                        sources: notebookSources, reviewing: false, referenceSeed: nil)
+                }
         }
         .onChange(of: message.input) { _, value in
             if message.allowSearch && message.canAddReference && value.hasSuffix("@") {
@@ -1165,6 +1182,16 @@ private struct LibrarySearchHit: Decodable, Identifiable {
         guard let base = ServerConfig.shared.baseURL else { return nil }
         let path = "/read/\(ReaderMediaAPI.pathSegment(novelId))/\(ReaderMediaAPI.pathSegment(chapterId))"
         return APIRequestURL.resolve(path, relativeTo: base)
+    }
+}
+
+private extension LibraryChatDraft {
+    func insert(_ hit: LibrarySearchHit) -> Bool {
+        guard !busy, canAddReference, !selection.contains(where: { $0.id == hit.novelId }) else { return false }
+        allowSearch = true
+        selection.append(LibrarySelection(id: hit.novelId, title: hit.book + " · " + hit.title,
+            pin: LibraryPin(chapterId: hit.chapterId, revision: hit.revision, offset: hit.offset)))
+        return true
     }
 }
 
