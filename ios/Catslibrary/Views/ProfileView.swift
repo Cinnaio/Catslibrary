@@ -13,7 +13,7 @@ private enum ProfileSection: String, CaseIterable, Identifiable {
 }
 
 enum ProfileRoute: Hashable {
-    case companion, account, contentMode, readingStats, messages
+    case companion, account, contentMode, agentScale, readingStats, messages
     case bookmarks, thoughts, widgets, offline, storage, privacy, about, admin
     case reader(ReaderLaunch)
     case savedChapter(novelID: String, chapterID: String)
@@ -103,6 +103,10 @@ struct ProfileView: View {
         switch route {
         case .companion: WindowCompanionView()
         case .account: ProfileAccountView().profileDestinationNavigation()
+        case .agentScale:
+            if let user = appState.user, user.isAdmin {
+                AgentScaleDefaultsView(userID: user.id).id(user.id).profileDestinationNavigation()
+            }
         case .contentMode: ContentModeView().profileDestinationNavigation()
         case .readingStats: ReadingStatsView().profileDestinationNavigation()
         case .messages: MessageCenterView()
@@ -343,6 +347,11 @@ struct ProfileView: View {
                            detail: ContentAccessStore.shared.mode == "adult" ? "R18 · 在线" : "安全模式")
             }
             .accessibilityIdentifier("profile.content-mode")
+            if appState.user?.isAdmin == true {
+                NavigationLink(value: ProfileRoute.agentScale) {
+                    profileRow("AI 对话设置", symbol: "text.bubble")
+                }
+            }
             Button { showReaderSettings = true } label: {
                 profileRow("阅读设置", symbol: "textformat")
             }

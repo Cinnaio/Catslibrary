@@ -715,6 +715,19 @@ describe('creative agent conversation', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消调整' }))
     expect(restoredBrief).toHaveValue('另一个窗口的约定')
   })
+  it('shows automatic scale and preserves it when confirming adult characters', async () => {
+    const contentPreferences = { ...detail().session.contentPreferences, automaticScale: true as const }
+    const session = { ...detail().session, automaticScaleAvailable: true as const, contentPreferences }
+    mocks.get.mockResolvedValue({ ...detail(), session })
+    mocks.save.mockResolvedValueOnce({ session })
+    open()
+    await screen.findByText('session 的既有回复')
+    expect(screen.getByRole('button', { name: /创作设置/ })).toHaveTextContent('创作尺度 · 自动')
+    fireEvent.click(screen.getByRole('button', { name: /创作设置/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /允许按本轮要求/ }))
+    fireEvent.click(screen.getByRole('button', { name: '保存创作约定' }))
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith('session', '', { ...contentPreferences, adultCharactersConfirmed: true }, 1, undefined))
+  })
   it('lets the author save changes only for the open conversation', async () => {
     const session = { ...detail().session, bookSettingsRevision: 2 }
     mocks.get.mockResolvedValue({ ...detail(), session })

@@ -22,6 +22,7 @@ import { clientIpFromContext } from '../services/ai/audit-context'
 import { withProviderSnapshot } from '../services/ai/provider-snapshot'
 import { getProviderPreset } from '../services/ai/provider-presets'
 import { cancelAiTask, getAiTask, updateAiTask } from '../services/ai/tasks'
+import { effectiveAgentPreferences } from '../services/ai/agent-scale'
 import { runAgentTurn } from '../services/ai/agent'
 import { confirmAgentAction, prepareAgentAction, readAgentArtifact, type AgentApi } from '../services/ai/agent-actions'
 import {
@@ -119,6 +120,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
       afterChapterId: String(body.afterChapterId || ''),
       brief: body.brief === undefined ? undefined : String(body.brief || ''),
       contentPreferences: body.contentPreferences,
+      fallbackPreferences: body.fallbackPreferences, inheritBookScale: body.inheritBookScale,
     })
     return c.json({ session }, 201)
   })
@@ -323,6 +325,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
     const body = await c.req.json().catch(() => ({}))
     if (body.providerPresetId !== undefined && (typeof body.providerPresetId !== 'string' || body.providerPresetId.length > 160))
       throw new AiError('invalid', '模型预设标识无效', 422)
+    const allowed = body.contentMode !== 'safe' && (await resolveContentAccess(c)).canViewRestricted
     const providerPresetId = body.providerPresetId || ''
     const preset = providerPresetId ? getProviderPreset(providerPresetId) : undefined
     if (preset && preset.scope !== 'text') throw new AiError('invalid', '对话请选择文本模型预设', 422)
@@ -335,6 +338,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
         }, '', referenceSelection(body.referenceSelection), body.chapterPlanRevision, body.planningOnly, body.planInputsVersion)
         if (turn.created) {
           const current = await getAgentSession(db, c.get('user').id, session.id)
+          current.contentPreferences = effectiveAgentPreferences(current.contentPreferences, allowed)
           void runAgentTurn(db, current, turn.taskId, c.get('user').id, agentApiAdapter(c.req.raw, dispatch), {
             ipAddress: clientIpFromContext(c),
             userAgent: c.req.header('User-Agent'),
@@ -351,6 +355,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
     const session = await getAgentSession(db, userId, c.req.param('id'))
     const body = await c.req.json().catch(() => ({}))
     if (body.confirmModelCall !== true) throw new AiError('invalid', '请确认继续整理将再次调用文本模型', 422)
+    const allowed = body.contentMode !== 'safe' && (await resolveContentAccess(c)).canViewRestricted
     const source = await requireRecoveryTask(db, session, userId, c.req.param('taskId'))
     const params = agentTaskParams(source)
     const retryPlanning = body.retryPlanning === true
@@ -367,6 +372,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
         undefined, undefined, retryPlanning ? true : undefined)
       if (turn.created) {
         const current = await getAgentSession(db, userId, session.id)
+        current.contentPreferences = effectiveAgentPreferences(current.contentPreferences, allowed)
         void runAgentTurn(db, current, turn.taskId, userId, agentApiAdapter(c.req.raw, dispatch), {
           ipAddress: clientIpFromContext(c), userAgent: c.req.header('User-Agent'),
         }).catch((err) => console.error('[ai-agent] recovery failed', err))

@@ -6,6 +6,7 @@ struct BookConversationMode: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: AdminAIAgentConversationModel
     @State private var panel: Panel?
+    @State private var requestedScale: AgentScale?
     @State private var chapterLink: ConversationChapterRequest?
     @State private var nextSession: AIAgentSession?
     let openDiscussion: ((String) -> Void)?
@@ -97,7 +98,20 @@ struct BookConversationMode: View {
         Section {
             Text(contextSummary)
             AgentModelMenu(model: model)
-            Button("会话设置", systemImage: "slider.horizontal.3") { panel = .settings }
+            Menu("创作尺度 · \(AgentScale(model.session.contentPreferences).title)") {
+                Picker("创作尺度", selection: Binding(get: { AgentScale(model.session.contentPreferences) }, set: selectScale)) {
+                    Text("关闭").tag(AgentScale.off)
+                    if model.session.automaticScaleAvailable == true {
+                        Text("自动").tag(AgentScale.auto)
+                    }
+                    Text("成人向").tag(AgentScale.explicit).disabled(ContentAccessStore.shared.mode != "adult")
+                }
+            }
+            .disabled(model.working || model.replying || model.sending || model.localDraft.pending != nil)
+            Button("会话设置", systemImage: "slider.horizontal.3") {
+                requestedScale = nil
+                panel = .settings
+            }
         }
         Section {
             if let source = model.session.librarySessionId, let openDiscussion {
@@ -135,7 +149,7 @@ struct BookConversationMode: View {
                 switch panel {
                 case .outputs: AgentOutputSheet(model: model, onOpenContinuation: finishContinuation)
                 case .artifact(let id): AgentOutputSheet(model: model, artifactID: id, onOpenContinuation: finishContinuation)
-                case .settings: AgentSettingsSheet(model: model)
+                case .settings: AgentSettingsSheet(model: model, requestedScale: requestedScale)
                 case .memory: AgentMemoryView(model: model)
                 case .chapterPlan: AgentChapterPlanSheet(model: model)
                 case .outline: AgentChapterPlanSheet(model: model, openOutline: true)
@@ -173,12 +187,40 @@ struct BookConversationMode: View {
         if model.isCurrentAccount { onOpenContinuation(session) }
     }
 
+    private func selectScale(_ scale: AgentScale) {
+        let session = model.session
+        guard scale != AgentScale(session.contentPreferences), model.isCurrentAccount else { return }
+        let confirmed = session.contentPreferences.adultCharactersConfirmed
+            || AgentScaleDefaults(userID: model.userID).fallback.adultCharactersConfirmed
+        if scale == .explicit && (!confirmed || ContentAccessStore.shared.mode != "adult") {
+            requestedScale = scale
+            panel = .settings
+            return
+        }
+        let preferences = scale.preferences(confirmed: confirmed)
+        Task {
+            do {
+                try await model.saveSettings(brief: session.brief, preferences: preferences,
+                                             updatedAt: session.updatedAt, bookSettingsRevision: nil)
+                AgentScaleDefaults(userID: model.userID).remember(model.session.contentPreferences)
+                model.operationError = nil
+            } catch {
+                if model.isCurrentAccount { model.operationError = AppCopy.friendlyError(error) }
+            }
+        }
+    }
+
     private var contextSummary: String {
         let session = model.session
         let origin = session.anchorTitle.isEmpty
             ? (session.afterChapterId.isEmpty ? "从头创作" : "续写起点：原章节不可用")
             : "续写起点：\(session.anchorTitle)"
-        return session.contentPreferences.adultContentMode == "explicit" ? origin + " · 成人模式" : origin
+        let scale = AgentScale(session.contentPreferences)
+        if scale != .off && ContentAccessStore.shared.mode != "adult" { return origin + " · 安全模式下按常规创作" }
+        if scale == .auto && !session.contentPreferences.adultCharactersConfirmed {
+            return origin + " · 常规创作，可在会话设置中确认成年角色"
+        }
+        return origin
     }
 
     @ViewBuilder private var messages: some View {

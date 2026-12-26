@@ -217,6 +217,23 @@ final class AIAgentTests: XCTestCase {
         XCTAssertEqual(preferences.normalized, AIAgentPreferences())
     }
 
+    func testAutomaticScaleIsNotAnExplicitJob() throws {
+        var preferences = AIAgentPreferences()
+        preferences.automaticScale = true
+        preferences.intimacyWeight = "high"
+        preferences.consentRuleTier = "fictional_nonconsent"
+        let auto = preferences.normalized
+        XCTAssertEqual(auto.adultContentMode, "off")
+        XCTAssertFalse(auto.adultCharactersConfirmed)
+        XCTAssertEqual(auto.intimacyWeight, "none")
+        XCTAssertEqual(auto.consentRuleTier, "default")
+        preferences.adultCharactersConfirmed = true
+        let data = try JSONEncoder().encode(preferences.normalized)
+        let saved = try JSONDecoder().decode(AIAgentPreferences.self, from: data)
+        XCTAssertTrue(saved.adultCharactersConfirmed)
+        XCTAssertEqual(saved.automaticScale, true)
+    }
+
     func testActionResumeRequiresServerPermission() throws {
         func decode(_ status: String, _ resumable: Bool) throws -> AIAgentAction {
             let object: [String: Any] = ["id": "a", "kind": "apply_rewrite", "title": "采纳改写", "status": status,

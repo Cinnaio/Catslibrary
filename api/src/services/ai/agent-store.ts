@@ -9,8 +9,9 @@ import { newId } from '../auth'
 import { AiError } from './client'
 import { createAiTask, getAiTask, isAiTaskActive, updateAiTask } from './tasks'
 import { publishAiTask } from './task-events'
-import { DEFAULT_WRITING_CONTENT_PREFERENCES, validateWritingContentPreferences } from './writing-preferences'
+import { DEFAULT_WRITING_CONTENT_PREFERENCES } from './writing-preferences'
 
+import { validateAgentPreferences } from './agent-scale'
 import { agentTaskParams } from './agent-recovery'
 import { handoffPlanCurrent, snapshotChapterPlan } from './agent-chapter-plan'
 import { reviewAgentPlanInputs } from './agent-plan-inputs'
@@ -54,6 +55,7 @@ function mapSession(r: SessionRow): AgentSession {
     afterChapterId: r.after_chapter_id,
     anchorTitle: r.anchor_title,
     brief: r.brief,
+    automaticScaleAvailable: true,
     contentPreferences: r.content_preferences,
     bookReferenceRevision: r.book_reference_revision,
     writingReferenceIds: r.writing_reference_ids || [],
@@ -105,9 +107,9 @@ export async function deleteAgentSession(db: Db, userId: string, id: string) {
 export async function createAgentSession(
   db: DbClient,
   userId: string,
-  input: { novelId: string; afterChapterId?: string; brief?: string; contentPreferences?: unknown; continuationNotes?: AgentSession['continuationNotes'] },
+  input: { novelId: string; afterChapterId?: string; brief?: string; contentPreferences?: unknown; fallbackPreferences?: unknown; inheritBookScale?: unknown; continuationNotes?: AgentSession['continuationNotes'] },
 ) {
-  const suppliedPreferences = validateWritingContentPreferences(input.contentPreferences)
+  const suppliedPreferences = validateAgentPreferences(input.contentPreferences)
   if (suppliedPreferences.error) throw new AiError('invalid', suppliedPreferences.error, 422)
   const novel = await first(db, 'SELECT id FROM novels WHERE id=$1', [input.novelId])
   if (!novel) throw new AiError('invalid', '小说不存在', 404)
@@ -119,9 +121,11 @@ export async function createAgentSession(
   if (input.afterChapterId && !anchor) throw new AiError('invalid', '续写起点不属于当前小说', 422)
   const defaults = await first<Pick<SessionRow, 'brief' | 'content_preferences'>>(db,
     'SELECT brief,content_preferences FROM ai_agent_book_settings WHERE user_id=$1 AND novel_id=$2', [userId, input.novelId])
-  const preferences = input.contentPreferences === undefined
-    ? validateWritingContentPreferences(defaults?.content_preferences)
-    : suppliedPreferences
+  const fallback = validateAgentPreferences(input.fallbackPreferences)
+  if (fallback.error) throw new AiError('invalid', fallback.error, 422)
+  const preferences = input.contentPreferences !== undefined ? suppliedPreferences
+    : defaults && !(input.inheritBookScale === false && input.fallbackPreferences !== undefined)
+      ? validateAgentPreferences(defaults.content_preferences) : fallback
   const id = newId('agent')
   await run(
     db,
@@ -162,7 +166,7 @@ export async function saveAgentSessionSettings(
     if (Number(session.updated_at) !== input.expectedUpdatedAt) throw new AiError('conflict', '会话已变化，请刷新后再保存', 409)
     const brief = input.brief ?? session.brief
     if (brief.length > 4000) throw new AiError('invalid', '创作约定最多 4000 字', 422)
-    const preferences = validateWritingContentPreferences(input.contentPreferences ?? session.content_preferences)
+    const preferences = validateAgentPreferences(input.contentPreferences ?? session.content_preferences)
     if (preferences.error) throw new AiError('invalid', preferences.error, 422)
     const contentPreferences = JSON.stringify(preferences.preferences)
     if (expectedRevision !== undefined) {

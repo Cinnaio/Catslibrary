@@ -1,3 +1,4 @@
+import { draftPreferences } from './agent-scale'
 import { readingTools } from './library-reading'
 import { readWritingStudio, readWritingEdits, readStudioSource, saveWritingCard } from './agent-writing-studio'
 import { STUDIO_KINDS, STUDIO_DEFINITIONS, type StudioEvidence } from '@shared/ai-writing-studio'
@@ -126,6 +127,7 @@ export const AGENT_TOOLS: AiFunctionTool[] = [
     '用户要求开始生成时，启动一章续写或新写草稿。仅讨论方向时不要调用。正文不会自动发布。',
     { instruction, title: { type: 'string', maxLength: 200 }, outline: { type: 'string', maxLength: 6000 },
       ...writingReferences, ...writingLength, continuityPoints,
+      sceneScale: { type: 'string', enum: ['regular', 'adult'], description: '仅在自动尺度下按作者明确要求选择。普通剧情、省略或不确定均为 regular。' },
       characters: { type: 'string', maxLength: 400, description: '本章出场的已有角色，按原书姓名填写，逗号分隔。' },
       priorDraftId: { ...id, description: '作者明确要接着写的未发布章节草稿。由 read_draft 或 read_task 取得。' },
       priorDraftRevision: { ...id, description: '该次读取返回的 revision，与 priorDraftId 同时提交。' },
@@ -534,7 +536,7 @@ export async function executeAgentTool(
       outline: confirmedPlan?.beats || a.outline || '',
       chapterCount: 1,
       afterChapterId: session.afterChapterId || null,
-      contentPreferences: session.contentPreferences,
+      contentPreferences: draftPreferences(session.contentPreferences, a.sceneScale),
       analysisReferences: references.reports.map(report => ({ reportId: report.id, revision: report.revision })),
       ...(a.characters ? { writingBrief: { version: 1, characters: String(a.characters).split(/[,，、]/u).map(name => name.trim()).filter(Boolean) } } : {}),
       agentWriting: { ...agentWriting, priorDraftId: a.priorDraftId, priorDraftRevision: a.priorDraftRevision, continuityPoints: a.continuityPoints },

@@ -1,6 +1,104 @@
 import SwiftUI
 import CatslibraryCore
 
+enum AgentScale: String, CaseIterable, Identifiable {
+    case off, auto, explicit
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: "关闭"
+        case .auto: "自动"
+        case .explicit: "成人向"
+        }
+    }
+
+    init(_ preferences: AIAgentPreferences) {
+        self = preferences.automaticScale == true ? .auto : (preferences.adultContentMode == "explicit" ? .explicit : .off)
+    }
+
+    func preferences(confirmed: Bool) -> AIAgentPreferences {
+        var result = AIAgentPreferences()
+        result.automaticScale = self == .auto ? true : nil
+        result.adultContentMode = self == .explicit ? "explicit" : "off"
+        result.adultCharactersConfirmed = self != .off && confirmed
+        if self == .explicit { result.intimacyWeight = "medium" }
+        return result
+    }
+}
+
+struct AgentScaleDefaults {
+    let prefix: String
+    init(userID: String) {
+        prefix = "agent.scale.\(ServerConfig.serverURL).\(userID)."
+    }
+
+    var fallback: AIAgentPreferences {
+        let store = UserDefaults.standard
+        let previous = store.bool(forKey: prefix + "remember") ? store.string(forKey: prefix + "last") : nil
+        let scale = AgentScale(rawValue: previous ?? store.string(forKey: prefix + "default") ?? "") ?? .auto
+        let confirmed = store.bool(forKey: prefix + "confirmed")
+        return (scale == .explicit && !confirmed ? AgentScale.auto : scale).preferences(confirmed: confirmed)
+    }
+
+    func remember(_ preferences: AIAgentPreferences) {
+        let store = UserDefaults.standard
+        guard store.bool(forKey: prefix + "remember") else { return }
+        store.set(AgentScale(preferences).rawValue, forKey: prefix + "last")
+    }
+
+    @MainActor static func requestFields(token: String) throws -> [String: Any] {
+        guard APIClient.shared.token == token, let user = AppState.shared.user else { throw CancellationError() }
+        let defaults = Self(userID: user.id)
+        let encoded = try JSONEncoder().encode(defaults.fallback)
+        return ["fallbackPreferences": try JSONSerialization.jsonObject(with: encoded),
+                "inheritBookScale": !UserDefaults.standard.bool(forKey: defaults.prefix + "ignoreBook")]
+    }
+}
+
+struct AgentScaleDefaultsView: View {
+    @AppStorage private var scale: AgentScale
+    @AppStorage private var remember: Bool
+    @AppStorage private var ignoreBook: Bool
+    @AppStorage private var confirmed: Bool
+    private let prefix: String
+
+    init(userID: String) {
+        let key = AgentScaleDefaults(userID: userID).prefix
+        prefix = key
+        _scale = AppStorage(wrappedValue: .auto, key + "default")
+        _remember = AppStorage(wrappedValue: false, key + "remember")
+        _ignoreBook = AppStorage(wrappedValue: false, key + "ignoreBook")
+        _confirmed = AppStorage(wrappedValue: false, key + "confirmed")
+    }
+
+    var body: some View {
+        AgentPanelForm {
+            Section {
+                Picker("默认创作尺度", selection: $scale) {
+                    ForEach(AgentScale.allCases) { option in
+                        Text(option.title).tag(option).disabled(option == .explicit && (!confirmed || ContentAccessStore.shared.mode != "adult"))
+                    }
+                }
+                .themedMenuPicker()
+                Toggle("记住上次选择", isOn: $remember)
+                Toggle("优先使用本书的尺度", isOn: Binding(get: { !ignoreBook }, set: { ignoreBook = !$0 }))
+            } footer: {
+                Text("只影响本机当前账号新建和关联的作品对话。优先使用本书的尺度时，本书设置会覆盖上次选择和默认值。已有对话保持原设置。")
+            }
+            Section {
+                Toggle("我确认成人向创作涉及的角色均为成年人", isOn: $confirmed)
+                    .disabled(!confirmed && ContentAccessStore.shared.mode != "adult")
+            } footer: {
+                Text("选择成人向或允许自动模式生成成人向草稿前需确认。仅在账号处于成人内容模式时生效。书库查阅仍按账号权限。")
+            }
+        }
+        .navigationTitle("AI 对话设置")
+        .onChange(of: confirmed) { _, value in if !value && scale == .explicit { scale = .auto } }
+        .onChange(of: scale) { _, _ in UserDefaults.standard.removeObject(forKey: prefix + "last") }
+        .onChange(of: remember) { _, _ in UserDefaults.standard.removeObject(forKey: prefix + "last") }
+    }
+}
+
 struct AgentSettingsSheet: View {
     let model: AdminAIAgentConversationModel
     @Environment(\.dismiss) private var dismiss
@@ -13,10 +111,11 @@ struct AgentSettingsSheet: View {
     @State private var error: String?
     @FocusState private var briefFocused: Bool
 
-    init(model: AdminAIAgentConversationModel) {
+    init(model: AdminAIAgentConversationModel, requestedScale: AgentScale? = nil) {
         self.model = model
         _brief = State(initialValue: model.session.brief)
-        _preferences = State(initialValue: model.session.contentPreferences)
+        _preferences = State(initialValue: requestedScale?.preferences(confirmed: false) ?? model.session.contentPreferences)
+        _useForNewConversations = State(initialValue: requestedScale == nil)
         _updatedAt = State(initialValue: model.session.updatedAt)
         _bookSettingsRevision = State(initialValue: model.session.bookSettingsRevision)
     }
@@ -38,6 +137,15 @@ struct AgentSettingsSheet: View {
                 }
                 Section {
                     contentModePicker.pickerStyle(.menu)
+                    if AgentScale(preferences) != .off {
+                        Toggle("我确认涉及成人内容的角色均为成年人", isOn: $preferences.adultCharactersConfirmed)
+                            .disabled(!preferences.adultCharactersConfirmed && ContentAccessStore.shared.mode != "adult")
+                        if ContentAccessStore.shared.mode != "adult" {
+                            AgentPanelNotice("当前处于安全模式，本轮使用常规尺度。")
+                        } else if preferences.automaticScale == true {
+                            AgentPanelNotice("确认后，仅在明确要求成人向创作时使用成人向草稿。普通情节按常规创作。")
+                        }
+                    }
                     if preferences.adultContentMode == "explicit" {
                         AppAdaptiveRow(spacing: 12) {
                             Text("亲密描写比重").frame(maxWidth: .infinity, alignment: .leading)
@@ -58,7 +166,6 @@ struct AgentSettingsSheet: View {
                             .themedMenuPicker().labelsHidden().accessibilityLabel("叙事约束")
                         }
                         .frame(minHeight: 44)
-                        AgentPanelNotice("所有涉及成人内容的角色均为成年人。")
                     }
                 } header: {
                     Text("内容偏好")
@@ -99,11 +206,11 @@ struct AgentSettingsSheet: View {
                         HStack(spacing: 6) { Text("保存"); if saving { ProgressView() } }
                     }
                     .disabled(saving || model.working || model.replying || model.sending || brief.utf16.count > 4000
+                              || (preferences.adultContentMode == "explicit" && !preferences.adultCharactersConfirmed)
                               || (brief == model.session.brief && preferences == model.session.contentPreferences
                                   && !(useForNewConversations && bookSettingsRevision != nil)))
                 }
             }
-            .onChange(of: preferences.adultContentMode) { _, _ in preferences = preferences.normalized }
             .interactiveDismissDisabled(saving)
         }
         .presentationBackground(ReadingSpace.profilePaper)
@@ -111,9 +218,14 @@ struct AgentSettingsSheet: View {
     }
 
     private var contentModePicker: some View {
-        Picker("内容尺度", selection: $preferences.adultContentMode) {
-            Text("常规").tag("off")
-            Text("成人").tag("explicit")
+        Picker("创作尺度", selection: Binding(get: { AgentScale(preferences) }, set: { scale in
+            if scale != AgentScale(preferences) {
+                preferences = scale.preferences(confirmed: preferences.adultCharactersConfirmed)
+            }
+        })) {
+            Text("关闭").tag(AgentScale.off)
+            if model.session.automaticScaleAvailable == true { Text("自动").tag(AgentScale.auto) }
+            Text("成人向").tag(AgentScale.explicit).disabled(ContentAccessStore.shared.mode != "adult")
         }
     }
 
@@ -128,6 +240,7 @@ struct AgentSettingsSheet: View {
         do {
             try await model.saveSettings(brief: brief, preferences: preferences, updatedAt: updatedAt,
                                          bookSettingsRevision: useForNewConversations ? bookSettingsRevision : nil)
+            AgentScaleDefaults(userID: model.userID).remember(model.session.contentPreferences)
             dismiss()
         } catch { self.error = AppCopy.friendlyError(error) }
     }

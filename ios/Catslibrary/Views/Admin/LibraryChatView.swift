@@ -772,6 +772,7 @@ struct LibraryConversationMode: View {
         var body: [String: Any] = ["action": confirm ? "confirm" : "save", "revision": working.revision]
         if !confirm { body["draft"] = working.fields }
         do {
+            if confirm { body["fallbackPreferences"] = try AgentScaleDefaults.requestFields(token: token)["fallbackPreferences"] }
             let result: ProjectResult = try await AdminAPI.parityRequest("POST", path + "/project", body: body, token: token)
             project = result.project
             working = project
@@ -1184,6 +1185,7 @@ private struct LibraryLaunchView: View {
                 preview = value
             default:
                 body["token"] = receipt
+                body["fallbackPreferences"] = try AgentScaleDefaults.requestFields(token: token)["fallbackPreferences"]
                 let created: Created = try await AdminAPI.parityRequest("POST", path, body: body, token: token)
                 enter(created.session)
             }

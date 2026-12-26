@@ -31,7 +31,7 @@ export async function linkedDiscussion(db: DbClient, user: string, session: { id
 }
 
 export function connectLibrary(db: Db, access: Access, id: string, body: unknown) {
-  const { novelId, afterChapterId = '', includeDiscussion } = (body ?? {}) as Record<string, unknown>
+  const { novelId, afterChapterId = '', includeDiscussion, fallbackPreferences, inheritBookScale } = (body ?? {}) as Record<string, unknown>
   if (typeof novelId !== 'string' || !novelId || typeof afterChapterId !== 'string' || typeof includeDiscussion !== 'boolean')
     throw new AiError('invalid', '请确认作品、起点和讨论范围', 422)
   const user = access.userId
@@ -50,7 +50,7 @@ export function connectLibrary(db: Db, access: Access, id: string, body: unknown
       return getAgentSession(tx, user, existing.id)
     }
     const rows = includeDiscussion ? await discussion(tx, user, id) : []
-    const session = await createAgentSession(tx, user, { novelId, afterChapterId })
+    const session = await createAgentSession(tx, user, { novelId, afterChapterId, fallbackPreferences, inheritBookScale })
     await query(`UPDATE ai_agent_sessions SET library_session_id=$2,library_turn_ids=$3::bigint[],
       title=COALESCE(NULLIF(left($4,80),''),title) WHERE id=$1`, [session.id, id, rows.map(r => r.cursor), source.title])
     return getAgentSession(tx, user, session.id)

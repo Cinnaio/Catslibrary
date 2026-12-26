@@ -18,16 +18,22 @@ struct AdminAgentAPI {
     }
 
     func connectLibrary(_ id: String, novelID: String, afterChapterID: String, includeDiscussion: Bool) async throws -> AIAgentSession {
+        var body = try await AgentScaleDefaults.requestFields(token: token)
+        body["novelId"] = novelID
+        body["afterChapterId"] = afterChapterID
+        body["includeDiscussion"] = includeDiscussion
         let url = "/api/ai/agent/library/sessions/" + ReaderMediaAPI.pathSegment(id) + "/connect"
         let value: AIAgentSessionResponse = try await AdminAPI.parityRequest("POST", url,
-            body: ["novelId": novelID, "afterChapterId": afterChapterID, "includeDiscussion": includeDiscussion], token: token)
+            body: body, token: token)
         guard value.session.librarySessionId == id, value.session.novelId == novelID else { throw APIError.invalidResponse }
         return value.session
     }
 
     func create(novelID: String, afterChapterID: String) async throws -> AIAgentSession {
-        let value: AIAgentSessionResponse = try await AdminAPI.parityRequest("POST", Self.root,
-            body: ["novelId": novelID, "afterChapterId": afterChapterID], token: token)
+        var body = try await AgentScaleDefaults.requestFields(token: token)
+        body["novelId"] = novelID
+        body["afterChapterId"] = afterChapterID
+        let value: AIAgentSessionResponse = try await AdminAPI.parityRequest("POST", Self.root, body: body, token: token)
         return value.session
     }
 
@@ -55,6 +61,7 @@ struct AdminAgentAPI {
 
     func message(_ id: String, pending: AIAgentPendingMessage) async throws -> AIAgentTurn {
         var body: [String: Any] = [
+            "contentMode": await ContentAccessStore.shared.mode,
             "content": pending.content, "requestId": pending.requestId, "providerPresetId": pending.providerPresetId,
         ]
         if let selection = pending.referenceSelection {
@@ -135,8 +142,10 @@ struct AdminAgentAPI {
     }
 
     func resume(_ id: String, taskID: String, retryPlanning: Bool = false) async throws -> AIAgentTurn {
-        try await AdminAPI.parityRequest("POST", Self.path(id) + "/tasks/" + ReaderMediaAPI.pathSegment(taskID) + "/resume",
-                                        body: retryPlanning ? ["confirmModelCall": true, "retryPlanning": true] : ["confirmModelCall": true], token: token)
+        let body: [String: Any] = ["confirmModelCall": true, "retryPlanning": retryPlanning,
+                                   "contentMode": await ContentAccessStore.shared.mode]
+        return try await AdminAPI.parityRequest("POST", Self.path(id) + "/tasks/" + ReaderMediaAPI.pathSegment(taskID) + "/resume",
+                                                body: body, token: token)
     }
 
     func save(_ id: String, brief: String, preferences: AIAgentPreferences, updatedAt: Int64, bookSettingsRevision: Int?) async throws -> AIAgentSession {

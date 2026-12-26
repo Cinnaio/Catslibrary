@@ -3,6 +3,7 @@ import type { AgentTextDifference } from './ai-text-diff'
 import type { WritingQualityReport } from './ai-writing-quality'
 /** Conversation state belongs to an author and a novel; it is never formal story memory. */
 export interface AgentContentPreferences {
+  automaticScale?: true
   version: 1
   adultContentMode: 'off' | 'explicit'
   intimacyWeight: 'none' | 'low' | 'medium' | 'high'
@@ -221,6 +222,7 @@ export const AGENT_CONTINUATION_LABELS: Record<AgentContinuationNoteKind, string
 export const AGENT_CONTINUATION_CHECK_LABELS = { chapter_change: '本章已发生的变化', outline_adjustment: '下一章计划调整' } as const
 
 export interface AgentSession {
+  automaticScaleAvailable?: true
   librarySessionId?: string
   id: string
   novelId: string

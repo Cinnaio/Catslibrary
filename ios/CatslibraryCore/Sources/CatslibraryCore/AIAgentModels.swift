@@ -2,6 +2,7 @@ import Foundation
 
 public struct AIAgentPreferences: Codable, Equatable, Sendable {
     public var version = 1
+    public var automaticScale: Bool?
     public var adultContentMode = "off"
     public var intimacyWeight = "none"
     public var adultCharactersConfirmed = false
@@ -9,8 +10,15 @@ public struct AIAgentPreferences: Codable, Equatable, Sendable {
     public init() {}
 
     public var normalized: Self {
+        if automaticScale == true {
+            var value = Self()
+            value.automaticScale = true
+            value.adultCharactersConfirmed = adultCharactersConfirmed
+            return value
+        }
         guard adultContentMode == "explicit" else { return Self() }
         var value = self
+        value.automaticScale = nil
         value.version = 1
         value.adultCharactersConfirmed = true
         if value.intimacyWeight == "none" { value.intimacyWeight = "medium" }
@@ -19,6 +27,7 @@ public struct AIAgentPreferences: Codable, Equatable, Sendable {
 }
 
 public struct AIAgentSession: Codable, Identifiable, Equatable, Sendable {
+    public let automaticScaleAvailable: Bool?
     public let id: String
     public let novelId: String
     public let novelTitle: String

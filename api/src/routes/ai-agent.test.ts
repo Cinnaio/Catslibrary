@@ -1036,6 +1036,34 @@ describe('book defaults for new agent conversations', () => {
     return ((await response.json()) as { session: AgentSession }).session
   }
 
+  it('applies safe mode for a turn without overwriting the saved automatic choice', async () => {
+    const auto = { ...off, automaticScale: true, adultCharactersConfirmed: true }
+    const session = await create({ fallbackPreferences: auto })
+    const url = root + '/' + session.id
+    fetchMock.mockResolvedValueOnce(completion('好'))
+    const turn = await request(url + '/messages', 'POST', { contentMode: 'safe', content: '聊聊节奏', requestId: 'scale-safe-turn' })
+    expect(turn.status).toBe(202)
+    const { taskId } = await turn.json() as { taskId: string }
+    expect((await waitTask(taskId))?.status).toBe('completed')
+    const messages = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).messages
+    expect(messages[0].content).toContain('本轮按常规尺度创作')
+    expect(messages[1].content).toContain('"adultCharactersConfirmed":false')
+    expect(await (await request(url)).json()).toMatchObject({ session: { contentPreferences: auto } })
+  })
+
+  it('uses automatic defaults only for new conversations and respects book overrides', async () => {
+    const auto = { ...off, automaticScale: true, adultCharactersConfirmed: true }
+    const current = await create({ fallbackPreferences: auto })
+    expect(current).toMatchObject({ automaticScaleAvailable: true, contentPreferences: auto })
+    const saved = await request(root + '/' + current.id, 'PATCH', {
+      brief: '保留设定', contentPreferences: off, expectedUpdatedAt: current.updatedAt, expectedBookSettingsRevision: 0,
+    })
+    expect(saved.status).toBe(200)
+    expect((await create({ fallbackPreferences: auto })).contentPreferences).toEqual(off)
+    expect(await create({ fallbackPreferences: auto, inheritBookScale: false })).toMatchObject({ brief: '保留设定', contentPreferences: auto })
+    expect((await create({ fallbackPreferences: auto, inheritBookScale: false, contentPreferences: off })).contentPreferences).toEqual(off)
+  })
+
   it('inherits saved settings within the same book and account, even after deleting the source session', async () => {
     const earlierSession = await create()
     const source = await create()

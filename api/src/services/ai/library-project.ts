@@ -4,7 +4,7 @@ import { newId } from '../auth'
 import { applyContentRatingChange, CONTENT_RATING_RULE_VERSION } from '../content-rating-governance'
 import { evaluateContentRatingRules, loadContentRatingRuleSet } from '../content-rating-rules'
 import { createAgentSession, findAgentSession } from './agent-store'
-import { DEFAULT_WRITING_CONTENT_PREFERENCES } from './writing-preferences'
+import { validateAgentPreferences } from './agent-scale'
 import { AiError } from './client'
 import { ownLibrary, runningLibraryTask } from './library-chat'
 
@@ -32,7 +32,7 @@ function parseDraft(value: unknown): Draft {
 }
 
 export function changeLibraryProject(db: Db, user: string, id: string, input: unknown) {
-  const { action, revision, draft } = (input ?? {}) as Record<string, unknown>
+  const { action, revision, draft, fallbackPreferences } = (input ?? {}) as Record<string, unknown>
   if (action !== 'save' && action !== 'confirm') throw new AiError('invalid', '请选择保存草案或确认建书', 422)
   return withTx(db, async (query) => {
     const tx = { query }
@@ -69,11 +69,13 @@ export function changeLibraryProject(db: Db, user: string, id: string, input: un
       ruleVersion: decision.ruleVersion || CONTENT_RATING_RULE_VERSION,
       operationId: newId('rating-create'),
     })
+    const scale = validateAgentPreferences(fallbackPreferences)
+    if (!scale.preferences) throw new AiError('invalid', scale.error || '请检查创作尺度', 422)
     await query('INSERT INTO ai_agent_book_settings(user_id,novel_id,brief,content_preferences) VALUES($1,$2,$3,$4)', [
       user,
       novelId,
       brief(project),
-      JSON.stringify(DEFAULT_WRITING_CONTENT_PREFERENCES),
+      JSON.stringify(scale.preferences),
     ])
     const session = await createAgentSession(tx, user, { novelId })
     return { project: await store({ ...project, novelId, sessionId: session.id }), session }

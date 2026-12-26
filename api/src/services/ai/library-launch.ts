@@ -4,7 +4,7 @@ import { newId } from '../auth'
 import { applyContentRatingChange, CONTENT_RATING_RULE_VERSION } from '../content-rating-governance'
 import { evaluateContentRatingRules, loadContentRatingRuleSet } from '../content-rating-rules'
 import { appendAgentEvent, createAgentSession, findAgentSession } from './agent-store'
-import { DEFAULT_WRITING_CONTENT_PREFERENCES } from './writing-preferences'
+import { validateAgentPreferences } from './agent-scale'
 import { AiError } from './client'
 import { ownLibrary, runningLibraryTask } from './library-chat'
 
@@ -196,11 +196,13 @@ export async function launchLibrary(db: Db, access: Access, id: string, raw: unk
       ruleVersion: decision.ruleVersion || CONTENT_RATING_RULE_VERSION,
       operationId: newId('rating-create'),
     })
+    const scale = validateAgentPreferences(body.fallbackPreferences)
+    if (!scale.preferences) throw new AiError('invalid', scale.error || '请检查创作尺度', 422)
     await query('INSERT INTO ai_agent_book_settings(user_id,novel_id,brief,content_preferences) VALUES($1,$2,$3,$4)', [
       user,
       novelId,
       preview.brief,
-      JSON.stringify(DEFAULT_WRITING_CONTENT_PREFERENCES),
+      JSON.stringify(scale.preferences),
     ])
     for (const [position, note] of selected.entries()) {
       if (note.data.kind === '参考')

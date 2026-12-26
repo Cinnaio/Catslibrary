@@ -1221,7 +1221,7 @@ function AgentSettings({
           <SlidersHorizontal size={15} className={styles.settingsIcon} aria-hidden="true" />
           <span className={styles.settingsTitle}>创作设置</span>
           <span className={styles.settingsState} data-active={session.contentPreferences.adultContentMode === 'explicit'}>
-            {session.contentPreferences.adultContentMode === 'explicit' ? 'R18 已开启' : '成人内容关闭'}
+            {session.contentPreferences.automaticScale ? '创作尺度 · 自动' : session.contentPreferences.adultContentMode === 'explicit' ? 'R18 已开启' : '成人内容关闭'}
           </span>
           {dirty && <span className={styles.settingsUnsaved}>{saving ? '正在保存…' : '未保存'}</span>}
         </Button>
@@ -1288,16 +1288,18 @@ function AgentSettings({
           <div className={styles.settingsPreferences}>
             <FormField label="成人内容偏好">
               <SearchSelect
-                value={preferences.adultContentMode}
+                value={preferences.automaticScale ? 'auto' : preferences.adultContentMode}
                 options={[
                   { value: 'off', label: '关闭' },
+                  ...(session.automaticScaleAvailable ? [{ value: 'auto', label: '自动' }] : []),
                   { value: 'explicit', label: 'R18 创作' },
                 ]}
                 onChange={(value) =>
                   change(brief, {
-                    ...preferences,
-                    adultContentMode: value as 'off' | 'explicit',
-                    intimacyWeight: value === 'off' ? 'none' : 'high',
+                    version: 1,
+                    ...(value === 'auto' ? { automaticScale: true as const } : {}),
+                    adultContentMode: value === 'explicit' ? 'explicit' : 'off',
+                    intimacyWeight: value === 'explicit' ? 'high' : 'none',
                     adultCharactersConfirmed: false,
                   })
                 }
@@ -1305,28 +1307,28 @@ function AgentSettings({
               />
             </FormField>
             {preferences.adultContentMode === 'explicit' && (
-              <>
-                <FormField label="亲密内容权重">
-                  <SearchSelect
-                    value={preferences.intimacyWeight}
-                    options={[
-                      { value: 'low', label: '低' },
-                      { value: 'medium', label: '中' },
-                      { value: 'high', label: '高' },
-                    ]}
-                    onChange={(value) => change(brief, { ...preferences, intimacyWeight: value as AgentContentPreferences['intimacyWeight'] })}
-                    disabled={disabled || saving}
-                  />
-                </FormField>
-                <label className={styles.confirmAdults}>
-                  <Checkbox
-                    checked={preferences.adultCharactersConfirmed}
-                    disabled={disabled || saving}
-                    onCheckedChange={(checked) => change(brief, { ...preferences, adultCharactersConfirmed: checked === true })}
-                  />
-                  <span>我确认相关角色均为成年人</span>
-                </label>
-              </>
+              <FormField label="亲密内容权重">
+                <SearchSelect
+                  value={preferences.intimacyWeight}
+                  options={[
+                    { value: 'low', label: '低' },
+                    { value: 'medium', label: '中' },
+                    { value: 'high', label: '高' },
+                  ]}
+                  onChange={(value) => change(brief, { ...preferences, intimacyWeight: value as AgentContentPreferences['intimacyWeight'] })}
+                  disabled={disabled || saving}
+                />
+              </FormField>
+            )}
+            {(preferences.automaticScale || preferences.adultContentMode === 'explicit') && (
+              <label className={styles.confirmAdults}>
+                <Checkbox
+                  checked={preferences.adultCharactersConfirmed}
+                  disabled={disabled || saving}
+                  onCheckedChange={(checked) => change(brief, { ...preferences, adultCharactersConfirmed: checked === true })}
+                />
+                <span>{preferences.automaticScale ? '我确认相关角色均为成年人，允许按本轮要求生成成人向草稿' : '我确认相关角色均为成年人'}</span>
+              </label>
             )}
           </div>
           {error && (
