@@ -10,14 +10,20 @@ struct AgentChapterPlanSheet: View {
     @State private var editingRevision: Int?
     @State private var busy = false
     @State private var error: String?
-    @State private var showBranches = false
+    private enum PlanPage: Identifiable {
+        case outline, threads, branches
+        var id: Self { self }
+    }
+    @State private var subpage: PlanPage?
+    @State private var discussing = false
+    @State private var detailChanged = false
+    @State private var discardDetail = false
     @State private var showOutline: Bool
 
     init(model: AdminAIAgentConversationModel, openOutline: Bool = false) {
         self.model = model
         _showOutline = State(initialValue: openOutline)
     }
-    @State private var showThreads = false
     @State private var threadEditing = false
     @State private var outlineEditing = false
     @State private var confirmation: Confirmation?
@@ -65,23 +71,16 @@ struct AgentChapterPlanSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if showThreads {
-                    AgentStoryThreadsPage(model: model, busy: $busy, editing: $threadEditing, onApplied: { showThreads = false }, onDiscussed: { dismiss() })
-                } else if showOutline {
+                if showOutline {
                     AgentOutlinePage(model: model, busy: $busy, editing: $outlineEditing, onDiscussed: { dismiss() }) { showOutline = false }
-                } else if showBranches {
-                    AgentPlanBranchesView(model: model, busy: $busy) { showBranches = false }
                 } else {
                     planPage.id(editing)
                 }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if showOutline || showBranches || showThreads {
-                        Button { showOutline = false; showBranches = false; showThreads = false } label: {
-                            AppNavigationIcon("返回计划", systemName: "chevron.backward")
-                        }
-                        .disabled(busy || outlineEditing || threadEditing)
+                    if showOutline {
+                        Button("关闭") { dismiss() }.disabled(busy || outlineEditing)
                     } else if editing {
                         Button("取消编辑") { confirmation = .discard }.disabled(busy)
                     } else {
@@ -111,6 +110,53 @@ struct AgentChapterPlanSheet: View {
             }
             .task(id: basisRequest) { await readBasis(basisRequest) }
         }
+        .sheet(item: $subpage, onDismiss: {
+            detailChanged = false
+            if discussing {
+                discussing = false
+                dismiss()
+            }
+        }) { page in
+            NavigationStack {
+                planDetail(page)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("返回计划", action: leaveDetail)
+                                .disabled(busy || outlineEditing || threadEditing)
+                        }
+                    }
+            }
+            .presentationBackground(ReadingSpace.profilePaper)
+            .interactiveDismissDisabled(busy || outlineEditing || threadEditing || detailChanged)
+            .accessibilityAction(.escape) { leaveDetail() }
+            .confirmationDialog("放弃未保存的修改？", isPresented: $discardDetail, titleVisibility: .visible) {
+                Button("放弃修改", role: .destructive) { subpage = nil }
+                Button("继续编辑", role: .cancel) {}
+            }
+        }
+    }
+
+    private func leaveDetail() {
+        guard !busy, !outlineEditing, !threadEditing else { return }
+        if detailChanged { discardDetail = true } else { subpage = nil }
+    }
+
+    @ViewBuilder private func planDetail(_ page: PlanPage) -> some View {
+        switch page {
+        case .threads:
+            AgentStoryThreadsPage(model: model, busy: $busy, editing: $threadEditing, changed: $detailChanged,
+                                  onApplied: { subpage = nil }, onDiscussed: discussFromDetail)
+        case .outline:
+            AgentOutlinePage(model: model, busy: $busy, editing: $outlineEditing,
+                             onDiscussed: discussFromDetail, onApplied: { subpage = nil })
+        case .branches:
+            AgentPlanBranchesView(model: model, busy: $busy, changed: $detailChanged) { subpage = nil }
+        }
+    }
+
+    private func discussFromDetail() {
+        discussing = true
+        subpage = nil
     }
 
     private var planPage: some View {
@@ -247,14 +293,14 @@ struct AgentChapterPlanSheet: View {
             Button(model.chapterPlan == nil ? "手动填写" : "编辑计划", systemImage: "pencil") { beginEditing() }
                 .disabled(busy || !model.canChangeChapterPlan)
             if model.chapterPlan != nil && model.supportsPlanBranches {
-                Button("分支对比", systemImage: "arrow.branch") { error = nil; showBranches = true }.disabled(busy)
+                Button("分支对比", systemImage: "arrow.branch") { error = nil; subpage = .branches }.disabled(busy)
             }
             if model.supportsStoryThreads {
-                Button("线索安排", systemImage: "point.3.connected.trianglepath.dotted") { error = nil; showThreads = true }
+                Button("线索安排", systemImage: "point.3.connected.trianglepath.dotted") { error = nil; subpage = .threads }
                     .disabled(busy)
             }
             if model.supportsOutline {
-                Button("多章大纲", systemImage: "list.bullet.rectangle") { error = nil; showOutline = true }.disabled(busy)
+                Button("多章大纲", systemImage: "list.bullet.rectangle") { error = nil; subpage = .outline }.disabled(busy)
             }
         } footer: {
             Text("请助手拟定或完善计划会调用当前选定的文本模型。")
@@ -402,6 +448,7 @@ private struct AgentOutlinePage: View {
     @State private var outline: AIAgentOutline?
     @State private var draft: [AIAgentOutlineChapter] = []
     @State private var revision = 0
+    @State private var discardOutline = false
     @State private var chosen: Int?
     @State private var loading = true
     @State private var error: String?
@@ -557,7 +604,12 @@ private struct AgentOutlinePage: View {
                 Button("添加一章", systemImage: "plus") { draft.append(.init()) }.buttonStyle(AgentPanelButtonStyle())
             }
             AppAdaptiveRow(spacing: 12) {
-                Button("放弃编辑") { editing = false; error = nil }.buttonStyle(AgentPanelButtonStyle())
+                Button("放弃编辑") { discardOutline = true }
+                    .buttonStyle(AgentPanelButtonStyle())
+                    .confirmationDialog("放弃未保存的大纲修改？", isPresented: $discardOutline, titleVisibility: .visible) {
+                        Button("放弃修改", role: .destructive) { editing = false; error = nil }
+                        Button("继续编辑", role: .cancel) {}
+                    }
                 Button("保存大纲") {
                     Task {
                         await write {

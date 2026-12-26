@@ -4,6 +4,7 @@ import CatslibraryCore
 struct AgentPlanBranchesView: View {
     let model: AdminAIAgentConversationModel
     @Binding var busy: Bool
+    @Binding var changed: Bool
     let onSelected: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var nameFocused: Bool
@@ -51,6 +52,7 @@ struct AgentPlanBranchesView: View {
             }
         }
         .navigationTitle("分支对比")
+        .onChange(of: name) { _, value in changed = !value.isEmpty }
         .buttonStyle(.borderless)
         .task { await load() }
         .confirmationDialog("移除这个分支？", isPresented: Binding(

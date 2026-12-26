@@ -14,6 +14,10 @@ struct AgentWritingStudioView: View {
     @State private var versions: [AIAgentWritingVersion]?
     @State private var instruction = ""
     @State private var assembling = false
+    @State private var discardAssembly = false
+    private var assemblyChanged: Bool {
+        !assemblyTitle.isEmpty || seam != nil || assemblyScenes.map(\.id) != scenes.map(\.id)
+    }
     @State private var assemblyTitle = ""
     @State private var assemblyScenes: [AIAgentWritingCard] = []
     @State private var seamIndex = 0
@@ -44,10 +48,10 @@ struct AgentWritingStudioView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if editor != nil || assembling {
-                    AgentPanelPage(editor != nil ? "编辑资料" : "合成章节") {
+                if editor != nil {
+                    AgentPanelPage("编辑资料") {
                         status
-                        if editor != nil { editorPage } else { assemblyPage }
+                        editorPage
                     }
                 } else {
                     AgentPanelForm {
@@ -61,7 +65,6 @@ struct AgentWritingStudioView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if editor != nil { Button("取消编辑") { discardEditing = true }.disabled(busy) }
-                    else if assembling { Button("返回") { assembling = false }.disabled(busy) }
                     else { Button("关闭") { dismiss() }.disabled(busy) }
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -72,6 +75,31 @@ struct AgentWritingStudioView: View {
                 }
             }
             .interactiveDismissDisabled(busy || editor != nil)
+            .sheet(isPresented: $assembling) {
+                NavigationStack {
+                    AgentPanelPage("合成章节") {
+                        status
+                        assemblyPage
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("返回工坊", action: leaveAssembly).disabled(busy)
+                        }
+                        ToolbarItem(placement: .primaryAction) {
+                            Button { Task { await load() } } label: {
+                                AppNavigationIcon("刷新", systemName: "arrow.clockwise")
+                            }.disabled(busy || loading)
+                        }
+                    }
+                    .confirmationDialog("放弃未合成的修改？", isPresented: $discardAssembly, titleVisibility: .visible) {
+                        Button("放弃修改", role: .destructive) { assembling = false }
+                        Button("继续编辑", role: .cancel) {}
+                    }
+                }
+                .presentationBackground(ReadingSpace.profilePaper)
+                .interactiveDismissDisabled(busy || assemblyChanged)
+                .accessibilityAction(.escape) { leaveAssembly() }
+            }
             .task { active = true; await load() }
             .onDisappear { active = false; requestID = UUID() }
             .confirmationDialog("放弃这次编辑？", isPresented: $discardEditing, titleVisibility: .visible) {
@@ -84,6 +112,11 @@ struct AgentWritingStudioView: View {
             }
         }
     }
+    private func leaveAssembly() {
+        guard !busy else { return }
+        if assemblyChanged { discardAssembly = true } else { assembling = false }
+    }
+
     @ViewBuilder private var status: some View {
         if let error { AgentPanelNotice(error, isError: true) }
         if let notice { AgentPanelNotice(notice) }

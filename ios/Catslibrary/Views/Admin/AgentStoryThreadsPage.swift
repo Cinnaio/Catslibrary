@@ -5,6 +5,8 @@ struct AgentStoryThreadsPage: View {
     let model: AdminAIAgentConversationModel
     @Binding var busy: Bool
     @Binding var editing: Bool
+    @Binding var changed: Bool
+    @State private var discardEdit = false
     let onApplied: () -> Void
     let onDiscussed: () -> Void
     @State private var state: AIAgentStoryThreadState?
@@ -68,6 +70,9 @@ struct AgentStoryThreadsPage: View {
             }
         }
         .navigationTitle("线索安排")
+        .onChange(of: selected) { _, ids in
+            changed = ids != Set(model.chapterPlan?.storyThreads?.map(\.id) ?? [])
+        }
         .animation(reduceMotion ? nil : AppMotion.state, value: query)
         .searchable(text: $query, prompt: "搜索可加入的星图线索")
         .buttonStyle(.borderless)
@@ -146,7 +151,11 @@ struct AgentStoryThreadsPage: View {
             }
             if value.tracking { trackingEditor }
             AppAdaptiveRow(spacing: 12) {
-                Button("取消") { edit = nil; editing = false }
+                Button("取消") { discardEdit = true }
+                    .confirmationDialog("放弃这次线索修改？", isPresented: $discardEdit, titleVisibility: .visible) {
+                        Button("放弃修改", role: .destructive) { edit = nil; editing = false }
+                        Button("继续编辑", role: .cancel) {}
+                    }
                 Button(value.disposition == "resolved" ? "确认已回收" : "保存安排") { Task { await save() } }
                     .disabled(!value.valid)
             }.buttonStyle(AgentPanelButtonStyle()).disabled(blocked)
