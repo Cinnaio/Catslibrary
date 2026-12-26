@@ -6,7 +6,7 @@ struct BookConversationMode: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: AdminAIAgentConversationModel
     @State private var panel: Panel?
-    @State private var chapterLink: ReaderChapterLink?
+    @State private var chapterLink: ConversationChapterRequest?
     @State private var nextSession: AIAgentSession?
     let openDiscussion: ((String) -> Void)?
     let onOpenContinuation: (AIAgentSession) -> Void
@@ -81,11 +81,15 @@ struct BookConversationMode: View {
             guard let site = ServerConfig.shared.baseURL,
                   let link = ReaderChapterLink(url: url, site: site) else { return .systemAction }
             guard model.isCurrentAccount else { return .discarded }
-            chapterLink = link
+            followsBottom = false
+            chapterLink = ConversationChapterRequest(link: link)
             return .handled
         })
-        .navigationDestination(item: $chapterLink) { link in
-            SavedChapterDestination(novelID: link.novelID, chapterID: link.chapterID)
+        .sheet(item: $chapterLink) { request in
+            NavigationStack {
+                ConversationChapterPreview(novelID: request.link.novelID, chapterID: request.link.chapterID,
+                                           token: model.api.token)
+            }
         }
     }
 
@@ -391,7 +395,6 @@ private struct AgentMessageGroup: Identifiable {
 }
 
 private struct AgentActivityGroupView: View {
-    var actions: ConversationReplyActions? = nil
     let events: [AIAgentEvent]
     let references: [AIAgentEvent.Metadata.ReferenceReceipt]
     private var summary: String {
@@ -405,21 +408,14 @@ private struct AgentActivityGroupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AppAdaptiveRow(spacing: 4) {
-                if let actions { actions }
-                if !events.isEmpty || !references.isEmpty {
-                    summaryButton.frame(maxWidth: .infinity, alignment: actions == nil ? .leading : .trailing)
-                }
-            }
-
+            summaryButton
             if isExpanded {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(references) { item in
-                        Label(item.title + " · 版本 " + String(item.revision), systemImage: "doc.text")
+                        Text(verbatim: item.title + " · 版本 " + String(item.revision))
                     }
                     ForEach(events) { event in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "checkmark").font(.caption2).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: event.content).textSelection(.enabled)
                                 ForEach(event.metadata.draftReads ?? []) { read in
@@ -459,17 +455,10 @@ private struct AgentActivityGroupView: View {
             if !isExpanded { onExpand() }
             withAnimation(reduceMotion ? nil : AppMotion.state) { isExpanded.toggle() }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "text.book.closed").accessibilityHidden(true)
-                Text(verbatim: summary).monospacedDigit()
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .accessibilityHidden(true)
-            }
-            .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            Text(verbatim: isExpanded ? summary + "  ·  收起" : summary)
+                .monospacedDigit().font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(summary)
@@ -523,14 +512,19 @@ private struct AgentMessageRow: View {
             ConversationQuestion(text: event.content, quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
         } else if event.role == "assistant" && event.metadata.error != true {
             VStack(alignment: .leading, spacing: 6) {
-                replyText
+                VStack(alignment: .leading, spacing: 0) {
+                    if !group.activities.isEmpty || !group.references.isEmpty {
+                        AgentActivityGroupView(events: group.activities, references: group.references,
+                                               showArtifact: showArtifact, onExpand: pauseFollowing)
+                    }
+                    replyText
+                }
                 ForEach(group.attachments) { receipt in
                     if let id = receipt.metadata.artifactTaskId {
                         artifactLink(id, receipt: receipt).padding(.top, 6)
                     }
                 }
-                AgentActivityGroupView(actions: replyActions, events: group.activities, references: group.references,
-                                       showArtifact: showArtifact, onExpand: pauseFollowing)
+                replyActions
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -650,8 +644,6 @@ private struct AgentMessageRow: View {
                         .foregroundStyle(ReadingSpace.ink).appTextLineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if task?.isRunning == true { ProgressView().controlSize(.small) }
-                    Image(systemName: "arrow.up.right").font(.caption)
-                        .foregroundStyle(ReadingSpace.profileMuted).accessibilityHidden(true)
                 }
                 if !detail.isEmpty {
                     Text(verbatim: detail).font(.footnote)
@@ -728,7 +720,7 @@ private struct AgentEvidenceView: View {
     var body: some View {
         DisclosureGroup(isExpanded: $isExpanded) {
             VStack(alignment: .leading, spacing: 14) {
-                Text(external ? "仅供借鉴。本书事实和人物知情仍须查本书原文。打开章节可查看参考书当前原文。" : "以下是查阅时保存的片段。打开章节可查看当前原文。")
+                Text(external ? "仅供借鉴。本书事实和人物知情仍须查本书原文。可预览参考书当前原文，不计入阅读记录。" : "以下是查阅时保存的片段。可预览当前原文，不计入阅读记录。")
                     .font(.caption).foregroundStyle(AppTheme.textSecondary)
                 ForEach(sources) { source in
                     AgentEvidenceRow(source: source)

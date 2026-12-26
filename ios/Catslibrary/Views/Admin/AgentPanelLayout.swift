@@ -863,3 +863,71 @@ private struct ConversationTitle: View {
         .accessibilityHint(pending > 0 ? "\(pending) 项待确认，打开对话菜单" : "打开对话菜单")
     }
 }
+
+/// Conversation previews fetch plain text only. They never create a reader session.
+struct ConversationChapterPreview: View {
+    let novelID: String
+    let chapterID: String
+    let token: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var chapter: ChapterFull?
+    @State private var error: String?
+    @State private var retry = 0
+
+    var body: some View {
+        let access = ContentAccessStore.shared.revision
+        Group {
+            if let chapter {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(verbatim: chapter.title).font(.system(.title3, design: .serif).weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        Text(verbatim: chapter.content).font(.body).lineSpacing(7).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(ReadingSpace.ink)
+                    .frame(maxWidth: 700, alignment: .leading)
+                    .padding(20)
+                }
+            } else if let error {
+                VStack(spacing: 12) {
+                    Text(verbatim: error).foregroundStyle(ReadingSpace.profileMuted)
+                    Button("重试") { retry += 1 }.frame(minHeight: 44)
+                }.padding()
+            } else {
+                ProgressView("正在载入原文…")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ReadingSpace.profilePaper)
+        .navigationTitle("原文预览")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        .onChange(of: access) { _, _ in
+            chapter = nil
+            dismiss()
+        }
+        .task(id: retry) {
+            error = nil
+            do {
+                let path = "/api/chapters/\(ReaderMediaAPI.pathSegment(chapterID))?format=text"
+                let response: ChapterResponse = try await AdminAPI.parityRequest(
+                    "GET", ContentPolicy.readerPath(path, mode: ContentAccessStore.shared.mode), token: token)
+                guard !Task.isCancelled, access == ContentAccessStore.shared.revision,
+                      APIClient.shared.token == token else { return }
+                guard response.chapter.id == chapterID, response.chapter.novelId == novelID else {
+                    error = "章节与引用来源不一致。"
+                    return
+                }
+                chapter = response.chapter
+            } catch {
+                if !Task.isCancelled { self.error = AppCopy.friendlyError(error) }
+            }
+        }
+    }
+}
+
+struct ConversationChapterRequest: Identifiable {
+    let link: ReaderChapterLink
+    var id: ReaderChapterLink { link }
+}

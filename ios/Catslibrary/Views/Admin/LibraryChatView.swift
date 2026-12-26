@@ -337,6 +337,7 @@ struct LibraryConversationMode: View {
     @State private var showingLaunch = false
     @State private var showingNotebook = false
     @State private var referenceSeed: ConversationReferenceSeed?
+    @State private var chapterRequest: ConversationChapterRequest?
     @State private var sourceRequest: LibrarySourceRequest?
     @State private var pendingSource: ConversationReferenceSeed?
     @State private var reviewing = false
@@ -352,7 +353,7 @@ struct LibraryConversationMode: View {
     @State private var loadingEarlier = false
     @State private var refreshing = false
     private var readingOverlay: Bool {
-        historyPresented || toolsPresented || material != nil || showingNotebook || referenceSeed != nil ||
+        historyPresented || toolsPresented || material != nil || sourceRequest != nil || chapterRequest != nil || showingNotebook || referenceSeed != nil ||
         showingLaunch || choosingTarget || editingProject || editingPlan || picking || rename || remove
     }
     @State private var choosingTarget = false
@@ -432,6 +433,11 @@ struct LibraryConversationMode: View {
                 LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
                                     sources: notebookSources, reviewing: reviewing, referenceSeed: nil, suggestedName: proposedName)
             }
+            .sheet(item: $chapterRequest) { request in
+                NavigationStack {
+                    ConversationChapterPreview(novelID: request.link.novelID, chapterID: request.link.chapterID, token: token)
+                }
+            }
             .sheet(item: $sourceRequest, onDismiss: {
                 if let pendingSource {
                     self.pendingSource = nil
@@ -439,7 +445,7 @@ struct LibraryConversationMode: View {
                 }
             }) { request in
                 if let turn = turns.first(where: { $0.id == request.id }) {
-                    LibrarySourcePanel(turn: turn, number: request.number, canReference: !active && planReady && !busy) {
+                    LibrarySourcePanel(turn: turn, token: token, number: request.number, canReference: !active && planReady && !busy) {
                         pendingSource = ConversationReferenceSeed(text: $0.excerpt, evidenceID: $0.id)
                         sourceRequest = nil
                     }
@@ -533,49 +539,35 @@ struct LibraryConversationMode: View {
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ConversationQuestion(text: turn.question, quoted: $message.quote)
-            if let answer = turn.answer {
-                if turn.active || answer.contains("当前权限无法查看这条回复") {
-                    AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        AgentMarkdownView(content: answer, citations: Set(turn.sources.map(\.number)))
-                            .foregroundStyle(ReadingSpace.ink)
-                        AppAdaptiveRow(spacing: 4) {
-                            ConversationReplyActions(text: answer, material: $material, quoted: $message.quote,
-                                                     canReference: current != nil && !active && planReady && !busy) {
-                                referenceSeed = ConversationReferenceSeed(text: answer)
-                            }
-                            if !turn.sources.isEmpty || turn.materials?.isEmpty == false {
-                                evidence(turn).frame(maxWidth: .infinity, alignment: .trailing)
-                            }
+            VStack(alignment: .leading, spacing: 0) {
+                if !turn.sources.isEmpty || turn.materials?.isEmpty == false { evidence(turn) }
+                if let answer = turn.answer {
+                    if turn.active || answer.contains("当前权限无法查看这条回复") {
+                        AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
+                    } else {
+                        ConversationReply(citations: Set(turn.sources.map(\.number)), text: answer, material: $material,
+                                          quoted: $message.quote, canReference: current != nil && !active && planReady && !busy) {
+                            referenceSeed = ConversationReferenceSeed(text: answer)
                         }
                     }
-                    .environment(\.openURL, OpenURLAction { url in
-                        guard url.scheme == "catslibrary-citation" else { return .systemAction }
-                        guard let number = Int(url.lastPathComponent),
-                              turn.sources.contains(where: { $0.number == number }) else { return .discarded }
-                        followsBottom = false
-                        sourceRequest = LibrarySourceRequest(id: turn.id, number: number)
-                        return .handled
-                    })
-                }
-            } else if turn.active {
-                ProgressView(turn.step ?? "正在准备回复")
-            } else {
-                Text(verbatim: turn.status == "cancelled" ? "已停止" : turn.error ?? "回复未完成")
-                    .textSelection(.enabled)
-                    .foregroundStyle(turn.status == "cancelled" ? ReadingSpace.profileMuted : AppTheme.danger)
-                Button("恢复到输入框") {
-                    message.quote = nil
-                    message.input = turn.question
-                    message.allowSearch = turn.selection.useLibrary
-                    message.selection = turn.selection.selection.map { ref in
-                        LibrarySelection(id: ref.novelId, title: turn.sources.first { $0.novelId == ref.novelId }?.book ?? "原引用",
-                            ordinal: ref.ordinal > 0 ? String(ref.ordinal) : "", pin: ref.pin)
+                } else if turn.active {
+                    ProgressView(turn.step ?? "正在准备回复")
+                } else {
+                    Text(verbatim: turn.status == "cancelled" ? "已停止" : turn.error ?? "回复未完成")
+                        .textSelection(.enabled)
+                        .foregroundStyle(turn.status == "cancelled" ? ReadingSpace.profileMuted : AppTheme.danger)
+                    Button("恢复到输入框") {
+                        message.quote = nil
+                        message.input = turn.question
+                        message.allowSearch = turn.selection.useLibrary
+                        message.selection = turn.selection.selection.map { ref in
+                            LibrarySelection(id: ref.novelId, title: turn.sources.first { $0.novelId == ref.novelId }?.book ?? "原引用",
+                                ordinal: ref.ordinal > 0 ? String(ref.ordinal) : "", pin: ref.pin)
+                        }
                     }
+                    .buttonStyle(ReaderPanelInlineButtonStyle())
+                    .disabled(busy)
                 }
-                .buttonStyle(ReaderPanelInlineButtonStyle())
-                .disabled(busy)
             }
             if let answer = turn.answer, !turn.active, !answer.contains("当前权限无法查看这条回复") {
                 if let review = ConversationReview.requested(in: turn.question) {
@@ -592,11 +584,21 @@ struct LibraryConversationMode: View {
                         .disabled(active || busy || !planReady)
                 }
             }
-            if turn.active || turn.answer == nil || turn.answer?.contains("当前权限无法查看这条回复") == true,
-               !turn.sources.isEmpty || turn.materials?.isEmpty == false {
-                evidence(turn)
-            }
         }
+        .environment(\.openURL, OpenURLAction { url in
+            if url.scheme == "catslibrary-citation" {
+                guard let number = Int(url.lastPathComponent),
+                      turn.sources.contains(where: { $0.number == number }) else { return .discarded }
+                followsBottom = false
+                sourceRequest = LibrarySourceRequest(id: turn.id, number: number)
+                return .handled
+            }
+            guard let site = ServerConfig.shared.baseURL,
+                  let link = ReaderChapterLink(url: url, site: site) else { return .systemAction }
+            followsBottom = false
+            chapterRequest = ConversationChapterRequest(link: link)
+            return .handled
+        })
     }
 
     private func prepareReview(_ review: ConversationReview, answer: String) {
@@ -645,13 +647,9 @@ struct LibraryConversationMode: View {
             followsBottom = false
             sourceRequest = LibrarySourceRequest(id: turn.id, number: nil)
         } label: {
-            HStack(spacing: 7) {
-                Image(systemName: "books.vertical").accessibilityHidden(true)
-                Text(turn.sources.isEmpty ? "本轮资料" : "\(turn.sources.count) 处原文")
-                Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
-            }
-            .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-            .frame(minHeight: 44).contentShape(Rectangle())
+            Text(turn.sources.isEmpty ? "本轮资料" : "\(turn.sources.count) 处原文")
+                .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -1192,11 +1190,6 @@ private struct LibrarySearchHit: Decodable, Identifiable {
     let offset: Int
     let reasons, people: [String]
     var id: String { chapterId }
-    var link: URL? {
-        guard let base = ServerConfig.shared.baseURL else { return nil }
-        let path = "/read/\(ReaderMediaAPI.pathSegment(novelId))/\(ReaderMediaAPI.pathSegment(chapterId))"
-        return APIRequestURL.resolve(path, relativeTo: base)
-    }
 }
 
 private extension LibraryChatDraft {
@@ -1250,6 +1243,7 @@ struct LibrarySearchView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var status: Status?
     @State private var results: Results?
+    @State private var previewHit: LibrarySearchHit?
     @State private var query = ""
     @State private var facet = Facet.all
     @State private var error = ""
@@ -1297,6 +1291,11 @@ struct LibrarySearchView: View {
                 }
             }
             .task { await update() }
+            .sheet(item: $previewHit) { hit in
+                NavigationStack {
+                    ConversationChapterPreview(novelID: hit.novelId, chapterID: hit.chapterId, token: token)
+                }
+            }
             .confirmationDialog("清除全库索引", isPresented: $confirmation, titleVisibility: .visible) {
                 Button(rebuild ? "确认重建" : "确认停用并清理", role: .destructive) {
                     Task { await update(rebuild ? "rebuild" : "clear") }
@@ -1409,7 +1408,11 @@ struct LibrarySearchView: View {
     private func evidence(_ hit: LibrarySearchHit) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("《\(hit.book)》 · \(hit.author)").font(.headline).foregroundStyle(ReadingSpace.ink)
-            if let link = hit.link { Link(hit.title + " ↗", destination: link) } else { Text(hit.title) }
+            Button { previewHit = hit } label: {
+                Text(verbatim: hit.title).frame(minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityHint("预览原章，不计入阅读记录")
             Text(hit.reasons.joined(separator: " · ")).font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
             if !hit.people.isEmpty {
                 AgentPanelNotice("可能的人名 " + hit.people.joined(separator: "、"))
@@ -1470,6 +1473,7 @@ private struct LibrarySourceRequest: Identifiable {
 
 private struct LibrarySourcePanel: View {
     let turn: LibraryTurn
+    let token: String
     let number: Int?
     let canReference: Bool
     let useReference: (LibraryTurn.Source) -> Void
@@ -1520,8 +1524,8 @@ private struct LibrarySourcePanel: View {
             }
             if let chapter = source.chapterId {
                 AppAdaptiveRow(spacing: 12) {
-                    NavigationLink("阅读原章") {
-                        SavedChapterDestination(novelID: source.novelId, chapterID: chapter)
+                    NavigationLink("预览原章") {
+                        ConversationChapterPreview(novelID: source.novelId, chapterID: chapter, token: token)
                             .onAppear { detent = .large }
                     }
                     if canReference && !source.excerpt.isEmpty {
