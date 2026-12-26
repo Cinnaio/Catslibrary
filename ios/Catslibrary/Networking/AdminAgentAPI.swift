@@ -51,7 +51,7 @@ struct AdminAgentAPI {
     }
 
     func detail(_ id: String, requestID: String? = nil) async throws -> AIAgentDetail {
-        let query = requestID.map { "?" + HomeView.query(["requestId": $0]) } ?? ""
+        let query = requestID.map { "?" + ReaderQuery.encode(["requestId": $0]) } ?? ""
         return try await AdminAPI.parityRequest("GET", Self.path(id) + query, token: token)
     }
 
@@ -303,7 +303,8 @@ struct AdminAgentAPI {
     func taskStream(_ id: String) -> AsyncThrowingStream<AIAgentTask, Error> {
         let lines = APIClient.shared.streamLines("/api/ai/tasks/" + ReaderMediaAPI.pathSegment(id) + "/stream",
                                                  auth: true, expectedToken: token)
-        return AsyncThrowingStream { continuation in
+        // Events carry cumulative snapshots. A slow renderer needs only the newest one.
+        return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let reader = Task {
                 do {
                     // This server emits one compact JSON object per data line; AsyncLineSequence may omit blank lines.

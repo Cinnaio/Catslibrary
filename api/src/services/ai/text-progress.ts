@@ -5,7 +5,7 @@ import { updateAiTask } from './tasks'
 import { publishAiTask } from './task-events'
 
 /** Keep live previews separate from saved drafts/archives; never persist raw reasoning. */
-export function createTextProgressReporter(db: Db, taskId?: string, options: { round?: number; previewLimit?: number } = {}) {
+export function createTextProgressReporter(db: Db, taskId?: string, options: { round?: number; previewLimit?: number; conversation?: boolean } = {}) {
   const startedAt = Date.now()
   let firstContentMs: number | null = null
   let firstReasoningMs: number | null = null
@@ -15,7 +15,9 @@ export function createTextProgressReporter(db: Db, taskId?: string, options: { r
   async function flush(force = false) {
     if (!taskId) return
     state.updatedAt = Date.now()
-    const step = state.phase === 'thinking' ? `模型思考中 · 已生成 ${state.reasoningCharacters} 个思考字符，尚未输出正文` : `正文生成中 · 已收到 ${state.generatedCharacters} 个字符`
+    const step = options.conversation
+      ? (state.phase === 'thinking' ? '正在思考' : '正在回复')
+      : state.phase === 'thinking' ? `模型思考中 · 已生成 ${state.reasoningCharacters} 个思考字符，尚未输出正文` : `正文生成中 · 已收到 ${state.generatedCharacters} 个字符`
     if (force || Date.now() - lastPublish >= 80) {
       lastPublish = Date.now()
       publishAiTask(taskId, { step, result: JSON.stringify(state) })

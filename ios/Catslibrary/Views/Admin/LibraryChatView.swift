@@ -120,6 +120,9 @@ struct LibraryHistory: Decodable {
 // Owned by the account-scoped workspace, so popping or replacing a chat keeps its draft.
 @Observable final class LibraryChatDraft {
     var sendOnOpen = false
+    // Keep only the current task preview in the account-scoped draft, never in saved history.
+    fileprivate let live = LibraryReplyStream()
+    fileprivate var stopped: [(id: String, text: String)] = []
     var canAddReference: Bool { selection.count < 3 }
     var referenceLabel: String {
         guard allowSearch, !selection.isEmpty else { return "选择作品" }
@@ -346,6 +349,57 @@ struct LibraryConversationTools: View {
     }
 }
 
+@Observable private final class LibraryReplyStream {
+    var taskID = ""
+    var text = ""
+    var step = ""
+    var reconnecting = false
+    private var round: Int?
+
+    func begin(_ id: String) {
+        guard id != taskID else { return }
+        taskID = id
+        text = ""
+        step = ""
+        round = nil
+        reconnecting = false
+    }
+
+    func receive(_ task: AIAgentTask) {
+        guard taskID == task.id else { return }
+        reconnecting = false
+        step = task.step
+        if let progress = task.progress {
+            if round != progress.round || progress.preview.utf16.count >= text.utf16.count {
+                round = progress.round
+                text = progress.preview
+            }
+        } else if task.isRunning && (task.step == "正在查阅书库" || task.step == "正在阅读相关章节" ||
+                                      task.step == "正在查阅项目资料" || task.step == "正在整理试写提纲") {
+            text = ""
+        }
+    }
+}
+
+private struct LibraryLiveText: View {
+    let live: LibraryReplyStream
+    let id: String
+    let step: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if live.taskID == id && !live.text.isEmpty {
+                ConversationStreamText(preview: live.text)
+            } else {
+                ConversationProgress(step: live.taskID == id && !live.step.isEmpty ? live.step : step)
+            }
+            if live.taskID == id && live.reconnecting {
+                Text("正在恢复连接…").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+            }
+        }
+    }
+}
+
 struct LibraryConversationMode: View {
     @Bindable var message: LibraryChatDraft
     let startNotebook: Bool
@@ -494,11 +548,8 @@ struct LibraryConversationMode: View {
             .sheet(isPresented: $editingSettings) {
                 LibrarySettingsSheet(draft: settingsDraft, save: saveSettings)
             }
-            .task(id: error.isEmpty ? turns.last?.taskId : nil) {
-                while active && !Task.isCancelled && error.isEmpty {
-                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                    if !busy && !Task.isCancelled { await read() }
-                }
+            .task(id: active ? turns.last?.taskId : nil) {
+                if active, let id = turns.last?.taskId { await followReply(id) }
             }
             .sheet(isPresented: $showingNotebook, onDismiss: { proposedName = ""; Task { await refresh() } }) {
                 LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
@@ -708,8 +759,13 @@ struct LibraryConversationMode: View {
                         }
                     }
                 } else if turn.active {
-                    ConversationProgress(step: turn.step)
+                    LibraryLiveText(live: message.live, id: turn.taskId, step: turn.step)
                 } else {
+                    if turn.status == "cancelled", let fragment = message.stopped.first(where: { $0.id == turn.taskId }) {
+                        ConversationStreamText(preview: fragment.text, running: false).padding(.bottom, 8)
+                        Button("复制未完成的回复") { UIPasteboard.general.string = fragment.text }
+                            .buttonStyle(ReaderPanelInlineButtonStyle())
+                    }
                     Text(verbatim: turn.status == "cancelled" ? "已停止" : turn.error ?? "回复未完成")
                         .textSelection(.enabled)
                         .foregroundStyle(turn.status == "cancelled" ? ReadingSpace.profileMuted : AppTheme.danger)
@@ -1075,6 +1131,43 @@ struct LibraryConversationMode: View {
         await read()
     }
 
+    private func followReply(_ id: String) async {
+        let api = AdminAgentAPI(token: token)
+        let live = message.live
+        live.begin(id)
+        var failures = 0
+        func stillCurrent() -> Bool {
+            !Task.isCancelled && APIClient.shared.token == token && active && turns.last?.taskId == id
+        }
+        while stillCurrent() {
+            do {
+                for try await event in api.taskStream(id) {
+                    guard stillCurrent() else { return }
+                    live.receive(event)
+                    failures = 0
+                    if !event.isRunning { break }
+                }
+            } catch {
+                guard stillCurrent() else { return }
+                if case APIError.http(let status, _) = error, [401, 403].contains(status) {
+                    live.begin("")
+                    self.error = error.localizedDescription
+                    return
+                }
+                failures += 1
+            }
+            guard stillCurrent() else { return }
+            // A closed stream can mean completion, a network drop or the server's auth renewal.
+            // Only reread history. Never resubmit the message to restart a stream.
+            await read()
+            guard stillCurrent() else { return }
+            if !error.isEmpty { failures += 1 }
+            live.reconnecting = failures > 0
+            do { try await Task.sleep(for: .milliseconds(failures == 0 ? 500 : min(6000, failures * 1000))) }
+            catch { return }
+        }
+    }
+
     private func read(older: Bool = false) async {
         guard let id = current?.id else { return }
         if older {
@@ -1098,6 +1191,14 @@ struct LibraryConversationMode: View {
                 } else if outgoing.taskID != nil {
                     message.pending?.failure = "消息已送达，请刷新查看回复。"
                 }
+            }
+            if !older, let last = page.turns.last, !last.active && last.taskId == message.live.taskID {
+                if last.status == "cancelled" && !message.live.text.isEmpty {
+                    // Explicitly local only: a stopped preview never becomes a completed reply or prompt.
+                    message.stopped.append((last.taskId, message.live.text))
+                    if message.stopped.count > 4 { message.stopped.removeFirst() }
+                }
+                message.live.begin("")
             }
             turns = page.turns + (older ? turns : [])
             more = page.more

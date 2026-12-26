@@ -2,14 +2,14 @@ import type { Context } from 'hono'
 import type { AuthEnv } from '../../middlewares/auth'
 import type { Db } from '../../db/pool'
 import { getAiTask, type AiTask } from './tasks'
-import { subscribeAiTask } from './task-events'
+import { librarySnapshot, subscribeAiTask } from './task-events'
 import { parseAiTextProgress } from '@shared/ai-text-progress'
 import { isAiTaskTerminal } from '@shared/ai-task-status'
 
 /** Live in-process updates; persisted snapshots recover reconnects and other workers. */
 export function taskStreamResponse(c: Context<AuthEnv>, db: Db, initial: AiTask): Response {
   const encoder = new TextEncoder()
-  let task = initial
+  let task = librarySnapshot(initial)
   let cleanup = () => {}
   let pending = true
   let closed = false
@@ -63,7 +63,7 @@ export function taskStreamResponse(c: Context<AuthEnv>, db: Db, initial: AiTask)
               snapshot.result = task.result
               snapshot.step = task.step
             }
-            task = snapshot
+            task = librarySnapshot(snapshot)
             pending = true
             emit()
           })

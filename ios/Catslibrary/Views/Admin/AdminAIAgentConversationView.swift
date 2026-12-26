@@ -58,7 +58,7 @@ struct BookConversationMode: View {
     }
 
     private var scrollMarker: String {
-        "\(model.events.last?.id ?? 0):\(model.activeTask?.id ?? ""):\(model.activeTask?.status ?? ""):\(model.activeTask?.step ?? ""):\(model.liveReply?.progress?.updatedAt ?? 0):\(model.interruptedReply?.taskId ?? ""):\(!model.streamErrors.isEmpty)"
+        "\(model.events.last?.id ?? 0):\(model.activeTask?.id ?? ""):\(model.activeTask?.status ?? ""):\(model.activeTask?.step ?? ""):\(model.interruptedReply?.taskId ?? ""):\(!model.streamErrors.isEmpty)"
     }
 
     private var page: some View {
@@ -294,8 +294,13 @@ struct BookConversationMode: View {
     @ViewBuilder private var replyStatus: some View {
         if let live = model.liveReply, let progress = live.progress {
             VStack(alignment: .leading, spacing: 10) {
-                AgentTaskStatusView(task: live, showsDetailedProgress: false)
-                if !progress.preview.isEmpty { AgentMarkdownView(content: progress.preview) }
+                if progress.preview.isEmpty || !live.isRunning {
+                    AgentTaskStatusView(task: live, showsDetailedProgress: false)
+                }
+                if !progress.preview.isEmpty {
+                    ConversationStreamText(preview: progress.preview, running: live.isRunning)
+                        .id("\(live.id)-\(progress.round ?? 0)")
+                }
                 if !live.isRunning { Text("未完成的回复").font(.caption).foregroundStyle(AppTheme.textSecondary) }
             }
         } else if let task = model.activeTask, task.isRunning || task.status == "failed" || task.status == "cancelled" {

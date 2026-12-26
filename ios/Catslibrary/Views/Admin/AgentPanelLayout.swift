@@ -724,7 +724,9 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
         guard !readingOverlay else { return }
         if end == .reached {
             followsBottom = true
-        } else if end == .away && (scrollPhase == .tracking || scrollPhase == .interacting || scrollPhase == .decelerating) {
+        } else if (end == .near || end == .away) &&
+                    (scrollPhase == .interacting || scrollPhase == .decelerating) {
+            // Even a short drag pauses streaming. The jump button keeps its own 90pt threshold.
             followsBottom = false
         }
     }

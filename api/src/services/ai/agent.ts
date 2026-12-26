@@ -232,7 +232,7 @@ export async function runAgentTurn(
       // The next scheduled call grows the known work; this is not a fixed turn limit.
       await updateAiTask(db, taskId, { current: round, total: round + 1, step: round ? '正在整理资料与下一步' : '正在理解创作要求' })
       await stage('model', reviewing ? '正在审阅指定正文' : readOnly ? '正在继续整理回复' : round ? '正在结合资料组织回复' : '正在理解创作要求')
-      progress = createTextProgressReporter(db, taskId, { round, previewLimit: 24000 })
+      progress = createTextProgressReporter(db, taskId, { round, previewLimit: 24000, conversation: true })
       await progress.start()
       const response = await chat({
         messages: [...messages, { role: 'system', content: REPLY_GUIDANCE }],

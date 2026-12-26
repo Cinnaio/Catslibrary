@@ -89,6 +89,9 @@ export interface AiChatOptions {
   reasoningMode?: AiReasoningMode
   /** Opt-in contract; never inferred from a compatible endpoint or model alias. */
   responseFormat?: AiResponseFormat
+  /** Only forward live answer text. Tool arguments and tool-round narration stay internal. */
+  answerOnlyPreview?: boolean
+  onToolStart?: () => void
   onProgress?: (progress: AiChatProgress) => void | Promise<void>
   signal?: AbortSignal
   /** 审计调用方先记账，再自行拒绝空回复、拒答与截断。 */
@@ -247,7 +250,7 @@ export async function chatStream(opts: AiChatOptions, onDelta: AiChatDeltaHandle
       if (!emitted && aiErr instanceof StreamUnsupportedError) {
         // A definitive parameter rejection has not generated anything. Never retry an ambiguous paid request here.
         const fallback = await chat({ ...opts, stream: false, maxAttempts: 1 })
-        if (fallback.text) { preview.delta(fallback.text); await onDelta(fallback.text) }
+        if (fallback.text && !(opts.answerOnlyPreview && (fallback.toolCalls?.length || fallback.refusal))) { preview.delta(fallback.text); await onDelta(fallback.text) }
         preview.finish()
         return { ...fallback, streamed: false }
       }
@@ -383,7 +386,7 @@ async function onceStream(
     if (!parsed.text && !parsed.toolCalls?.length && !opts.returnIncompleteResult) throw emptyChatResponseError(parsed.finishReason, data)
     const result = { ...parsed, streamed: false, ...(refusal ? { refusal: contentRefusalMessage(refusal) } : {}), ...await resolveUpstreamBilling(endpoint, apiKey, res.headers, parsed.costReported ? parsed.cost : null, opts.signal) }
     try {
-      if (parsed.text) { await opts.onProgress?.({ phase: 'writing', reasoningCharacters: 0 }); await onDelta(parsed.text) }
+      if (parsed.text && !(opts.answerOnlyPreview && (parsed.toolCalls?.length || refusal))) { await opts.onProgress?.({ phase: 'writing', reasoningCharacters: 0 }); await onDelta(parsed.text) }
     } catch (err) {
       const failure = err instanceof AiError ? err : new AiError('upstream', '回复进度未能保存')
       failure.partialResult = { ...result, text: '', toolCalls: undefined, reasoningContent: undefined }
@@ -455,6 +458,7 @@ async function onceStream(
       await opts.onProgress?.({ phase: 'thinking', reasoningCharacters })
     }
     if (choice?.finish_reason || choice?.finishReason) finishReason = String(choice.finish_reason || choice.finishReason)
+    if (!calls.size && choice?.delta?.tool_calls?.length) opts.onToolStart?.()
     for (const fragment of choice?.delta?.tool_calls || []) {
       if (!Number.isInteger(fragment.index) || fragment.index < 0 || fragment.index > 15) throw new AiError('invalid', '工具调用序号无效')
       const call = calls.get(fragment.index) || { id: '', type: 'function' as const, function: { name: '', arguments: '' } }
@@ -469,6 +473,7 @@ async function onceStream(
     if (!delta) return
     text += delta
     if (text.length > 2_000_000) throw new AiError('invalid', '模型输出过长')
+    if (opts.answerOnlyPreview && (calls.size || responseRefusal)) return
     await opts.onProgress?.({ phase: 'writing', reasoningCharacters })
     await onDelta(delta)
   }

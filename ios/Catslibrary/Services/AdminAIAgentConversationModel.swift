@@ -263,10 +263,16 @@ final class AdminAIAgentConversationModel {
                     receive(value)
                     failures = 0
                     streamErrors.removeValue(forKey: id)
-                    if !value.isRunning || previous?.step != value.step || previous?.progress?.round != value.progress?.round {
+                    if !value.isRunning {
+                        await refresh()
+                        return
+                    }
+                    // Reading full history on every generated character stalls the SSE consumer.
+                    // Only tool transitions and new rounds require an intermediate reconciliation.
+                    let roundChanged = value.progress?.round != previous?.progress?.round
+                    if (value.progress == nil && previous?.step != value.step) || roundChanged {
                         await refresh()
                     }
-                    if !value.isRunning { return }
                 }
             } catch {
                 guard !Task.isCancelled, isCurrentAccount, streamIDs[id] == subscription else { return }

@@ -2,6 +2,32 @@ import XCTest
 @testable import Catslibrary
 
 final class ConversationReferencePolicyTests: XCTestCase {
+    func testLiveReplyStabilizesParagraphsAndResetsForNewRound() {
+        var buffer = ConversationTextBuffer()
+        let message = "第一段。\n\n**第二段**[1]。\n\n- 春天\n- 夏天\n\n👨‍👩‍👧‍👦"
+        var prefix = ""
+        for character in message {
+            prefix.append(character)
+            buffer.advance(to: prefix, immediate: false)
+            XCTAssertEqual(buffer.shown, prefix)
+        }
+        XCTAssertEqual(buffer.blocks.count, 5)
+        buffer.advance(to: "下一轮", immediate: true)
+        XCTAssertEqual(buffer.shown, "下一轮")
+        XCTAssertEqual(buffer.blocks.count, 1)
+    }
+
+    func testLiveReplyBuffersIncompleteMarkupAndCatchesUp() {
+        XCTAssertEqual(ConversationTextBuffer.visibleTail("参考[1"), "参考")
+        XCTAssertEqual(ConversationTextBuffer.visibleTail("**未闭合"), "**未闭合**")
+        XCTAssertEqual(ConversationTextBuffer.visibleTail("[章节](https://host"), "章节")
+        var buffer = ConversationTextBuffer()
+        let snapshot = String(repeating: "引用段落。\n\n", count: 900)
+        buffer.advance(to: snapshot, immediate: false)
+        XCTAssertEqual(buffer.shown, snapshot)
+        XCTAssertEqual(buffer.blocks.count, 900)
+    }
+
     func testUsesFirstNonblankLine() {
         XCTAssertEqual(ConversationReferencePolicy.title(for: " \n  伞下\n巷口起雨"), "伞下")
         XCTAssertEqual(ConversationReferencePolicy.title(for: "  \n\t"), "")

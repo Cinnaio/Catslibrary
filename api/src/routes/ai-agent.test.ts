@@ -2662,6 +2662,41 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('streams visible library text before completion, reconnects and clears the transient preview', async () => {
+    const path = await create()
+    let output!: ReadableStreamDefaultController<Uint8Array>
+    const encoder = new TextEncoder()
+    const frame = (delta: object, finish_reason?: string) =>
+      output.enqueue(encoder.encode('data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n'))
+    fetchMock.mockResolvedValueOnce(new Response(new ReadableStream({ start(c) { output = c } }),
+      { headers: { 'Content-Type': 'text/event-stream' } }))
+    const { taskId } = await (await request(path + '/messages', 'POST', {
+      content: '写一小段', requestId: 'live-library-reply',
+    })).json() as { taskId: string }
+    const previews: string[] = []
+    const unsubscribe = subscribeAiTask(taskId, patch => { if (patch.result) previews.push(patch.result) })
+    try {
+      frame({ reasoning_content: '不可展示的内部推理' })
+      frame({ content: '雨落在窗前。' })
+      await vi.waitFor(() => expect(previews.join()).toContain('雨落在窗前。'))
+      expect(previews.join()).not.toContain('不可展示的内部推理')
+      expect((await getAiTask(t.db, taskId))?.result).toBe('')
+      frame({ content: '窗外风起。' })
+      await vi.waitFor(() => expect(previews.join()).toContain('雨落在窗前。窗外风起。'))
+      const url = '/api/ai/tasks/' + taskId + '/stream'
+      expect((await request(url, 'GET', undefined, otherToken)).status).toBe(404)
+      const stream = (await request(url)).body!.getReader()
+      expect(new TextDecoder().decode((await stream.read()).value)).toContain('雨落在窗前。')
+      await stream.cancel()
+      frame({ content: '她合上书。' }, 'stop')
+      output.enqueue(encoder.encode('data: [DONE]\n\n'))
+      output.close()
+      await waitTask(taskId)
+      expect(await (await request(path)).json()).toMatchObject({ turns: [{ answer: '雨落在窗前。窗外风起。她合上书。' }] })
+      expect((await getAiTask(t.db, taskId))?.result).toBe('')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally { unsubscribe() }
+  })
   it('reconciles the first greeting by request ID without duplicating a turn on retry', async () => {
     const path = await create()
     const body = { content: '宝宝', requestId: 'first-greeting' }
@@ -2894,13 +2929,14 @@ describe('library chat', () => {
   })
   const pair = [{ novelId: 'novel', ordinal: 1 }, { novelId: 'other-novel', ordinal: 1 }]
   const writing = '给我试写一场夜班洗衣店里的领错衣物。只借人物担责的方式和叙述口吻。不要写成反转。只交正文。'
-  async function draft(path: string, content: string, selection = pair) {
+  async function draft(path: string, content: string, selection = pair, previews?: string[]) {
     expect(vi.isMockFunction(globalThis.fetch)).toBe(true)
     const text = { ...loadConfig().aiText, baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash', apiKey: 'mock-key' }
     const sent = await withProviderSnapshot(() => request(path + '/messages', 'POST', { requestId: 'staged-test', content, selection }), { text })
     expect(sent.status).toBe(202)
     const { taskId } = (await sent.json()) as { taskId: string }
-    return waitTask(taskId)
+    const unsubscribe = subscribeAiTask(taskId, patch => { if (patch.result) previews?.push(patch.result) })
+    try { return await waitTask(taskId) } finally { unsubscribe() }
   }
   const inputs = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
   it('recovers an empty fourth reply once without replaying library tools', async () => {
@@ -2933,7 +2969,10 @@ describe('library chat', () => {
     const response = (await completion(plan).json()) as { choices: [{ finish_reason: string }] }
     response.choices[0].finish_reason = finish_reason
     fetchMock.mockResolvedValueOnce(Response.json(response)).mockResolvedValueOnce(completion(body))
-    expect(await draft(path, writing)).toMatchObject({ status: 'completed' })
+    const previews: string[] = []
+    expect(await draft(path, writing, pair, previews)).toMatchObject({ status: 'completed' })
+    expect(previews.join()).not.toContain(plan)
+    expect(previews.join()).toContain(body)
     const requests = inputs()
     expect(requests).toMatchObject([
       { max_tokens: 768, thinking: { type: 'disabled' } },

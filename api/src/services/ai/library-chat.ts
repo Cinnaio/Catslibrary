@@ -11,7 +11,7 @@ import type { Db, DbClient } from '../../db/pool'
 import { all, first, withTx } from '../../db/query'
 import { AiError, chat, providerLabel, supportsReasoningMode, textProvider, type AiChatResult, type AiMessage } from './client'
 import { aiTaskRequestRecorder, createAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './tasks'
-import { publishAiTask } from './task-events'
+import { publishAiTask, publishLibraryPreview } from './task-events'
 import { recordUsage } from './usage'
 import { usageAuditFields } from './upstream-usage'
 import { libraryReader, readingTools, type Access, type Selection } from './library-reading'
@@ -283,7 +283,38 @@ export async function replyLibrary(
       const guide = outline ? outlineGuidance : closing
         ? '本轮查阅已结束，不再调用工具。请根据已有资料直接用正文回答作者的问题。资料不足时说明缺口，不得编造。'
         : ''
+      // Only delta.content is eligible. Outline rounds are internal, and a tool
+      // declaration invalidates any preamble emitted before the first tool frame.
+      const startedAt = Date.now()
+      let preview = ''
+      let lastSent = 0
+      let trailing: ReturnType<typeof setTimeout> | undefined
+      const clearPending = () => {
+        clearTimeout(trailing)
+        trailing = undefined
+      }
+      const publish = () => {
+        clearPending()
+        if (controller.signal.aborted) return
+        lastSent = Date.now()
+        publishLibraryPreview(taskId, JSON.stringify({
+          kind: 'text-progress', phase: 'writing', round, startedAt, updatedAt: lastSent,
+          preview, generatedCharacters: preview.length, reasoningCharacters: 0,
+        }))
+      }
       const r = await chat({
+        answerOnlyPreview: true,
+        onToolStart: () => {
+          clearPending()
+          publishLibraryPreview(taskId, '')
+        },
+        onDelta: outline ? undefined : delta => {
+          if (controller.signal.aborted || preview.length >= 24000) return
+          preview += delta.slice(0, 24000 - preview.length)
+          const delay = 80 - (Date.now() - lastSent)
+          if (delay <= 0) publish()
+          else trailing ??= setTimeout(publish, delay)
+        },
         messages: guide ? [{ role: 'system', content: turnGuide + '\n' + guide }, ...messages.slice(1)] : messages,
         tools,
         onRequestAttempt,
@@ -294,7 +325,8 @@ export async function replyLibrary(
         timeoutMs: 120000,
         signal: controller.signal,
         returnIncompleteResult: true,
-      })
+      }).finally(clearPending)
+      if (preview && !r.toolCalls?.length && !r.refusal && !r.truncated && r.finishReason !== 'length') publish()
       await log(r)
       if (!r.text.trim() || recovering) {
         console.info('[ai] library chat', {
@@ -347,7 +379,7 @@ export async function replyLibrary(
           )
           return true
         })
-        if (saved) publishAiTask(taskId, { status: 'completed', step: '已回复', updatedAt: Date.now(), finishedAt: Date.now() })
+        if (saved) publishAiTask(taskId, { status: 'completed', result: '', step: '已回复', updatedAt: Date.now(), finishedAt: Date.now() })
         return
       }
       if (!tools || calls.length > remainingCalls) throw new AiError('invalid', '已到本轮查阅上限，请缩小范围', 422)
@@ -367,6 +399,7 @@ export async function replyLibrary(
     if (e instanceof AiError && e.partialResult) await log(e.partialResult).catch(() => {})
     await updateAiTask(db, taskId, { status: 'failed', step: '未完成', error: e instanceof AiError ? e.message : '回复失败，请重试' })
   } finally {
+    publishLibraryPreview(taskId, '')
     clearInterval(timer)
     stop()
   }

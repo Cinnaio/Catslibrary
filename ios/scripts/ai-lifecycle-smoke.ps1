@@ -149,7 +149,10 @@ Require-LifecyclePattern "first send stages a bubble before networking and recon
     $libraryMode.Contains('$0.requestId == outgoing.id') -and
     $libraryMode.Contains('if outgoing.taskID != nil { await read(); return }') -and
     -not $libraryMode.Contains('AgentConversationWelcomeView(') -and
-    $libraryMode.Contains('ConversationProgress(step: turn.step)') -and
+    $libraryMode.Contains('LibraryLiveText(live: message.live') -and
+    $libraryMode.Contains('for try await event in api.taskStream(id)') -and
+    $libraryMode.Contains('ConversationStreamText(preview: live.text)') -and
+    $conversation.Contains('ConversationStreamText(preview: progress.preview') -and
     $conversation.Contains('ConversationProgress(step: task.step)')
 )
 Require-LifecyclePattern "library draft follows first send into its own session" (
