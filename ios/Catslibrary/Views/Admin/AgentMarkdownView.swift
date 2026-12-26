@@ -3,11 +3,12 @@ import CatslibraryCore
 
 struct AgentMarkdownView: View {
     let content: String
+    var citations: Set<Int> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(AgentMarkdown.blocks(content).enumerated()), id: \.offset) { _, block in
-                AgentMarkdownBlockView(block: block)
+                AgentMarkdownBlockView(block: block, citations: citations)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -17,6 +18,7 @@ struct AgentMarkdownView: View {
 
 private struct AgentMarkdownBlockView: View {
     let block: AgentMarkdownBlock
+    let citations: Set<Int>
 
     var body: some View {
         switch block {
@@ -85,6 +87,22 @@ private struct AgentMarkdownBlockView: View {
             if resolved != nil {
                 value[range].swiftUI.foregroundColor = AppTheme.primary
             }
+        }
+        guard !citations.isEmpty else { return value }
+        // Resolve only numbered receipts from this reply. Leave code and Markdown links intact.
+        let plain = String(value.characters)
+        for match in plain.matches(of: #/\[([0-9]+)\]/#).reversed() {
+            guard let number = Int(match.1), citations.contains(number) else { continue }
+            let start = value.characters.index(value.startIndex, offsetBy: plain.distance(from: plain.startIndex, to: match.range.lowerBound))
+            let end = value.characters.index(start, offsetBy: match.0.count)
+            guard value[start..<end].runs.allSatisfy({ $0.link == nil && $0.inlinePresentationIntent?.contains(.code) != true }) else { continue }
+            var note = AttributedString(" \(number) ")
+            note.link = URL(string: "catslibrary-citation://source/\(number)")
+            note.swiftUI.font = .caption.weight(.medium)
+            note.swiftUI.baselineOffset = 4
+            note.swiftUI.foregroundColor = AppTheme.primary
+            note.swiftUI.backgroundColor = AppTheme.primary.opacity(0.08)
+            value.replaceSubrange(start..<end, with: note)
         }
         return value
     }

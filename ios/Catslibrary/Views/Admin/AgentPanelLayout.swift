@@ -477,6 +477,7 @@ struct ConversationQuestion: View {
 }
 
 struct ConversationReply: View {
+    var citations: Set<Int> = []
     let text: String
     @Binding var material: ConversationMaterial?
     @Binding var quoted: AIAgentQuote?
@@ -486,7 +487,7 @@ struct ConversationReply: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            AgentMarkdownView(content: text)
+            AgentMarkdownView(content: text, citations: citations)
                 .foregroundStyle(ReadingSpace.ink)
             if !text.isEmpty {
                 HStack(spacing: 0) {

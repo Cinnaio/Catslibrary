@@ -337,7 +337,8 @@ struct LibraryConversationMode: View {
     @State private var showingLaunch = false
     @State private var showingNotebook = false
     @State private var referenceSeed: ConversationReferenceSeed?
-    @State private var expandedSources: Set<String> = []
+    @State private var sourceRequest: LibrarySourceRequest?
+    @State private var pendingSource: ConversationReferenceSeed?
     @State private var reviewing = false
     @State private var proposedName = ""
     @State private var turns: [LibraryTurn] = []
@@ -430,6 +431,19 @@ struct LibraryConversationMode: View {
             .sheet(isPresented: $showingNotebook, onDismiss: { proposedName = ""; Task { await refresh() } }) {
                 LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
                                     sources: notebookSources, reviewing: reviewing, referenceSeed: nil, suggestedName: proposedName)
+            }
+            .sheet(item: $sourceRequest, onDismiss: {
+                if let pendingSource {
+                    self.pendingSource = nil
+                    referenceSeed = pendingSource
+                }
+            }) { request in
+                if let turn = turns.first(where: { $0.id == request.id }) {
+                    LibrarySourcePanel(turn: turn, number: request.number, canReference: !active && planReady && !busy) {
+                        pendingSource = ConversationReferenceSeed(text: $0.excerpt, evidenceID: $0.id)
+                        sourceRequest = nil
+                    }
+                }
             }
             .sheet(item: $referenceSeed, onDismiss: { Task { await refresh() } }) { seed in
                 LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
@@ -524,11 +538,19 @@ struct LibraryConversationMode: View {
                 if turn.active || answer.contains("当前权限无法查看这条回复") {
                     AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
                 } else {
-                    ConversationReply(text: answer, material: $material,
+                    ConversationReply(citations: Set(turn.sources.map(\.number)), text: answer, material: $material,
                                       quoted: $message.quote,
                                       canReference: current != nil && !active && planReady && !busy) {
                         referenceSeed = ConversationReferenceSeed(text: answer)
                     }
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard url.scheme == "catslibrary-citation" else { return .systemAction }
+                        guard let number = Int(url.lastPathComponent),
+                              turn.sources.contains(where: { $0.number == number }) else { return .discarded }
+                        followsBottom = false
+                        sourceRequest = LibrarySourceRequest(id: turn.id, number: number)
+                        return .handled
+                    })
                 }
             } else if turn.active {
                 ProgressView(turn.step ?? "正在准备回复")
@@ -611,46 +633,19 @@ struct LibraryConversationMode: View {
     }
 
     private func evidence(_ turn: LibraryTurn) -> some View {
-        DisclosureGroup(isExpanded: Binding(
-            get: { expandedSources.contains(turn.id) },
-            set: { expanded in
-                if expanded {
-                    followsBottom = false
-                    expandedSources.insert(turn.id)
-                } else {
-                    expandedSources.remove(turn.id)
-                }
-            }
-        )) {
-            ForEach(turn.sources) { source in
-                DisclosureGroup("[\(source.number)] 《\(source.book)》 · \(source.title)") {
-                    Text(source.excerpt).foregroundStyle(ReadingSpace.ink).textSelection(.enabled)
-                    if let chapter = source.chapterId {
-                        NavigationLink("阅读原章") {
-                            SavedChapterDestination(novelID: source.novelId, chapterID: chapter)
-                        }
-                        .buttonStyle(ReaderPanelInlineButtonStyle())
-                        if !source.excerpt.isEmpty && !active && planReady && !busy {
-                            Button("用作写作参考", systemImage: "books.vertical") {
-                                referenceSeed = ConversationReferenceSeed(text: source.excerpt, evidenceID: source.id)
-                            }
-                            .buttonStyle(ReaderPanelInlineButtonStyle())
-                            .accessibilityHint("带入节选和原章依据，保存前可编辑")
-                        }
-                    }
-                }.font(.subheadline)
-            }
-            if let list = turn.materials, !list.isEmpty {
-                DisclosureGroup("本轮资料 · \(list.count)") {
-                    ForEach(list.indices, id: \.self) { index in Text(list[index]).font(.caption) }
-                }
-            }
+        Button {
+            followsBottom = false
+            sourceRequest = LibrarySourceRequest(id: turn.id, number: nil)
         } label: {
-            Label(turn.sources.isEmpty ? "使用的资料" : "查阅资料 · \(turn.sources.count) 处",
-                  systemImage: "text.book.closed")
-                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-                .frame(minHeight: 44)
+            HStack(spacing: 7) {
+                Image(systemName: "books.vertical").accessibilityHidden(true)
+                Text(turn.sources.isEmpty ? "本轮资料" : "已查阅 \(turn.sources.count) 处原文")
+                Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
+            }
+            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            .frame(minHeight: 44).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private var projectChanged: Bool { working != project || !excerpt.isEmpty }
@@ -1457,5 +1452,79 @@ struct LibrarySearchView: View {
             guard APIClient.shared.token == token, !Task.isCancelled else { return }
             results = data
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct LibrarySourceRequest: Identifiable {
+    let id: String
+    let number: Int?
+}
+
+private struct LibrarySourcePanel: View {
+    let turn: LibraryTurn
+    let number: Int?
+    let canReference: Bool
+    let useReference: (LibraryTurn.Source) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var detent: PresentationDetent = .medium
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        ForEach(turn.sources) { source in
+                            sourceRow(source).id(source.number)
+                        }
+                        if let materials = turn.materials, !materials.isEmpty {
+                            Text("本轮资料").font(.headline)
+                            ForEach(materials.indices, id: \.self) { index in
+                                Text(verbatim: materials[index]).font(.subheadline)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: 700, alignment: .leading)
+                    .padding(20)
+                }
+                .onAppear { if let number { proxy.scrollTo(number, anchor: .top) } }
+            }
+            .background(ReadingSpace.profilePaper)
+            .navigationTitle(turn.sources.isEmpty ? "本轮资料" : "引用原文")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        }
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+    }
+
+    private func sourceRow(_ source: LibraryTurn.Source) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: "\(source.number)  ·  《\(source.book)》")
+                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            Text(verbatim: source.title).font(.system(.headline, design: .serif))
+            if !source.excerpt.isEmpty {
+                Text(verbatim: source.excerpt).lineSpacing(6).textSelection(.enabled)
+                    .padding(.leading, 14)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(AppTheme.primary.opacity(number == source.number ? 0.7 : 0.2)).frame(width: 2)
+                    }
+            }
+            if let chapter = source.chapterId {
+                AppAdaptiveRow(spacing: 12) {
+                    NavigationLink("阅读原章") {
+                        SavedChapterDestination(novelID: source.novelId, chapterID: chapter)
+                            .onAppear { detent = .large }
+                    }
+                    if canReference && !source.excerpt.isEmpty {
+                        Button("用作写作参考") { useReference(source) }
+                            .accessibilityHint("带入节选和原章依据，保存前可编辑")
+                    }
+                }
+                .buttonStyle(ReaderPanelInlineButtonStyle())
+            }
+            Divider()
+        }
+        .foregroundStyle(ReadingSpace.ink)
     }
 }

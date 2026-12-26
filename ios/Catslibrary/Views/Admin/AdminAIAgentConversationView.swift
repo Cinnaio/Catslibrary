@@ -217,13 +217,14 @@ struct BookConversationMode: View {
         ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
             VStack(alignment: .leading, spacing: 12) {
                 replyHeading(for: group.firstEvent, after: index > 0 ? groups[index - 1].firstEvent : nil)
-                if group.activities.isEmpty {
+                if group.firstEvent.role == "user" || group.activities.isEmpty {
                     AgentMessageRow(event: group.firstEvent, model: model, showArtifact: { panel = .artifact($0) },
                                     pauseFollowing: { followsBottom = false }, material: $material,
                                     referenceSeed: $referenceSeed, showChapterPlan: { panel = $0 ? .outline : .chapterPlan },
                                     showWritingStudio: { panel = .writingStudio })
-                } else {
-                    AgentActivityGroupView(events: group.activities, showArtifact: { panel = .artifact($0) }) { followsBottom = false }
+                }
+                if !group.activities.isEmpty || !group.references.isEmpty {
+                    AgentActivityGroupView(events: group.activities, references: group.references, showArtifact: { panel = .artifact($0) }) { followsBottom = false }
                 }
             }
         }
@@ -236,7 +237,9 @@ struct BookConversationMode: View {
     }
 
     @ViewBuilder private func replyHeading(for event: AIAgentEvent, after previous: AIAgentEvent?) -> some View {
-        if event.role != "user", event.role != "assistant", event.taskId.isEmpty {
+        if event.taskId.isEmpty, event.metadata.artifactTaskId != nil, event.metadata.actionId == nil {
+            EmptyView()
+        } else if event.role != "user", event.role != "assistant", event.taskId.isEmpty {
             AgentReplyHeading(createdAt: event.createdAt,
                               title: event.metadata.actionId == nil ? "操作记录" : "采纳记录",
                               symbol: "clock")
@@ -320,6 +323,9 @@ private struct AgentMessageGroup: Identifiable {
     let firstEvent: AIAgentEvent
     var activities: [AIAgentEvent]
     var id: Int64 { firstEvent.id }
+    var references: [AIAgentEvent.Metadata.ReferenceReceipt] {
+        firstEvent.role == "user" ? firstEvent.metadata.writingReferences ?? [] : []
+    }
 
     private static let readingTools: Set<String> = [
         "read_writing_studio", "read_writing_source", "read_writing_edits", "read_outline", "read_story_thread_plans", "list_chapter_edits",
@@ -330,12 +336,24 @@ private struct AgentMessageGroup: Identifiable {
 
     static func grouped(_ events: [AIAgentEvent]) -> [Self] {
         var groups: [Self] = []
+        // A child task may emit both a standalone receipt and a tool result.
+        // Prefer the task-bound event. Never discard evidence, errors or actions.
+        let outputs = Set(events.compactMap { event -> String? in
+            guard event.role == "activity", !event.taskId.isEmpty, event.metadata.error != true else { return nil }
+            return event.metadata.artifactTaskId
+        })
         for event in events {
+            let meta = event.metadata
+            if event.role == "activity", event.taskId.isEmpty, let output = meta.artifactTaskId,
+               !output.isEmpty, outputs.contains(output), meta.error != true, meta.actionId == nil,
+               meta.memoryId == nil, meta.sources == nil, meta.externalSources == nil,
+               meta.draftReads == nil, meta.writingReferences == nil { continue }
             // Only successful read-only calls collapse; errors and actionable results remain visible.
             let canGroup = event.role == "activity" && event.metadata.error != true
                 && event.metadata.artifactTaskId == nil && event.metadata.actionId == nil && event.metadata.memoryId == nil
                 && readingTools.contains(event.metadata.tool ?? "")
-            if canGroup, let last = groups.last, !last.activities.isEmpty,
+            if canGroup, let last = groups.last,
+               !last.activities.isEmpty || (last.firstEvent.role == "user" && !event.taskId.isEmpty),
                last.firstEvent.taskId == event.taskId {
                 groups[groups.count - 1].activities.append(event)
             } else {
@@ -348,6 +366,11 @@ private struct AgentMessageGroup: Identifiable {
 
 private struct AgentActivityGroupView: View {
     let events: [AIAgentEvent]
+    let references: [AIAgentEvent.Metadata.ReferenceReceipt]
+    private var summary: String {
+        [references.isEmpty ? nil : "参考 \(references.count) 份素材",
+         events.isEmpty ? nil : "查阅资料 \(events.count) 次"].compactMap { $0 }.joined(separator: " · ")
+    }
     let showArtifact: (String) -> Void
     let onExpand: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -361,8 +384,7 @@ private struct AgentActivityGroupView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "text.book.closed").accessibilityHidden(true)
-                    Text("查阅资料").fontWeight(.medium)
-                    Text("\(events.count) 次").monospacedDigit()
+                    Text(verbatim: summary).monospacedDigit()
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
@@ -374,13 +396,16 @@ private struct AgentActivityGroupView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("查阅资料，\(events.count) 次")
+            .accessibilityLabel(summary)
             .accessibilityValue(isExpanded ? "已展开" : "已折叠")
-            .accessibilityHint(isExpanded ? "收起查阅明细" : "展开查看每次查阅")
+            .accessibilityHint(isExpanded ? "收起本轮详情" : "展开查看本轮详情")
             .accessibilityIdentifier("agent.activity.\(events.first?.id ?? 0)")
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 10) {
+                    ForEach(references) { item in
+                        Label(item.title + " · 版本 " + String(item.revision), systemImage: "doc.text")
+                    }
                     ForEach(events) { event in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: "checkmark").font(.caption2).accessibilityHidden(true)
@@ -441,7 +466,7 @@ private struct AgentMessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             message
-            if let references = event.metadata.writingReferences, !references.isEmpty {
+            if event.role != "user", let references = event.metadata.writingReferences, !references.isEmpty {
                 DisclosureGroup("本轮写作参考 · \(references.count) 份") {
                     ForEach(references) { item in
                         Text(verbatim: item.title + " · 版本 " + String(item.revision)).font(.caption)
@@ -530,27 +555,18 @@ private struct AgentMessageRow: View {
         let warning = draft?.quality?.warnings.first(where: { ["output_limit", "upstream_incomplete", "writing_process"].contains($0.code) })?.message
             ?? draft?.minimumLengthWarning ?? artifact?.rewrite?.minimumLengthWarning
         let hasSuggestion = artifact?.rewrite != nil || artifact?.chapterEdit != nil
-        if let draft, task?.status == "completed", (warning ?? "").isEmpty, event.metadata.error != true {
-            Button { showArtifact(id) } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "doc.text")
-                    Text(verbatim: title).appTextLineLimit(2)
-                    Text(status ?? "阅读草稿").font(.caption).foregroundStyle(AppTheme.textSecondary)
-                    Image(systemName: "arrow.up.right").font(.caption)
-                }
-                .font(.subheadline.weight(.medium))
-                .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).foregroundStyle(AppTheme.primary)
-            .disabled(model.working).accessibilityHint("阅读草稿《\(draft.title)》并核对采纳操作")
-        } else {
-            let detail = [title == kind ? nil : kind, status].compactMap { $0 }.joined(separator: " · ")
+        let changes = (artifact?.chapterEdit?.differences ?? artifact?.rewrite?.differences)?.filter { $0.kind != "equal" }.count
+        let words = draft?.lengthCheck?.actualWords
+        let detail = [title == kind ? nil : kind, status, changes.map { "改动 \($0) 处" },
+                      words.map { "\($0) 字" }].compactMap { $0 }.joined(separator: " · ")
+        Group {
             Button { showArtifact(id) } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
-                        Image(systemName: "doc.on.doc").foregroundStyle(AppTheme.primary).accessibilityHidden(true)
+                        Image(systemName: hasSuggestion ? "square.and.pencil" : "doc.text")
+                            .foregroundStyle(AppTheme.primary).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: title).font(.body.weight(.medium)).foregroundStyle(ReadingSpace.ink)
+                            Text(verbatim: title).font(.system(.body, design: .serif).weight(.medium)).foregroundStyle(ReadingSpace.ink)
                                 .appTextLineLimit(2)
                             if !detail.isEmpty {
                                 Text(verbatim: detail).font(.caption)
@@ -561,6 +577,13 @@ private struct AgentMessageRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "arrow.up.right").font(.footnote)
                             .foregroundStyle(AppTheme.primary).accessibilityHidden(true)
+                    }
+                    if task?.isRunning == true {
+                        ProgressView().controlSize(.small).accessibilityLabel("正在生成")
+                    } else if task?.status == "completed", let draft, !draft.content.isEmpty {
+                        Text(verbatim: String(draft.content.prefix(120)))
+                            .font(.subheadline).lineSpacing(3).foregroundStyle(ReadingSpace.profileMuted)
+                            .lineLimit(2)
                     }
                     if event.metadata.error != true, !event.content.isEmpty, event.content != title,
                        task?.status != "completed" || (draft == nil && !hasSuggestion) {
