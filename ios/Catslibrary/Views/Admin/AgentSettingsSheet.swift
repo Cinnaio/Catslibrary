@@ -74,7 +74,7 @@ struct AgentScaleDefaultsView: View {
     var body: some View {
         AgentPanelForm {
             Section {
-                Picker("默认创作尺度", selection: $scale) {
+                Picker("默认对话尺度", selection: $scale) {
                     ForEach(AgentScale.allCases) { option in
                         Text(option.title).tag(option).disabled(option == .explicit && (!confirmed || ContentAccessStore.shared.mode != "adult"))
                     }
@@ -83,7 +83,7 @@ struct AgentScaleDefaultsView: View {
                 Toggle("记住上次选择", isOn: $remember)
                 Toggle("优先使用本书的尺度", isOn: Binding(get: { !ignoreBook }, set: { ignoreBook = !$0 }))
             } footer: {
-                Text("只影响本机当前账号新建和关联的作品对话。优先使用本书的尺度时，本书设置会覆盖上次选择和默认值。已有对话保持原设置。")
+                Text("用于本机当前账号的新对话。关联作品时，当前对话手动设置的尺度优先，其次才使用本书或个人默认值。已有对话保持原设置。")
             }
             Section {
                 Toggle("我确认成人向创作涉及的角色均为成年人", isOn: $confirmed)
@@ -218,7 +218,7 @@ struct AgentSettingsSheet: View {
     }
 
     private var contentModePicker: some View {
-        Picker("创作尺度", selection: Binding(get: { AgentScale(preferences) }, set: { scale in
+        Picker("对话尺度", selection: Binding(get: { AgentScale(preferences) }, set: { scale in
             if scale != AgentScale(preferences) {
                 preferences = scale.preferences(confirmed: preferences.adultCharactersConfirmed)
             }
@@ -253,5 +253,67 @@ struct AgentSettingsSheet: View {
         updatedAt = model.session.updatedAt
         bookSettingsRevision = model.session.bookSettingsRevision
         error = nil
+    }
+}
+
+struct LibrarySettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var draft: LibraryDialogSettings
+    let save: (LibraryDialogSettings) async throws -> Void
+    @State private var saving = false
+    @State private var failure = ""
+
+    private var scale: AgentScale { AgentScale(draft.contentPreferences) }
+    private var adult: Bool { ContentAccessStore.shared.mode == "adult" }
+
+    var body: some View {
+        NavigationStack {
+            AgentPanelForm {
+                Section {
+                    Picker("对话尺度", selection: Binding(get: { scale }, set: { value in
+                        draft.contentPreferences = value.preferences(confirmed: draft.contentPreferences.adultCharactersConfirmed)
+                        draft.overrideScale = true
+                    })) {
+                        ForEach(AgentScale.allCases) { option in
+                            Text(option.title).tag(option).disabled(option == .explicit && !adult)
+                        }
+                    }
+                    if scale != .off {
+                        Toggle("我确认成人向创作涉及的角色均为成年人", isOn: $draft.contentPreferences.adultCharactersConfirmed)
+                            .disabled(!adult && !draft.contentPreferences.adultCharactersConfirmed)
+                            .onChange(of: draft.contentPreferences.adultCharactersConfirmed) { _, _ in draft.overrideScale = true }
+                    }
+                } footer: {
+                    Text(adult ? "自动模式只在本轮明确要求且已确认角色成年时用于成人向创作。" : "当前处于安全模式，回复按常规尺度生成。")
+                }
+                Section {
+                    TextField("例如，用第一人称，保留人物的口头禅", text: $draft.brief, axis: .vertical)
+                        .lineLimit(4...12)
+                } header: { Text("创作约定") } footer: {
+                    Text("最多 4000 字。关联作品时会带入新会话，不会改写作品默认设置。")
+                }
+                if !failure.isEmpty { Text(failure).foregroundStyle(ReadingSpace.ink) }
+            }
+            .disabled(saving)
+            .navigationTitle("会话设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        saving = true
+                        Task {
+                            defer { saving = false }
+                            do { try await save(draft); dismiss() }
+                            catch { failure = error.localizedDescription }
+                        }
+                    }
+                    .disabled(saving || draft.brief.utf16.count > 4000 ||
+                              (scale == .explicit && (!adult || !draft.contentPreferences.adultCharactersConfirmed)))
+                }
+            }
+            .interactiveDismissDisabled(saving)
+        }
+        .presentationBackground(ReadingSpace.profilePaper)
     }
 }

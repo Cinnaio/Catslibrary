@@ -101,7 +101,7 @@ export async function launchLibrary(db: Db, access: Access, id: string, raw: unk
   const user = access.userId
   return withTx(db, async (query) => {
     const tx = { query }
-    const { workspaceId: w } = await ownLibrary(tx, user, id, true)
+    const { workspaceId: w, dialogSettings } = await ownLibrary(tx, user, id, true)
     if (!w || w !== body.workspaceId || !(await first(tx, 'SELECT id FROM ai_library_workspaces WHERE id=$1 AND user_id=$2 FOR UPDATE', [w, user])))
       conflict('项目已变更，请刷新')
     const now = Date.now()
@@ -196,7 +196,7 @@ export async function launchLibrary(db: Db, access: Access, id: string, raw: unk
       ruleVersion: decision.ruleVersion || CONTENT_RATING_RULE_VERSION,
       operationId: newId('rating-create'),
     })
-    const scale = validateAgentPreferences(body.fallbackPreferences)
+    const scale = validateAgentPreferences(dialogSettings?.overrideScale ? dialogSettings.contentPreferences : body.fallbackPreferences)
     if (!scale.preferences) throw new AiError('invalid', scale.error || '请检查创作尺度', 422)
     await query('INSERT INTO ai_agent_book_settings(user_id,novel_id,brief,content_preferences) VALUES($1,$2,$3,$4)', [
       user,
@@ -216,7 +216,7 @@ export async function launchLibrary(db: Db, access: Access, id: string, raw: unk
           position,
         ])
     }
-    const session = await createAgentSession(tx, user, { novelId })
+    const session = await createAgentSession(tx, user, { novelId, brief: dialogSettings?.brief || undefined })
     // Memories are read oldest first. A shared timestamp leaves chunk order to random IDs.
     let memoryTime = now
     for (const item of preview.items) {

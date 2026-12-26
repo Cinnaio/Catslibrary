@@ -97,18 +97,11 @@ struct BookConversationMode: View {
     @ViewBuilder private var menuItems: some View {
         Section {
             Text(contextSummary)
-            AgentModelMenu(model: model)
-            Menu("创作尺度 · \(AgentScale(model.session.contentPreferences).title)") {
-                Picker("创作尺度", selection: Binding(get: { AgentScale(model.session.contentPreferences) }, set: selectScale)) {
-                    Text("关闭").tag(AgentScale.off)
-                    if model.session.automaticScaleAvailable == true {
-                        Text("自动").tag(AgentScale.auto)
-                    }
-                    Text("成人向").tag(AgentScale.explicit).disabled(ContentAccessStore.shared.mode != "adult")
-                }
-            }
-            .disabled(model.working || model.replying || model.sending || model.localDraft.pending != nil)
-            Button("会话设置", systemImage: "slider.horizontal.3") {
+            ConversationSettingsMenu(presetID: $model.localDraft.providerPresetId, presets: model.presets,
+                presetError: model.presetError, reload: { await model.loadPresets() },
+                scale: Binding(get: { AgentScale(model.session.contentPreferences) }, set: selectScale),
+                automatic: model.session.automaticScaleAvailable == true,
+                locked: model.working || model.replying || model.sending || model.localDraft.pending != nil) {
                 requestedScale = nil
                 panel = .settings
             }
@@ -839,33 +832,49 @@ private struct AgentEvidenceRow: View {
     }
 }
 
-private struct AgentModelMenu: View {
-    @Bindable var model: AdminAIAgentConversationModel
+struct ConversationSettingsMenu: View {
+    @Binding var presetID: String
+    let presets: [AIAgentPreset]
+    let presetError: String?
+    let reload: () async -> Void
+    @Binding var scale: AgentScale
+    let automatic: Bool
+    let locked: Bool
+    let settings: () -> Void
 
     private var modelName: String {
-        model.presets.first(where: { $0.id == model.localDraft.providerPresetId })?.name
-            ?? (model.localDraft.providerPresetId.isEmpty ? "默认文本模型" : "已保存的预设")
+        presets.first(where: { $0.id == presetID })?.name
+            ?? (presetID.isEmpty ? "默认文本模型" : "已保存的预设")
     }
 
     var body: some View {
         Menu {
-            Picker("文本模型", selection: $model.localDraft.providerPresetId) {
+            Picker("文本模型", selection: $presetID) {
                 Text("默认文本模型").tag("")
-                if !model.localDraft.providerPresetId.isEmpty && !model.presets.contains(where: { $0.id == model.localDraft.providerPresetId }) {
-                    Text("已保存的预设（暂不可用）").tag(model.localDraft.providerPresetId)
+                if !presetID.isEmpty && !presets.contains(where: { $0.id == presetID }) {
+                    Text("已保存的预设（暂不可用）").tag(presetID)
                 }
-                ForEach(model.presets) { preset in
+                ForEach(presets) { preset in
                     Text("\(preset.name) · \(preset.model)").tag(preset.id)
                 }
             }
-            Button("刷新模型列表") { Task { await model.loadPresets() } }
-            if let error = model.presetError { Text(error) }
+            Button("刷新模型列表") { Task { await reload() } }
+            if let error = presetError { Text(error) }
         } label: {
-            Label(modelName, systemImage: "cpu")
+            Text(modelName)
         }
-        .disabled(model.replying || model.sending || model.localDraft.pending != nil)
+        .disabled(locked)
         .accessibilityLabel("切换文本模型")
         .accessibilityValue(modelName)
+        Menu("对话尺度 · \(scale.title)") {
+            Picker("对话尺度", selection: $scale) {
+                Text("关闭").tag(AgentScale.off)
+                if automatic { Text("自动").tag(AgentScale.auto) }
+                Text("成人向").tag(AgentScale.explicit).disabled(ContentAccessStore.shared.mode != "adult")
+            }
+        }
+        .disabled(locked)
+        Button("会话设置", action: settings).disabled(locked)
     }
 
 }

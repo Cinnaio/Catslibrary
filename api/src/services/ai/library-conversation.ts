@@ -50,9 +50,28 @@ export function connectLibrary(db: Db, access: Access, id: string, body: unknown
       return getAgentSession(tx, user, existing.id)
     }
     const rows = includeDiscussion ? await discussion(tx, user, id) : []
-    const session = await createAgentSession(tx, user, { novelId, afterChapterId, fallbackPreferences, inheritBookScale })
+    const session = await createAgentSession(tx, user, { novelId, afterChapterId, fallbackPreferences, inheritBookScale,
+      contentPreferences: source.dialogSettings?.overrideScale ? source.dialogSettings.contentPreferences : undefined,
+      brief: source.dialogSettings?.brief || undefined })
     await query(`UPDATE ai_agent_sessions SET library_session_id=$2,library_turn_ids=$3::bigint[],
       title=COALESCE(NULLIF(left($4,80),''),title) WHERE id=$1`, [session.id, id, rows.map(r => r.cursor), source.title])
     return getAgentSession(tx, user, session.id)
+  })
+}
+
+export async function disconnectLibrary(db: Db, user: string, id: string, sessionId: unknown) {
+  if (typeof sessionId !== 'string' || !sessionId) throw new AiError('invalid', '请选择关联的作品对话', 422)
+  await withTx(db, async query => {
+    const tx = { query }
+    await ownLibrary(tx, user, id, true)
+    const linked = await first<{ active_task_id: string }>(tx,
+      'SELECT active_task_id FROM ai_agent_sessions WHERE user_id=$1 AND id=$2 AND library_session_id=$3 FOR UPDATE',
+      [user, sessionId, id])
+    if (!linked) throw new AiError('conflict', '关联已变化，请刷新对话', 409)
+    if (await runningLibraryTask(tx, id) ||
+        await first(tx, "SELECT 1 FROM ai_tasks WHERE id=$1 AND status IN ('queued','running')", [linked.active_task_id]))
+      throw new AiError('conflict', '请等当前回复结束再解除关联', 409)
+    await query("UPDATE ai_agent_sessions SET library_session_id=NULL,library_turn_ids='{}',updated_at=$1 WHERE id=$2",
+      [Date.now(), sessionId])
   })
 }

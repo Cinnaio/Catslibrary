@@ -36,7 +36,7 @@ export function changeLibraryProject(db: Db, user: string, id: string, input: un
   if (action !== 'save' && action !== 'confirm') throw new AiError('invalid', '请选择保存草案或确认建书', 422)
   return withTx(db, async (query) => {
     const tx = { query }
-    const { project } = await ownLibrary(tx, user, id, true)
+    const { project, dialogSettings } = await ownLibrary(tx, user, id, true)
     if (revision !== (project?.revision ?? 0)) throw new AiError('conflict', '草案已更新，请刷新后核对', 409)
     if (project?.sessionId) {
       if (action === 'save') throw new AiError('conflict', '已建书，请在作品助手中修改', 409)
@@ -69,7 +69,7 @@ export function changeLibraryProject(db: Db, user: string, id: string, input: un
       ruleVersion: decision.ruleVersion || CONTENT_RATING_RULE_VERSION,
       operationId: newId('rating-create'),
     })
-    const scale = validateAgentPreferences(fallbackPreferences)
+    const scale = validateAgentPreferences(dialogSettings?.overrideScale ? dialogSettings.contentPreferences : fallbackPreferences)
     if (!scale.preferences) throw new AiError('invalid', scale.error || '请检查创作尺度', 422)
     await query('INSERT INTO ai_agent_book_settings(user_id,novel_id,brief,content_preferences) VALUES($1,$2,$3,$4)', [
       user,
@@ -77,7 +77,7 @@ export function changeLibraryProject(db: Db, user: string, id: string, input: un
       brief(project),
       JSON.stringify(scale.preferences),
     ])
-    const session = await createAgentSession(tx, user, { novelId })
+    const session = await createAgentSession(tx, user, { novelId, brief: dialogSettings?.brief || undefined })
     return { project: await store({ ...project, novelId, sessionId: session.id }), session }
   })
 }

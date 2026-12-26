@@ -27,10 +27,19 @@ private struct LibraryPlan: Decodable, Equatable {
     var days = 0
     var expiresAt: Double = 0
 }
+struct LibraryDialogSettings: Codable {
+    var contentPreferences = AIAgentPreferences()
+    var providerPresetId = ""
+    var brief = ""
+    var overrideScale = false
+}
+
 struct LibrarySession: Decodable, Identifiable {
     let id, title: String
     let workspaceId: String?
     let updatedAt: Int64?
+    var dialogSettings: LibraryDialogSettings? = nil
+    var settingsRevision: Int? = nil
     var linkedSessionId: String? = nil
     fileprivate let plan: LibraryPlan?
     fileprivate let project: LibraryProject?
@@ -318,6 +327,8 @@ struct LibraryConversationMode: View {
     let retryBooks: () -> Void
     let didCreate: (LibrarySession) -> Void
     let didDelete: (String) -> Void
+    let didDisconnect: (LibrarySession) -> Void
+    @State private var disconnectTarget: String?
     @FocusState private var inputFocus: ConversationInputFocus?
     @State private var appeared = false
     private var current: LibrarySession? { message.current }
@@ -331,6 +342,10 @@ struct LibraryConversationMode: View {
     @State private var reviewingFields = false
     @State private var working = LibraryProject()
     @State private var editingProject = false
+    @State private var editingSettings = false
+    @State private var settingsDraft = LibraryDialogSettings()
+    @State private var presets: [AIAgentPreset] = []
+    @State private var presetError: String?
     @State private var confirmBook = false
     @State private var discardingProject = false
     @State private var discardingPlan = false
@@ -357,7 +372,7 @@ struct LibraryConversationMode: View {
     @State private var refreshing = false
     private var readingOverlay: Bool {
         historyPresented || toolsPresented || material != nil || sourceRequest != nil || chapterRequest != nil || showingNotebook || referenceSeed != nil ||
-        showingLaunch || choosingTarget || editingProject || editingPlan || picking || rename || remove
+        editingSettings || showingLaunch || choosingTarget || editingProject || editingPlan || picking || rename || remove
     }
     @State private var choosingTarget = false
     @State private var selectedBook: AdminNovelSummary?
@@ -425,6 +440,12 @@ struct LibraryConversationMode: View {
                     do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
                 }
                 if !Task.isCancelled { await read() }
+            }
+            .task(id: current?.settingsRevision != nil) {
+                if current?.settingsRevision != nil { await loadPresets() }
+            }
+            .sheet(isPresented: $editingSettings) {
+                LibrarySettingsSheet(draft: settingsDraft, save: saveSettings)
             }
             .task(id: error.isEmpty ? turns.last?.taskId : nil) {
                 while active && !Task.isCancelled && error.isEmpty {
@@ -509,6 +530,12 @@ struct LibraryConversationMode: View {
                 Button("保存") { Task { await mutate(delete: false) } }
                 Button("取消", role: .cancel) {}
             }
+            .confirmationDialog("解除关联后，两段对话会分别出现在历史中。已生成的内容和作品都会保留。",
+                isPresented: Binding(get: { disconnectTarget != nil }, set: { if !$0 { disconnectTarget = nil } }),
+                titleVisibility: .visible, presenting: disconnectTarget) { target in
+                Button("解除作品关联") { Task { await disconnect(target) } }
+                Button("取消", role: .cancel) {}
+            }
             .confirmationDialog("删除对话、全部消息和本对话的新书草案？独立项目、参考卡和已建作品会保留。", isPresented: $remove, titleVisibility: .visible) {
                 Button("删除", role: .destructive) { Task { await mutate(delete: true) } }
             }
@@ -532,7 +559,73 @@ struct LibraryConversationMode: View {
         }
     }
 
+    private var settings: LibraryDialogSettings { current?.dialogSettings ?? LibraryDialogSettings() }
+
+    private func loadPresets() async {
+        do {
+            presets = try await AdminAgentAPI(token: token).presets()
+            presetError = nil
+        } catch { if !Task.isCancelled { presetError = error.localizedDescription } }
+    }
+
+    private func updateSettings(_ value: LibraryDialogSettings) {
+        Task {
+            do { try await saveSettings(value) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func saveSettings(_ value: LibraryDialogSettings) async throws {
+        guard let revision = current?.settingsRevision, let id = current?.id,
+              !busy, !active, message.pending == nil, APIClient.shared.token == token else { throw CancellationError() }
+        message.busy = true
+        defer { message.busy = false }
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value))
+        let saved: LibrarySession = try await AdminAPI.parityRequest("PATCH", path,
+            body: ["expectedRevision": revision, "dialogSettings": encoded], token: token)
+        guard current?.id == id, APIClient.shared.token == token else { throw CancellationError() }
+        if settings.contentPreferences != value.contentPreferences, let user = AppState.shared.user {
+            AgentScaleDefaults(userID: user.id).remember(value.contentPreferences)
+        }
+        message.current = saved
+        error = ""
+    }
+
+    private func selectScale(_ scale: AgentScale) {
+        var next = settings
+        guard scale != AgentScale(next.contentPreferences) else { return }
+        let confirmed = next.contentPreferences.adultCharactersConfirmed ||
+            AppState.shared.user.map { AgentScaleDefaults(userID: $0.id).fallback.adultCharactersConfirmed } == true
+        next.contentPreferences = scale.preferences(confirmed: confirmed)
+        next.overrideScale = true
+        if scale == .explicit && (!confirmed || ContentAccessStore.shared.mode != "adult") {
+            settingsDraft = next
+            editingSettings = true
+        } else { updateSettings(next) }
+    }
+
     @ViewBuilder private var menuItems: some View {
+        if current?.settingsRevision != nil {
+            Section {
+                ConversationSettingsMenu(presetID: Binding(get: { settings.providerPresetId }, set: { id in
+                    var next = settings
+                    next.providerPresetId = id
+                    updateSettings(next)
+                }), presets: presets, presetError: presetError, reload: loadPresets,
+                scale: Binding(get: { AgentScale(settings.contentPreferences) }, set: selectScale),
+                automatic: true, locked: active || !planReady || message.pending != nil) {
+                    settingsDraft = settings
+                    editingSettings = true
+                }
+            }
+        }
+        Section {
+            Button("写作参考与草稿") { reviewing = false; showingNotebook = true }
+            if returnToBook == nil && linkedID == nil {
+                Button(project.sessionId == nil ? "创建新作品" : "继续创作") { prepareReview(current?.workspaceId == nil ? .book : .launch, answer: "") }
+            }
+        }
+        .disabled(active || !planReady || message.pending != nil)
         if returnToBook == nil, index?.linkingAvailable == true, linkedID == nil {
             Button("关联已有作品", systemImage: "link") { choosingTarget = true }
                 .disabled(active || !planReady || message.pending != nil)
@@ -542,6 +635,9 @@ struct LibraryConversationMode: View {
             Button("返回作品对话", systemImage: "book", action: returnToBook)
         } else if let linkedID {
             Button("返回作品对话", systemImage: "book") { Task { await resumeWriting(linkedID) } }
+        }
+        if let linkedID, current?.settingsRevision != nil {
+            Button("解除作品关联") { disconnectTarget = linkedID }.disabled(active || message.pending != nil)
         }
         Button("重命名") { title = current?.title ?? ""; rename = true }
         Button("删除", role: .destructive) { remove = true }
@@ -557,7 +653,10 @@ struct LibraryConversationMode: View {
                         AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
                     } else {
                         ConversationReply(citations: Set(turn.sources.map(\.number)), text: answer, material: $material,
-                                          quoted: $message.quote, canReference: current != nil && !active && planReady && !busy) {
+                                          quoted: $message.quote, canReference: current != nil && !active && planReady && !busy,
+                                          saveDraft: current?.settingsRevision == nil ? nil : {
+                            referenceSeed = ConversationReferenceSeed(text: answer, isDraft: true)
+                        }) {
                             referenceSeed = ConversationReferenceSeed(text: answer)
                         }
                     }
@@ -853,6 +952,17 @@ struct LibraryConversationMode: View {
         } catch { self.error = error.localizedDescription }
     }
 
+    private func disconnect(_ target: String) async {
+        guard let current, linkedID == target, !busy, !active, APIClient.shared.token == token else { return }
+        message.busy = true
+        defer { message.busy = false }
+        do {
+            let _: EmptyResponse = try await AdminAPI.parityRequest("POST", path + "/disconnect",
+                body: ["sessionId": target], token: token)
+            didDisconnect(current)
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func resumeWriting(_ id: String) async {
         guard !busy, linkedID == id, APIClient.shared.token == token else { return }
         let revision = ContentAccessStore.shared.revision
@@ -929,7 +1039,7 @@ struct LibraryConversationMode: View {
         do {
             let page: Page = try await AdminAPI.parityRequest("GET", path + suffix, token: token)
             guard !Task.isCancelled, current?.id == id else { return }
-            if !older {
+            if !older && (page.session.settingsRevision ?? 0) >= (current?.settingsRevision ?? 0) {
                 message.current = page.session
                 plan = page.session.plan
                 project = page.session.project ?? LibraryProject()
@@ -983,14 +1093,16 @@ struct LibraryConversationMode: View {
                 return ref
             }
             var body: [String: Any] = ["content": message.composedInput, "selection": refs, "useLibrary": message.allowSearch]
-            let fingerprint = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
-            if message.pending != fingerprint { message.pending = fingerprint; message.requestID = UUID() }
-            body["requestId"] = message.requestID.uuidString
             if current == nil {
-                let created: LibrarySession = try await AdminAPI.parityRequest("POST", root + "/sessions", body: [:], token: token)
+                let created: LibrarySession = try await AdminAPI.parityRequest("POST", root + "/sessions", body: try AgentScaleDefaults.requestFields(token: token), token: token)
                 message.current = created
                 didCreate(created)
             }
+            body["contentMode"] = ContentAccessStore.shared.mode
+            body["settingsRevision"] = current?.settingsRevision
+            let fingerprint = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
+            if message.pending != fingerprint { message.pending = fingerprint; message.requestID = UUID() }
+            body["requestId"] = message.requestID.uuidString
             let _: EmptyResponse = try await AdminAPI.parityRequest("POST", path + "/messages", body: body, token: token)
             message.input = ""; message.quote = nil; message.selection = []; message.pending = nil
             await refresh()

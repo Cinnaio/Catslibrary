@@ -2662,6 +2662,48 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('keeps personal drafts versioned without a project or automatic prompt inclusion', async () => {
+    const path = await create()
+    const url = path + '/notebook'
+    const data = { kind: '临时试写', state: '已确定', title: '试写', content: '独立草稿内容' }
+    const saved = await request(url, 'POST', { action: 'save', revision: 0, data })
+    expect(saved.status).toBe(200)
+    const { id } = await saved.json() as { id: string }
+    expect(await (await request(url)).json()).toMatchObject({ entries: [{ id, data, usage: '停用' }] })
+    expect((await request(url, 'POST', { action: 'history', id }, otherToken)).status).toBe(404)
+    expect(await (await request(url, 'POST', { action: 'history', id })).json()).toMatchObject({ versions: [{ data }] })
+    fetchMock.mockResolvedValueOnce(completion('好'))
+    const res = await request(path + '/messages', 'POST', { content: '试写', requestId: 'draft-private' })
+    await waitTask(((await res.json()) as { taskId: string }).taskId)
+    expect(String(fetchMock.mock.calls.at(-1)?.[1]?.body)).not.toContain(data.content)
+    expect((await request(url, 'POST', { action: 'delete', id, revision: 1 })).status).toBe(200)
+  })
+  it('shares dialog settings across ordinary chat and writing with revision and ownership checks', async () => {
+    const path = await create()
+    const contentPreferences = { version: 1, adultContentMode: 'off', intimacyWeight: 'none', automaticScale: true, adultCharactersConfirmed: true }
+    const body = { expectedRevision: 0, dialogSettings: { contentPreferences, providerPresetId: 'text-preset', brief: '短句优先', overrideScale: true } }
+    expect((await request(path, 'PATCH', body, otherToken)).status).toBe(404)
+    expect((await request(path, 'PATCH', { ...body, dialogSettings: {
+      ...body.dialogSettings, providerPresetId: 'image-preset',
+    } })).status).toBe(422)
+    expect(await (await request(path, 'PATCH', body)).json()).toMatchObject({ settingsRevision: 1, dialogSettings: body.dialogSettings })
+    expect((await request(path, 'PATCH', body)).status).toBe(409)
+    const send = (settingsRevision: number, contentMode: string) => request(path + '/messages', 'POST', {
+      content: '写一小段', requestId: 'ordinary-' + contentMode, useLibrary: false, settingsRevision, contentMode,
+    })
+    expect((await send(0, 'safe')).status).toBe(409)
+    for (const mode of ['safe', 'adult']) {
+      fetchMock.mockResolvedValueOnce(completion('好'))
+      const response = await send(1, mode)
+      expect(response.status).toBe(202)
+      await waitTask(((await response.json()) as {taskId:string}).taskId)
+      const { model, messages } = JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))
+      expect(model).toBe('selected-model')
+      expect(messages[0].content).toContain(mode === 'adult' ? '对话尺度为自动' : '常规尺度')
+      expect(JSON.stringify(messages)).toContain('短句优先')
+    }
+    expect(await (await request(path)).json()).toMatchObject({ session: { dialogSettings: body.dialogSettings } })
+  })
   it('keeps personal inspirations private and copies a pending project note exactly once', async () => {
     const url = '/api/ai/agent/library/inspirations'
     const idea = { action: 'save', id: 'inspiration-01', revision: 0, title: '尾巴', content: '嘴硬的小猫妖', category: '人物', origin: '我的摘录' }
@@ -2757,6 +2799,10 @@ describe('library chat', () => {
   it('links without importing prior turns when discussion is off', async () => {
     const path = await create()
     const body = { novelId: 'empty-novel', includeDiscussion: false }
+    const contentPreferences = { version: 1, adultContentMode: 'off', intimacyWeight: 'none', automaticScale: true, adultCharactersConfirmed: true }
+    expect((await request(path, 'PATCH', { expectedRevision: 0, dialogSettings: {
+      contentPreferences, brief: '用第一人称', overrideScale: true,
+    } })).status).toBe(200)
     const { beginLibrary } = await import('../services/ai/library-chat')
     const pending = await beginLibrary(t.db, 'admin', path.split('/').at(-1)!, '不带入', 'no-import', [], false)
     expect((await request(path + '/connect', 'POST', body)).status).toBe(409)
@@ -2765,6 +2811,16 @@ describe('library chat', () => {
     const { session } = await (await request(path + '/connect', 'POST', body)).json() as { session: AgentSession }
     const { linkedDiscussion } = await import('../services/ai/library-conversation')
     expect(await linkedDiscussion(t.db, 'admin', session)).toEqual([])
+    expect(session).toMatchObject({ brief: '用第一人称', contentPreferences })
+    const unlink = path + '/disconnect'
+    expect((await request(unlink, 'POST', { sessionId: session.id }, otherToken)).status).toBe(404)
+    expect((await request(unlink, 'POST', { sessionId: 'wrong' })).status).toBe(409)
+    expect((await request(unlink, 'POST', { sessionId: session.id })).status).toBe(200)
+    expect(await (await request(path)).json()).toMatchObject({ turns: [{ answer: '旧建议' }] })
+    const { getAgentSession } = await import('../services/ai/agent-store')
+    const separate = await getAgentSession(t.db, 'admin', session.id)
+    expect(separate.librarySessionId).toBeFalsy()
+    expect(separate.brief).toBe('用第一人称')
   })
   it('returns numeric update times for merging library and writing history', async () => {
     const path = await create()

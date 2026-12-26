@@ -1,5 +1,9 @@
+import { withProviderSnapshot } from '../services/ai/provider-snapshot'
+import { getProviderPreset } from '../services/ai/provider-presets'
+import { effectiveAgentPreferences, validateAgentPreferences } from '../services/ai/agent-scale'
+import type { DialogSettings } from '../services/ai/library-chat'
 import { inspirations, changeInspiration } from '../services/ai/library-inspirations'
-import { connectLibrary } from '../services/ai/library-conversation'
+import { connectLibrary, disconnectLibrary } from '../services/ai/library-conversation'
 import { indexStatus, manageIndex } from '../services/ai/library-index'
 import { searchLibrary } from '../services/ai/library-search'
 import { launchLibrary } from '../services/ai/library-launch'
@@ -22,6 +26,24 @@ import { findBooks, parseSelection } from '../services/ai/library-reading'
 async function access(c: Context<AuthEnv>) {
   return { userId: c.get('user').id, restricted: (await resolveContentAccess(c)).canViewRestricted }
 }
+function textPreset(id: string) {
+  if (!id) return undefined
+  const preset = getProviderPreset(id)
+  if (preset.scope !== 'text') throw new AiError('invalid', '请选择文本模型预设', 422)
+  return { text: { baseUrl: preset.baseUrl, apiKey: preset.apiKey, model: preset.model } }
+}
+
+function dialogSettings(value: Partial<DialogSettings>): DialogSettings {
+  const { providerPresetId = '', brief = '', overrideScale = false } = value
+  if (typeof providerPresetId !== 'string' || typeof brief !== 'string' || brief.length > 4000 ||
+      typeof overrideScale !== 'boolean' || !value.contentPreferences)
+    throw new AiError('invalid', '请检查对话设置，创作约定最多 4000 字', 422)
+  const checked = validateAgentPreferences(value.contentPreferences)
+  if (!checked.preferences) throw new AiError('invalid', checked.error || '对话尺度无效', 422)
+  textPreset(providerPresetId)
+  return { providerPresetId, brief: brief.trim(), contentPreferences: checked.preferences, overrideScale }
+}
+
 const routes = new Hono<AuthEnv>()
 routes.get('/index', async (c) => c.json(await indexStatus(getDb(), c.get('user').role === 'super_admin')))
 routes.post('/index', async (c) => {
@@ -44,15 +66,17 @@ routes.get('/sessions', async (c) => {
   const sessions = await all(getDb(), 'SELECT l.id,l.title,l.updated_at AS "updatedAt",l.workspace_id AS "workspaceId",s.id AS "linkedSessionId" FROM ai_library_sessions l LEFT JOIN ai_agent_sessions s ON s.library_session_id=l.id AND s.user_id=l.user_id WHERE l.user_id=$1 ORDER BY l.updated_at DESC,l.id', [
     c.get('user').id,
   ])
-  return c.json({ sessions, inspirationsAvailable: true, linkingAvailable: true, librarySearchAvailable: true, workspaces: await workspaces(getDb(), c.get('user').id) })
+  return c.json({ sessions, dialogSettingsAvailable: true, inspirationsAvailable: true, linkingAvailable: true, librarySearchAvailable: true, workspaces: await workspaces(getDb(), c.get('user').id) })
 })
 routes.post('/sessions', async (c) => {
   const id = newId('library')
   const body = await c.req.json().catch(() => null)
   const user = c.get('user').id
   const workspaceId = body?.workspaceId ? await checkWorkspace(getDb(), user, body.workspaceId) : null
-  await run(getDb(), 'INSERT INTO ai_library_sessions(id,user_id,updated_at,workspace_id) VALUES($1,$2,$3,$4)', [id, user, Date.now(), workspaceId])
-  return c.json({ id, title: '', workspaceId }, 201)
+  const settings = body?.fallbackPreferences ? dialogSettings({ contentPreferences: body.fallbackPreferences }) : null
+  await run(getDb(), 'INSERT INTO ai_library_sessions(id,user_id,updated_at,workspace_id,dialog_settings) VALUES($1,$2,$3,$4,$5::jsonb)',
+    [id, user, Date.now(), workspaceId, settings ? JSON.stringify(settings) : null])
+  return c.json(await ownLibrary(getDb(), user, id), 201)
 })
 routes.get('/sessions/:id/notebook', async (c) => {
   const a = await access(c),
@@ -62,6 +86,11 @@ routes.get('/sessions/:id/notebook', async (c) => {
 })
 routes.post('/sessions/:id/notebook', async (c) => {
   return c.json(await mutateNotebook(getDb(), await access(c), c.req.param('id'), await c.req.json().catch(() => null)))
+})
+routes.post('/sessions/:id/disconnect', async c => {
+  const body = await c.req.json().catch(() => null)
+  await disconnectLibrary(getDb(), c.get('user').id, c.req.param('id'), body?.sessionId)
+  return c.json({ ok: true })
 })
 routes.post('/sessions/:id/connect', async (c) => {
   const session = await connectLibrary(getDb(), await access(c), c.req.param('id'), await c.req.json().catch(() => null))
@@ -78,6 +107,19 @@ routes.post('/sessions/:id/project', async (c) => {
 })
 routes.patch('/sessions/:id', async (c) => {
   const body = await c.req.json().catch(() => null)
+  if (body?.dialogSettings) {
+    const id = c.req.param('id'), user = c.get('user').id
+    const saved = await withTx(getDb(), async query => {
+      const current = await ownLibrary({ query }, user, id, true)
+      if (body.expectedRevision !== current.settingsRevision || await runningLibraryTask({ query }, id))
+        throw new AiError('conflict', '请等待回复结束或重新打开对话后再试', 409)
+      const settings = dialogSettings(body.dialogSettings)
+      await query('UPDATE ai_library_sessions SET dialog_settings=$2::jsonb,settings_revision=settings_revision+1 WHERE id=$1',
+        [id, JSON.stringify(settings)])
+      return ownLibrary({ query }, user, id)
+    })
+    return c.json(saved)
+  }
   if (body && Object.hasOwn(body, 'plan')) {
     const plan = parsePlan(body.plan)
     const id = c.req.param('id')
@@ -148,22 +190,29 @@ routes.post('/sessions/:id/messages', async (c) => {
     id = c.req.param('id'),
     a = await access(c)
   const b = await c.req.json().catch(() => null)
-  if (!isTextAiConfigured()) throw new AiError('disabled', '请先配置文本模型', 503)
-  const useLibrary = b?.useLibrary !== false
-  const selection = useLibrary ? parseSelection(b?.selection ?? []) : []
-  const turn = await beginLibrary(
-    db,
-    a.userId,
-    id,
-    typeof b?.content === 'string' ? b.content.trim() : '',
-    typeof b?.requestId === 'string' ? b.requestId : '',
-    selection,
-    useLibrary,
-  )
-  if (turn.created)
-    void replyLibrary(db, a, id, turn.taskId, selection, useLibrary, { ipAddress: clientIpFromContext(c), userAgent: c.req.header('User-Agent') }).catch((e) =>
-      console.error('[library-chat]', e),
+  const { dialogSettings: saved, settingsRevision } = await ownLibrary(db, a.userId, id)
+  const settings = saved ? { ...saved, contentPreferences: effectiveAgentPreferences(saved.contentPreferences,
+    a.restricted && b?.contentMode === 'adult') } : undefined
+  return withProviderSnapshot(async () => {
+    if (!isTextAiConfigured()) throw new AiError('disabled', '请先配置文本模型', 503)
+    const useLibrary = b?.useLibrary !== false
+    const selection = useLibrary ? parseSelection(b?.selection ?? []) : []
+    const turn = await beginLibrary(
+      db,
+      a.userId,
+      id,
+      typeof b?.content === 'string' ? b.content.trim() : '',
+      typeof b?.requestId === 'string' ? b.requestId : '',
+      selection,
+      useLibrary,
+      settingsRevision,
+      b?.settingsRevision,
     )
-  return c.json(turn, 202)
+    if (turn.created)
+      void replyLibrary(db, a, id, turn.taskId, selection, useLibrary, { ipAddress: clientIpFromContext(c), userAgent: c.req.header('User-Agent') }, settings).catch((e) =>
+        console.error('[library-chat]', e),
+      )
+    return c.json(turn, 202)
+  }, textPreset(saved?.providerPresetId ?? ''))
 })
 export default routes

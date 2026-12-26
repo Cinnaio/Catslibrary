@@ -334,9 +334,9 @@ export async function mutateNotebook(db: Db, access: Access, session: string, in
       return { id: workspace }
     }
     const id = b.id ? field(b.id, 160, true) : newId('note')
-    const old = await first<{ data: NotebookData; revision: number }>(
+    const old = await first<{ data: NotebookData; revision: number; workspace_id: string | null }>(
       tx,
-      'SELECT data,revision FROM ai_library_notes WHERE user_id=$1 AND id=$2 AND (workspace_id=$3 OR workspace_id IS NULL) FOR UPDATE',
+      'SELECT data,revision,workspace_id FROM ai_library_notes WHERE user_id=$1 AND id=$2 AND (workspace_id=$3 OR workspace_id IS NULL) FOR UPDATE',
       [user, id, workspace],
     )
     if (b.id && !old) throw new AiError('invalid', '资料不存在', 404)
@@ -368,8 +368,8 @@ export async function mutateNotebook(db: Db, access: Access, session: string, in
     }
     if (b.action !== 'save') invalid('未知资料操作')
     const data = await parseData(tx, access, session, (b.data ?? {}) as Input, old?.data)
-    const target = data.kind === '参考' ? null : workspace
-    if (!target && data.kind !== '参考') invalid('请先选择创作项目')
+    const target = old ? old.workspace_id : data.kind === '参考' ? null : workspace
+    if (!target && data.kind !== '参考' && data.kind !== '临时试写') invalid('请先选择创作项目')
     const revision = (old?.revision ?? 0) + 1
     if (!old) {
       await query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [user])

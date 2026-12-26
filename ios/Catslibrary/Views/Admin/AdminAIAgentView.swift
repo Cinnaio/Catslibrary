@@ -526,6 +526,10 @@ struct AdminAIAgentView: View {
                 if discussion === draft { discussion = nil }
                 else if case .library(let visible, _) = destination, visible === draft { returnHome() }
                 Task { await loadLibrary() }
+            }, didDisconnect: { source in
+                guard APIClient.shared.token == token else { return }
+                if discussion === draft { openLibrary(source) }
+                Task { await refreshHistory() }
             }, token: token, returnToBook: fromBook ? { discussion = nil } : nil) { session in
             guard APIClient.shared.token == token else { return }
             if fromBook {
@@ -534,6 +538,16 @@ struct AdminAIAgentView: View {
                 if activeSession?.id == session.id { return }
             } else {
                 guard case .library(let visible, _) = destination, visible === draft else { return }
+            }
+            if let preset = draft.current?.dialogSettings?.providerPresetId, !preset.isEmpty,
+               let user = AppState.shared.user, draft.current?.linkedSessionId == nil, !fromBook {
+                let store = AIAgentDraftStore()
+                let site = ServerConfig.shared.baseURL?.absoluteString ?? ""
+                var local = store.read(site: site, userID: user.id, sessionID: session.id)
+                if local.pending == nil && local.providerPresetId.isEmpty {
+                    local.providerPresetId = preset
+                    store.save(local, site: site, userID: user.id, sessionID: session.id)
+                }
             }
             openSession(session)
             Task { await loadBooks(); await refreshHistory() }

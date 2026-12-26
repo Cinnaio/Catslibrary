@@ -1,3 +1,5 @@
+import { scaleGuidance } from './agent-scale'
+import { DEFAULT_WRITING_CONTENT_PREFERENCES } from './writing-preferences'
 import { createHash } from 'node:crypto'
 import { checkAttributions, craftGuide, logEchoes } from './library-craft'
 import { notebookContext, recentChapterVersions, recordChapterVersions } from './library-notebook'
@@ -33,10 +35,17 @@ export function parsePlan(input: unknown): ReferencePlan | null {
   return { keep: keep.trim(), avoid: avoid.trim(), scope: scope.trim(), days, expiresAt: days ? Date.now() + days * 86400000 : 0 }
 }
 
+export type DialogSettings = {
+  contentPreferences: import('@shared/ai-agent').AgentContentPreferences
+  providerPresetId: string
+  brief: string
+  overrideScale: boolean
+}
+
 export async function ownLibrary(db: DbClient, user: string, id: string, lock = false) {
-  const row = await first<{ id: string; title: string; plan: ReferencePlan | null; project: LibraryProject | null; workspaceId: string | null }>(
+  const row = await first<{ id: string; title: string; dialogSettings: DialogSettings | null; settingsRevision: number; plan: ReferencePlan | null; project: LibraryProject | null; workspaceId: string | null }>(
     db,
-    'SELECT id,title,project,workspace_id AS "workspaceId",reference_plan AS plan FROM ai_library_sessions WHERE user_id=$1 AND id=$2' +
+    'SELECT id,title,project,dialog_settings AS "dialogSettings",settings_revision AS "settingsRevision",workspace_id AS "workspaceId",reference_plan AS plan FROM ai_library_sessions WHERE user_id=$1 AND id=$2' +
       (lock ? ' FOR UPDATE' : ''),
     [user, id],
   )
@@ -53,12 +62,12 @@ export function runningLibraryTask(db: DbClient, id: string) {
   )
 }
 
-export function beginLibrary(db: Db, user: string, id: string, question: string, requestId: string, selection: Selection[], useLibrary: boolean) {
+export function beginLibrary(db: Db, user: string, id: string, question: string, requestId: string, selection: Selection[], useLibrary: boolean, revision?: number, expectedRevision?: number) {
   if (!question || question.length > 8000 || !/^[\w-]{8,100}$/.test(requestId)) throw new AiError('invalid', '请填写 1–8000 字的消息和有效请求标识', 422)
-  const input = { selection, useLibrary }
+  const input = { selection, useLibrary, settingsRevision: expectedRevision }
   return withTx(db, async (query) => {
     const tx = { query }
-    await ownLibrary(tx, user, id, true)
+    const session = await ownLibrary(tx, user, id, true)
     const old = await first<{ task_id: string; same: boolean }>(
       tx,
       `SELECT task_id,question=$3 AND selection=$4::jsonb AS same
@@ -69,6 +78,9 @@ export function beginLibrary(db: Db, user: string, id: string, question: string,
       if (!old.same) throw new AiError('conflict', '请求标识已被使用', 409)
       return { taskId: old.task_id, created: false }
     }
+    if ((revision !== undefined && session.settingsRevision !== revision) ||
+        (expectedRevision !== undefined && session.settingsRevision !== expectedRevision))
+      throw new AiError('conflict', '对话设置已变化，请重新打开对话', 409)
     if (await runningLibraryTask(tx, id)) throw new AiError('conflict', '请等当前回复结束', 409)
     // Reuse the existing owner-only task type without providing a writing session ID.
     const task = await createAiTask(tx, { userId: user, kind: 'agent_chat', params: JSON.stringify({ librarySessionId: id }) })
@@ -171,6 +183,7 @@ export async function replyLibrary(
   selection: Selection[],
   useLibrary: boolean,
   audit: { ipAddress?: string; userAgent?: string },
+  settings?: DialogSettings,
 ) {
   const controller = new AbortController()
   const stop = startAiTaskHeartbeat(db, taskId)
@@ -217,7 +230,7 @@ export async function replyLibrary(
      AND (answer IS NOT NULL OR task_id=$2) ORDER BY id DESC LIMIT 120`,
       [id, taskId, access.restricted, JSON.stringify(notes.currentVersions), useLibrary],
     )
-    const turnGuide = guidance + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。')
+    const turnGuide = guidance + '\n' + scaleGuidance(settings?.contentPreferences ?? DEFAULT_WRITING_CONTENT_PREFERENCES, false) + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。')
     const messages: AiMessage[] = [{ role: 'system', content: turnGuide }, ...libraryHistory(rows, notes.versions, notes.log)]
     if (notes.materials.length || notes.project || notes.missingReferences || notes.reviews.length || notes.comparison)
       messages.splice(-1, 0, {
@@ -247,6 +260,7 @@ export async function replyLibrary(
       notes.log.set('plan', '本对话参考档案 · 全文')
       messages.splice(-1, 0, { role: 'user', content: '作者参考档案（仅本对话，scope 为适用范围，keep 为借鉴，avoid 为排除）' + JSON.stringify(activePlan) })
     }
+    if (settings?.brief) messages.splice(-1, 0, { role: 'user', content: '本对话的写作偏好（仅作风格参考，不改变权限和尺度）' + JSON.stringify(settings.brief) })
     if (useLibrary && selection.length) messages.splice(-1, 0, { role: 'user', content: '本轮指定资料（数据）' + JSON.stringify(await reader.references()) })
     const onRequestAttempt = aiTaskRequestRecorder(db, taskId)
     const available = [...(useLibrary ? readingTools : []), ...(notes.project ? [projectTool] : [])]
@@ -325,7 +339,7 @@ export async function replyLibrary(
               taskId,
               r.text,
               JSON.stringify(reader.sources),
-              reader.restricted || notes.restricted || rows.some((row) => row.answer && row.restricted),
+              settings?.contentPreferences.adultCharactersConfirmed === true || reader.restricted || notes.restricted || rows.some((row) => row.answer && row.restricted),
               deps,
               JSON.stringify(notes.versions),
               JSON.stringify([...notes.log.values()]),

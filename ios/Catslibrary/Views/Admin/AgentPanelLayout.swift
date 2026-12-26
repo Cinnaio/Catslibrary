@@ -482,13 +482,14 @@ struct ConversationReply: View {
     @Binding var material: ConversationMaterial?
     @Binding var quoted: AIAgentQuote?
     let canReference: Bool
+    var saveDraft: (() -> Void)? = nil
     let useReference: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             AgentMarkdownView(content: text, citations: citations)
                 .foregroundStyle(ReadingSpace.ink)
             ConversationReplyActions(text: text, material: $material, quoted: $quoted,
-                                     canReference: canReference, useReference: useReference)
+                                     canReference: canReference, saveDraft: saveDraft, useReference: useReference)
         }
     }
 }
@@ -498,6 +499,7 @@ struct ConversationReplyActions: View {
     @Binding var material: ConversationMaterial?
     @Binding var quoted: AIAgentQuote?
     let canReference: Bool
+    var saveDraft: (() -> Void)? = nil
     let useReference: () -> Void
     @State private var copied = false
 
@@ -526,6 +528,7 @@ struct ConversationReplyActions: View {
                         material = ConversationMaterial(title: "请换一种写法", text: text)
                     }
                     if canReference {
+                        if let saveDraft { Button("保存为草稿", action: saveDraft) }
                         Button("用作写作参考", systemImage: "books.vertical", action: useReference)
                             .accessibilityIdentifier("agent.reply.reference")
                     }

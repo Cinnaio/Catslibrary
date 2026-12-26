@@ -395,7 +395,9 @@ struct LibraryNotebookView: View {
                 Text("只有已确定且有效的参考卡参与查书。修改个人卡会更新所有引用。")
                     .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
             }
-            if draft.kind != "参考" {
+            if draft.kind == "临时试写" && (current == nil || item?.usage == "停用") {
+                Text("个人草稿 · 可在其他对话中查看，不会自动用于回复。")
+            } else if draft.kind != "参考" {
                 Picker("资料分类", selection: $draft.kind) {
                     ForEach(kinds, id: \.self) { Text($0).tag($0) }
                 }.themedMenuPicker()
@@ -504,7 +506,8 @@ struct LibraryNotebookView: View {
             page = result
             if let referenceSeed, !didPrepareReference {
                 didPrepareReference = true
-                begin(reference: true)
+                begin(reference: !referenceSeed.isDraft)
+                if referenceSeed.isDraft { draft.kind = "临时试写" }
                 draft.title = referenceSeed.title
                 draft.content = referenceSeed.text
                 if let source = referenceSeed.evidenceID, sources.contains(where: { $0.id == source }) {

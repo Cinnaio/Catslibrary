@@ -12,6 +12,7 @@ struct ConversationReferenceSeed: Identifiable {
     let id = UUID()
     let text: String
     var evidenceID: String? = nil
+    var isDraft = false
     var title: String { ConversationReferencePolicy.title(for: text) }
 }
 
