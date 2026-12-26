@@ -68,9 +68,13 @@ Require-LifecyclePattern "both modes share the conversation surface, navigation 
     $layout.Contains('.background(ReadingSpace.profilePaper.ignoresSafeArea(.container))') -and
     $layout.Contains('.readingSpaceNavigation(title: mode.title') -and
     $layout.Contains('.defaultScrollAnchor(.top, for: .alignment)') -and
-    $layout.Contains('.safeAreaBar(edge: .bottom, spacing: 0) { composerBar(proxy) }') -and
-    $layout.Contains('geometry.conversationAwayFromEnd') -and
-    $layout.Contains('if awayFromEnd && !followsBottom') -and
+    $layout.Contains('.safeAreaBar(edge: .bottom, spacing: 0) { composerBar }') -and
+    $layout.Contains('geometry.conversationEnd') -and
+    $layout.Contains('latest.awayFromEnd && !followsBottom') -and
+    $layout.Contains('latest.requestJump()') -and
+    $layout.Contains('scrollPhase == .idle && !readingOverlay ? latest.jump : .idle') -and
+    $layout.Contains('if end == .reached { followsBottom = true; return }') -and
+    $layout.Contains('jumpStep == .verifying') -and
     $layout.Contains('guard followsBottom, scrollPhase == .idle, !readingOverlay') -and
     $layout.Contains('ConversationQuoteBar(quote: $quote)') -and
     $layout.Contains('text: $input') -and

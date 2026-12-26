@@ -561,7 +561,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var titleWidth: CGFloat = 144
-    @State private var awayFromEnd = false
+    @State private var latest = ConversationScroll()
     @State private var scrollPhase: ScrollPhase = .idle
     private var usesSolidBar: Bool { reduceTransparency || contrast == .increased }
 
@@ -616,6 +616,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
                 ConversationTranscript {
                     if let earlier {
                         Button {
+                            latest.cancelJump()
                             followsBottom = false
                             earlier.load()
                         } label: {
@@ -629,28 +630,36 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
                     if let error {
                         LoadErrorNotice(message: error, isLoading: refreshing, retry: retry)
                     }
-                    Color.clear.frame(height: 1).id("agent-bottom")
+                    Color.clear.frame(height: 9).id("agent-bottom")
                 }
             }
             .defaultScrollAnchor(.top, for: .alignment)
             .scrollDismissesKeyboard(.interactively)
             .onScrollPhaseChange { previous, phase in
                 scrollPhase = phase
+                if phase == .tracking || phase == .interacting {
+                    latest.cancelJump()
+                    if latest.awayFromEnd { followsBottom = false }
+                }
                 if previous == .animating && phase == .idle && followsBottom && !readingOverlay {
                     proxy.scrollTo("agent-bottom")
                 }
             }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.conversationAwayFromEnd
-            } action: { _, away in
-                awayFromEnd = away
-                if !away { followsBottom = true; return }
-                guard !readingOverlay else { return }
+            .onScrollGeometryChange(for: ConversationScroll.End.self) { geometry in
+                geometry.conversationEnd
+            } action: { _, end in
+                latest.observe(end)
+                if end == .reached { followsBottom = true; return }
+                guard end == .away, !readingOverlay else { return }
                 switch scrollPhase {
                 case .tracking, .interacting, .decelerating: followsBottom = false
                 default: break
                 }
             }
+            .onChange(of: readingOverlay) { _, presented in
+                if presented { latest.cancelJump() }
+            }
+            .task(id: jumpStep) { await performJump(proxy) }
             .onScrollGeometryChange(for: TranscriptLayout.self) { geometry in
                 TranscriptLayout(contentSize: geometry.contentSize, containerSize: geometry.containerSize,
                                  contentInsets: geometry.contentInsets)
@@ -669,18 +678,43 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
-            .safeAreaBar(edge: .bottom, spacing: 0) { composerBar(proxy) }
+            .safeAreaBar(edge: .bottom, spacing: 0) { composerBar }
         }
     }
 
-    private func composerBar(_ proxy: ScrollViewProxy) -> some View {
+    // 惯性滚动期间只记下点击；滚动停止后再执行，新的拖动或弹层会取消请求。
+    private var jumpStep: ConversationScroll.Jump {
+        scrollPhase == .idle && !readingOverlay ? latest.jump : .idle
+    }
+
+    private func performJump(_ proxy: ScrollViewProxy) async {
+        guard !Task.isCancelled else { return }
+        switch jumpStep {
+        case .idle:
+            return
+        case .requested:
+            latest.beganJump()
+            withAnimation(reduceMotion ? nil : AppMotion.structural) {
+                proxy.scrollTo("agent-bottom", anchor: .bottom)
+            }
+        case .verifying:
+            // 即使系统忽略了第一次滚动，也能在布局稳定后补定位一次。
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            guard !Task.isCancelled, jumpStep == .verifying else { return }
+            latest.cancelJump()
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { proxy.scrollTo("agent-bottom", anchor: .bottom) }
+        }
+    }
+
+    private var showsLatest: Bool { latest.awayFromEnd && !followsBottom }
+
+    private var composerBar: some View {
         VStack(spacing: 6) {
-            if awayFromEnd && !followsBottom {
+            if showsLatest {
                 Button {
-                    followsBottom = true
-                    withAnimation(reduceMotion ? nil : AppMotion.structural) {
-                        proxy.scrollTo("agent-bottom")
-                    }
+                    latest.requestJump()
                 } label: {
                     Label("回到最新", systemImage: "arrow.down")
                         .font(.footnote.weight(.semibold))
@@ -700,7 +734,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
         .background {
             if usesSolidBar { ReadingSpace.profilePaper.ignoresSafeArea(.container, edges: .bottom) }
         }
-        .animation(reduceMotion ? nil : AppMotion.panel, value: followsBottom)
+        .animation(reduceMotion ? nil : AppMotion.panel, value: showsLatest)
     }
 }
 
@@ -756,7 +790,7 @@ private struct ConversationTranscript<Content: View>: View {
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 18) { content() }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.top, 8)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
     }

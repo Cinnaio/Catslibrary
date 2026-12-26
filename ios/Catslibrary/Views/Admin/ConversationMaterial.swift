@@ -150,11 +150,11 @@ struct ConversationQuoteBar: View {
 }
 
 extension ScrollGeometry {
-    var conversationAwayFromEnd: Bool {
-        ConversationScroll.awayFromEnd(
+    var conversationEnd: ConversationScroll.End {
+        ConversationScroll.end(
             content: Double(contentSize.height),
             viewport: Double(containerSize.height - contentInsets.top - contentInsets.bottom),
-            visibleEnd: Double(visibleRect.maxY)
+            visibleEnd: Double(contentOffset.y + containerSize.height - contentInsets.bottom)
         )
     }
 }

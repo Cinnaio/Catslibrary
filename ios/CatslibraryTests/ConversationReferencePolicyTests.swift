@@ -58,11 +58,44 @@ final class ConversationReferencePolicyTests: XCTestCase {
         XCTAssertEqual(ConversationReferencePolicy.compose("接着写", quoting: "  ", label: "提问"), "接着写")
     }
 
-    func testShortTranscriptAndBounceNeverOfferJump() {
-        XCTAssertFalse(ConversationScroll.awayFromEnd(content: 300, viewport: 650, visibleEnd: 100))
-        XCTAssertFalse(ConversationScroll.awayFromEnd(content: 660, viewport: 650, visibleEnd: 400))
-        XCTAssertFalse(ConversationScroll.awayFromEnd(content: 1200, viewport: 650, visibleEnd: 1160))
-        XCTAssertTrue(ConversationScroll.awayFromEnd(content: 1200, viewport: 650, visibleEnd: 700))
+    func testTranscriptEndAccountsForBounceAndInvalidLayout() {
+        XCTAssertEqual(ConversationScroll.end(content: 300, viewport: 650, visibleEnd: 100), .reached)
+        XCTAssertEqual(ConversationScroll.end(content: 660, viewport: 650, visibleEnd: 400), .near)
+        XCTAssertEqual(ConversationScroll.end(content: 1200, viewport: 0, visibleEnd: 1200), .unknown)
+        XCTAssertEqual(ConversationScroll.end(content: 1200, viewport: 650, visibleEnd: 1109), .away)
+        XCTAssertEqual(ConversationScroll.end(content: 1200, viewport: 650, visibleEnd: 1110), .near)
+        XCTAssertEqual(ConversationScroll.end(content: 1200, viewport: 650, visibleEnd: 1199), .reached)
+    }
+
+    func testJumpRemainsAvailableUntilEndIsVisible() {
+        var scroll = ConversationScroll()
+        scroll.observe(.near)
+        XCTAssertFalse(scroll.awayFromEnd)
+        scroll.observe(.away)
+        scroll.requestJump()
+        XCTAssertEqual(scroll.jump, .requested)
+        scroll.beganJump()
+        scroll.requestJump()
+        scroll.observe(.unknown)
+        scroll.observe(.near)
+        XCTAssertEqual(scroll.jump, .verifying)
+        XCTAssertTrue(scroll.awayFromEnd)
+        scroll.observe(.reached)
+        XCTAssertFalse(scroll.awayFromEnd)
+        XCTAssertEqual(scroll.jump, .idle)
+        scroll.observe(.away)
+        scroll.requestJump()
+        XCTAssertEqual(scroll.jump, .requested)
+    }
+
+    func testInterruptedJumpAllowsRetry() {
+        var scroll = ConversationScroll()
+        scroll.observe(.away)
+        scroll.requestJump()
+        scroll.cancelJump()
+        XCTAssertTrue(scroll.awayFromEnd)
+        scroll.requestJump()
+        XCTAssertEqual(scroll.jump, .requested)
     }
 
     func testOnlyAuthorsRequestOffersReview() {

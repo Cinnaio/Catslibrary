@@ -37,10 +37,40 @@ enum ConversationReferencePolicy {
 }
 
 
-enum ConversationScroll {
-    static func awayFromEnd(content: Double, viewport: Double, visibleEnd: Double) -> Bool {
-        viewport > 0 && content > viewport + 1 && content - max(viewport, visibleEnd) > 90
+struct ConversationScroll {
+    enum End: Equatable { case unknown, reached, near, away }
+    enum Jump: Equatable { case idle, requested, verifying }
+
+    private(set) var awayFromEnd = false
+    private(set) var jump = Jump.idle
+
+    static func end(content: Double, viewport: Double, visibleEnd: Double) -> End {
+        guard viewport > 0, content > 0 else { return .unknown }
+        let remaining = content - max(viewport, visibleEnd)
+        if remaining <= 1 { return .reached }
+        return remaining > 90 ? .away : .near
     }
+
+    // 离开 90pt 才显示。返回途中越过同一门槛时仍保留按钮，直到末尾可见。
+    mutating func observe(_ end: End) {
+        switch end {
+        case .reached:
+            awayFromEnd = false
+            jump = .idle
+        case .away:
+            awayFromEnd = true
+        case .unknown, .near:
+            break
+        }
+    }
+
+    mutating func requestJump() {
+        guard awayFromEnd, jump == .idle else { return }
+        jump = .requested
+    }
+
+    mutating func beganJump() { jump = .verifying }
+    mutating func cancelJump() { jump = .idle }
 }
 
 /// Only an author's request can offer a review. Quoted passages and assistant
