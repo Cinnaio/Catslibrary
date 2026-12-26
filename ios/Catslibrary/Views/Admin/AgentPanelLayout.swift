@@ -214,6 +214,50 @@ struct ConversationInputBar<Field: View, Action: View>: View {
     }
 }
 
+struct ConversationToolGroup<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group(subviews: content()) { rows in
+                ForEach(rows) { row in
+                    if row.id != rows.first?.id {
+                        Divider().padding(.leading, 16)
+                    }
+                    row
+                }
+            }
+        }
+        .buttonStyle(ConversationToolStyle())
+        .background(ReadingSpace.profileFill.opacity(0.7),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+private struct ConversationToolStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 12) {
+            configuration.label
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(ReadingSpace.profileMuted.opacity(contrast == .increased ? 1 : 0.75))
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .foregroundStyle(ReadingSpace.ink)
+        .contentShape(Rectangle())
+        .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.45)
+    }
+}
+
 // Wait for the tools sheet to close before presenting the selected destination.
 struct ConversationTools<Content: View>: View {
     @Environment(\.dismiss) private var dismiss

@@ -222,35 +222,35 @@ struct LibraryConversationTools: View {
 
     var body: some View {
         ConversationTools {
-            Button("引用书籍") { chooseTool(.reference) }
-                .disabled(!message.allowSearch || !message.canAddReference)
-            Button("添加摘录") { chooseTool(.excerpt) }
-                .disabled(message.pending != nil)
-            Button("导入文档") { chooseTool(.document) }
-                .disabled(message.pending != nil)
-            if searchAvailable {
-                Button("搜索书库") { chooseTool(.search) }
-                    .disabled(!message.allowSearch || active || !message.canAddReference)
-            }
-            Button { chooseTool(.notebook) } label: {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("创作手记")
-                        Text(message.current.map { index?.context(for: $0) ?? "当前对话" } ?? "发送首条消息后可用")
-                            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            VStack(spacing: 10) {
+                ConversationToolGroup {
+                    Button("引用书籍") { chooseTool(.reference) }
+                        .disabled(!message.allowSearch || !message.canAddReference)
+                    Button("添加摘录") { chooseTool(.excerpt) }
+                        .disabled(message.pending != nil)
+                    Button("导入文档") { chooseTool(.document) }
+                        .disabled(message.pending != nil)
+                    if searchAvailable {
+                        Button("搜索书库") { chooseTool(.search) }
+                            .disabled(!message.allowSearch || active || !message.canAddReference)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                        .accessibilityHidden(true)
                 }
-                .padding(.top, 6)
-                .contentShape(Rectangle())
+                ConversationToolGroup {
+                    Button { chooseTool(.notebook) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("创作手记")
+                            Text(message.current.map { index?.context(for: $0) ?? "当前对话" } ?? "发送首条消息后可用")
+                                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                        }
+                    }
+                    .disabled(message.current == nil || active || message.pending != nil)
+                }
+                Toggle("允许 AI 查书", isOn: $message.allowSearch)
+                    .tint(AppTheme.primary)
+                    .accessibilityHint("开启后，AI 可在回答时检索书库内容。")
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
             }
-            .disabled(message.current == nil || active || message.pending != nil)
-            Toggle("允许 AI 查书", isOn: $message.allowSearch)
-                .tint(AppTheme.primary)
-                .accessibilityHint("开启后，AI 可在回答时检索书库内容。")
         }
     }
 }
