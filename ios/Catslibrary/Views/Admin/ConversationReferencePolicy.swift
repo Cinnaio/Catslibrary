@@ -71,7 +71,12 @@ struct ConversationScroll {
         jump = .requested
     }
 
-    mutating func beganJump() { jump = .verifying }
+    mutating func beginIfReady(isIdle: Bool) -> Bool {
+        guard isIdle, jump == .requested, awayFromEnd else { return false }
+        jump = .verifying
+        return true
+    }
+
     mutating func cancelJump() { jump = .idle }
 }
 

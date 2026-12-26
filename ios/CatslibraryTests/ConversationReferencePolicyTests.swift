@@ -71,7 +71,7 @@ final class ConversationReferencePolicyTests: XCTestCase {
         var scroll = ConversationScroll()
         scroll.observe(.away)
         scroll.requestJump()
-        scroll.beganJump()
+        XCTAssertTrue(scroll.beginIfReady(isIdle: true))
         scroll.observe(ConversationScroll.end(content: 1200, viewport: 500, visibleEnd: 1190.5))
         XCTAssertTrue(scroll.awayFromEnd)
         XCTAssertEqual(scroll.jump, .verifying)
@@ -88,7 +88,7 @@ final class ConversationReferencePolicyTests: XCTestCase {
         scroll.observe(.away)
         scroll.requestJump()
         XCTAssertEqual(scroll.jump, .requested)
-        scroll.beganJump()
+        XCTAssertTrue(scroll.beginIfReady(isIdle: true))
         scroll.requestJump()
         scroll.observe(.unknown)
         scroll.observe(.near)
@@ -100,6 +100,29 @@ final class ConversationReferencePolicyTests: XCTestCase {
         scroll.observe(.away)
         scroll.requestJump()
         XCTAssertEqual(scroll.jump, .requested)
+    }
+
+    func testTapWhileDeceleratingRunsOnceWhenIdle() {
+        var scroll = ConversationScroll()
+        scroll.observe(.away)
+        scroll.requestJump()
+        XCTAssertFalse(scroll.beginIfReady(isIdle: false))
+        scroll.requestJump()
+        XCTAssertTrue(scroll.beginIfReady(isIdle: true))
+        XCTAssertFalse(scroll.beginIfReady(isIdle: true))
+        scroll.observe(.reached)
+        XCTAssertFalse(scroll.awayFromEnd)
+        scroll.observe(.away)
+        XCTAssertTrue(scroll.awayFromEnd)
+    }
+
+    func testNaturalArrivalCancelsQueuedJump() {
+        var scroll = ConversationScroll()
+        scroll.observe(.away)
+        scroll.requestJump()
+        scroll.observe(.reached)
+        XCTAssertFalse(scroll.beginIfReady(isIdle: true))
+        XCTAssertFalse(scroll.awayFromEnd)
     }
 
     func testInterruptedJumpAllowsRetry() {

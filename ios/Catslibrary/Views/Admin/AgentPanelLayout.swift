@@ -582,7 +582,13 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     @State private var titleWidth: CGFloat = 144
     @State private var latest = ConversationScroll()
     @State private var scrollPhase: ScrollPhase = .idle
+    @State private var position = ScrollPosition(edge: .bottom)
     private var usesSolidBar: Bool { reduceTransparency || contrast == .increased }
+
+    private struct TranscriptSnapshot: Equatable {
+        let end: ConversationScroll.End
+        let layout: TranscriptLayout
+    }
 
     private struct TranscriptLayout: Equatable {
         let contentSize: CGSize
@@ -636,117 +642,102 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     }
 
     private var conversation: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                ConversationTranscript {
-                    if let earlier {
-                        Button {
-                            latest.cancelJump()
-                            followsBottom = false
-                            earlier.load()
-                        } label: {
-                            HStack {
-                                Text("查看更早的消息")
-                                if earlier.loading { ProgressView() }
-                            }.frame(maxWidth: .infinity, minHeight: 44)
-                        }.disabled(earlier.loading || earlier.disabled)
-                    }
-                    messages()
-                    if let error {
-                        LoadErrorNotice(message: error, isLoading: refreshing, retry: retry)
-                    }
-                    Color.clear.frame(height: ConversationScroll.markerHeight)
-                        .id("agent-bottom")
-                        .onScrollVisibilityChange(threshold: 0.5) { visible in
-                            guard visible else { return }
-                            // The last real row is already above this transparent spacer.
-                            latest.observe(.reached)
-                            followsBottom = true
-                        }
+        ScrollView {
+            ConversationTranscript {
+                if let earlier {
+                    Button {
+                        latest.cancelJump()
+                        followsBottom = false
+                        earlier.load()
+                    } label: {
+                        HStack {
+                            Text("查看更早的消息")
+                            if earlier.loading { ProgressView() }
+                        }.frame(maxWidth: .infinity, minHeight: 44)
+                    }.disabled(earlier.loading || earlier.disabled)
                 }
-            }
-            .defaultScrollAnchor(.top, for: .alignment)
-            .scrollDismissesKeyboard(.interactively)
-            .onScrollPhaseChange { previous, phase in
-                scrollPhase = phase
-                if phase == .tracking || phase == .interacting {
-                    latest.cancelJump()
-                    if latest.awayFromEnd { followsBottom = false }
+                messages()
+                if let error {
+                    LoadErrorNotice(message: error, isLoading: refreshing, retry: retry)
                 }
-                if previous == .animating && phase == .idle && followsBottom && !readingOverlay {
-                    proxy.scrollTo("agent-bottom")
-                }
+                Color.clear.frame(height: ConversationScroll.markerHeight)
             }
-            .onScrollGeometryChange(for: ConversationScroll.End.self) { geometry in
-                geometry.conversationEnd
-            } action: { _, end in
-                latest.observe(end)
-                if end == .reached { followsBottom = true; return }
-                guard end == .away, !readingOverlay else { return }
-                switch scrollPhase {
-                case .tracking, .interacting, .decelerating: followsBottom = false
-                default: break
-                }
-            }
-            .onChange(of: readingOverlay) { _, presented in
-                if presented { latest.cancelJump() }
-            }
-            .task(id: jumpStep) { await performJump(proxy) }
-            .onScrollGeometryChange(for: TranscriptLayout.self) { geometry in
-                TranscriptLayout(contentSize: geometry.contentSize, containerSize: geometry.containerSize,
-                                 contentInsets: geometry.contentInsets)
-            } action: { _, _ in
-                guard followsBottom, scrollPhase == .idle, !readingOverlay else { return }
-                // Reply replacement and keyboard resizing must settle before following the laid-out end.
-                proxy.scrollTo("agent-bottom")
-            }
-            .onChange(of: scrollMarker, initial: true) { old, new in
-                if readingOverlay {
-                    if old != new { followsBottom = false }
-                } else if followsBottom && scrollPhase == .idle {
-                    // A forced bottom anchor displaces short conversations when the preview is replaced.
-                    proxy.scrollTo("agent-bottom")
-                }
-            }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
-            .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
-            .safeAreaBar(edge: .bottom, spacing: 0) { composerBar }
         }
-    }
-
-    // 惯性滚动期间只记下点击；滚动停止后再执行，新的拖动或弹层会取消请求。
-    private var jumpStep: ConversationScroll.Jump {
-        scrollPhase == .idle && !readingOverlay ? latest.jump : .idle
-    }
-
-    private func performJump(_ proxy: ScrollViewProxy) async {
-        guard !Task.isCancelled else { return }
-        switch jumpStep {
-        case .idle:
-            return
-        case .requested:
-            latest.beganJump()
-            withAnimation(reduceMotion ? nil : AppMotion.structural) {
-                proxy.scrollTo("agent-bottom", anchor: .bottom)
+        .scrollPosition($position)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.top, for: .alignment)
+        .scrollDismissesKeyboard(.interactively)
+        .onScrollPhaseChange { _, phase, context in
+            scrollPhase = phase
+            if phase == .tracking || phase == .interacting {
+                latest.cancelJump()
             }
-        case .verifying:
-            // 即使系统忽略了第一次滚动，也能在布局稳定后补定位一次。
-            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            guard !Task.isCancelled, jumpStep == .verifying else { return }
+            observeEnd(context.geometry.conversationEnd)
+            if phase == .idle && latest.jump == .requested { jumpToLatest() }
+        }
+        .onScrollGeometryChange(for: TranscriptSnapshot.self) { geometry in
+            let layout = TranscriptLayout(contentSize: geometry.contentSize, containerSize: geometry.containerSize,
+                                          contentInsets: geometry.contentInsets)
+            return TranscriptSnapshot(end: geometry.conversationEnd, layout: layout)
+        } action: { old, new in
+            observeEnd(new.end)
+            guard old.layout != new.layout, new.end != .reached,
+                  followsBottom, scrollPhase == .idle, !readingOverlay else { return }
+            position.scrollTo(edge: .bottom)
+        }
+        .onChange(of: readingOverlay) { _, presented in
+            if presented { latest.cancelJump() }
+        }
+        .onDisappear {
             latest.cancelJump()
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { proxy.scrollTo("agent-bottom", anchor: .bottom) }
+            scrollPhase = .idle
+        }
+        .task(id: latest.jump) {
+            guard latest.jump == .verifying else { return }
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard !Task.isCancelled, latest.jump == .verifying, !readingOverlay else { return }
+            latest.cancelJump()
+            if scrollPhase == .idle && latest.awayFromEnd {
+                position.scrollTo(edge: .bottom)
+            }
+        }
+        .onChange(of: scrollMarker, initial: true) { old, new in
+            if readingOverlay {
+                if old != new { followsBottom = false }
+            } else if followsBottom && scrollPhase == .idle {
+                position.scrollTo(edge: .bottom)
+            }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
+        .safeAreaBar(edge: .bottom, spacing: 0) { composerBar }
+    }
+
+    private func observeEnd(_ end: ConversationScroll.End) {
+        latest.observe(end)
+        guard !readingOverlay else { return }
+        if end == .reached {
+            followsBottom = true
+        } else if end == .away && (scrollPhase == .tracking || scrollPhase == .interacting || scrollPhase == .decelerating) {
+            followsBottom = false
         }
     }
 
-    private var showsLatest: Bool { latest.awayFromEnd && !followsBottom }
+    private func jumpToLatest() {
+        guard !readingOverlay, latest.beginIfReady(isIdle: scrollPhase == .idle) else { return }
+        withAnimation(reduceMotion ? nil : AppMotion.structural) {
+            position.scrollTo(edge: .bottom)
+        }
+    }
+
+    private var showsLatest: Bool { latest.awayFromEnd }
 
     private var composerBar: some View {
         VStack(spacing: 6) {
             if showsLatest {
                 Button {
                     latest.requestJump()
+                    jumpToLatest()
                 } label: {
                     Label("回到最新", systemImage: "arrow.down")
                         .font(.footnote.weight(.semibold))

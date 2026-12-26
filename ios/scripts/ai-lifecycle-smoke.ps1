@@ -70,15 +70,16 @@ Require-LifecyclePattern "both modes share the conversation surface, navigation 
     $layout.Contains('.defaultScrollAnchor(.top, for: .alignment)') -and
     $layout.Contains('.safeAreaBar(edge: .bottom, spacing: 0) { composerBar }') -and
     $layout.Contains('skeleton: .conversation') -and
-    $layout.Contains('.onScrollVisibilityChange(threshold: 0.5)') -and
-    $layout.Contains('latest.observe(.reached)') -and
+    $layout.Contains('.scrollPosition($position)') -and
+    $layout.Contains('position.scrollTo(edge: .bottom)') -and
     $layout.Contains('geometry.conversationEnd') -and
-    $layout.Contains('latest.awayFromEnd && !followsBottom') -and
+    $layout.Contains('observeEnd(context.geometry.conversationEnd)') -and
+    $layout.Contains('private var showsLatest: Bool { latest.awayFromEnd }') -and
     $layout.Contains('latest.requestJump()') -and
-    $layout.Contains('scrollPhase == .idle && !readingOverlay ? latest.jump : .idle') -and
-    $layout.Contains('if end == .reached { followsBottom = true; return }') -and
-    $layout.Contains('jumpStep == .verifying') -and
-    $layout.Contains('guard followsBottom, scrollPhase == .idle, !readingOverlay') -and
+    $layout.Contains('latest.beginIfReady(isIdle: scrollPhase == .idle)') -and
+    $layout.Contains('latest.jump == .verifying') -and
+    $layout.Contains('followsBottom, scrollPhase == .idle, !readingOverlay') -and
+    -not $layout.Contains('proxy.scrollTo("agent-bottom"') -and
     $layout.Contains('ConversationQuoteBar(quote: $quote)') -and
     $layout.Contains('text: $input') -and
     -not $workspace.Contains('usesWorkspaceSurface')
