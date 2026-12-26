@@ -294,7 +294,8 @@ private struct AgentMessagesView: View {
             if model.events.isEmpty, model.session.librarySessionId != nil {
                 AgentPanelNotice("已关联《\(model.session.novelTitle)》。讨论节选只供参考，不会自动写入作品记忆。")
             } else if model.events.isEmpty {
-                AgentConversationWelcomeView()
+                AgentConversationWelcomeView(title: "今天想怎么写？",
+                    detail: "聊聊情节，打磨文字，\n或一起构思故事的封面。")
             }
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                 VStack(alignment: .leading, spacing: 12) {
@@ -397,34 +398,6 @@ private struct AgentMessagesView: View {
             if usesSolidBar { ReadingSpace.profilePaper.ignoresSafeArea(.container, edges: .bottom) }
         }
         .animation(reduceMotion ? nil : AppMotion.panel, value: followsBottom)
-    }
-}
-
-private struct AgentConversationWelcomeView: View {
-    var body: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 30, weight: .regular))
-                .foregroundStyle(AppTheme.primary.opacity(0.65))
-                .accessibilityHidden(true)
-            VStack(spacing: 10) {
-                Text("今天想怎么写？")
-                    .font(serifFont(.title2, .medium))
-                    .foregroundStyle(ReadingSpace.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text("聊聊情节，打磨文字，\n或一起构思故事的封面。")
-                    .font(.subheadline)
-                    .foregroundStyle(ReadingSpace.profileMuted)
-                    .lineSpacing(5)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 12)
-        .padding(.top, 88)
-        .padding(.bottom, 32)
-        .frame(maxWidth: .infinity)
-        .accessibilityIdentifier("agent.welcome")
     }
 }
 
@@ -933,15 +906,15 @@ private struct AgentComposerView: View {
                     .disabled(!model.canChangeChapterPlan)
             }
             if model.supportsWritingReferences {
-                Button("添加参考", systemImage: "books.vertical") { select(.references) }
+                Button("写作参考", systemImage: "books.vertical") { select(.references) }
                     .disabled(!model.canChangeChapterPlan)
                     .accessibilityValue(referenceSummary)
                     .accessibilityIdentifier("agent.writingReferences")
             } else {
-                Button("添加参考", systemImage: "text.quote") { select(.excerpt) }
+                Button("添加摘录", systemImage: "text.quote") { select(.excerpt) }
                     .disabled(model.sending || model.localDraft.pending != nil)
             }
-            Button("添加文档", systemImage: "doc") { select(.document) }
+            Button("导入文档", systemImage: "doc") { select(.document) }
                 .disabled(model.sending || model.localDraft.pending != nil)
             if model.supportsWritingReferences && model.supportsCrossBook {
                 Button("搜索书库", systemImage: "magnifyingglass") { select(.lookup) }

@@ -216,6 +216,46 @@ struct LibraryReferencePicker: View {
     }
 }
 
+enum LibraryTool { case reference, search, excerpt, document, notebook }
+
+struct LibraryConversationTools: View {
+    @Bindable var message: LibraryChatDraft
+    let index: LibraryHistory?
+    let active: Bool
+    let chooseTool: (LibraryTool) -> Void
+    private var searchAvailable: Bool { index?.librarySearchAvailable == true }
+
+    var body: some View {
+        ConversationTools {
+            Button("引用书籍", systemImage: "book") { chooseTool(.reference) }
+                .disabled(!message.allowSearch || !message.canAddReference)
+            Button("添加摘录", systemImage: "text.quote") { chooseTool(.excerpt) }
+                .disabled(message.pending != nil)
+            Button("导入文档", systemImage: "doc") { chooseTool(.document) }
+                .disabled(message.pending != nil)
+            if searchAvailable {
+                Button("搜索书库", systemImage: "magnifyingglass") { chooseTool(.search) }
+                    .disabled(!message.allowSearch || active || !message.canAddReference)
+            }
+            Button { chooseTool(.notebook) } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("创作手记")
+                        Text(message.current.map { index?.context(for: $0) ?? "当前对话" } ?? "发送首条消息后可用")
+                            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                    }
+                } icon: { Image(systemName: "book.closed") }
+            }
+            .disabled(message.current == nil || active || message.pending != nil)
+            Section {
+                Toggle("允许 AI 查书", isOn: $message.allowSearch)
+            } footer: {
+                Text("开启后，AI 可在回答时检索书库内容。")
+            }
+        }
+    }
+}
+
 struct LibraryChatView: View {
     @Bindable var message: LibraryChatDraft
     let startSearch: Bool
@@ -258,7 +298,6 @@ struct LibraryChatView: View {
     @State private var draft = LibraryPlan()
     @State private var editingPlan = false
     @State private var planReady = false
-    private enum Tool { case reference, search, excerpt, document, notebook }
     @State private var material: ConversationMaterial?
     @State private var followsBottom = true
     @State private var awayFromEnd = false
@@ -275,7 +314,7 @@ struct LibraryChatView: View {
         return index?.sessions.first(where: { $0.id == id })?.linkedSessionId
     }
     @State private var toolsPresented = false
-    @State private var selectedTool: Tool?
+    @State private var selectedTool: LibraryTool?
     @State private var searchingLibrary = false
     @State private var picking = false
     @State private var error = ""
@@ -442,8 +481,8 @@ struct LibraryChatView: View {
                             .disabled(active || busy)
                     }
                     if turns.isEmpty {
-                        AgentPanelEmptyState(title: "想写一个怎样的故事？", symbol: "books.vertical",
-                            detail: "直接聊灵感，或用 @ 选书，比较人物和情节。")
+                        AgentConversationWelcomeView(title: "想写一个怎样的故事？",
+                            detail: "直接聊灵感，或用 @ 选书，\n比较人物和情节。")
                     }
                     ForEach(turns) { turn in
                         exchange(turn)
@@ -783,7 +822,7 @@ struct LibraryChatView: View {
         }
     }
 
-    private func chooseTool(_ tool: Tool) {
+    private func chooseTool(_ tool: LibraryTool) {
         selectedTool = tool
         toolsPresented = false
     }
@@ -800,36 +839,6 @@ struct LibraryChatView: View {
         case .excerpt: material = ConversationMaterial(title: "参考")
         case .document: material = ConversationMaterial(title: "文档", importsFile: true)
         case nil: break
-        }
-    }
-
-    private var tools: some View {
-        ConversationTools {
-            Button("引用书籍", systemImage: "book") { chooseTool(.reference) }
-                .disabled(!message.allowSearch || !message.canAddReference)
-            Button("添加摘录", systemImage: "text.quote") { chooseTool(.excerpt) }
-                .disabled(message.pending != nil)
-            Button("导入文档", systemImage: "doc") { chooseTool(.document) }
-                .disabled(message.pending != nil)
-            if searchAvailable {
-                Button("搜索书库", systemImage: "magnifyingglass") { chooseTool(.search) }
-                    .disabled(!message.allowSearch || active || !message.canAddReference)
-            }
-            Button { chooseTool(.notebook) } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("创作手记")
-                        Text(current.map { index?.context(for: $0) ?? "当前对话" } ?? "发送首条消息后可用")
-                            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-                    }
-                } icon: { Image(systemName: "book.closed") }
-            }
-            .disabled(current == nil || active || message.pending != nil)
-            Section {
-                Toggle("允许 AI 查书", isOn: $message.allowSearch)
-            } footer: {
-                Text("开启后，AI 可在回答时检索书库内容。")
-            }
         }
     }
 
@@ -873,7 +882,9 @@ struct LibraryChatView: View {
                 .accessibilityLabel(active ? "停止" : "发送")
                 .disabled(!active && (message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || message.composedInput.utf16.count > 8000))
             }
-            .sheet(isPresented: $toolsPresented, onDismiss: openSelectedTool) { tools }
+            .sheet(isPresented: $toolsPresented, onDismiss: openSelectedTool) {
+                LibraryConversationTools(message: message, index: index, active: active, chooseTool: chooseTool)
+            }
         }
         .padding(.horizontal, 16).padding(.bottom, 12)
         .disabled(busy || (current != nil && !planReady && message.pending == nil))

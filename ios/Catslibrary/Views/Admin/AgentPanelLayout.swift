@@ -381,6 +381,37 @@ struct AgentPanelForm<Content: View>: View {
     }
 }
 
+struct AgentConversationWelcomeView: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 30, weight: .regular))
+                .foregroundStyle(AppTheme.primary.opacity(0.65))
+                .accessibilityHidden(true)
+            VStack(spacing: 10) {
+                Text(title)
+                    .font(serifFont(.title2, .medium))
+                    .foregroundStyle(ReadingSpace.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(ReadingSpace.profileMuted)
+                    .lineSpacing(5)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 12)
+        .padding(.top, 88)
+        .padding(.bottom, 32)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("agent.welcome")
+    }
+}
+
 struct AgentPanelEmptyState: View {
     let title: String
     let symbol: String

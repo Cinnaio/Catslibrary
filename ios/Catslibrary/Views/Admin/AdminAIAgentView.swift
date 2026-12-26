@@ -13,8 +13,7 @@ struct AdminAIAgentView: View {
     @State private var showHomeReferences = false
     @State private var showAttachments = false
     @State private var homeMaterial: ConversationMaterial?
-    @State private var homeSelection: HomeSelection?
-    private enum HomeSelection { case book, reference, file, search }
+    @State private var homeSelection: LibraryTool?
     @State private var selectedID = ""
     @State private var books: [AdminNovelSummary] = []
     @State private var sessions: [AIAgentSession] = []
@@ -548,38 +547,18 @@ struct AdminAIAgentView: View {
     }
 
     private var creationTitle: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("继续你的故事")
-                .font(serifFont(.title, .medium))
-                .foregroundStyle(ReadingSpace.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text("聊聊灵感，或一起推敲文字。")
-                .font(.subheadline)
-                .foregroundStyle(ReadingSpace.profileMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        AgentPanelHeading("继续你的故事", detail: "聊聊灵感，或一起推敲文字。")
     }
 
     private var chatEntry: some View {
-        Button {
-            openLibrary(nil)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles").foregroundStyle(AppTheme.primary)
-                Text(libraryDrafts[""]?.input.isEmpty == false ? "继续编辑未发送的想法…" : "和我聊聊你的想法…")
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "arrow.up.right").foregroundStyle(ReadingSpace.profileMuted)
-            }
-            .foregroundStyle(ReadingSpace.ink)
-            .padding(.horizontal, 18).padding(.vertical, 16)
-            .frame(minHeight: 62)
-            .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(ReadingSpace.profileLine, lineWidth: 0.5) }
-            .contentShape(Rectangle())
+        Button { openLibrary(nil) } label: {
+            Label(libraryDrafts[""]?.input.isEmpty == false ? "继续编辑未发送的想法…" : "和我聊聊你的想法…",
+                  systemImage: "sparkles")
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(ScaleButtonStyle())
+        .buttonStyle(.borderless)
         .accessibilityIdentifier("agent.home.chat")
     }
 
@@ -599,13 +578,17 @@ struct AdminAIAgentView: View {
         return VStack(spacing: 6) {
             if let draft {
                 if !draft.allowSearch {
-                    Button("查书已关闭，点击启用", systemImage: "books.vertical") { draft.allowSearch = true }
-                        .font(.footnote).frame(minHeight: 44)
+                    Button("查书已关闭", systemImage: "books.vertical") {
+                        homeFocus = nil
+                        showAttachments = true
+                    }
+                        .font(.subheadline).frame(minHeight: 44)
                 }
                 LibraryReferenceRows(message: draft, inputFocus: $homeFocus)
             }
             ConversationInputBar(showsAction: !input.wrappedValue.isEmpty, openTools: {
                 homeFocus = nil
+                _ = homeDraft()
                 showAttachments = true
             }) {
                 AgentMessageField(placeholder: "聊聊你的想法…", text: input)
@@ -628,15 +611,8 @@ struct AdminAIAgentView: View {
         .frame(maxWidth: 760).frame(maxWidth: .infinity)
         .disabled(draft?.busy == true)
         .sheet(isPresented: $showAttachments, onDismiss: openHomeSelection) {
-            ConversationTools {
-                Button("添加书籍", systemImage: "book") { selectHome(.book) }
-                    .disabled(draft?.canAddReference == false || draft?.allowSearch == false)
-                Button("添加参考", systemImage: "text.quote") { selectHome(.reference) }
-                Button("添加文档", systemImage: "doc") { selectHome(.file) }
-                if library?.librarySearchAvailable == true {
-                    Button("搜索书库", systemImage: "magnifyingglass") { selectHome(.search) }
-                        .disabled(draft?.canAddReference == false || draft?.allowSearch == false)
-                }
+            if let draft = libraryDrafts[""] {
+                LibraryConversationTools(message: draft, index: library, active: false, chooseTool: selectHome)
             }
         }
         .sheet(item: $homeMaterial) { material in
@@ -651,7 +627,7 @@ struct AdminAIAgentView: View {
         .onChange(of: showHistory) { _, open in if open { homeFocus = nil } }
     }
 
-    private func selectHome(_ value: HomeSelection) {
+    private func selectHome(_ value: LibraryTool) {
         homeSelection = value
         showAttachments = false
     }
@@ -659,11 +635,11 @@ struct AdminAIAgentView: View {
     private func openHomeSelection() {
         defer { homeSelection = nil }
         switch homeSelection {
-        case .book: pickHomeBook()
-        case .reference: homeMaterial = ConversationMaterial(title: "参考")
-        case .file: homeMaterial = ConversationMaterial(title: "文档", importsFile: true)
+        case .reference: pickHomeBook()
+        case .excerpt: homeMaterial = ConversationMaterial(title: "参考")
+        case .document: homeMaterial = ConversationMaterial(title: "文档", importsFile: true)
         case .search: openLibrary(nil, search: true)
-        case nil: break
+        case .notebook, nil: break // 未发送的首页草稿没有手记。
         }
     }
 
@@ -699,49 +675,26 @@ struct AdminAIAgentView: View {
     }
 
     private var creationPanel: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             bookSelection
-
-            VStack(alignment: .leading, spacing: 12) {
-                Button {
-                    if selectedID.isEmpty {
-                        showPicker = true
-                    } else {
-                        created = nil
-                        showCreate = true
-                    }
-                } label: {
-                    HStack(spacing: 12) {
-                        Text(selectedID.isEmpty ? "选择作品" : "开始对话")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "arrow.right").accessibilityHidden(true)
-                    }
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(ReadingSpace.onSummary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(ReadingSpace.summary, in: RoundedRectangle(cornerRadius: 16))
+            AgentPanelNotice(initialNovel?.id == selectedID && !(afterChapterID ?? "").isEmpty
+                ? "开始前核对带入的续写起点，生成内容先存为草稿。"
+                : "开始前确认续写起点，生成内容先存为草稿。")
+            Button {
+                if selectedID.isEmpty {
+                    showPicker = true
+                } else {
+                    created = nil
+                    showCreate = true
                 }
-                .buttonStyle(ScaleButtonStyle())
-                .disabled(selectedID.isEmpty && books.isEmpty)
-                .opacity(selectedID.isEmpty && books.isEmpty ? 0.5 : 1)
-                .accessibilityIdentifier("agent.create")
-
-                Text(initialNovel?.id == selectedID && !(afterChapterID ?? "").isEmpty
-                     ? "开始前核对带入的续写起点，生成内容先存为草稿。"
-                     : "开始前确认续写起点，生成内容先存为草稿。")
-                    .font(.caption)
-                    .foregroundStyle(ReadingSpace.profileMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+            } label: {
+                Text(selectedID.isEmpty ? "选择作品" : "开始对话")
+                    .frame(maxWidth: .infinity, minHeight: 28)
             }
-        }
-        .padding(18)
-        .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: ReadingSpace.panelRadius))
-        .overlay {
-            RoundedRectangle(cornerRadius: ReadingSpace.panelRadius)
-                .strokeBorder(ReadingSpace.profileLine, lineWidth: 0.5)
-                .allowsHitTesting(false)
+            .buttonStyle(.borderedProminent).controlSize(.large)
+            .tint(ReadingSpace.summary).foregroundStyle(ReadingSpace.onSummary)
+            .disabled(selectedID.isEmpty && books.isEmpty)
+            .accessibilityIdentifier("agent.create")
         }
     }
 
@@ -765,8 +718,6 @@ struct AdminAIAgentView: View {
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(ReadingSpace.profileMuted)
-                        .frame(width: 28, height: 28)
-                        .background(ReadingSpace.profileFill, in: Circle())
                         .accessibilityHidden(true)
                 }
             }
