@@ -671,7 +671,8 @@ private struct AgentMessageRow: View {
             ?? draft?.minimumLengthWarning ?? artifact?.rewrite?.minimumLengthWarning
         let hasSuggestion = artifact?.rewrite != nil || artifact?.chapterEdit != nil
         let changes = (artifact?.chapterEdit?.differences ?? artifact?.rewrite?.differences)?.filter { $0.kind != "equal" }.count
-        let words = draft?.lengthCheck?.actualWords
+        let chapter = task?.kind == "continue" || task?.kind == "write_chapter"
+        let words = draft?.lengthCheck?.actualWords ?? (chapter ? task?.progress?.generatedCharacters : nil)
         let detail = [title == kind ? nil : kind, status, changes.map { "改动 \($0) 处" },
                       words.map { "\($0) 字" }].compactMap { $0 }.joined(separator: " · ")
         Button { showArtifact(id) } label: {
@@ -717,6 +718,8 @@ private struct AgentMessageRow: View {
             let rewrite = ["chapter_edit", "rewrite_selection"].contains(task.kind)
             switch task.status {
             case "queued": return rewrite ? "正在准备改写…" : "等待生成"
+            case "running" where task.kind == "continue" || task.kind == "write_chapter":
+                return task.progress?.preview.isEmpty == false ? "正在撰写 · 查看正文" : "正在构思"
             case "running": return rewrite ? "正在生成改写建议…" : "正在生成…"
             case "failed": return "生成失败"
             case "partial": return "部分完成"

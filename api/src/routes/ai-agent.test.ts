@@ -2655,6 +2655,48 @@ describe('writing studio routes', () => {
   })
 })
 
+it('resumes a full manuscript once, retaining the source and isolating owners and revisions', async () => {
+  const { generateWriting } = await import('../services/ai/writing')
+  const session = await createAgentSession(t.db, 'admin', { novelId: 'empty-novel' })
+  const path = '/api/ai/agent/sessions/' + session.id + '/artifacts/'
+  const params = {
+    novelId: 'empty-novel', title: '雨夜', instruction: '写完雨夜这一章', analysisContextVersion: 2,
+    chapterCount: 1, afterChapterId: null, agentContext: { sessionId: session.id, brief: '', sources: [], authorMessages: [] },
+  }
+  const task = await createAiTask(t.db, { kind: 'write_chapter', novelId: 'empty-novel', userId: 'admin', params: JSON.stringify(params) })
+  await trackAgentArtifact(t.db, session.id, task.id)
+  const prefix = '标题：雨夜\n\n开头要保留。' + '她听着窗外的雨。'.repeat(610)
+  const frames = [prefix, '她推开'].map(content => ({ choices: [{ delta: { content } }] }))
+  const stream = [...frames, { error: { message: 'interrupted' } }].map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('')
+  fetchMock.mockResolvedValueOnce(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }))
+  await expect(generateWriting(t.db, { ...params, taskId: task.id, userId: 'admin', kind: 'write_chapter', promptPipelineVersion: 1 })).rejects.toThrow()
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  fetchMock.mockClear()
+  const link = path + task.id + '/manuscript'
+  expect((await request(link,'GET',undefined,otherToken)).status).toBe(404)
+  const { manuscript } = await (await request(link)).json() as { manuscript: { content: string; revision: number } }
+  expect(manuscript.content).toBe(prefix + '她推开')
+  const input = { revision: manuscript.revision, confirmModelCall: true, providerPresetId: '', contentMode: 'safe' }
+  expect((await request(link + '/resume','POST',input)).status).toBe(409)
+  await cancelAiTask(t.db, task.id)
+  expect((await request(link + '/resume','POST',{ ...input, confirmModelCall: false })).status).toBe(422)
+  expect((await request(link + '/resume','POST',{ ...input, revision: 0 })).status).toBe(409)
+  expect((await request(link + '/resume','POST',input,otherToken)).status).toBe(404)
+  fetchMock.mockResolvedValueOnce(completion('了门。'))
+  const result = await request(link + '/resume','POST',input)
+  const receipt = await result.json() as { taskId: string }
+  expect(result.status, JSON.stringify(receipt)).toBe(202)
+  expect(await waitTask(receipt.taskId)).toMatchObject({ status: 'completed' })
+  expect(await (await request(link + '/resume','POST',input)).json()).toEqual(receipt)
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(await (await request(link)).json()).toMatchObject({ manuscript: { content: manuscript.content, nextTaskId: receipt.taskId } })
+  expect(await (await request(path + receipt.taskId + '/manuscript')).json()).toEqual({ manuscript: null })
+  const artifact = await (await request(path + receipt.taskId)).json() as { drafts: {content:string;status:string}[] }
+  expect(artifact.drafts[0]?.content).toContain('开头要保留。')
+  expect(artifact.drafts[0]?.content.endsWith('她推开了门。')).toBe(true)
+  expect(artifact.drafts[0]?.status).toBe('draft')
+})
+
 describe('library chat', () => {
   const root = '/api/ai/agent/library/sessions'
   async function create() {

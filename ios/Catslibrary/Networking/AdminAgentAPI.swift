@@ -189,6 +189,29 @@ struct AdminAgentAPI {
             body: ["taskId": taskID], token: token)
     }
 
+    struct Manuscript: Decodable {
+        let content: String
+        let revision: Int
+        let nextTaskId: String?
+    }
+
+    func manuscript(_ id: String, taskID: String) async throws -> Manuscript? {
+        struct Snapshot: Decodable { let manuscript: Manuscript? }
+        let result: Snapshot = try await AdminAPI.parityRequest("GET",
+            Self.path(id) + "/artifacts/" + ReaderMediaAPI.pathSegment(taskID) + "/manuscript", token: token)
+        return result.manuscript
+    }
+
+    func continueManuscript(_ id: String, taskID: String, revision: Int, preset: String) async throws -> String {
+        struct Receipt: Decodable { let taskId: String }
+        let result: Receipt = try await AdminAPI.parityRequest("POST",
+            Self.path(id) + "/artifacts/" + ReaderMediaAPI.pathSegment(taskID) + "/manuscript/resume",
+            body: ["revision": revision, "confirmModelCall": true, "providerPresetId": preset,
+                   "contentMode": await ContentAccessStore.shared.mode],
+            token: token)
+        return result.taskId
+    }
+
     func artifact(_ id: String, taskID: String) async throws -> AIAgentArtifact {
         try await AdminAPI.parityRequest("GET", Self.path(id) + "/artifacts/" + ReaderMediaAPI.pathSegment(taskID), token: token)
     }

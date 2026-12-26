@@ -70,6 +70,7 @@ import { COVER_PROMPT_PIPELINE_VERSION } from '../services/ai/cover-brief'
 import { literaryContext } from '../services/ai/literary-style'
 import { reviewWritingDraft, getWritingReview, reviewRewriteSelection, reviewChapterSourceCurrent } from '../services/ai/writing-review'
 import { scopedAgentDraft } from '../services/ai/agent-actions'
+import { startManuscriptTask, type ManuscriptResume } from '../services/ai/agent-manuscript'
 import { getAgentSession, trackAgentArtifact } from '../services/ai/agent-store'
 import { editCoverCandidate, inspectCoverImages, letterCoverCandidate, verifiedCoverExcerpt } from '../services/ai/cover-workspace'
 import { listProviderCalls } from '../services/ai/provider-call-journal'
@@ -643,7 +644,7 @@ async function loadResumeDrafts(db: ReturnType<typeof getDb>, batchId: string): 
   return results.length ? { batchId, drafts: results } : undefined
 }
 
-function parseContinuationSnapshot(value: unknown): ContinuationSnapshotV1 | undefined {
+export function parseContinuationSnapshot(value: unknown): ContinuationSnapshotV1 | undefined {
   if (!value || typeof value !== 'object') return undefined
   const snapshot = value as ContinuationSnapshotV1
   // Old archive snapshots remain historical records; retries must use a new task.
@@ -687,7 +688,7 @@ function defaultContinuation(adaptStyle: boolean) {
   return adaptStyle ? '接续前文，沿用原作的表达和收尾习惯。' : '自然推进剧情，完成一个有悬念的章节段落'
 }
 
-async function startWritingJob(
+export async function startWritingJob(
   db: ReturnType<typeof getDb>,
   user: { id: string },
   kind: 'write_outline' | 'write_chapter' | 'continue',
@@ -697,6 +698,7 @@ async function startWritingJob(
   internalSnapshot?: ContinuationSnapshotV1,
   promptPipelineVersionOverride?: number,
   storedAgentContext?: AgentWritingContext,
+  manuscript?: ManuscriptResume,
 ): Promise<StartWritingResult> {
   const novelId = String(body.novelId || '').trim()
   const title = String(body.title || '').trim()
@@ -781,13 +783,13 @@ async function startWritingJob(
 
   if (kind === 'write_chapter') {
     if (!title) return { ok: false, status: 400, error: 'novelId 和 title 必填' }
-    const task = await createAiTask(db, {
+    const task = await startManuscriptTask(db, {
       userId: user.id,
       novelId,
       kind,
       prompt: instruction || title,
       params: writingTaskParams(body, planningSnapshot, promptPipelineVersion, agentContext),
-    })
+    }, manuscript)
     finalizeWritingTask(
       db,
       task.id,
@@ -803,6 +805,7 @@ async function startWritingJob(
         temperature: body.temperature,
         ...writingOptions(body),
         agentContext,
+        resumeText: manuscript?.content,
         writingBrief,
         continuationSnapshot: planningSnapshot,
         promptPipelineVersion,
@@ -864,7 +867,7 @@ async function startWritingJob(
   if (maxExisting >= count) return { ok: false, status: 409, error: '本批内容已全部生成，请查看已生成内容' }
   const context = snapshot.context
   const batchId = resume?.batchId || `continue_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
-  const task = await createAiTask(db, {
+  const task = await startManuscriptTask(db, {
     userId: user.id,
     novelId,
     kind: 'continue',
@@ -872,7 +875,7 @@ async function startWritingJob(
     batchId,
     prompt: finalInstruction,
     params: writingTaskParams(body, snapshot, promptPipelineVersion, agentContext),
-  })
+  }, manuscript)
   if (resume && maxExisting) await updateAiTask(db, task.id, { current: maxExisting, step: `已生成 ${maxExisting} / ${count} 章，断点恢复中` })
   void generateContinuationChapters(db, {
     userId: user.id,
@@ -886,6 +889,7 @@ async function startWritingJob(
     temperature: body.temperature,
     ...writingOptions(body),
     agentContext,
+    resumeText: manuscript?.content,
     batchId,
     taskId: task.id,
     startIndex: maxExisting,

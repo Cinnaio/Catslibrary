@@ -9,6 +9,7 @@ import type { Db } from '../../db/pool'
 import { all, first, withTx } from '../../db/query'
 import { newId } from '../auth'
 import { chat, chatStream, isTextAiConfigured, providerLabel, textProvider, AiError, type AiChatOptions } from './client'
+import { manuscriptWriter } from './agent-manuscript'
 import { createTextProgressReporter } from './text-progress'
 import { outputChecks } from './agent-reference-review'
 import { saveGeneration, generationContentRevision, type Generation, type BatchDraft } from './generations'
@@ -749,6 +750,7 @@ export async function generateWriting(db: Db, opts: {
   /** 服务端校验并冻结的用户创作要求。 */
   writingBrief?: WritingBriefV1
   agentContext?: AgentWritingContext
+  resumeText?: string
   /** 新任务使用五层提示词编译器；旧任务缺字段时保留 legacy 消息协议。 */
   promptPipelineVersion?: number
   /** 新编译器使用独立的本批草稿材料；legacy 仍沿用拼接后的上下文。 */
@@ -849,7 +851,10 @@ export async function generateWriting(db: Db, opts: {
     ipAddress: opts.ipAddress,
     userAgent: opts.userAgent,
   }
-  const progress = createTextProgressReporter(db, taskId)
+  const isChapter = opts.kind === 'continue' || opts.kind === 'write_chapter'
+  const manuscript = isChapter && opts.agentContext && (opts.chapterCount ?? 1) === 1 && (opts.batchCount ?? 1) === 1
+    ? manuscriptWriter(db, opts.agentContext.sessionId, taskId, opts.resumeText) : undefined
+  const progress = createTextProgressReporter(db, taskId, manuscript ? { previewLimit: 24000 } : {})
   try {
     if (settings.writingStreamEnabled) await progress.start()
     const request: AiChatOptions = {
@@ -860,8 +865,12 @@ export async function generateWriting(db: Db, opts: {
       timeoutMs: 600000,
       reasoningMode: settings.writingReasoningMode,
     }
-    const isChapter = opts.kind === 'continue' || opts.kind === 'write_chapter'
-    const useStages = usePipeline && isChapter && settings.stagedChapterEnabled && supportsStagedWriting(provider) && !!opts.agentContext
+    if (opts.resumeText) {
+      request.messages.push({ role: 'assistant', content: opts.resumeText }, { role: 'user',
+        content: '上文为本章未完成稿，只接着最后一个字写到本章结束，不重复已有段落或标题，不另起一章。若末句未完先接完该句。只返回新增正文。' })
+      if (settings.writingStreamEnabled) await progress.onDelta(opts.resumeText)
+    }
+    const useStages = !opts.resumeText && usePipeline && isChapter && settings.stagedChapterEnabled && supportsStagedWriting(provider) && !!opts.agentContext
     if (useStages) {
       usageContext.taskId = taskId
       request.onRequestAttempt = aiTaskRequestRecorder(db, taskId)
@@ -881,7 +890,10 @@ export async function generateWriting(db: Db, opts: {
       const audit = partialUsageRecorder(db, context)
       const invocation = { ...options, onIncomplete: audit, onRequestAttempt: request.onRequestAttempt }
       const answer = stage === 'body' && settings.writingStreamEnabled
-        ? await chatStream({ ...invocation, onProgress: progress.onProgress }, progress.onDelta)
+        ? await chatStream({ ...invocation, onProgress: progress.onProgress }, async delta => {
+            await manuscript?.append(delta)
+            await progress.onDelta(delta)
+          })
         : await chat({ ...invocation, stream: false })
       // 各阶段独立幂等记账，停止任务也不能抹掉已发生的调用。
       await audit(answer)
@@ -895,7 +907,10 @@ export async function generateWriting(db: Db, opts: {
         instruction: adaptStyle ? [instruction, opts.outline].filter(Boolean).join('\n') : opts.outline || instruction, pace: opts.writingBrief?.pace,
         tail: opts.batchDrafts?.at(-1)?.text || opts.agentContext.priorDraft?.text || opts.context || '',
       }) : undefined
-    const res = staged?.result ?? await call('body', request)
+    const generated = staged?.result ?? await call('body', request)
+    if (opts.resumeText && (!generated.text.trim() || generated.refusal || generated.text.startsWith(opts.resumeText)))
+      throw new AiError('invalid', '没有收到有效的接续正文，原稿已保留', 422)
+    const res = opts.resumeText ? { ...generated, text: opts.resumeText + generated.text } : generated
     if (!(await isAiTaskActive(db, taskId))) throw new AiError('invalid', '任务已停止')
     // 续写/新写章节：解析 AI 输出的首行标题（提示词要求输出标题），标题存入 params_json.draftTitle
     // 供发布时自动填充；若 AI 漏输出了标题行，优先使用大纲中提取的章节标题作为兜底；
@@ -914,6 +929,7 @@ export async function generateWriting(db: Db, opts: {
       const active = await q<{ status: string }>('SELECT status FROM ai_tasks WHERE id=$1 FOR UPDATE', [taskId])
       if (!['queued', 'running'].includes(active.rows[0]?.status || '')) throw new AiError('invalid', '任务已停止')
       if (!await isAiTaskActive({ query: q }, taskId)) throw new AiError('invalid', '任务租约已失效')
+      if (manuscript) await q('DELETE FROM ai_agent_manuscripts WHERE task_id=$1', [taskId])
       return saveGeneration({ query: q }, {
       bookSnapshot,
       novelId: opts.novelId,
@@ -976,6 +992,7 @@ export async function generateWriting(db: Db, opts: {
     if (ownsTask) await updateAiTask(db, taskId, { status: 'completed', current: 1, step: '已完成' })
     return { generation, usage: { model: res.model, promptTokens: res.promptTokens, completionTokens: res.completionTokens } }
   } catch (error) {
+    await manuscript?.save().catch(() => console.error('[writing] 未完成稿最后一次保存失败', taskId))
     await progress.flush(true).catch(() => {})
     throw error
   } finally {
@@ -1010,6 +1027,7 @@ export async function generateContinuationChapters(db: Db, opts: {
   continuationSnapshot?: ContinuationSnapshotV1
   writingBrief?: WritingBriefV1
   agentContext?: AgentWritingContext
+  resumeText?: string
   promptPipelineVersion?: number
   contentPreferences?: WritingContentPreferencesV1
 }): Promise<WritingBatchResult> {

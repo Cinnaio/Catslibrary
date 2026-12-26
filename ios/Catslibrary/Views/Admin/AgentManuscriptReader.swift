@@ -43,6 +43,7 @@ struct AgentManuscriptReader: View {
 
     private var manuscript: NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
+        paragraph.firstLineHeadIndent = (paragraphIndent as NSString).size(withAttributes: [.font: settings.bodyUIFont(for: typeSize)]).width
         paragraph.lineSpacing = settings.lineSpacing(for: typeSize)
         paragraph.paragraphSpacing = settings.paragraphSpacing(for: typeSize)
         return NSAttributedString(string: draft.content, attributes: [
@@ -302,6 +303,215 @@ private struct ManuscriptComparison: View {
                     .disabled(model.working || model.replying || model.sending)
                 }
             }
+        }
+    }
+}
+
+
+/// View lifetime never owns the writing job. A fresh presentation reconnects by artifact ID.
+struct AgentLiveManuscript: View {
+    let model: AdminAIAgentConversationModel
+    let artifact: AIAgentArtifact
+    let returnToConversation: () -> Void
+    @State private var saved: AdminAgentAPI.Manuscript?
+    @State private var lastText = ""
+    @State private var error: String?
+    @State private var confirmStop = false
+    @State private var confirmResume = false
+    @State private var resuming = false
+    @State private var destination: String?
+    @Environment(\.scenePhase) private var scene
+
+    private var task: AIAgentTask { model.tasks[artifact.id] ?? artifact.task }
+    private var draft: AIAgentArtifact.Draft? { artifact.drafts.first }
+    private var preview: String {
+        if let draft { return draft.content }
+        if !task.isRunning, let saved { return saved.content }
+        let progress = task.progress
+        let live = progress?.preview ?? ""
+        // A moving tail must never replace the beginning of a long chapter.
+        let completePrefix = progress?.generatedCharacters == live.utf16.count ? live : ""
+        let checkpoint = saved?.content ?? ""
+        let best = checkpoint.utf16.count > completePrefix.utf16.count ? checkpoint : completePrefix
+        return lastText.utf16.count > best.utf16.count ? lastText : best
+    }
+    private var status: String {
+        if draft != nil { return "草稿已生成" }
+        if task.isRunning { return preview.isEmpty ? (task.step.isEmpty ? "正在构思" : task.step) : "正在撰写" }
+        if task.status == "completed" { return "正在读取草稿" }
+        return saved == nil ? AgentDisplay.status(task.status) : "未完成稿已保存"
+    }
+
+    var body: some View {
+        LiveReadingPage(text: preview, title: draft?.title ?? model.session.novelTitle,
+                        status: status, running: task.isRunning) {
+            if let error = error ?? model.operationError ?? model.artifactErrors[task.id] {
+                Text(error).font(.footnote).foregroundStyle(AppTheme.danger)
+            }
+            HStack(spacing: 18) {
+                if task.isRunning {
+                    Button("停止生成") { confirmStop = true }
+                } else if draft != nil {
+                    NavigationLink("查看草稿与采纳") {
+                        AgentPanelPage {
+                            AgentArtifactContent(model: model, artifact: artifact, returnToConversation: returnToConversation)
+                        }
+                    }
+                } else {
+                    if let saved {
+                        if let next = saved.nextTaskId {
+                            Button("查看接续稿") { destination = next }
+                        } else if ["failed", "cancelled"].contains(task.status) {
+                            Button(resuming ? "正在提交…" : "继续生成") { confirmResume = true }
+                                .accessibilityIdentifier("agent.manuscript.resume")
+                        }
+                    }
+                    if !preview.isEmpty {
+                        Button("复制全文") { UIPasteboard.general.string = preview }
+                    }
+                    Button("刷新") { Task { await reload() } }
+                }
+            }
+            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            .disabled(model.working || resuming)
+        }
+        .navigationDestination(item: $destination) { id in
+            AgentArtifactDetail(model: model, artifactID: id, returnToConversation: returnToConversation)
+        }
+        .confirmationDialog("停止本次生成？已保存的正文会作为未完成稿保留。", isPresented: $confirmStop, titleVisibility: .visible) {
+            Button("停止生成", role: .destructive) { Task { await model.stop(task.id); await reload() } }
+            Button("继续等待", role: .cancel) {}
+        }
+        .confirmationDialog("从已保存的末尾继续写本章？会调用当前文本模型，保留原稿并另存为新草稿。", isPresented: $confirmResume, titleVisibility: .visible) {
+            Button("继续生成") { Task { await resume() } }
+            Button("取消", role: .cancel) {}
+        }
+        .onChange(of: task.progress?.generatedCharacters, initial: true) { _, _ in
+            if task.isRunning && !preview.isEmpty { lastText = preview }
+        }
+        .task(id: "\(task.id)/\(task.status)/\(scene == .active)") {
+            guard scene == .active else { return }
+            if !task.isRunning { await reload(); return }
+            await readCheckpoint()
+            while task.isRunning && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                if let progress = task.progress, progress.generatedCharacters > progress.preview.utf16.count {
+                    await readCheckpoint()
+                }
+            }
+        }
+    }
+
+    private func readCheckpoint() async {
+        guard model.isCurrentAccount else { return }
+        do {
+            let latest = try await model.api.manuscript(model.sessionID, taskID: artifact.id)
+            guard model.isCurrentAccount, !Task.isCancelled else { return }
+            saved = latest
+            error = nil
+        } catch {
+            if !Task.isCancelled && !task.isRunning { self.error = AppCopy.friendlyError(error) }
+        }
+    }
+
+    private func reload() async {
+        await model.refreshArtifact(artifact.id)
+        if draft == nil { await readCheckpoint() }
+        if !task.isRunning && draft == nil && !task.error.isEmpty && error == nil { error = task.error }
+    }
+
+    private func resume() async {
+        guard !resuming, let saved, model.isCurrentAccount else { return }
+        resuming = true
+        defer { resuming = false }
+        do {
+            let id = try await model.api.continueManuscript(model.sessionID, taskID: artifact.id,
+                revision: saved.revision, preset: model.localDraft.providerPresetId)
+            guard model.isCurrentAccount else { return }
+            await model.refreshArtifact(id)
+            await model.refresh()
+            await readCheckpoint()
+            destination = id
+        } catch {
+            await readCheckpoint()
+            self.error = AppCopy.friendlyError(error)
+        }
+    }
+}
+
+struct LiveReadingPage<Controls: View>: View {
+    let text: String
+    let title: String
+    let status: String
+    let running: Bool
+    @ViewBuilder let controls: () -> Controls
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var settingsOpen = false
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var following = true
+    @State private var phase = ScrollPhase.idle
+    @State private var away = false
+    private var settings: ReaderSettingsStore { .shared }
+    private var paper: Color { settings.backgroundColor(systemDark: scheme == .dark) }
+    private var ink: Color { settings.textColor(systemDark: scheme == .dark) }
+
+    var body: some View {
+        let paragraphs = text.split(whereSeparator: \.isNewline)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: settings.paragraphSpacing(for: typeSize)) {
+                Text(title).font(settings.titleFont(for: typeSize)).accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 12)
+                ForEach(paragraphs.indices, id: \.self) { index in
+                    Text(verbatim: paragraphIndent + paragraphs[index].trimmingCharacters(in: .whitespaces))
+                        .font(settings.bodyFont(for: typeSize))
+                        .lineSpacing(settings.lineSpacing(for: typeSize))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if text.isEmpty && running { ConversationProgress(step: status) }
+            }
+            .foregroundStyle(ink)
+            .textSelection(.enabled)
+            .padding(.horizontal, 22).padding(.vertical, 28)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollPosition($position)
+        .onScrollPhaseChange { _, value in phase = value }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { old, new in
+            if new > old && following && phase == .idle && !settingsOpen && running {
+                position.scrollTo(edge: .bottom)
+            }
+        }
+        .onScrollGeometryChange(for: ConversationScroll.End.self) { $0.conversationEnd } action: { _, end in
+            if end == .reached { following = true; away = false }
+            else if end != .unknown && (phase == .interacting || phase == .decelerating) {
+                following = false
+                away = true
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 2) {
+                HStack {
+                    Text("\(status) · \(text.count) 字符").font(.footnote).foregroundStyle(ink.opacity(0.76))
+                    Spacer()
+                    if away {
+                        Button("回到最新") { following = true; position.scrollTo(edge: .bottom) }
+                            .font(.footnote).frame(minHeight: 44)
+                    }
+                }
+                controls()
+            }
+            .padding(.horizontal, 22).padding(.top, 8).background(paper)
+        }
+        .background(paper.ignoresSafeArea())
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { settingsOpen = true } label: { AppNavigationIcon("阅读设置", systemName: "textformat.size") }
+            }
+        }
+        .sheet(isPresented: $settingsOpen) {
+            ReaderSettingsView(previewTitle: title, previewParagraphs: [String(text.prefix(96))]).environment(settings)
         }
     }
 }

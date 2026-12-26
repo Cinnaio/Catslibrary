@@ -18,6 +18,9 @@ import { getDb } from '../db/pool'
 import { all, first, run } from '../db/query'
 import { requireAdmin, type AuthEnv } from '../middlewares/auth'
 import { AiError, isTextAiConfigured, textProvider } from '../services/ai/client'
+import { parseContinuationSnapshot, startWritingJob } from './ai'
+import { readManuscript } from '../services/ai/agent-manuscript'
+import { listTaskGenerations } from '../services/ai/generations'
 import { clientIpFromContext } from '../services/ai/audit-context'
 import { withProviderSnapshot } from '../services/ai/provider-snapshot'
 import { getProviderPreset } from '../services/ai/provider-presets'
@@ -402,6 +405,54 @@ export function createAgentRoutes(dispatch: Dispatch) {
     )
     return c.json({ ok: true, ...(task.kind === 'agent_chat' ? { status: 'cancelled' } : {}) })
   })
+  const manuscriptPath = '/sessions/:sessionId/artifacts/:taskId/manuscript'
+
+  routes.get(manuscriptPath, async c => {
+    const db = getDb()
+    const session = await getAgentSession(db, c.get('user').id, c.req.param('sessionId'))
+    const source = await requireAgentArtifact(db, session.id, c.req.param('taskId'))
+    if (source.userId !== c.get('user').id || source.novelId !== session.novelId)
+      throw new AiError('invalid', '稿件不存在', 404)
+    const saved = await readManuscript(db, session.id, source.id)
+    return c.json({ manuscript: saved ?? null }, 200, { 'Cache-Control': 'private, no-store' })
+  })
+
+  routes.post('/sessions/:sessionId/artifacts/:taskId/manuscript/resume', async c => {
+    const db = getDb(), user = c.get('user')
+    const session = await getAgentSession(db, user.id, c.req.param('sessionId'))
+    const source = await requireAgentArtifact(db, session.id, c.req.param('taskId'))
+    const kind = source.kind
+    if (source.userId !== user.id || source.novelId !== session.novelId || (kind !== 'continue' && kind !== 'write_chapter'))
+      throw new AiError('invalid', '找不到本会话的章节任务', 404)
+    const input = await c.req.json().catch(() => null)
+    if (input?.confirmModelCall !== true) throw new AiError('invalid', '请确认接续稿件将再次调用文本模型', 422)
+    const saved = await readManuscript(db, session.id, source.id)
+    if (!saved || !saved.content.trim() || saved.revision !== input?.revision ||
+        !['failed','cancelled'].includes(source.status) || (await listTaskGenerations(db, source.id, session.novelId)).length)
+      throw new AiError('conflict', '未完成稿已变化，请重新打开核对', 409)
+    if (saved.nextTaskId) return c.json({ taskId: saved.nextTaskId })
+    const params = JSON.parse(source.params || '{}')
+    const snapshot = parseContinuationSnapshot(params.continuationSnapshot)
+    if (params.agentContext?.sessionId !== session.id || params.novelId !== session.novelId ||
+        (params.afterChapterId || '') !== (session.afterChapterId || '') || (kind === 'continue' && !snapshot) ||
+        Number(params.chapterCount ?? 1) !== 1 || params.analysisContextVersion !== 2)
+      throw new AiError('conflict', '原任务的作品或章节起点已变化，请重新创作', 409)
+    if ((params.contentPreferences?.adultContentMode === 'explicit' || snapshot?.contentPreferences?.adultContentMode === 'explicit') &&
+        (input.contentMode !== 'adult' || !(await resolveContentAccess(c)).canViewRestricted))
+      throw new AiError('invalid', '请核对当前内容模式后再继续生成', 403)
+    if (typeof input.providerPresetId !== 'string') throw new AiError('invalid', '模型预设无效', 422)
+    const preset = input.providerPresetId ? getProviderPreset(input.providerPresetId) : undefined
+    if (preset && preset.scope !== 'text') throw new AiError('invalid', '请选择文本模型', 422)
+    return withProviderSnapshot(async () => {
+      if (!isTextAiConfigured()) throw new AiError('disabled', '请先配置文本模型', 503)
+      const result = await startWritingJob(db, user, kind, params, { ipAddress: clientIpFromContext(c), userAgent: c.req.header('User-Agent') },
+        undefined, snapshot, params.promptPipelineVersion, params.agentContext,
+        { sessionId: session.id, sourceId: source.id, revision: saved.revision, content: saved.content })
+      if (!result.ok) return c.json({ error: result.error }, result.status)
+      return c.json({ taskId: result.task.id }, 202)
+    }, preset ? { text: { baseUrl: preset.baseUrl, apiKey: preset.apiKey, model: preset.model } } : undefined)
+  })
+
   routes.get('/sessions/:id/artifacts/:taskId', async (c) => {
     const session = await getAgentSession(getDb(), c.get('user').id, c.req.param('id'))
     return c.json(await readAgentArtifact(getDb(), session, c.req.param('taskId')))

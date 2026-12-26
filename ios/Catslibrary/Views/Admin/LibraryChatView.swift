@@ -381,14 +381,21 @@ struct LibraryConversationTools: View {
     }
 }
 
+private struct LibraryReadingRequest: Identifiable { let id: String }
+
 private struct LibraryLiveText: View {
     let live: LibraryReplyStream
     let id: String
     let step: String?
+    let openReader: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if live.taskID == id && !live.text.isEmpty {
+                if live.text.utf16.count >= 480 {
+                    Button("实时阅读", action: openReader)
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
+                }
                 ConversationStreamText(preview: live.text)
             } else {
                 ConversationProgress(step: live.taskID == id && !live.step.isEmpty ? live.step : step)
@@ -444,6 +451,8 @@ struct LibraryConversationMode: View {
     @State private var chapterRequest: ConversationChapterRequest?
     @State private var sourceRequest: LibrarySourceRequest?
     @State private var pendingSource: ConversationReferenceSeed?
+    @State private var readingRequest: LibraryReadingRequest?
+    @State private var draftAfterReading: ConversationReferenceSeed?
     @State private var reviewing = false
     @State private var proposedName = ""
     @State private var turns: [LibraryTurn] = []
@@ -458,7 +467,7 @@ struct LibraryConversationMode: View {
     @State private var refreshing = false
     private var readingOverlay: Bool {
         historyPresented || toolsPresented || material != nil || sourceRequest != nil || chapterRequest != nil || showingNotebook || referenceSeed != nil ||
-        editingSettings || showingLaunch || choosingTarget || editingProject || editingPlan || picking || rename || remove
+        readingRequest != nil || editingSettings || showingLaunch || choosingTarget || editingProject || editingPlan || picking || rename || remove
     }
     @State private var choosingTarget = false
     @State private var selectedBook: AdminNovelSummary?
@@ -579,6 +588,21 @@ struct LibraryConversationMode: View {
                             sourceRequest = nil
                         }
                     }
+                }
+            }
+            .sheet(item: $readingRequest, onDismiss: {
+                if let draftAfterReading {
+                    self.draftAfterReading = nil
+                    referenceSeed = draftAfterReading
+                }
+            }) { request in
+                NavigationStack {
+                    readingPage(request.id)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("完成") { readingRequest = nil }
+                            }
+                        }
                 }
             }
             .sheet(item: $referenceSeed, onDismiss: { Task { await refresh() } }) { seed in
@@ -741,6 +765,40 @@ struct LibraryConversationMode: View {
         Button("删除", role: .destructive) { remove = true }
     }
 
+    @ViewBuilder private func readingPage(_ id: String) -> some View {
+        if let turn = turns.first(where: { $0.taskId == id }) {
+            let fragment = message.stopped.first(where: { $0.id == id })?.text
+            let live = message.live.taskID == id ? message.live.text : ""
+            let body = turn.answer ?? fragment ?? live
+            let state = turn.active ? "正在生成" : (turn.answer == nil ? "未完成" : "已完成")
+            LiveReadingPage(text: body, title: current?.title ?? "对话", status: state, running: turn.active) {
+                if turn.active {
+                    Button("停止生成") { Task { await cancel() } }.frame(minHeight: 44)
+                } else if !body.isEmpty && !body.contains("当前权限无法查看这条回复") {
+                    Button("保存为草稿") {
+                        draftAfterReading = ConversationReferenceSeed(text: body, isDraft: true)
+                        readingRequest = nil
+                    }.frame(minHeight: 44)
+                } else {
+                    Text(turn.error ?? "暂时没有可阅读的正文").font(.footnote)
+                }
+            }
+        }
+    }
+
+    private func continueFragment(_ text: String) {
+        // Allow for the quote markers without cutting a grapheme.
+        var budget = 7900
+        let tail = text.reversed().prefix { character in
+            budget -= character.isNewline ? 3 : character.utf16.count
+            return budget >= 0
+        }
+        let excerpt = String(tail.reversed())
+        message.quote = AIAgentQuote(label: excerpt == text ? "未完成稿" : "未完成稿末尾节选", text: excerpt)
+        message.input = "请接着这份未完成稿的末尾继续写，只回复新增正文。"
+        inputFocus = .message
+    }
+
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ConversationQuestion(text: turn.question, quoted: $message.quote)
@@ -759,12 +817,23 @@ struct LibraryConversationMode: View {
                         }
                     }
                 } else if turn.active {
-                    LibraryLiveText(live: message.live, id: turn.taskId, step: turn.step)
+                    LibraryLiveText(live: message.live, id: turn.taskId, step: turn.step) {
+                        readingRequest = LibraryReadingRequest(id: turn.taskId)
+                    }
                 } else {
                     if turn.status == "cancelled", let fragment = message.stopped.first(where: { $0.id == turn.taskId }) {
                         ConversationStreamText(preview: fragment.text, running: false).padding(.bottom, 8)
-                        Button("复制未完成的回复") { UIPasteboard.general.string = fragment.text }
-                            .buttonStyle(ReaderPanelInlineButtonStyle())
+                        HStack(spacing: 16) {
+                            Button("复制") { UIPasteboard.general.string = fragment.text }
+                            Button("保存为草稿") {
+                                referenceSeed = ConversationReferenceSeed(text: fragment.text, isDraft: true)
+                            }
+                            if message.input.isEmpty && message.quote == nil && !active && message.pending == nil {
+                                Button("接着写") { continueFragment(fragment.text) }
+                            }
+                        }
+                        .buttonStyle(ReaderPanelInlineButtonStyle())
+                        .disabled(busy)
                     }
                     Text(verbatim: turn.status == "cancelled" ? "已停止" : turn.error ?? "回复未完成")
                         .textSelection(.enabled)

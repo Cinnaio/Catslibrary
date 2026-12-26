@@ -137,7 +137,11 @@ private struct AgentArtifactsView: View {
         let title = draft?.title ?? artifact.analysisReport?.title ?? kind
         let status = task.status == "completed" ? artifact.drafts.compactMap(\.deliveryLabel).first
             ?? draft.map { $0.status == "draft" ? "未发布" : "已发布" } : nil
-        let state = status ?? AgentDisplay.status(task.status)
+        let liveWords = task.progress?.generatedCharacters ?? 0
+        let chapter = task.total <= 1 && ["continue", "write_chapter"].contains(task.kind)
+        let state = chapter && liveWords > 0 && task.status != "completed"
+            ? (task.isRunning ? "实时预览" : "未完成") + " · \(liveWords) 字符"
+            : status ?? AgentDisplay.status(task.status)
         return AgentOutputRow(title: title, subtitle: title == kind ? state : "\(kind) · \(state)", symbol: outputSymbol(task.kind))
     }
 
@@ -181,6 +185,7 @@ struct AgentArtifactDetail: View {
     let artifactID: String
     let returnToConversation: () -> Void
     @State private var attemptedLoad = false
+    @State private var readingLive = false
 
     private var artifact: AIAgentArtifact? { model.artifacts.first { $0.id == artifactID } }
     private var isLoading: Bool { model.loadingArtifacts.contains(artifactID) }
@@ -188,13 +193,13 @@ struct AgentArtifactDetail: View {
     var body: some View {
         Group {
             if let artifact {
-                AgentPanelPage {
-                    if let error = model.operationError ?? model.artifactErrors[artifactID] {
-                        AgentPanelNotice(error, isError: true)
-                    }
-                    AgentArtifactContent(model: model, artifact: artifact, returnToConversation: returnToConversation)
+                let task = model.tasks[artifactID] ?? artifact.task
+                if readingLive || (task.total <= 1 && ["write_chapter", "continue"].contains(task.kind) && task.status != "completed" && artifact.drafts.isEmpty) {
+                    AgentLiveManuscript(model: model, artifact: artifact, returnToConversation: returnToConversation)
+                        .onAppear { readingLive = true }
+                } else {
+                    details(artifact)
                 }
-                .refreshable { await load() }
             } else if !attemptedLoad || isLoading {
                 AppLoadingState("读取产出…", skeleton: .text).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -209,20 +214,28 @@ struct AgentArtifactDetail: View {
             }
         }
         .agentPanelSurface()
+        .task { if !attemptedLoad { await load() } }
+    }
+
+    private func details(_ artifact: AIAgentArtifact) -> some View {
+        AgentPanelPage {
+            if let error = model.operationError ?? model.artifactErrors[artifactID] {
+                AgentPanelNotice(error, isError: true)
+            }
+            AgentArtifactContent(model: model, artifact: artifact, returnToConversation: returnToConversation)
+        }
+        .refreshable { await load() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if isLoading, artifact != nil {
+                if isLoading {
                     ProgressView().accessibilityLabel("正在刷新产出")
-                } else if artifact != nil {
+                } else {
                     Button { Task { await load() } } label: {
                         AppNavigationIcon("刷新产出", systemName: "arrow.clockwise")
                     }
                     .disabled(model.working)
                 }
             }
-        }
-        .task {
-            if !attemptedLoad { await load() }
         }
     }
 
@@ -232,7 +245,7 @@ struct AgentArtifactDetail: View {
     }
 }
 
-private struct AgentArtifactContent: View {
+struct AgentArtifactContent: View {
     @State private var showsFullPreview = false
     let model: AdminAIAgentConversationModel
     let artifact: AIAgentArtifact
