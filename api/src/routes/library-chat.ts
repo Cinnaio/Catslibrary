@@ -155,7 +155,7 @@ routes.get('/sessions/:id', async (c) => {
   if (!/^\d{1,18}$/.test(before) && before !== '9223372036854775807') throw new AiError('invalid', '页码无效', 422)
   const rows = await all<Speech & { pending: boolean }>(
     db,
-    `SELECT t.id::text AS cursor,t.task_id AS "taskId",t.question,t.selection,CASE WHEN ${visibleLibraryTurn('$4')} THEN t.answer ELSE '当前权限无法查看这条回复' END answer,
+    `SELECT t.id::text AS cursor,t.task_id AS "taskId",t.request_id AS "requestId",t.question,t.selection,CASE WHEN ${visibleLibraryTurn('$4')} THEN t.answer ELSE '当前权限无法查看这条回复' END answer,
     COALESCE(a.status,CASE WHEN t.answer IS NULL THEN 'failed' ELSE 'completed' END) status,a.error,a.step,
     (SELECT COALESCE(sum(prompt_tokens+completion_tokens),0)::text FROM ai_usage WHERE task_id=t.task_id AND user_id=$3) tokens,
     COALESCE((SELECT jsonb_agg(s.value ORDER BY s.num) FROM jsonb_array_elements(t.sources) WITH ORDINALITY s(value,num)

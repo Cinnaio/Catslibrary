@@ -2662,6 +2662,19 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it('reconciles the first greeting by request ID without duplicating a turn on retry', async () => {
+    const path = await create()
+    const body = { content: '宝宝', requestId: 'first-greeting' }
+    fetchMock.mockResolvedValueOnce(completion('在呢～'))
+    const first = await (await request(path + '/messages', 'POST', body)).json() as { taskId: string }
+    await waitTask(first.taskId)
+    const prompt = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).messages[0].content
+    expect(prompt).toContain('不列举功能')
+    expect(await (await request(path + '/messages', 'POST', body)).json()).toMatchObject({ taskId: first.taskId, created: false })
+    const page = await (await request(path)).json() as { turns: unknown[] }
+    expect(page.turns).toMatchObject([{ requestId: body.requestId, taskId: first.taskId, question: '宝宝', answer: '在呢～' }])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
   it('keeps personal drafts versioned without a project or automatic prompt inclusion', async () => {
     const path = await create()
     const url = path + '/notebook'

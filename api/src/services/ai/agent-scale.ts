@@ -1,6 +1,8 @@
 import type { AgentContentPreferences } from '@shared/ai-agent'
 import { DEFAULT_WRITING_CONTENT_PREFERENCES, validateWritingContentPreferences } from './writing-preferences'
 
+export const conversationTone = '日常聊天自然回应，语气和亲近程度跟随用户，不擅自假设关系。单纯打招呼、叫昵称或确认在不在时，用一句简短的话回应，不列举功能，不追问创作方向，不调用工具。只有本轮确有查阅或创作需要时才使用相应能力。'
+
 // Automatic is a conversation policy. Standalone writing jobs still take the two existing modes.
 export function validateAgentPreferences(value: unknown): { preferences?: AgentContentPreferences; error?: string } {
   const checked = validateWritingContentPreferences(value)

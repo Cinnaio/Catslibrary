@@ -249,9 +249,6 @@ struct BookConversationMode: View {
         }
         if model.events.isEmpty, model.session.librarySessionId != nil {
             AgentPanelNotice("已关联《\(model.session.novelTitle)》。讨论节选只供参考，不会自动写入作品记忆。")
-        } else if model.events.isEmpty {
-            AgentConversationWelcomeView(title: "今天想怎么写？",
-                detail: "聊聊情节，打磨文字，\n或一起构思故事的封面。")
         }
         ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
             VStack(alignment: .leading, spacing: 12) {
@@ -1053,11 +1050,11 @@ struct AgentTaskStatusView: View {
     var showsDetailedProgress = true
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                if task.isRunning && (!showsDetailedProgress || task.total <= 0) { ProgressView().controlSize(.small).accessibilityHidden(true) }
-                Text(task.step.isEmpty ? AgentDisplay.status(task.status)
-                     : (task.isRunning ? task.step : "\(AgentDisplay.status(task.status)) · \(task.step)")).font(.footnote)
-                    .foregroundStyle(AppTheme.textSecondary)
+            if task.isRunning {
+                ConversationProgress(step: task.step)
+            } else {
+                Text(task.step.isEmpty ? AgentDisplay.status(task.status) : "\(AgentDisplay.status(task.status)) · \(task.step)")
+                    .font(.footnote).foregroundStyle(AppTheme.textSecondary)
             }
             if showsDetailedProgress && task.isRunning && task.total > 0 {
                 ProgressView(value: Double(max(0, min(task.current, task.total))), total: Double(task.total))

@@ -69,6 +69,7 @@ private struct LibraryTurn: Decodable, Identifiable {
         let useLibrary: Bool
     }
     let cursor, taskId, question, status: String
+    let requestId: String?
     let materials: [String]?
     let hint: String?
     let answer, error, step: String?
@@ -131,8 +132,38 @@ struct LibraryHistory: Decodable {
     fileprivate var selection: [LibrarySelection] = []
     var allowSearch = true
     var busy = false
-    var requestID = UUID()
-    var pending: Data?
+    fileprivate struct Outgoing {
+        let id = UUID().uuidString
+        let input: String
+        let quote: AIAgentQuote?
+        let selection: [LibrarySelection]
+        let allowSearch: Bool
+        var text: String { quote?.composed(with: input) ?? input }
+        var taskID: String?
+        var failure: String?
+    }
+    fileprivate var pending: Outgoing?
+    var awaitingReceipt: Bool { pending != nil }
+    var deliveryFailure: String? { pending?.failure }
+
+    @discardableResult func stageMessage() -> Bool {
+        guard !busy, pending == nil, composedInput.utf16.count <= 8000,
+              !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        pending = Outgoing(input: input, quote: quote, selection: selection, allowSearch: allowSearch)
+        input = ""
+        quote = nil
+        selection = []
+        return true
+    }
+
+    func editFailedMessage() {
+        guard !busy, let pending, pending.failure != nil, pending.taskID == nil else { return }
+        input = pending.input
+        quote = pending.quote
+        selection = pending.selection
+        allowSearch = pending.allowSearch
+        self.pending = nil
+    }
 
     init(_ session: LibrarySession?) { current = session }
 }
@@ -318,6 +349,7 @@ struct LibraryConversationTools: View {
 struct LibraryConversationMode: View {
     @Bindable var message: LibraryChatDraft
     let startNotebook: Bool
+    let composerMotion: Namespace.ID
     let historyPresented: Bool
     let index: LibraryHistory?
     let reload: () async -> Void
@@ -400,21 +432,37 @@ struct LibraryConversationMode: View {
 
     private var page: some View {
         ConversationPage(
-            mode: .library(title: current?.title), menuDisabled: busy,
+            mode: .library(title: current?.title), menuDisabled: busy || message.pending != nil,
             ready: current == nil || planReady || message.pending != nil,
-            error: current == nil || error.isEmpty ? nil : error, refreshing: refreshing || busy,
+            error: message.pending != nil || error.isEmpty ? nil : error, refreshing: refreshing || busy,
             retry: { Task { await refresh() } }, earlier: earlier,
             readingOverlay: readingOverlay,
-            scrollMarker: "\(turns.last?.taskId ?? ""):\(turns.last?.status ?? "")",
+            scrollMarker: message.pending?.id ?? "\(turns.last?.taskId ?? ""):\(turns.last?.status ?? "")",
             followsBottom: $followsBottom
         ) {
             menuItems
         } messages: {
-            if turns.isEmpty {
-                AgentConversationWelcomeView(title: "想写一个怎样的故事？",
-                    detail: "直接聊灵感，或用 @ 选书，\n比较人物和情节。")
-            }
             ForEach(turns) { turn in exchange(turn) }
+            if let outgoing = message.pending {
+                VStack(alignment: .leading, spacing: 10) {
+                    ConversationBubble(text: outgoing.text)
+                    if let failure = outgoing.failure {
+                        LoadErrorNotice(message: failure, isLoading: busy, retry: { Task { await deliver() } })
+                        if outgoing.taskID == nil {
+                            Button("恢复到输入框") {
+                                message.editFailedMessage()
+                                error = ""
+                                inputFocus = .message
+                            }
+                            .buttonStyle(ReaderPanelInlineButtonStyle())
+                            .disabled(busy)
+                        }
+                    } else {
+                        ConversationProgress(step: outgoing.taskID == nil ? "正在发送" : "正在思考")
+                    }
+                }
+                .accessibilityIdentifier("agent.library.outgoing")
+            }
         } composer: {
             composer
         }
@@ -429,8 +477,7 @@ struct LibraryConversationMode: View {
                     let sendOnOpen = message.sendOnOpen
                     message.sendOnOpen = false
                     if sendOnOpen && current == nil {
-                        guard !message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                        Task { await send() }
+                        Task { await deliver() }
                         return
                     } else if startNotebook && current != nil { showingNotebook = true }
                     else if current == nil { inputFocus = .message }
@@ -661,7 +708,7 @@ struct LibraryConversationMode: View {
                         }
                     }
                 } else if turn.active {
-                    ProgressView(turn.step ?? "正在准备回复")
+                    ConversationProgress(step: turn.step)
                 } else {
                     Text(verbatim: turn.status == "cancelled" ? "已停止" : turn.error ?? "回复未完成")
                         .textSelection(.enabled)
@@ -987,7 +1034,6 @@ struct LibraryConversationMode: View {
             inputIdentifier: "agent.library.input", overLimit: message.composedInput.utf16.count > 8000,
             showsAction: active || !message.input.isEmpty
         ) {
-            if current == nil && !error.isEmpty { AgentPanelNotice(error, isError: true) }
             if !message.allowSearch {
                 Button("查书已关闭", systemImage: "books.vertical") { toolsPresented = true }
                     .font(.subheadline).frame(minHeight: 44)
@@ -1018,7 +1064,8 @@ struct LibraryConversationMode: View {
                 picking = true
             }
         }
-        .disabled(busy || (current != nil && !planReady && message.pending == nil))
+        .matchedGeometryEffect(id: "assistantComposer", in: composerMotion, properties: .position)
+        .disabled(busy || message.pending != nil || (current != nil && !planReady))
     }
 
     private func refresh() async {
@@ -1045,10 +1092,21 @@ struct LibraryConversationMode: View {
                 project = page.session.project ?? LibraryProject()
                 planReady = true
             }
+            if !older, let outgoing = message.pending {
+                if page.turns.contains(where: { $0.requestId == outgoing.id || $0.taskId == outgoing.taskID }) {
+                    message.pending = nil
+                } else if outgoing.taskID != nil {
+                    message.pending?.failure = "消息已送达，请刷新查看回复。"
+                }
+            }
             turns = page.turns + (older ? turns : [])
             more = page.more
             error = ""
-        } catch { if !Task.isCancelled && current?.id == id { self.error = error.localizedDescription } }
+        } catch {
+            guard !Task.isCancelled, current?.id == id else { return }
+            if message.pending != nil { message.pending?.failure = error.localizedDescription }
+            else { self.error = error.localizedDescription }
+        }
     }
 
     private func send() async {
@@ -1081,10 +1139,21 @@ struct LibraryConversationMode: View {
             message.input = ""
             return
         }
+        if message.stageMessage() { await deliver() }
+    }
+
+    private struct Delivery: Decodable { let taskId: String }
+
+    private func deliver() async {
+        guard !busy, let outgoing = message.pending, APIClient.shared.token == token else { return }
         message.busy = true
+        message.pending?.failure = nil
+        error = ""
         defer { message.busy = false }
+        // Once acknowledged, a retry only reads the receipt. Never repeat the model request.
+        if outgoing.taskID != nil { await read(); return }
         do {
-            let refs: [[String: Any]] = (message.allowSearch ? message.selection : []).map { item in
+            let refs: [[String: Any]] = (outgoing.allowSearch ? outgoing.selection : []).map { item in
                 var ref: [String: Any] = ["novelId": item.id, "ordinal": item.ordinal.isEmpty ? 0 : Int(item.ordinal) ?? -1]
                 if let pin = item.pin {
                     let value: [String: Any] = ["chapterId": pin.chapterId, "revision": pin.revision, "offset": pin.offset]
@@ -1092,21 +1161,25 @@ struct LibraryConversationMode: View {
                 }
                 return ref
             }
-            var body: [String: Any] = ["content": message.composedInput, "selection": refs, "useLibrary": message.allowSearch]
+            var body: [String: Any] = ["content": outgoing.text, "selection": refs, "useLibrary": outgoing.allowSearch]
             if current == nil {
                 let created: LibrarySession = try await AdminAPI.parityRequest("POST", root + "/sessions", body: try AgentScaleDefaults.requestFields(token: token), token: token)
+                guard APIClient.shared.token == token else { throw CancellationError() }
                 message.current = created
+                planReady = true
                 didCreate(created)
             }
             body["contentMode"] = ContentAccessStore.shared.mode
             body["settingsRevision"] = current?.settingsRevision
-            let fingerprint = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
-            if message.pending != fingerprint { message.pending = fingerprint; message.requestID = UUID() }
-            body["requestId"] = message.requestID.uuidString
-            let _: EmptyResponse = try await AdminAPI.parityRequest("POST", path + "/messages", body: body, token: token)
-            message.input = ""; message.quote = nil; message.selection = []; message.pending = nil
-            await refresh()
-        } catch { self.error = error.localizedDescription }
+            body["requestId"] = outgoing.id
+            let receipt: Delivery = try await AdminAPI.parityRequest("POST", path + "/messages", body: body, token: token)
+            guard APIClient.shared.token == token else { return }
+            message.pending?.taskID = receipt.taskId
+            Task { await reload() }
+            await read()
+        } catch {
+            message.pending?.failure = error.localizedDescription
+        }
     }
 
     private func cancel() async {

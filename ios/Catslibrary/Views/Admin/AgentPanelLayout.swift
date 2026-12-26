@@ -401,34 +401,24 @@ struct AgentPanelForm<Content: View>: View {
     }
 }
 
-struct AgentConversationWelcomeView: View {
-    let title: String
-    let detail: String
+struct ConversationProgress: View {
+    let step: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dimmed = false
+
+    private var label: String {
+        let value = (step ?? "").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "….")))
+        return (value.isEmpty ? "正在思考" : value) + "…"
+    }
 
     var body: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 30, weight: .regular))
-                .foregroundStyle(AppTheme.primary.opacity(0.65))
-                .accessibilityHidden(true)
-            VStack(spacing: 10) {
-                Text(title)
-                    .font(serifFont(.title2, .medium))
-                    .foregroundStyle(ReadingSpace.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(ReadingSpace.profileMuted)
-                    .lineSpacing(5)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 12)
-        .padding(.top, 88)
-        .padding(.bottom, 32)
-        .frame(maxWidth: .infinity)
-        .accessibilityIdentifier("agent.welcome")
+        Text(verbatim: label)
+            .font(.footnote)
+            .foregroundStyle(ReadingSpace.profileMuted)
+            .opacity(!reduceMotion && dimmed ? 0.72 : 1)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.15).repeatForever(autoreverses: true), value: dimmed)
+            .onAppear { dimmed = true }
+            .accessibilityIdentifier("agent.reply.progress")
     }
 }
 

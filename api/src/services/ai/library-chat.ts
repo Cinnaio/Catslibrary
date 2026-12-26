@@ -1,4 +1,4 @@
-import { scaleGuidance } from './agent-scale'
+import { conversationTone, scaleGuidance } from './agent-scale'
 import { DEFAULT_WRITING_CONTENT_PREFERENCES } from './writing-preferences'
 import { createHash } from 'node:crypto'
 import { checkAttributions, craftGuide, logEchoes } from './library-craft'
@@ -230,7 +230,7 @@ export async function replyLibrary(
      AND (answer IS NOT NULL OR task_id=$2) ORDER BY id DESC LIMIT 120`,
       [id, taskId, access.restricted, JSON.stringify(notes.currentVersions), useLibrary],
     )
-    const turnGuide = guidance + '\n' + scaleGuidance(settings?.contentPreferences ?? DEFAULT_WRITING_CONTENT_PREFERENCES, false) + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。')
+    const turnGuide = guidance + '\n' + conversationTone + '\n' + scaleGuidance(settings?.contentPreferences ?? DEFAULT_WRITING_CONTENT_PREFERENCES, false) + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。')
     const messages: AiMessage[] = [{ role: 'system', content: turnGuide }, ...libraryHistory(rows, notes.versions, notes.log)]
     if (notes.materials.length || notes.project || notes.missingReferences || notes.reviews.length || notes.comparison)
       messages.splice(-1, 0, {
@@ -357,6 +357,8 @@ export async function replyLibrary(
         if (!(await isAiTaskActive(db, taskId))) return
         const { name, arguments: args } = call.function
         if (!tools.some((t) => t.function.name === name)) throw new AiError('invalid', '本轮不可使用该工具', 422)
+        const readingStep = name === 'read_book' ? '正在阅读相关章节' : name === 'read_project' ? '正在查阅项目资料' : '正在查阅书库'
+        if (!(await updateAiTask(db, taskId, { status: 'running', step: readingStep }))) return
         const result = name === 'read_project' && notes.project ? notes.project(args) : await reader.execute(name, args)
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })
       }

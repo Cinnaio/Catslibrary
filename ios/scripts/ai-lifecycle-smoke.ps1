@@ -84,7 +84,9 @@ Require-LifecyclePattern "both modes share the conversation surface, navigation 
     $layout.Contains('text: $input') -and
     -not $workspace.Contains('usesWorkspaceSurface')
 )
-foreach ($mode in @($conversation, $libraryChat)) {
+# The source-preview sheet has its own scroll view. Only the transcript delegates to ConversationPage.
+$libraryMode = ($libraryChat -split 'private struct LibraryLaunchView:', 2)[0]
+foreach ($mode in @($conversation, $libraryMode)) {
     Require-LifecyclePattern "mode delegates scrolling, composer and overlay pauses to the shared page" (
         $mode.Contains('ConversationPage(') -and
         $mode.Contains('ConversationComposer(') -and
@@ -138,6 +140,17 @@ Require-LifecyclePattern "creation tab owns a single native conversation destina
     $workspace.Contains('case .book(let session):') -and
     $workspace.Contains('case .library(let draft, let notebook):') -and
     -not $workspace.Contains('.sheet(isPresented: $showLibrary)')
+)
+Require-LifecyclePattern "first send stages a bubble before networking and reconciles its receipt" (
+    $workspace.Contains('guard draft.stageMessage()') -and
+    $workspace.Contains('creationHome.transition(.opacity)') -and
+    $libraryMode.Contains('ConversationBubble(text: outgoing.text)') -and
+    $libraryMode.Contains('message.pending?.taskID = receipt.taskId') -and
+    $libraryMode.Contains('$0.requestId == outgoing.id') -and
+    $libraryMode.Contains('if outgoing.taskID != nil { await read(); return }') -and
+    -not $libraryMode.Contains('AgentConversationWelcomeView(') -and
+    $libraryMode.Contains('ConversationProgress(step: turn.step)') -and
+    $conversation.Contains('ConversationProgress(step: task.step)')
 )
 Require-LifecyclePattern "library draft follows first send into its own session" (
     $workspace.Contains('libraryDrafts[session.id] = draft') -and

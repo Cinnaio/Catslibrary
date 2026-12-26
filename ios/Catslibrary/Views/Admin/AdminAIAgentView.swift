@@ -9,6 +9,7 @@ struct AdminAIAgentView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var composerMotion
     @FocusState private var homeFocus: ConversationInputFocus?
     @State private var showHomeSearch = false
     @State private var showHomeReferences = false
@@ -376,34 +377,26 @@ struct AdminAIAgentView: View {
     ) -> some View {
         if isTabRoot {
             NavigationStack {
-                creationHome
-                    .background(ReadingSpace.profilePaper)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            historyToggle(isWide: isWide, historyVisible: historyVisible)
-                        }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(action: beginNewConversation) {
-                                AppNavigationIcon("新建对话", systemName: "square.and.pencil")
-                            }
-                        }
-                    }
-                    // History switches replace the conversation. Linked discussions push one level deeper.
-                    .navigationDestination(isPresented: inConversation) {
+                Group {
+                    if destination != nil {
                         conversation(historyPresented: drawerOpen)
-                            .navigationBarBackButtonHidden(true)
                             .toolbarVisibility(.hidden, for: .tabBar)
-                            .toolbar {
-                                ToolbarItem(placement: .topBarLeading) {
-                                    historyToggle(isWide: isWide, historyVisible: historyVisible)
-                                }
-                                ToolbarItem(placement: .topBarTrailing) {
-                                    Button(action: beginNewConversation) {
-                                        AppNavigationIcon("新建对话", systemName: "square.and.pencil")
-                                    }
-                                }
-                            }
+                            .transition(.opacity)
+                    } else {
+                        creationHome.transition(.opacity)
                     }
+                }
+                .background(ReadingSpace.profilePaper)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        historyToggle(isWide: isWide, historyVisible: historyVisible)
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: beginNewConversation) {
+                            AppNavigationIcon("新建对话", systemName: "square.and.pencil")
+                        }
+                    }
+                }
             }
         } else {
             Group {
@@ -509,7 +502,7 @@ struct AdminAIAgentView: View {
 
     private func libraryConversation(_ draft: LibraryChatDraft, notebook: Bool, historyPresented: Bool,
                                      token: String, fromBook: Bool = false) -> some View {
-        LibraryConversationMode(message: draft, startNotebook: notebook,
+        LibraryConversationMode(message: draft, startNotebook: notebook, composerMotion: composerMotion,
             historyPresented: historyPresented, index: library, reload: { await loadLibrary() },
             books: books, loadingBooks: loadingBooks, booksError: booksError,
             retryBooks: { Task { await loadBooks() } },
@@ -669,7 +662,11 @@ struct AdminAIAgentView: View {
                 .allowsHitTesting(false)
         }
         .tint(AppTheme.primary)
-        .disabled(draft?.busy == true)
+        .matchedGeometryEffect(id: "assistantComposer", in: composerMotion, properties: .position)
+        .disabled(draft?.busy == true || draft?.awaitingReceipt == true)
+        .onChange(of: draft?.deliveryFailure, initial: true) { _, failure in
+            if destination == nil && failure != nil { draft?.editFailedMessage() }
+        }
         .sheet(isPresented: $showAttachments) {
             if let draft = libraryDrafts[""], let token = APIClient.shared.token {
                 LibraryConversationTools(message: draft, index: library, active: false, token: token,
@@ -858,7 +855,10 @@ struct AdminAIAgentView: View {
 
     private func beginNewConversation() {
         if destination != nil { returnHome() }
-        else { openLibrary(nil) }
+        else if isTabRoot {
+            setHistoryVisible(false)
+            homeFocus = .message
+        } else { openLibrary(nil) }
     }
 
     private func openHistoryItem(_ item: CreationHistoryItem) {
@@ -899,11 +899,18 @@ struct AdminAIAgentView: View {
         let draft = libraryDrafts[key] ?? LibraryChatDraft(session)
         guard destination == nil || !sendOnOpen else { return }
         homeFocus = nil
-        draft.sendOnOpen = sendOnOpen
+        if sendOnOpen {
+            guard draft.stageMessage() else { return }
+            draft.sendOnOpen = true
+        }
         libraryDrafts[key] = draft
         filterByBook = false
         discussion = nil
-        destination = .library(draft, notebook: notebook)
+        if sendOnOpen && isTabRoot && !reduceMotion {
+            withAnimation(.easeOut(duration: 0.2)) { destination = .library(draft, notebook: notebook) }
+        } else {
+            destination = .library(draft, notebook: notebook)
+        }
         setHistoryVisible(false)
     }
 
