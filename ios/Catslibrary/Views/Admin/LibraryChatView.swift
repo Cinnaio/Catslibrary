@@ -533,15 +533,22 @@ struct LibraryConversationMode: View {
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ConversationQuestion(text: turn.question, quoted: $message.quote)
-            if !turn.sources.isEmpty { evidence(turn) }
             if let answer = turn.answer {
                 if turn.active || answer.contains("当前权限无法查看这条回复") {
                     AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
                 } else {
-                    ConversationReply(citations: Set(turn.sources.map(\.number)), text: answer, material: $material,
-                                      quoted: $message.quote,
-                                      canReference: current != nil && !active && planReady && !busy) {
-                        referenceSeed = ConversationReferenceSeed(text: answer)
+                    VStack(alignment: .leading, spacing: 4) {
+                        AgentMarkdownView(content: answer, citations: Set(turn.sources.map(\.number)))
+                            .foregroundStyle(ReadingSpace.ink)
+                        AppAdaptiveRow(spacing: 4) {
+                            ConversationReplyActions(text: answer, material: $material, quoted: $message.quote,
+                                                     canReference: current != nil && !active && planReady && !busy) {
+                                referenceSeed = ConversationReferenceSeed(text: answer)
+                            }
+                            if !turn.sources.isEmpty || turn.materials?.isEmpty == false {
+                                evidence(turn).frame(maxWidth: .infinity, alignment: .trailing)
+                            }
+                        }
                     }
                     .environment(\.openURL, OpenURLAction { url in
                         guard url.scheme == "catslibrary-citation" else { return .systemAction }
@@ -585,7 +592,8 @@ struct LibraryConversationMode: View {
                         .disabled(active || busy || !planReady)
                 }
             }
-            if turn.sources.isEmpty && turn.materials?.isEmpty == false {
+            if turn.active || turn.answer == nil || turn.answer?.contains("当前权限无法查看这条回复") == true,
+               !turn.sources.isEmpty || turn.materials?.isEmpty == false {
                 evidence(turn)
             }
         }
@@ -639,10 +647,10 @@ struct LibraryConversationMode: View {
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "books.vertical").accessibilityHidden(true)
-                Text(turn.sources.isEmpty ? "本轮资料" : "已查阅 \(turn.sources.count) 处原文")
+                Text(turn.sources.isEmpty ? "本轮资料" : "\(turn.sources.count) 处原文")
                 Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
             }
-            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
             .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)

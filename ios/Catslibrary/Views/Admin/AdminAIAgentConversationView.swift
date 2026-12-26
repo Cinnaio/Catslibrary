@@ -217,13 +217,13 @@ struct BookConversationMode: View {
         ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
             VStack(alignment: .leading, spacing: 12) {
                 replyHeading(for: group.firstEvent, after: index > 0 ? groups[index - 1].firstEvent : nil)
-                if group.firstEvent.role == "user" || group.activities.isEmpty {
-                    AgentMessageRow(event: group.firstEvent, model: model, showArtifact: { panel = .artifact($0) },
+                if group.firstEvent.role != "activity" || group.activities.isEmpty {
+                    AgentMessageRow(group: group, model: model, showArtifact: { panel = .artifact($0) },
                                     pauseFollowing: { followsBottom = false }, material: $material,
                                     referenceSeed: $referenceSeed, showChapterPlan: { panel = $0 ? .outline : .chapterPlan },
                                     showWritingStudio: { panel = .writingStudio })
                 }
-                if !group.activities.isEmpty || !group.references.isEmpty {
+                if group.firstEvent.role != "assistant", !group.activities.isEmpty || !group.references.isEmpty {
                     AgentActivityGroupView(events: group.activities, references: group.references, showArtifact: { panel = .artifact($0) }) { followsBottom = false }
                 }
             }
@@ -323,8 +323,15 @@ private struct AgentMessageGroup: Identifiable {
     let firstEvent: AIAgentEvent
     var activities: [AIAgentEvent]
     var id: Int64 { firstEvent.id }
-    var references: [AIAgentEvent.Metadata.ReferenceReceipt] {
-        firstEvent.role == "user" ? firstEvent.metadata.writingReferences ?? [] : []
+    var references: [AIAgentEvent.Metadata.ReferenceReceipt] = []
+    var attachments: [AIAgentEvent] = []
+
+    private var isAttachment: Bool {
+        let meta = firstEvent.metadata
+        return firstEvent.role == "activity" && meta.artifactTaskId?.isEmpty == false
+            && meta.error != true && meta.actionId == nil && meta.memoryId == nil
+            && meta.sources?.isEmpty != false && meta.externalSources?.isEmpty != false
+            && meta.writingReferences?.isEmpty != false && meta.draftReads?.isEmpty != false
     }
 
     private static let readingTools: Set<String> = [
@@ -357,7 +364,26 @@ private struct AgentMessageGroup: Identifiable {
                last.firstEvent.taskId == event.taskId {
                 groups[groups.count - 1].activities.append(event)
             } else {
-                groups.append(Self(firstEvent: event, activities: canGroup ? [event] : []))
+                var group = Self(firstEvent: event, activities: canGroup ? [event] : [])
+                if event.role == "user" { group.references = event.metadata.writingReferences ?? [] }
+                if event.role == "assistant", event.metadata.error != true, !event.taskId.isEmpty {
+                    // Only collect the uninterrupted suffix belonging to this saved reply.
+                    while let previous = groups.last, previous.firstEvent.taskId == event.taskId {
+                        if previous.firstEvent.role == "user" {
+                            group.references = previous.references
+                            group.activities = previous.activities + group.activities
+                            groups[groups.count - 1].references = []
+                            groups[groups.count - 1].activities = []
+                            break
+                        } else if previous.isAttachment {
+                            group.attachments.insert(previous.firstEvent, at: 0)
+                        } else if previous.firstEvent.role == "activity", !previous.activities.isEmpty {
+                            group.activities = previous.activities + group.activities
+                        } else { break }
+                        groups.removeLast()
+                    }
+                }
+                groups.append(group)
             }
         }
         return groups
@@ -365,11 +391,12 @@ private struct AgentMessageGroup: Identifiable {
 }
 
 private struct AgentActivityGroupView: View {
+    var actions: ConversationReplyActions? = nil
     let events: [AIAgentEvent]
     let references: [AIAgentEvent.Metadata.ReferenceReceipt]
     private var summary: String {
-        [references.isEmpty ? nil : "参考 \(references.count) 份素材",
-         events.isEmpty ? nil : "查阅资料 \(events.count) 次"].compactMap { $0 }.joined(separator: " · ")
+        [references.isEmpty ? nil : "\(references.count) 份参考",
+         events.isEmpty ? nil : "\(events.count) 次查阅"].compactMap { $0 }.joined(separator: " · ")
     }
     let showArtifact: (String) -> Void
     let onExpand: () -> Void
@@ -378,28 +405,12 @@ private struct AgentActivityGroupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                if !isExpanded { onExpand() }
-                withAnimation(reduceMotion ? nil : AppMotion.state) { isExpanded.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "text.book.closed").accessibilityHidden(true)
-                    Text(verbatim: summary).monospacedDigit()
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        .accessibilityHidden(true)
-                    Spacer(minLength: 0)
+            AppAdaptiveRow(spacing: 4) {
+                if let actions { actions }
+                if !events.isEmpty || !references.isEmpty {
+                    summaryButton.frame(maxWidth: .infinity, alignment: actions == nil ? .leading : .trailing)
                 }
-                .font(.footnote).foregroundStyle(AppTheme.textSecondary)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(summary)
-            .accessibilityValue(isExpanded ? "已展开" : "已折叠")
-            .accessibilityHint(isExpanded ? "收起本轮详情" : "展开查看本轮详情")
-            .accessibilityIdentifier("agent.activity.\(events.first?.id ?? 0)")
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 10) {
@@ -443,6 +454,30 @@ private struct AgentActivityGroupView: View {
         }
     }
 
+    private var summaryButton: some View {
+        Button {
+            if !isExpanded { onExpand() }
+            withAnimation(reduceMotion ? nil : AppMotion.state) { isExpanded.toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "text.book.closed").accessibilityHidden(true)
+                Text(verbatim: summary).monospacedDigit()
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .accessibilityHidden(true)
+            }
+            .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(summary)
+        .accessibilityValue(isExpanded ? "已展开" : "已折叠")
+        .accessibilityHint(isExpanded ? "收起本轮详情" : "展开查看本轮详情")
+        .accessibilityIdentifier("agent.activity.\(events.first?.id ?? 0)")
+    }
+
     private func draftReadLabel(_ read: AIAgentEvent.DraftRead) -> String {
         var label = "《\(read.title)》· \(read.kind == "rewrite" ? "改写建议" : "草稿正文")"
         if read.kind == "rewrite", let time = read.createdAt {
@@ -454,7 +489,8 @@ private struct AgentActivityGroupView: View {
 }
 
 private struct AgentMessageRow: View {
-    let event: AIAgentEvent
+    let group: AgentMessageGroup
+    private var event: AIAgentEvent { group.firstEvent }
     let model: AdminAIAgentConversationModel
     let showArtifact: (String) -> Void
     let pauseFollowing: () -> Void
@@ -486,10 +522,15 @@ private struct AgentMessageRow: View {
         if event.role == "user" {
             ConversationQuestion(text: event.content, quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
         } else if event.role == "assistant" && event.metadata.error != true {
-            ConversationReply(text: event.content, material: $material,
-                                      quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }),
-                              canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
-                referenceSeed = ConversationReferenceSeed(text: event.content)
+            VStack(alignment: .leading, spacing: 6) {
+                replyText
+                ForEach(group.attachments) { receipt in
+                    if let id = receipt.metadata.artifactTaskId {
+                        artifactLink(id, receipt: receipt).padding(.top, 6)
+                    }
+                }
+                AgentActivityGroupView(actions: replyActions, events: group.activities, references: group.references,
+                                       showArtifact: showArtifact, onExpand: pauseFollowing)
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -519,7 +560,7 @@ private struct AgentMessageRow: View {
                         .font(.footnote).foregroundStyle(AppTheme.textSecondary)
                 }
                 if let id = event.metadata.artifactTaskId {
-                    artifactLink(id)
+                    artifactLink(id, receipt: event)
                 }
                 if let id = event.metadata.actionId {
                     let pending = model.actions.first(where: { $0.id == id })?.canConfirm == true
@@ -545,13 +586,56 @@ private struct AgentMessageRow: View {
         return String(event.content.dropFirst(prefix.count))
     }
 
-    @ViewBuilder private func artifactLink(_ id: String) -> some View {
+    private var replyActions: ConversationReplyActions {
+        ConversationReplyActions(text: event.content, material: $material,
+                                 quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }),
+                                 canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
+            referenceSeed = ConversationReferenceSeed(text: event.content)
+        }
+    }
+
+    @ViewBuilder private var replyText: some View {
+        let text = AgentMarkdownView(content: event.content).foregroundStyle(ReadingSpace.ink)
+        if group.attachments.count == 1, let id = group.attachments.first?.metadata.artifactTaskId,
+           let task = model.tasks[id] ?? model.artifacts.first(where: { $0.id == id })?.task,
+           task.isTerminal, isSubmissionNotice {
+            DisclosureGroup {
+                text.padding(.top, 6)
+            } label: {
+                Text(verbatim: completionSummary(task))
+                    .foregroundStyle(ReadingSpace.ink)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+            .tint(ReadingSpace.profileMuted)
+            .accessibilityHint("展开查看提交时的原回复")
+        } else {
+            text
+        }
+    }
+
+    private var isSubmissionNotice: Bool {
+        let body = event.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ["已提交", "任务已提交", "正在生成"].contains(where: { body.hasPrefix($0) })
+            && ["正在生成", "生成完成后", "尚未生成完成"].contains(where: { body.contains($0) })
+    }
+
+    private func completionSummary(_ task: AIAgentTask) -> String {
+        let name = task.kind == "chapter_edit" ? "章节改写建议" : AgentDisplay.kind(task.kind)
+        switch task.status {
+        case "completed": return name + "已生成。"
+        case "failed": return name + "生成失败。"
+        case "partial": return name + "仅完成了一部分。"
+        default: return name + "已停止生成。"
+        }
+    }
+
+    @ViewBuilder private func artifactLink(_ id: String, receipt: AIAgentEvent) -> some View {
         let artifact = model.artifacts.first(where: { $0.id == id })
         let task = model.tasks[id] ?? artifact?.task
         let kind = task.map { AgentDisplay.kind($0.kind) } ?? "创作产出"
         let draft = artifact?.drafts.count == 1 ? artifact?.drafts.first : nil
         let title = draft?.title ?? artifact?.chapterEdit?.chapterTitle ?? artifact?.analysisReport?.title ?? kind
-        let status = artifactStatus(task: task, draft: draft, artifact: artifact)
+        let status = artifactStatus(id: id, task: task, draft: draft, artifact: artifact)
         let warning = draft?.quality?.warnings.first(where: { ["output_limit", "upstream_incomplete", "writing_process"].contains($0.code) })?.message
             ?? draft?.minimumLengthWarning ?? artifact?.rewrite?.minimumLengthWarning
         let hasSuggestion = artifact?.rewrite != nil || artifact?.chapterEdit != nil
@@ -559,55 +643,69 @@ private struct AgentMessageRow: View {
         let words = draft?.lengthCheck?.actualWords
         let detail = [title == kind ? nil : kind, status, changes.map { "改动 \($0) 处" },
                       words.map { "\($0) 字" }].compactMap { $0 }.joined(separator: " · ")
-        Group {
-            Button { showArtifact(id) } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 12) {
-                        Image(systemName: hasSuggestion ? "square.and.pencil" : "doc.text")
-                            .foregroundStyle(AppTheme.primary).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: title).font(.system(.body, design: .serif).weight(.medium)).foregroundStyle(ReadingSpace.ink)
-                                .appTextLineLimit(2)
-                            if !detail.isEmpty {
-                                Text(verbatim: detail).font(.caption)
-                                    .foregroundStyle(task?.status == "failed" ? AppTheme.danger : AppTheme.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
+        Button { showArtifact(id) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 10) {
+                    Text(verbatim: title).font(.system(.callout, design: .serif).weight(.medium))
+                        .foregroundStyle(ReadingSpace.ink).appTextLineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "arrow.up.right").font(.footnote)
-                            .foregroundStyle(AppTheme.primary).accessibilityHidden(true)
-                    }
-                    if task?.isRunning == true {
-                        ProgressView().controlSize(.small).accessibilityLabel("正在生成")
-                    } else if task?.status == "completed", let draft, !draft.content.isEmpty {
-                        Text(verbatim: String(draft.content.prefix(120)))
-                            .font(.subheadline).lineSpacing(3).foregroundStyle(ReadingSpace.profileMuted)
-                            .lineLimit(2)
-                    }
-                    if event.metadata.error != true, !event.content.isEmpty, event.content != title,
-                       task?.status != "completed" || (draft == nil && !hasSuggestion) {
-                        Text(verbatim: event.content).font(.footnote).foregroundStyle(AppTheme.textSecondary)
-                    }
-                    if let warning, !warning.isEmpty {
-                        Text(verbatim: warning).font(.caption).foregroundStyle(AppTheme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    if task?.isRunning == true { ProgressView().controlSize(.small) }
+                    Image(systemName: "arrow.up.right").font(.caption)
+                        .foregroundStyle(ReadingSpace.profileMuted).accessibilityHidden(true)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(ReadingSpace.line, lineWidth: 0.5) }
-                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                if !detail.isEmpty {
+                    Text(verbatim: detail).font(.footnote)
+                        .foregroundStyle(task?.status == "failed" ? AppTheme.danger : ReadingSpace.profileMuted)
+                }
+                if let task, task.status == "failed", !task.error.isEmpty {
+                    Text(verbatim: task.error).font(.footnote).foregroundStyle(AppTheme.danger)
+                } else if task?.status == "completed", let draft, !draft.content.isEmpty {
+                    Text(verbatim: String(draft.content.prefix(120)))
+                        .font(.subheadline).lineSpacing(3).foregroundStyle(ReadingSpace.profileMuted)
+                        .lineLimit(2)
+                } else if task == nil, receipt.metadata.error != true, receipt.content != title {
+                    Text(verbatim: receipt.content).font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                }
+                if let warning, !warning.isEmpty {
+                    Text(verbatim: warning).font(.caption).foregroundStyle(AppTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(model.working)
-            .accessibilityHint(draft != nil ? "阅读草稿" : (hasSuggestion ? "查看建议" : "打开完整产出与采纳预览"))
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.leading, 12)
+            .overlay(alignment: .leading) {
+                Capsule().fill(AppTheme.primary.opacity(0.35)).frame(width: 2)
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .disabled(model.working)
+        .accessibilityHint(draft != nil ? "阅读草稿" : (hasSuggestion ? "查看建议" : "打开完整产出与采纳预览"))
     }
 
-    private func artifactStatus(task: AIAgentTask?, draft: AIAgentArtifact.Draft?, artifact: AIAgentArtifact?) -> String? {
-        if let task, task.status != "completed" { return AgentDisplay.status(task.status) }
+    private func artifactStatus(id: String, task: AIAgentTask?, draft: AIAgentArtifact.Draft?, artifact: AIAgentArtifact?) -> String? {
+        if let task, task.status != "completed" {
+            let rewrite = ["chapter_edit", "rewrite_selection"].contains(task.kind)
+            switch task.status {
+            case "queued": return rewrite ? "正在准备改写…" : "等待生成"
+            case "running": return rewrite ? "正在生成改写建议…" : "正在生成…"
+            case "failed": return "生成失败"
+            case "partial": return "部分完成"
+            default: return AgentDisplay.status(task.status)
+            }
+        }
+        if artifact?.rewrite != nil || artifact?.chapterEdit != nil {
+            let kind: AIAgentActionKind = artifact?.chapterEdit != nil ? .applyChapterEdit : .applyRewrite
+            let actions = model.actions.filter { $0.kind == kind && $0.preview.sourceTaskId == id }
+            if actions.contains(where: { $0.status == "completed" }) { return "已采纳" }
+            if let action = actions.max(by: { $0.createdAt < $1.createdAt }) {
+                if action.canConfirm { return "待确认" }
+                if action.status == "executing" { return "正在采纳…" }
+                if action.status == "failed" { return "采纳失败" }
+                if action.status == "rejected" { return "已放弃采纳" }
+            }
+            return "待审阅"
+        }
         if let draft {
             if let deliveryLabel = draft.deliveryLabel { return deliveryLabel }
             switch draft.status {
@@ -616,8 +714,7 @@ private struct AgentMessageRow: View {
             default: return draft.status
             }
         }
-        if artifact?.rewrite != nil || artifact?.chapterEdit != nil { return "建议已生成" }
-        return task.map { $0.status == "completed" ? "生成完成" : AgentDisplay.status($0.status) }
+        return task == nil ? nil : "已完成"
     }
 }
 

@@ -483,46 +483,58 @@ struct ConversationReply: View {
     @Binding var quoted: AIAgentQuote?
     let canReference: Bool
     let useReference: () -> Void
-    @State private var copied = false
-
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             AgentMarkdownView(content: text, citations: citations)
                 .foregroundStyle(ReadingSpace.ink)
-            if !text.isEmpty {
-                HStack(spacing: 0) {
-                    Button {
-                        UIPasteboard.general.string = text
-                        copied = true
-                        UIAccessibility.post(notification: .announcement, argument: "已复制")
-                    } label: {
-                        icon(copied ? "checkmark" : "doc.on.doc")
-                    }
-                    .accessibilityLabel(copied ? "已复制" : "复制回复")
-                    .task(id: copied) {
-                        guard copied else { return }
-                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                        copied = false
-                    }
-                    Button {
-                        quoted = AIAgentQuote(label: "回复", text: text)
-                    } label: { icon("text.quote") }
-                    .accessibilityLabel("引用回复")
-                    Menu {
-                        Button("换一种写法", systemImage: "arrow.clockwise") {
-                            material = ConversationMaterial(title: "请换一种写法", text: text)
-                        }
-                        if canReference {
-                            Button("用作写作参考", systemImage: "books.vertical", action: useReference)
-                                .accessibilityIdentifier("agent.reply.reference")
-                        }
-                    } label: { icon("ellipsis") }
-                    .accessibilityLabel("更多回复操作")
+            ConversationReplyActions(text: text, material: $material, quoted: $quoted,
+                                     canReference: canReference, useReference: useReference)
+        }
+    }
+}
+
+struct ConversationReplyActions: View {
+    let text: String
+    @Binding var material: ConversationMaterial?
+    @Binding var quoted: AIAgentQuote?
+    let canReference: Bool
+    let useReference: () -> Void
+    @State private var copied = false
+
+    var body: some View {
+        if !text.isEmpty {
+            HStack(spacing: 0) {
+                Button {
+                    UIPasteboard.general.string = text
+                    copied = true
+                    UIAccessibility.post(notification: .announcement, argument: "已复制")
+                } label: {
+                    icon(copied ? "checkmark" : "doc.on.doc")
                 }
-                .buttonStyle(.plain)
-                .font(.footnote)
-                .foregroundStyle(ReadingSpace.profileMuted)
+                .accessibilityLabel(copied ? "已复制" : "复制回复")
+                .task(id: copied) {
+                    guard copied else { return }
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    copied = false
+                }
+                Button {
+                    quoted = AIAgentQuote(label: "回复", text: text)
+                } label: { icon("text.quote") }
+                .accessibilityLabel("引用回复")
+                Menu {
+                    Button("换一种写法", systemImage: "arrow.clockwise") {
+                        material = ConversationMaterial(title: "请换一种写法", text: text)
+                    }
+                    if canReference {
+                        Button("用作写作参考", systemImage: "books.vertical", action: useReference)
+                            .accessibilityIdentifier("agent.reply.reference")
+                    }
+                } label: { icon("ellipsis") }
+                .accessibilityLabel("更多回复操作")
             }
+            .buttonStyle(.plain)
+            .font(.footnote)
+            .foregroundStyle(ReadingSpace.profileMuted)
         }
     }
 
