@@ -450,6 +450,7 @@ struct LibraryConversationMode: View {
     @State private var referenceSeed: ConversationReferenceSeed?
     @State private var chapterRequest: ConversationChapterRequest?
     @State private var sourceRequest: LibrarySourceRequest?
+    @State private var citationSelection: CitationSelection?
     @State private var pendingSource: ConversationReferenceSeed?
     @State private var readingRequest: LibraryReadingRequest?
     @State private var draftAfterReading: ConversationReferenceSeed?
@@ -466,7 +467,7 @@ struct LibraryConversationMode: View {
     @State private var loadingEarlier = false
     @State private var refreshing = false
     private var readingOverlay: Bool {
-        historyPresented || toolsPresented || material != nil || sourceRequest != nil || chapterRequest != nil || showingNotebook || referenceSeed != nil ||
+        historyPresented || toolsPresented || material != nil || sourceRequest != nil || citationSelection != nil || chapterRequest != nil || showingNotebook || referenceSeed != nil ||
         readingRequest != nil || editingSettings || showingLaunch || choosingTarget || editingProject || editingPlan || picking || rename || remove
     }
     @State private var choosingTarget = false
@@ -569,6 +570,9 @@ struct LibraryConversationMode: View {
                     ConversationChapterPreview(novelID: request.link.novelID, chapterID: request.link.chapterID, token: token)
                 }
             }
+            .sheet(item: $citationSelection) { selection in
+                CitationSheet(selection: selection, token: token)
+            }
             .sheet(item: $sourceRequest, onDismiss: {
                 if let pendingSource {
                     self.pendingSource = nil
@@ -576,17 +580,9 @@ struct LibraryConversationMode: View {
                 }
             }) { request in
                 if let turn = turns.first(where: { $0.id == request.id }) {
-                    if let number = request.number, let source = turn.sources.first(where: { $0.number == number }),
-                       let chapterID = source.chapterId, !chapterID.isEmpty {
-                        NavigationStack {
-                            ConversationChapterPreview(novelID: source.novelId, chapterID: chapterID,
-                                                       token: token, citation: source.citation)
-                        }
-                    } else {
-                        LibrarySourcePanel(turn: turn, token: token, number: request.number, canReference: !active && planReady && !busy) {
-                            pendingSource = ConversationReferenceSeed(text: $0.excerpt, evidenceID: $0.id)
-                            sourceRequest = nil
-                        }
+                    LibrarySourcePanel(turn: turn, token: token, number: request.number, canReference: !active && planReady && !busy) {
+                        pendingSource = ConversationReferenceSeed(text: $0.excerpt, evidenceID: $0.id)
+                        sourceRequest = nil
                     }
                 }
             }
@@ -867,20 +863,38 @@ struct LibraryConversationMode: View {
                 }
             }
         }
+        .environment(\.citationActions, citationActions(for: turn))
         .environment(\.openURL, OpenURLAction { url in
-            if url.scheme == "catslibrary-citation" {
-                guard let number = Int(url.lastPathComponent),
-                      turn.sources.contains(where: { $0.number == number }) else { return .discarded }
-                followsBottom = false
-                sourceRequest = LibrarySourceRequest(id: turn.id, number: number)
-                return .handled
-            }
             guard let site = ServerConfig.shared.baseURL,
                   let link = ReaderChapterLink(url: url, site: site) else { return .systemAction }
             followsBottom = false
             chapterRequest = ConversationChapterRequest(link: link)
             return .handled
         })
+    }
+
+    private func citationActions(for turn: LibraryTurn) -> CitationActions {
+        let sources = turn.sources.map {
+            CitationSource(number: $0.number, title: "《\($0.book)》 · \($0.title)", novelID: $0.novelId,
+                           chapterID: $0.chapterId, citation: $0.citation)
+        }
+        var actions = CitationActions(sources: sources, open: { items in
+            guard token == APIClient.shared.token, let first = items.first else { return }
+            followsBottom = false
+            if items.count == 1 && first.chapterID == nil {
+                sourceRequest = LibrarySourceRequest(id: turn.id, number: first.number)
+            } else {
+                citationSelection = CitationSelection(sources: items)
+            }
+        })
+        if !active && planReady && !busy && message.quote == nil {
+            actions.quote = { source in
+                guard token == APIClient.shared.token, !active, !busy, planReady, message.quote == nil else { return }
+                message.quote = AIAgentQuote(label: source.title, text: source.citation.excerpt)
+                inputFocus = .message
+            }
+        }
+        return actions
     }
 
     private func prepareReview(_ review: ConversationReview, answer: String) {

@@ -246,6 +246,29 @@ final class AIAgentTests: XCTestCase {
         XCTAssertFalse(try decode("completed", true).canConfirm)
     }
 
+    func testCitationGroupsKeepSourceOrderAndUTF16Offsets() {
+        let text = "🐈原文[3] [4][3]，转折[5][2][9]。结尾[1]"
+        let groups = CitationGroup.parse(text, available: Set(1...9))
+        XCTAssertEqual(groups.map(\.numbers), [[3, 4], [5, 2, 9], [1]])
+        XCTAssertEqual(groups.map(\.label), ["3 · 4", "5 +2", "1"])
+        XCTAssertEqual(groups.map { (text as NSString).substring(with: $0.range) }, ["[3] [4][3]", "[5][2][9]", "[1]"])
+    }
+
+    func testCitationGroupsRespectCodeLinksAndUnknownNumbers() {
+        let text = "[1][2][3][4][5]\n[6][0][7][12"
+        let excluded = ["[2]", "[4]"].map { (text as NSString).range(of: $0) }
+        let groups = CitationGroup.parse(text, available: Set(1...6), excluding: excluded)
+        XCTAssertEqual(groups.map(\.numbers), [[1], [3], [5], [6]])
+        XCTAssertTrue(CitationGroup.parse(text, available: []).isEmpty)
+    }
+
+    func testLegacyEvidenceDoesNotInventCitationNumbers() throws {
+        let data = Data(#"{"id":"s","kind":"chapter","novelId":"n","title":"第一章","origin":"published","excerpt":"雨","truncated":false}"#.utf8)
+        let source = try JSONDecoder().decode(AIAgentEvidence.self, from: data)
+        XCTAssertNil(source.number)
+        XCTAssertNil(source.offset)
+    }
+
     func testMarkdownBlocksRetainCodeAndParseCommonReplyFormatting() {
         let source = "# 标题\n\n- **重点**\n- [x] 已完成\n\n> 引用\n\n```swift\nlet text = \"**保留原文**\"\n```\n\n| 项目 | 说明 |\n| --- | --- |\n| A | a\\|b |"
         let blocks = AgentMarkdown.blocks(source)

@@ -156,6 +156,9 @@ public struct AIAgentEvidence: Codable, Identifiable, Equatable, Sendable {
         public let title: String
     }
 
+    public let number: Int?
+    public let offset: Int?
+    public let endOffset: Int?
     public let id: String
     public let kind: String
     public let novelId: String

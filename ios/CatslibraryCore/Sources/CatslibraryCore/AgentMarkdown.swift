@@ -133,3 +133,36 @@ public enum AgentMarkdown {
         }
     }
 }
+
+/// Offsets are UTF-16 so TextKit can replace each group without splitting a grapheme.
+public struct CitationGroup: Equatable, Sendable {
+    public let numbers: [Int]
+    public let range: NSRange
+
+    public var label: String {
+        if numbers.count > 2 { return "\(numbers[0]) +\(numbers.count - 1)" }
+        return numbers.map(String.init).joined(separator: " · ")
+    }
+
+    private static let pattern = try? NSRegularExpression(pattern: #"\[([1-9][0-9]?)\]"#)
+
+    public static func parse(_ text: String, available: Set<Int>, excluding protected: [NSRange] = []) -> [Self] {
+        guard !available.isEmpty, text.contains("["), let regex = pattern else { return [] }
+        let body = text as NSString
+        var groups: [Self] = []
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: body.length)) {
+            guard let n = Int(body.substring(with: match.range(at: 1))), available.contains(n),
+                  !protected.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) else { continue }
+            if let last = groups.last {
+                let gap = NSRange(location: NSMaxRange(last.range), length: match.range.location - NSMaxRange(last.range))
+                if body.substring(with: gap).trimmingCharacters(in: .whitespaces).isEmpty {
+                    groups[groups.count - 1] = Self(numbers: last.numbers.contains(n) ? last.numbers : last.numbers + [n],
+                                                     range: NSUnionRange(last.range, match.range))
+                    continue
+                }
+            }
+            groups.append(Self(numbers: [n], range: match.range))
+        }
+        return groups
+    }
+}

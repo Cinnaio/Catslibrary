@@ -8,6 +8,7 @@ struct BookConversationMode: View {
     @State private var panel: Panel?
     @State private var requestedScale: AgentScale?
     @State private var chapterLink: ConversationChapterRequest?
+    @State private var citationSelection: CitationSelection?
     @State private var nextSession: AIAgentSession?
     let openDiscussion: ((String) -> Void)?
     let onOpenContinuation: (AIAgentSession) -> Void
@@ -46,7 +47,7 @@ struct BookConversationMode: View {
     @State private var recoveryOffer: AIAgentRecovery?
 
     private var readingOverlay: Bool {
-        historyPresented || panel != nil || model.selectedAction != nil || chapterLink != nil ||
+        historyPresented || panel != nil || model.selectedAction != nil || chapterLink != nil || citationSelection != nil ||
         toolsPresented || material != nil || referenceSeed != nil || recoveryOffer != nil
     }
 
@@ -86,6 +87,9 @@ struct BookConversationMode: View {
             chapterLink = ConversationChapterRequest(link: link)
             return .handled
         })
+        .sheet(item: $citationSelection) { selection in
+            CitationSheet(selection: selection, token: model.api.token)
+        }
         .sheet(item: $chapterLink) { request in
             NavigationStack {
                 ConversationChapterPreview(novelID: request.link.novelID, chapterID: request.link.chapterID,
@@ -254,7 +258,7 @@ struct BookConversationMode: View {
             VStack(alignment: .leading, spacing: 12) {
                 replyHeading(for: group.firstEvent, after: index > 0 ? groups[index - 1].firstEvent : nil)
                 if group.firstEvent.role != "activity" || group.activities.isEmpty {
-                    AgentMessageRow(group: group, model: model, showArtifact: { panel = .artifact($0) },
+                    AgentMessageRow(group: group, model: model, citationSelection: $citationSelection, showArtifact: { panel = .artifact($0) },
                                     pauseFollowing: { followsBottom = false }, material: $material,
                                     referenceSeed: $referenceSeed, showChapterPlan: { panel = $0 ? .outline : .chapterPlan },
                                     showWritingStudio: { panel = .writingStudio })
@@ -518,6 +522,7 @@ private struct AgentMessageRow: View {
     let group: AgentMessageGroup
     private var event: AIAgentEvent { group.firstEvent }
     let model: AdminAIAgentConversationModel
+    @Binding var citationSelection: CitationSelection?
     let showArtifact: (String) -> Void
     let pauseFollowing: () -> Void
     @Binding var material: ConversationMaterial?
@@ -625,8 +630,35 @@ private struct AgentMessageRow: View {
         }
     }
 
+    private var citationActions: CitationActions {
+        // Only the tool's explicit number belongs to this response. Internal evidence IDs are not ordinals.
+        let receipts = (group.activities + [event]).flatMap { $0.metadata.externalSources ?? [] }
+        let numbered = Dictionary(grouping: receipts.compactMap { source -> CitationSource? in
+            guard let number = source.number, source.chapterId != nil else { return nil }
+            return CitationSource(number: number, title: source.title, novelID: source.novelId, chapterID: source.chapterId,
+                                  citation: ConversationCitation(excerpt: source.excerpt, offset: source.offset, endOffset: source.endOffset))
+        }, by: \.number)
+        let sources = numbered.values.compactMap { $0.count == 1 ? $0.first : nil }
+        var actions = CitationActions(sources: sources, open: { items in
+            guard model.isCurrentAccount, !items.isEmpty else { return }
+            pauseFollowing()
+            citationSelection = CitationSelection(sources: items)
+        })
+        if model.localDraft.quote == nil && model.localDraft.pending == nil && !model.sending && !model.replying {
+            actions.quote = { source in
+                guard model.isCurrentAccount, model.localDraft.quote == nil, model.localDraft.pending == nil,
+                      !model.sending, !model.replying else { return }
+                model.localDraft.quote = AIAgentQuote(label: source.title, text: source.citation.excerpt)
+            }
+        }
+        return actions
+    }
+
     @ViewBuilder private var replyText: some View {
-        let text = AgentMarkdownView(content: event.content).foregroundStyle(ReadingSpace.ink)
+        let actions = citationActions
+        let text = AgentMarkdownView(content: event.content, citations: Set(actions.sources.map(\.number)))
+            .environment(\.citationActions, actions)
+            .foregroundStyle(ReadingSpace.ink)
         if group.attachments.count == 1, let id = group.attachments.first?.metadata.artifactTaskId,
            let task = model.tasks[id] ?? model.artifacts.first(where: { $0.id == id })?.task,
            task.isTerminal, isSubmissionNotice {

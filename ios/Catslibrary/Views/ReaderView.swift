@@ -95,6 +95,7 @@ struct ReaderView: View {
     @State private var bodySearchSnapshot: BookSearchSnapshot?
     @State private var searchQuery: String
     @State private var requestedChapterID: String
+    @State private var initialCitation: ConversationCitation?
     @State private var searchNeedsJump: Bool
     @State private var echoNavigationRevision = 0
     @State private var pendingSearchCharacter: Int?
@@ -218,6 +219,7 @@ struct ReaderView: View {
         offlineOnly: Bool = false,
         searchQuery: String = "",
         initialChapterID: String = "",
+        initialCitation: ConversationCitation? = nil,
         searchSnapshot: BookSearchSnapshot? = nil,
         entryProgress: ReadingProgress? = nil
     ) {
@@ -227,6 +229,7 @@ struct ReaderView: View {
         _chapterOrder = State(initialValue: chapterOrder)
         _searchQuery = State(initialValue: searchQuery)
         _requestedChapterID = State(initialValue: initialChapterID)
+        _initialCitation = State(initialValue: initialCitation)
         _searchNeedsJump = State(initialValue: !searchQuery.isEmpty)
         _bodySearchSnapshot = State(initialValue: searchSnapshot)
         _entryProgress = State(initialValue: entryProgress)
@@ -2019,7 +2022,21 @@ struct ReaderView: View {
         guard searchNeedsJump, !searchQuery.isEmpty, let chapter else { return }
         searchNeedsJump = false
         let targetIndex: Int?
-        if let target = echoTarget, target.chapterId == chapter.id {
+        var citationOffset: Int?
+        if let citation = initialCitation {
+            initialCitation = nil
+            guard let range = citation.range(in: chapter.content) else { searchLocationMissing = true; return }
+            let body = chapter.content as NSString
+            let first = body.range(of: citation.searchLine, options: .literal, range: range)
+            guard first.location != NSNotFound else { searchLocationMissing = true; return }
+            let line = body.lineRange(for: NSRange(location: first.location, length: 0))
+            let index = Self.paragraphs(from: body.substring(to: line.location)).count
+            guard paragraphs.indices.contains(index), !paragraphs[index].isEmpty else { searchLocationMissing = true; return }
+            let paragraph = body.range(of: paragraphs[index], options: .literal, range: line)
+            guard paragraph.location != NSNotFound else { searchLocationMissing = true; return }
+            citationOffset = first.location - paragraph.location
+            targetIndex = index
+        } else if let target = echoTarget, target.chapterId == chapter.id {
             let matching = paragraphs.indices.filter { Self.paragraphHash(paragraphs[$0]) == target.paragraphHash }
             targetIndex = matching.contains(target.paragraphIndex) ? target.paragraphIndex : matching.count == 1 ? matching.first : nil
         } else {
@@ -2028,7 +2045,7 @@ struct ReaderView: View {
         guard let index = targetIndex else { searchLocationMissing = true; return }
         let matches = echoTarget == nil ? BookTextSearch.ranges(in: paragraphs[index], query: searchQuery)
             : ReaderTextHighlight.ranges(in: paragraphs[index], matching: [searchQuery])
-        guard let range = matches.first else {
+        guard let range = matches.first(where: { citationOffset == nil || $0.location == citationOffset }) else {
             searchLocationMissing = true
             return
         }

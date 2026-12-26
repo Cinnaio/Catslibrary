@@ -864,6 +864,11 @@ struct ConversationCitation {
     let offset: Int?
     let endOffset: Int?
 
+    var searchLine: String {
+        excerpt.components(separatedBy: .newlines).lazy.map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
+    }
+
     func range(in text: String) -> NSRange? {
         guard !excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         // Receipts use JS UTF-16 offsets. The preview endpoint also trims and joins lines.
@@ -965,6 +970,9 @@ struct ConversationChapterPreview: View {
     let chapterID: String
     let token: String
     var citation: ConversationCitation? = nil
+    var sourceTitle: String? = nil
+    var close: (() -> Void)? = nil
+    @State private var reading = false
     @Environment(\.dismiss) private var dismiss
     @State private var highlight: NSRange?
     @State private var chapter: ChapterFull?
@@ -999,12 +1007,24 @@ struct ConversationChapterPreview: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ReadingSpace.profilePaper)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationTitle("原文预览")
+        .navigationTitle(sourceTitle ?? "原文预览")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { if let close { close() } else { dismiss() } } } }
+        .safeAreaInset(edge: .bottom) {
+            if citation != nil, highlight != nil {
+                Button("在阅读器中打开") { reading = true }
+                    .frame(maxWidth: .infinity, minHeight: 44).background(ReadingSpace.profilePaper)
+            }
+        }
+        .fullScreenCover(isPresented: $reading) {
+            if let chapter, let citation {
+                CitationReader(chapter: chapter, citation: citation, token: token)
+            }
+        }
         .onChange(of: access) { _, _ in
+            reading = false
             chapter = nil
-            dismiss()
+            if let close { close() } else { dismiss() }
         }
         .task(id: retry) {
             error = nil

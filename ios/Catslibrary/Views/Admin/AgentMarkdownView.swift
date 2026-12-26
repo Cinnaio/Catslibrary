@@ -25,20 +25,20 @@ private struct AgentMarkdownBlockView: View, Equatable {
     var body: some View {
         switch block {
         case .paragraph(let text):
-            Text(inline(text)).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+            inlineView(text, spacing: 5).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
         case .heading(let level, let text):
-            Text(inline(text)).font(level <= 2 ? .title3.weight(.semibold) : .headline)
+            inlineView(text, style: level <= 2 ? .title3 : .headline, bold: true).font(level <= 2 ? .title3.weight(.semibold) : .headline)
                 .accessibilityAddTraits(.isHeader)
         case .item(let marker, let text, let indent):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: marker).foregroundStyle(AppTheme.textSecondary)
-                Text(inline(text)).frame(maxWidth: .infinity, alignment: .leading).lineSpacing(4)
+                inlineView(text, spacing: 4).frame(maxWidth: .infinity, alignment: .leading).lineSpacing(4)
             }
             .padding(.leading, CGFloat(indent) * 12)
         case .quote(let text):
             HStack(spacing: 12) {
                 Rectangle().fill(AppTheme.border).frame(width: 3)
-                Text(inline(text)).foregroundStyle(AppTheme.textSecondary).lineSpacing(4)
+                inlineView(text, spacing: 4, secondary: true).foregroundStyle(AppTheme.textSecondary).lineSpacing(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -54,7 +54,7 @@ private struct AgentMarkdownBlockView: View, Equatable {
                     ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                Text(inline(cell, allowsCursor: false)).fontWeight(rowIndex == 0 ? .semibold : .regular)
+                                inlineView(cell, bold: rowIndex == 0, allowsCursor: false).fontWeight(rowIndex == 0 ? .semibold : .regular)
                                     .frame(minWidth: 80, maxWidth: 260, alignment: .leading)
                             }
                         }
@@ -67,7 +67,19 @@ private struct AgentMarkdownBlockView: View, Equatable {
         }
     }
 
-    private func inline(_ text: String, allowsCursor: Bool = true) -> AttributedString {
+    @ViewBuilder private func inlineView(_ text: String, style: UIFont.TextStyle = .body, spacing: CGFloat = 0,
+                                         secondary: Bool = false, bold: Bool = false, allowsCursor: Bool = true) -> some View {
+        let (value, groups) = inline(text, allowsCursor: allowsCursor)
+        if groups.isEmpty {
+            Text(value)
+        } else {
+            CitationText(value: value, groups: groups, streaming: streaming, style: style,
+                         spacing: spacing, secondary: secondary, bold: bold)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func inline(_ text: String, allowsCursor: Bool) -> (AttributedString, [CitationGroup]) {
         var value = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(text)
         // Inline images are never fetched. Root-relative citations stay on the configured site.
@@ -90,6 +102,17 @@ private struct AgentMarkdownBlockView: View, Equatable {
                 value[range].swiftUI.foregroundColor = AppTheme.primary
             }
         }
+        var protected: [NSRange] = []
+        if (streaming || !citations.isEmpty) && text.contains("[") {
+            var offset = 0
+            for run in value.runs {
+                let count = String(value[run.range].characters).utf16.count
+                if run.link != nil || run.inlinePresentationIntent?.contains(.code) == true {
+                    protected.append(NSRange(location: offset, length: count))
+                }
+                offset += count
+            }
+        }
         if streaming {
             // Render labels only until the final message resolves its source receipts.
             value.link = nil
@@ -99,32 +122,9 @@ private struct AgentMarkdownBlockView: View, Equatable {
                 value.append(caret)
             }
         }
-        guard streaming || !citations.isEmpty else { return value }
-        // Resolve only numbered receipts from this reply. Leave code and Markdown links intact.
-        let plain = String(value.characters)
-        for match in plain.matches(of: #/\[([0-9]+)\]/#).reversed() {
-            guard let number = Int(match.1), streaming || citations.contains(number) else { continue }
-            let start = value.characters.index(value.startIndex, offsetBy: plain.distance(from: plain.startIndex, to: match.range.lowerBound))
-            let end = value.characters.index(start, offsetBy: match.0.count)
-            guard value[start..<end].runs.allSatisfy({ $0.link == nil && $0.inlinePresentationIntent?.contains(.code) != true }) else { continue }
-            // Replace model-supplied spacing too, so the superscript wraps with its anchor.
-            var anchor = start
-            while anchor > value.startIndex {
-                let previous = value.characters.index(before: anchor)
-                guard value.characters[previous].isWhitespace else { break }
-                anchor = previous
-            }
-            // Separate adjacent citation numbers with a narrow nonbreaking space.
-            let followsBracket = anchor > value.startIndex && value.characters[value.characters.index(before: anchor)] == "]"
-            let joiner = anchor == value.startIndex ? "" : (followsBracket ? "\u{202F}" : "\u{2060}")
-            var note = AttributedString("\(joiner)\(number)")
-            if !streaming { note.link = URL(string: "catslibrary-citation://source/\(number)") }
-            note.swiftUI.font = .caption.weight(.medium)
-            note.swiftUI.baselineOffset = 4
-            note.swiftUI.foregroundColor = AppTheme.primary
-            value.replaceSubrange(anchor..<end, with: note)
-        }
-        return value
+        guard streaming || !citations.isEmpty else { return (value, []) }
+        let groups = CitationGroup.parse(String(value.characters), available: streaming ? Set(1...12) : citations, excluding: protected)
+        return (value, groups)
     }
 }
 
