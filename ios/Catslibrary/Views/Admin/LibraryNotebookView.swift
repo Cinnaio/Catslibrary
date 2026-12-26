@@ -5,8 +5,8 @@ struct LibraryWorkspace: Codable, Identifiable {
     let id, title: String
 }
 
-private struct NotebookMaterial: Decodable {
-    struct Source: Decodable { let label: String }
+private struct NotebookMaterial: Decodable, Equatable {
+    struct Source: Decodable, Equatable { let label: String }
     var kind = "人物"
     var state = "待讨论"
     var title = ""
@@ -66,6 +66,20 @@ struct LibraryNotebookView: View {
     @State private var item: NotebookItem?
     @State private var origin: DiscussionPoint?
     @State private var draft = NotebookMaterial()
+    @State private var initialDraft = NotebookMaterial()
+    @State private var initialEvidence = ""
+    @State private var discard = false
+
+    private func leaveEditor() {
+        guard !busy else { return }
+        if draft != initialDraft || evidence != initialEvidence || days != -1 || usage != "停用" {
+            discard = true
+        } else {
+            editing = false
+            error = ""
+        }
+    }
+
     @State private var versions: [NotebookVersion] = []
     @State private var name = ""
     @State private var busy = false
@@ -94,6 +108,11 @@ struct LibraryNotebookView: View {
                         editor
                     }
                     .navigationTitle("编辑与历史")
+                    .accessibilityAction(.escape) { leaveEditor() }
+                    .confirmationDialog("放弃手记修改？", isPresented: $discard, titleVisibility: .visible) {
+                        Button("放弃修改", role: .destructive) { editing = false; error = "" }
+                        Button("继续编辑", role: .cancel) {}
+                    }
                 } else {
                     AgentSelectionList("创作手记") {
                         feedback
@@ -108,7 +127,7 @@ struct LibraryNotebookView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if editing {
-                        Button("放弃修改") { editing = false; error = "" }.disabled(busy)
+                        Button("取消编辑", action: leaveEditor).disabled(busy)
                     } else {
                         Button("完成") { dismiss() }.disabled(busy)
                     }
@@ -341,6 +360,8 @@ struct LibraryNotebookView: View {
         }
         if reference { draft.kind = "参考"; draft.state = "已确定" }
         evidence = ""; days = -1; usage = "停用"; versions = []; error = ""
+        initialDraft = draft
+        initialEvidence = evidence
         editing = true
     }
 
@@ -474,6 +495,8 @@ struct LibraryNotebookView: View {
                 if let source = referenceSeed.evidenceID, sources.contains(where: { $0.id == source }) {
                     evidence = source
                 }
+                initialDraft = draft
+                initialEvidence = evidence
             }
         } catch { self.error = error.localizedDescription }
     }

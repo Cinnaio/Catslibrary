@@ -37,6 +37,10 @@ struct AdminAIAgentView: View {
     }
 
     @State private var destination: Destination?
+    @State private var discussion: LibraryChatDraft?
+    private var discussionPresented: Binding<Bool> {
+        Binding(get: { discussion != nil }, set: { if !$0 { discussion = nil } })
+    }
     @State private var library: LibraryHistory?
     @State private var libraryRequest = UUID()
     @State private var libraryError: String?
@@ -135,6 +139,7 @@ struct AdminAIAgentView: View {
                 books = []
                 libraryError = nil
                 booksError = nil
+                discussion = nil
                 showInspirations = false
                 showProjects = false
                 showCreate = false
@@ -383,7 +388,7 @@ struct AdminAIAgentView: View {
                             }
                         }
                     }
-                    // Only the presence of a conversation changes the stack depth.
+                    // History switches replace the conversation. Linked discussions push one level deeper.
                     .navigationDestination(isPresented: inConversation) {
                         conversation(historyPresented: drawerOpen)
                             .navigationBarBackButtonHidden(true)
@@ -461,13 +466,15 @@ struct AdminAIAgentView: View {
                                              historyPresented: historyPresented,
                                              openDiscussion: { sourceID in
                     guard activeSession?.id == session.id, APIClient.shared.token == token else { return }
+                    let ticket = UUID()
+                    openingRequest = ticket
                     if let source = library?.sessions.first(where: { $0.id == sourceID }) {
-                        openLibrary(source)
+                        openDiscussion(source)
                     } else {
                         Task {
                             await loadLibrary()
-                            guard activeSession?.id == session.id, APIClient.shared.token == token else { return }
-                            if let source = library?.sessions.first(where: { $0.id == sourceID }) { openLibrary(source) }
+                            guard openingRequest == ticket, activeSession?.id == session.id, APIClient.shared.token == token else { return }
+                            if let source = library?.sessions.first(where: { $0.id == sourceID }) { openDiscussion(source) }
                             else { showHistory = true; libraryError = libraryError ?? "原讨论已不可用" }
                         }
                     }
@@ -478,34 +485,60 @@ struct AdminAIAgentView: View {
                 }
                 .environment(\.creationBookIndex, books)
                 .id(session.id)
-            case .library(let draft, let notebook):
-                LibraryConversationMode(message: draft, startNotebook: notebook,
-                    historyPresented: historyPresented, index: library, reload: { await loadLibrary() },
-                    books: books, loadingBooks: loadingBooks, booksError: booksError,
-                    retryBooks: { Task { await loadBooks() } },
-                    didCreate: { session in
-                        guard APIClient.shared.token == token else { return }
-                        if libraryDrafts[""] === draft { libraryDrafts[""] = nil }
-                        libraryDrafts[session.id] = draft
-                        Task { await loadLibrary() }
-                    }, didDelete: { id in
-                        guard APIClient.shared.token == token else { return }
-                        libraryRequest = UUID()
-                        library = nil
-                        libraryDrafts[id] = nil
-                        if case .library(let visible, _) = destination, visible === draft { returnHome() }
-                        Task { await loadLibrary() }
-                    }, token: token) { session in
-                        guard APIClient.shared.token == token, case .library(let visible, _) = destination,
-                              visible === draft else { return }
-                        openSession(session)
-                        Task { await loadBooks(); await refreshHistory() }
+                .navigationDestination(isPresented: discussionPresented) {
+                    if let discussion {
+                        libraryConversation(discussion, notebook: false, historyPresented: historyPresented,
+                                            token: token, fromBook: true)
+                            .navigationBarBackButtonHidden(false)
                     }
-                .id(ObjectIdentifier(draft))
+                }
+            case .library(let draft, let notebook):
+                libraryConversation(draft, notebook: notebook, historyPresented: historyPresented, token: token)
             case nil:
                 EmptyView()
             }
         }
+    }
+
+    private func openDiscussion(_ session: LibrarySession) {
+        guard activeSession != nil else { return }
+        let draft = libraryDrafts[session.id] ?? LibraryChatDraft(session)
+        libraryDrafts[session.id] = draft
+        discussion = draft
+    }
+
+    private func libraryConversation(_ draft: LibraryChatDraft, notebook: Bool, historyPresented: Bool,
+                                     token: String, fromBook: Bool = false) -> some View {
+        LibraryConversationMode(message: draft, startNotebook: notebook,
+            historyPresented: historyPresented, index: library, reload: { await loadLibrary() },
+            books: books, loadingBooks: loadingBooks, booksError: booksError,
+            retryBooks: { Task { await loadBooks() } },
+            didCreate: { session in
+                guard APIClient.shared.token == token else { return }
+                if libraryDrafts[""] === draft { libraryDrafts[""] = nil }
+                libraryDrafts[session.id] = draft
+                Task { await loadLibrary() }
+            }, didDelete: { id in
+                guard APIClient.shared.token == token else { return }
+                libraryRequest = UUID()
+                library = nil
+                libraryDrafts[id] = nil
+                if discussion === draft { discussion = nil }
+                else if case .library(let visible, _) = destination, visible === draft { returnHome() }
+                Task { await loadLibrary() }
+            }, token: token, returnToBook: fromBook ? { discussion = nil } : nil) { session in
+            guard APIClient.shared.token == token else { return }
+            if fromBook {
+                guard discussion === draft else { return }
+                discussion = nil
+                if activeSession?.id == session.id { return }
+            } else {
+                guard case .library(let visible, _) = destination, visible === draft else { return }
+            }
+            openSession(session)
+            Task { await loadBooks(); await refreshHistory() }
+        }
+        .id(ObjectIdentifier(draft))
     }
 
     private var creationHome: some View {
@@ -761,6 +794,7 @@ struct AdminAIAgentView: View {
 
     private func openSession(_ session: AIAgentSession) {
         guard appState.user?.isAdmin == true, APIClient.shared.token != nil else { return }
+        discussion = nil
         destination = .book(session)
         setHistoryVisible(false)
     }
@@ -811,6 +845,7 @@ struct AdminAIAgentView: View {
         draft.sendOnOpen = sendOnOpen
         libraryDrafts[key] = draft
         filterByBook = false
+        discussion = nil
         destination = .library(draft, notebook: notebook)
         setHistoryVisible(false)
     }
@@ -818,6 +853,7 @@ struct AdminAIAgentView: View {
     private func returnHome() {
         guard destination != nil else { return }
         openingRequest = UUID()
+        discussion = nil
         destination = nil
         showHistory = false
         historySearch = ""
@@ -857,6 +893,7 @@ struct AdminAIAgentView: View {
             libraryError = AppCopy.friendlyError(error)
             if ReaderSnapshot.deniesBook(error) {
                 library = nil
+                discussion = nil
                 showInspirations = false
                 showProjects = false
                 await cache?.invalidateLibrary(SavedLibraryIndex.key)

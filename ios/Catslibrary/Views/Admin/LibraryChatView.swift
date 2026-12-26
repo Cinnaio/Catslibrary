@@ -300,6 +300,7 @@ struct LibraryConversationMode: View {
     private struct Page: Decodable { let session: LibrarySession; let turns: [LibraryTurn]; let more: Bool }
     private let root = "/api/ai/agent/library"
     let token: String
+    let returnToBook: (() -> Void)?
     let enter: (AIAgentSession) -> Void
     @State private var project = LibraryProject()
     @State private var reviewingFields = false
@@ -479,12 +480,14 @@ struct LibraryConversationMode: View {
     }
 
     @ViewBuilder private var menuItems: some View {
-        if index?.linkingAvailable == true, linkedID == nil {
+        if returnToBook == nil, index?.linkingAvailable == true, linkedID == nil {
             Button("关联已有作品", systemImage: "link") { choosingTarget = true }
                 .disabled(active || !planReady || message.pending != nil)
                 .accessibilityIdentifier("agent.library.connect")
         }
-        if let linkedID {
+        if let returnToBook {
+            Button("返回作品对话", systemImage: "book", action: returnToBook)
+        } else if let linkedID {
             Button("返回作品对话", systemImage: "book") { Task { await resumeWriting(linkedID) } }
         }
         Button("重命名") { title = current?.title ?? ""; rename = true }

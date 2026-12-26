@@ -43,157 +43,209 @@ struct AgentWritingReferencesView: View {
     private var blocked: Bool { !initialized || busy || loading || !model.canChangeChapterPlan }
     private var characters: Int { selected.reduce(0) { $0 + ($1.title + $1.content + $1.usage + $1.tags.joined(separator: " ")).utf16.count } }
 
+    @State private var reviewingSource = false
+    @State private var showingSourceDetail = false
+    @State private var discardSelection = false
+    private var directSource: ReferenceRoute? {
+        guard model.supportsCrossBook, !reviewingSource else { return nil }
+        if startsWithPassage { return .passage }
+        return startsWithLookup ? .library : nil
+    }
+    private var selectionChanged: Bool {
+        initialized && (selected.map(\.id) != model.selectedReferences.map(\.id)
+            || choice != (model.referenceSelection ?? .init(ids: [])))
+    }
+
     var body: some View {
         NavigationStack {
-            AgentSelectionList("写作参考", detail: "勾选要使用的材料，点标题查看原文。") {
-                if let error { AgentPanelNotice(error, isError: true) }
-                if let selectedTarget = choice.target {
-                    if !targetTitle.isEmpty { Text(targetTitle).font(.headline) }
-                    Text(selectedTarget.quote.map { String($0.prefix(100)) } ?? "已选整章，仅下一次发送生效。")
-                        .font(.footnote).lineLimit(3)
-                }
-                if choice.scope == "book" {
-                    AgentPanelNotice("发送时会替换本书新对话的默认参考。")
-                }
-                if !model.canChangeChapterPlan { AgentPanelNotice("请先等待回复完成，或核对待重试消息。") }
-                if seed != nil && selected.count >= 6 {
-                    AgentPanelNotice("已选满 6 份。如需更换，请先取消一份，再从参考库勾选。")
-                }
-                if !selected.isEmpty {
-                    Section("已选参考 · \(selected.count)") {
-                        ForEach(selected) { item in
-                            HStack {
-                                Text(item.title).frame(maxWidth: .infinity, alignment: .leading)
-                                Button("取消选择") { selected.removeAll { $0.id == item.id } }.disabled(blocked)
-                            }.frame(minHeight: 44)
+            if let directSource {
+                source(directSource)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("取消") { dismiss() }.disabled(busy)
                         }
                     }
-                }
-                if model.supportsCrossBook {
-                    DisclosureGroup {
-                        scopeSettings
-                    } label: {
-                        LabeledContent("参考设置", value: scopeSummary)
-                    }.disabled(blocked)
-                    if choice.browse == true {
-                        Text("本轮允许查阅其他作品").font(.footnote).foregroundStyle(AppTheme.primary)
+                    .onAppear {
+                        initializeSelection()
+                        detent = directSource == .library && !typeSize.isAccessibilitySize ? .medium : .large
                     }
-                } else {
-                    Toggle("持续用于当前对话", isOn: Binding(get: { choice.scope == "session" },
-                        set: { choice.scope = $0 ? "session" : "turn" })).disabled(blocked)
-                }
-                if loading && references.isEmpty && projectItems.isEmpty { AppLoadingState("读取参考库…", skeleton: .rows) }
-                if !projectItems.isEmpty {
-                    Section("项目参考") {
-                        ForEach(projectItems) { item in referenceRow(item, personal: false) }
-                    }
-                }
-                Section {
-                    ForEach(Array(references.enumerated()), id: \.element.id) { index, item in
-                        referenceRow(item, personal: true)
-                            .readingSpaceEntrance(index)
-                            .swipeActions(allowsFullSwipe: false) {
-                                Button("移除", role: .destructive) { removing = item }.disabled(blocked)
-                                if item.source == nil {
-                                    Button("编辑") { editing = ReferenceDraft(item) }.disabled(blocked)
-                                }
-                            }
-                    }
-                    if !loading && references.isEmpty && projectItems.isEmpty {
-                        Text(query.isEmpty ? "点右上角加号，新建第一份参考。" : "没有匹配的参考。").foregroundStyle(.secondary)
-                    }
-                    if hasMore { Button("加载更多") { Task { await load(more: true) } }.disabled(loading || busy) }
-                } header: { Text("个人参考库") } footer: {
-                    Text("个人参考可跨作品使用，发送时读取最新版本，已提交任务保留快照。")
-                }
+            } else {
+                referenceList
             }
-            .animation(reduceMotion ? nil : AppMotion.state, value: query)
-            .searchable(text: $query, prompt: "名称、标签或正文")
-            .refreshable { if !busy { await load() } }
-            .safeAreaInset(edge: .bottom) { selectionBar }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(busy) }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("新建参考", systemImage: "square.and.pencil") { editing = ReferenceDraft() }
-                        if model.supportsCrossBook {
-                            Button("从本书选择原文", systemImage: "book") { route = .passage }
-                            Button("从其他作品选原文", systemImage: "books.vertical") { route = .library }
-                        }
-                        Button("导入文档", systemImage: "doc") { importing = true }
-                    } label: {
-                        AppNavigationIcon("添加参考", systemName: "plus")
-                    }
-                    .disabled(blocked)
-                }
-            }
-            .onChange(of: route) { _, destination in
-                detent = destination == .library && !typeSize.isAccessibilitySize ? .medium : .large
-            }
-            .navigationDestination(item: $route) { destination in
-                AgentReferenceSource(model: model, choice: $choice, busy: $busy, route: destination, detent: $detent,
-                                     finish: { title in
-                                         if let title { targetTitle = title }
-                                         route = nil
-                                     }) { card in
-                    references.removeAll { $0.id == card.id }
-                    references.insert(card, at: 0)
-                    if let index = selected.firstIndex(where: { $0.id == card.id }) { selected[index] = card }
-                    else if selected.count < 6 { selected.append(card) }
-                    else { error = "已保存到个人参考库。请先减少选择再勾选。" }
-                }
-            }
-            .task(id: query) {
-                if !initialized {
-                    selected = model.selectedReferences
-                    choice = model.referenceSelection ?? .init(ids: [])
-                    if model.supportsCrossBook {
-                        if startsWithPassage { route = .passage }
-                        else if startsWithLookup { route = .library }
-                    }
-                    initialized = true
-                    if let seed {
-                        var draft = ReferenceDraft()
-                        draft.title = seed.title
-                        draft.content = seed.text
-                        draft.selectAfterSave = true
-                        editing = draft
-                    }
-                }
-                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                await load()
-            }
-            .fileImporter(isPresented: $importing,
-                          allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { result in
-                do {
-                    let url = try result.get()
-                    var draft = ReferenceDraft()
-                    draft.content = try ConversationMaterial.readDocument(url)
-                    draft.title = String(url.deletingPathExtension().lastPathComponent.prefix(100))
-                    draft.selectAfterSave = true
-                    editing = draft
-                } catch { self.error = "请选择不超过 256 KB 的 UTF-8 文本文件。" }
-            }
-            .sheet(item: $editing) { draft in
-                AgentWritingReferenceEditor(model: model, original: draft) { reference in
-                    if let index = selected.firstIndex(where: { $0.id == reference.id }) {
-                        selected[index] = reference
-                    } else if draft.selectAfterSave, selected.count < 6 {
-                        selected.append(reference)
-                    }
-                    Task { await load() }
-                }
-            }
-            .confirmationDialog("移除这份写作参考？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { item in
-                Button("移除「\(item.title)」", role: .destructive) { Task { await remove(item) } }
-                Button("取消", role: .cancel) {}
-            } message: { _ in Text("已提交任务中的参考快照仍然保留。") }
-            .interactiveDismissDisabled(busy)
         }
+        .onChange(of: showingSourceDetail) { _, visible in
+            if !visible && (directSource ?? route) == .library && !typeSize.isAccessibilitySize {
+                detent = .medium
+            }
+        }
+        .interactiveDismissDisabled(busy || route != nil || showingSourceDetail || selectionChanged)
         .presentationBackground(ReadingSpace.profilePaper)
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
     }
+
+    private func initializeSelection() {
+        guard !initialized else { return }
+        selected = model.selectedReferences
+        choice = model.referenceSelection ?? .init(ids: [])
+        initialized = true
+        if let seed {
+            var draft = ReferenceDraft()
+            draft.title = seed.title
+            draft.content = seed.text
+            draft.selectAfterSave = true
+            editing = draft
+        }
+    }
+
+    private func closeReferences() {
+        guard !busy, route == nil, !showingSourceDetail else { return }
+        if selectionChanged { discardSelection = true } else { dismiss() }
+    }
+
+    private var referenceList: some View {
+        AgentSelectionList("写作参考", detail: "勾选要使用的材料，点标题查看原文。") {
+            if let error { AgentPanelNotice(error, isError: true) }
+            if let selectedTarget = choice.target {
+                if !targetTitle.isEmpty { Text(targetTitle).font(.headline) }
+                Text(selectedTarget.quote.map { String($0.prefix(100)) } ?? "已选整章，仅下一次发送生效。")
+                    .font(.footnote).lineLimit(3)
+            }
+            if choice.scope == "book" {
+                AgentPanelNotice("发送时会替换本书新对话的默认参考。")
+            }
+            if !model.canChangeChapterPlan { AgentPanelNotice("请先等待回复完成，或核对待重试消息。") }
+            if seed != nil && selected.count >= 6 {
+                AgentPanelNotice("已选满 6 份。如需更换，请先取消一份，再从参考库勾选。")
+            }
+            if !selected.isEmpty {
+                Section("已选参考 · \(selected.count)") {
+                    ForEach(selected) { item in
+                        HStack {
+                            Text(item.title).frame(maxWidth: .infinity, alignment: .leading)
+                            Button("取消选择") { selected.removeAll { $0.id == item.id } }.disabled(blocked)
+                        }.frame(minHeight: 44)
+                    }
+                }
+            }
+            if model.supportsCrossBook {
+                DisclosureGroup {
+                    scopeSettings
+                } label: {
+                    LabeledContent("参考设置", value: scopeSummary)
+                }.disabled(blocked)
+                if choice.browse == true {
+                    Text("本轮允许查阅其他作品").font(.footnote).foregroundStyle(AppTheme.primary)
+                }
+            } else {
+                Toggle("持续用于当前对话", isOn: Binding(get: { choice.scope == "session" },
+                    set: { choice.scope = $0 ? "session" : "turn" })).disabled(blocked)
+            }
+            if loading && references.isEmpty && projectItems.isEmpty { AppLoadingState("读取参考库…", skeleton: .rows) }
+            if !projectItems.isEmpty {
+                Section("项目参考") {
+                    ForEach(projectItems) { item in referenceRow(item, personal: false) }
+                }
+            }
+            Section {
+                ForEach(Array(references.enumerated()), id: \.element.id) { index, item in
+                    referenceRow(item, personal: true)
+                        .readingSpaceEntrance(index)
+                        .swipeActions(allowsFullSwipe: false) {
+                            Button("移除", role: .destructive) { removing = item }.disabled(blocked)
+                            if item.source == nil {
+                                Button("编辑") { editing = ReferenceDraft(item) }.disabled(blocked)
+                            }
+                        }
+                }
+                if !loading && references.isEmpty && projectItems.isEmpty {
+                    Text(query.isEmpty ? "点右上角加号，新建第一份参考。" : "没有匹配的参考。").foregroundStyle(.secondary)
+                }
+                if hasMore { Button("加载更多") { Task { await load(more: true) } }.disabled(loading || busy) }
+            } header: { Text("个人参考库") } footer: {
+                Text("个人参考可跨作品使用，发送时读取最新版本，已提交任务保留快照。")
+            }
+        }
+        .animation(reduceMotion ? nil : AppMotion.state, value: query)
+        .searchable(text: $query, prompt: "名称、标签或正文")
+        .refreshable { if !busy { await load() } }
+        .safeAreaInset(edge: .bottom) { selectionBar }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("关闭", action: closeReferences).disabled(busy) }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("新建参考", systemImage: "square.and.pencil") { editing = ReferenceDraft() }
+                    if model.supportsCrossBook {
+                        Button("从本书选择原文", systemImage: "book") { route = .passage }
+                        Button("从其他作品选原文", systemImage: "books.vertical") { route = .library }
+                    }
+                    Button("导入文档", systemImage: "doc") { importing = true }
+                } label: {
+                    AppNavigationIcon("添加参考", systemName: "plus")
+                }
+                .disabled(blocked)
+            }
+        }
+        .onChange(of: route) { _, destination in
+            detent = destination == .library && !typeSize.isAccessibilitySize ? .medium : .large
+        }
+        .navigationDestination(item: $route) { destination in
+            source(destination)
+        }
+        .task(id: query) {
+            initializeSelection()
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            await load()
+        }
+        .fileImporter(isPresented: $importing,
+                      allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { result in
+            do {
+                let url = try result.get()
+                var draft = ReferenceDraft()
+                draft.content = try ConversationMaterial.readDocument(url)
+                draft.title = String(url.deletingPathExtension().lastPathComponent.prefix(100))
+                draft.selectAfterSave = true
+                editing = draft
+            } catch { self.error = "请选择不超过 256 KB 的 UTF-8 文本文件。" }
+        }
+        .sheet(item: $editing) { draft in
+            AgentWritingReferenceEditor(model: model, original: draft) { reference in
+                if let index = selected.firstIndex(where: { $0.id == reference.id }) {
+                    selected[index] = reference
+                } else if draft.selectAfterSave, selected.count < 6 {
+                    selected.append(reference)
+                }
+                Task { await load() }
+            }
+        }
+        .confirmationDialog("移除这份写作参考？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { item in
+            Button("移除「\(item.title)」", role: .destructive) { Task { await remove(item) } }
+            Button("取消", role: .cancel) {}
+        } message: { _ in Text("已提交任务中的参考快照仍然保留。") }
+        .accessibilityAction(.escape) { closeReferences() }
+        .confirmationDialog("放弃本次参考选择？", isPresented: $discardSelection, titleVisibility: .visible) {
+            Button("放弃选择", role: .destructive) { dismiss() }
+            Button("继续选择", role: .cancel) {}
+        }
+    }
+
+    private func source(_ destination: ReferenceRoute) -> some View {
+        AgentReferenceSource(model: model, choice: $choice, busy: $busy, route: destination, detent: $detent, showingDetail: $showingSourceDetail,
+                             finish: { title in
+                                 if let title { targetTitle = title }
+                                 showingSourceDetail = false
+                                 reviewingSource = true
+                                 detent = .large
+                                 route = nil
+                             }) { card in
+            references.removeAll { $0.id == card.id }
+            references.insert(card, at: 0)
+            if let index = selected.firstIndex(where: { $0.id == card.id }) { selected[index] = card }
+            else if selected.count < 6 { selected.append(card) }
+            else { error = "已保存到个人参考库。请先减少选择再勾选。" }
+        }
+    }
+
     private var projectItems: [AIAgentWritingReference] {
         model.projectReferences.filter {
             query.isEmpty || ($0.title + $0.usage + $0.content + $0.tags.joined()).localizedCaseInsensitiveContains(query)
@@ -310,7 +362,7 @@ struct AgentWritingReferencesView: View {
     }
 }
 
-private struct ReferenceDraft: Identifiable {
+private struct ReferenceDraft: Identifiable, Equatable {
     let id = UUID()
     var selectAfterSave = false
     var referenceID: String?
@@ -341,6 +393,13 @@ private struct AgentWritingReferenceEditor: View {
     @State private var error: String?
     @State private var discard = false
     @State private var initialized = false
+    private var changed: Bool { initialized && draft != original }
+
+    private func cancel() {
+        guard !busy else { return }
+        if changed { discard = true } else { dismiss() }
+    }
+
     var body: some View {
         NavigationStack {
             AgentSelectionList(original.referenceID == nil ? "新建写作参考" : "编辑写作参考") {
@@ -357,13 +416,14 @@ private struct AgentWritingReferenceEditor: View {
                 AgentInputField("使用说明 · 最多 1000 字") { TextField("说明想借鉴的方面", text: $draft.usage, axis: .vertical).lineLimit(3...6) }
             }.disabled(busy)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { discard = true }.disabled(busy) }
+                ToolbarItem(placement: .cancellationAction) { Button("取消", action: cancel).disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { Task { await save() } }.disabled(!draft.valid || busy || !model.canChangeChapterPlan)
                 }
             }
             .onAppear { if !initialized { draft = original; initialized = true } }
-            .interactiveDismissDisabled()
+            .interactiveDismissDisabled(busy || changed)
+            .accessibilityAction(.escape) { cancel() }
             .confirmationDialog("放弃未保存的编辑？", isPresented: $discard, titleVisibility: .visible) {
                 Button("放弃编辑", role: .destructive) { dismiss() }; Button("继续编辑", role: .cancel) {}
             }
@@ -410,11 +470,18 @@ private struct AgentReferenceSource: View {
     @Binding var busy: Bool
     let route: ReferenceRoute
     @Binding var detent: PresentationDetent
-    let finish: (String?) -> Void
-    let saved: (AIAgentWritingReference) -> Void
     @Environment(\.creationBookIndex) private var bookIndex
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showingDetail = false
+    @Binding var showingDetail: Bool
+    let finish: (String?) -> Void
+    let saved: (AIAgentWritingReference) -> Void
+    @State private var discardDetail = false
+    private var detailChanged: Bool { !quote.isEmpty || !keep.isEmpty || !avoid.isEmpty }
+
+    private func leaveDetail() {
+        guard !busy else { return }
+        if detailChanged { discardDetail = true } else { showingDetail = false }
+    }
     @State private var kind = "chapter"
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var searching = true
@@ -468,7 +535,19 @@ private struct AgentReferenceSource: View {
                 else { bookControls }
             }
             .disabled(busy || !model.canChangeChapterPlan)
-            .navigationBarBackButtonHidden(busy)
+            .navigationBarBackButtonHidden(busy || detailChanged)
+            .toolbar {
+                if detailChanged {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("返回", action: leaveDetail).disabled(busy)
+                    }
+                }
+            }
+            .accessibilityAction(.escape) { leaveDetail() }
+            .confirmationDialog("放弃未保存的选段或说明？", isPresented: $discardDetail, titleVisibility: .visible) {
+                Button("放弃修改", role: .destructive) { showingDetail = false }
+                Button("继续编辑", role: .cancel) {}
+            }
         }
     }
 

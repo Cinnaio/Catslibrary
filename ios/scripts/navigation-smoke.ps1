@@ -138,9 +138,44 @@ Require-NavigationPattern 'novel detail retains download actions in its sheet' (
     $detailView -match '(?s)private var offlineSelectionBar.*?startSelectedDownload\(\).*?\.disabled\(selectedDownloadChapters\.isEmpty \|\| offlineStore\.isBatchDownloading\)'
 )
 
+$admin = Join-Path $projectRoot 'Catslibrary/Views/Admin'
+$agent = Read-Utf8 (Join-Path $admin 'AdminAIAgentView.swift')
+$graph = Read-Utf8 (Join-Path $admin 'StoryGraphDetailView.swift')
+$plan = Read-Utf8 (Join-Path $admin 'AgentChapterPlanSheet.swift')
+$studio = Read-Utf8 (Join-Path $admin 'AgentWritingStudioView.swift')
+$versions = Read-Utf8 (Join-Path $projectRoot 'Catslibrary/Views/ChapterHistoryView.swift')
+$references = Read-Utf8 (Join-Path $admin 'AgentWritingReferencesView.swift')
+$material = Read-Utf8 (Join-Path $admin 'ConversationMaterial.swift')
+$notebook = Read-Utf8 (Join-Path $admin 'LibraryNotebookView.swift')
+
+Require-NavigationPattern 'linked discussion pushes above the book and keeps its draft' (
+    $agent.Contains('.navigationDestination(isPresented: discussionPresented)') -and
+    $agent.Contains('returnToBook: fromBook ? { discussion = nil } : nil') -and
+    $agent.Contains('openDiscussion(source)') -and !$agent.Contains('openLibrary(source)')
+)
+Require-NavigationPattern 'graph preserves linked detail history' (
+    $graph.Contains('NavigationStack(path: $path)') -and $graph.Contains('path.append($0)') -and
+    $graph.Contains('.interactiveDismissDisabled(!path.isEmpty)')
+)
+Require-NavigationPattern 'direct outline closes to chat and nested pages keep their parent' (
+    $plan -match 'if showOutline\s*\{\s*Button\("关闭"\) \{ dismiss\(\) \}' -and
+    $plan.Contains('.sheet(item: $subpage') -and $studio.Contains('.sheet(isPresented: $assembling)') -and
+    $versions.Contains('.sheet(item: $opened)') -and $plan.Contains('.accessibilityAction(.escape) { leaveDetail() }') -and
+    $studio.Contains('.accessibilityAction(.escape) { leaveAssembly() }')
+)
+Require-NavigationPattern 'direct source skips reference list until selection and protects edits' (
+    $references.Contains('source(directSource)') -and $references.Contains('reviewingSource = true') -and
+    $references.Contains('.navigationDestination(item: $route)') -and
+    $references.Contains('.navigationBarBackButtonHidden(busy || detailChanged)') -and
+    $references.Contains('.accessibilityAction(.escape) { closeReferences() }') -and
+    $references.Contains('.accessibilityAction(.escape) { leaveDetail() }') -and
+    $material.Contains('.accessibilityAction(.escape) { cancel() }') -and
+    $notebook.Contains('.accessibilityAction(.escape) { leaveEditor() }')
+)
+
 if ($failures.Count -gt 0) {
     $details = $failures -join ([Environment]::NewLine + ' - ')
     throw ('Navigation smoke failed:' + [Environment]::NewLine + ' - ' + $details)
 }
 
-Write-Output 'Navigation smoke passed (homepage, bookshelf, and reader entry points).'
+Write-Output 'Navigation smoke passed (homepage, bookshelf, reader, and creation).'

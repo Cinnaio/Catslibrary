@@ -36,6 +36,13 @@ struct ConversationMaterialEditor: View {
     @State private var initialized = false
     @State private var error: String?
 
+    @State private var discard = false
+    private var changed: Bool { initialized && text != material.text }
+
+    private func cancel() {
+        if changed { discard = true } else { dismiss() }
+    }
+
     private var result: String {
         ConversationReferencePolicy.appending(text, label: material.title, to: input)
     }
@@ -82,7 +89,7 @@ struct ConversationMaterialEditor: View {
             .tint(AppTheme.primary)
             .navigationTitle(material.title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("取消", action: cancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("加入") { input = message; onInsert(); dismiss() }
                         .accessibilityLabel("加入输入框")
@@ -93,6 +100,12 @@ struct ConversationMaterialEditor: View {
                 guard !initialized else { return }
                 initialized = true
                 text = material.text
+            }
+            .interactiveDismissDisabled(changed)
+            .accessibilityAction(.escape) { cancel() }
+            .confirmationDialog("放弃尚未加入的文字？", isPresented: $discard, titleVisibility: .visible) {
+                Button("放弃修改", role: .destructive) { dismiss() }
+                Button("继续编辑", role: .cancel) {}
             }
             .fileImporter(isPresented: $importing,
                           allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { selection in
