@@ -232,6 +232,7 @@ struct LibraryConversationTools: View {
                 Button("搜索书库", systemImage: "magnifyingglass") { chooseTool(.search) }
                     .disabled(!message.allowSearch || active || !message.canAddReference)
             }
+            Divider().overlay(ReadingSpace.profileLine).padding(.vertical, 6)
             Button { chooseTool(.notebook) } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 3) {
@@ -242,11 +243,17 @@ struct LibraryConversationTools: View {
                 } icon: { Image(systemName: "book.closed") }
             }
             .disabled(message.current == nil || active || message.pending != nil)
-            Section {
-                Toggle("允许 AI 查书", isOn: $message.allowSearch)
-            } footer: {
-                Text("开启后，AI 可在回答时检索书库内容。")
+            Toggle(isOn: $message.allowSearch) {
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("允许 AI 查书")
+                        Text("回答时可检索书库内容")
+                            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                    }
+                } icon: { Image(systemName: "books.vertical") }
             }
+            .toggleStyle(.switch)
+            .padding(.top, 8)
         }
     }
 }

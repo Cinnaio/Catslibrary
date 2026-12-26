@@ -215,6 +215,34 @@ struct ConversationInputBar<Field: View, Action: View>: View {
 }
 
 // Wait for the tools sheet to close before presenting the selected destination.
+private struct ConversationToolLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 14) {
+            configuration.icon
+                .font(.title3)
+                .foregroundStyle(AppTheme.primary)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            configuration.title
+                .font(.body)
+                .foregroundStyle(ReadingSpace.ink)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ConversationToolButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.45)
+    }
+}
+
 struct ConversationTools<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -222,21 +250,32 @@ struct ConversationTools<Content: View>: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                content().listRowBackground(ReadingSpace.paper)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    content()
+                        .labelStyle(ConversationToolLabelStyle())
+                        .buttonStyle(ConversationToolButtonStyle())
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             .background(ReadingSpace.profilePaper)
-            .navigationTitle("添加")
-            .navigationBarTitleDisplayMode(.inline)
+            .readingSpaceNavigation(title: "添加到对话")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button { dismiss() } label: {
+                        AppNavigationIcon("关闭", systemName: "xmark")
+                    }
                 }
             }
         }
         .tint(AppTheme.primary)
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDetents(typeSize >= .xxxLarge ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
     }
 }
@@ -559,6 +598,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var titleWidth: CGFloat = 144
     @State private var awayFromEnd = false
     @State private var scrollPhase: ScrollPhase = .idle
     private var usesSolidBar: Bool { reduceTransparency || contrast == .increased }
@@ -588,13 +628,18 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ReadingSpace.profilePaper.ignoresSafeArea(.container))
         .tint(AppTheme.primary)
+        // Principal menus can request their intrinsic width. Reserve both navigation groups
+        // even while the history drawer is moving or the iPad window is resized.
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            min(200, max(44, geometry.size.width - 208))
+        } action: { titleWidth = $0 }
         .readingSpaceNavigation(title: mode.title == nil ? "助手" : "")
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
             if let title = mode.title {
                 ToolbarItem(placement: .principal) {
                     Menu { menuItems() } label: {
-                        ConversationTitle(title: title, pending: mode.pending)
+                        ConversationTitle(title: title, pending: mode.pending, width: titleWidth)
                     }
                     .buttonStyle(.plain)
                     .disabled(menuDisabled)
@@ -677,7 +722,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
                 } label: {
                     Label("回到最新", systemImage: "arrow.down")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(AppTheme.primary)
+                        .foregroundStyle(ReadingSpace.ink)
                         .padding(.horizontal, 14).frame(minHeight: 44)
                 }
                 .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.paper))
@@ -755,22 +800,35 @@ private struct ConversationTranscript<Content: View>: View {
     }
 }
 
-struct ConversationTitle: View {
+private struct ConversationTitle: View {
     let title: String
-    var pending = 0
+    let pending: Int
+    let width: CGFloat
+
+    private var displayTitle: String { title.isEmpty ? "助手" : title }
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(verbatim: title.isEmpty ? "助手" : title)
-                .font(.headline).lineLimit(1)
+            Text(verbatim: displayTitle)
+                .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.tail)
             if pending > 0 {
-                Text(pending, format: .number).font(.caption.bold()).foregroundStyle(AppTheme.primary)
+                Text(pending, format: .number)
+                    .font(.caption.bold()).foregroundStyle(AppTheme.primary)
+                    .fixedSize()
             }
-            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
+            Image(systemName: "chevron.down")
+                .font(.caption2).foregroundStyle(ReadingSpace.profileMuted)
+                .fixedSize()
         }
         .foregroundStyle(ReadingSpace.ink)
+        .frame(width: width)
         .frame(minHeight: 44)
-        .accessibilityElement(children: .combine)
+        .clipped()
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: displayTitle))
         .accessibilityHint(pending > 0 ? "\(pending) 项待确认，打开对话菜单" : "打开对话菜单")
     }
 }
