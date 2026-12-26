@@ -89,34 +89,32 @@ struct LibraryNotebookView: View {
         NavigationStack {
             Group {
                 if editing {
-                    AgentPanelForm { feedback; editor }
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            feedback
-                            if let page { contents(page) }
-                        }
-                        .frame(maxWidth: 700)
-                        .padding(.horizontal, 20).padding(.vertical, 12)
+                    AgentPanelForm {
+                        feedback
+                        editor
                     }
-                    .scrollDismissesKeyboard(.interactively)
-                    .background(ReadingSpace.profilePaper)
+                    .navigationTitle("编辑与历史")
+                } else {
+                    AgentSelectionList("创作手记") {
+                        feedback
+                        if let page { contents(page) }
+                    }
+                    .buttonStyle(.borderless)
+                    .searchable(text: $searchText, prompt: "搜索资料、设定与摘录")
+                    .animation(reduceSearchMotion ? nil : AppMotion.state, value: [filter, searchText])
                 }
             }
             .disabled(busy)
-            .navigationTitle(editing ? "编辑与历史" : "创作手记")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if editing {
                         Button("放弃修改") { editing = false; error = "" }.disabled(busy)
                     } else {
-                        Button { dismiss() } label: { AppNavigationIcon("关闭", systemName: "xmark") }
-                            .disabled(busy)
+                        Button("完成") { dismiss() }.disabled(busy)
                     }
                 }
                 if !editing, page != nil {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             if current != nil { Button("新增项目资料") { begin() } }
                             Button("新建参考卡") { begin(reference: true) }
@@ -155,7 +153,11 @@ struct LibraryNotebookView: View {
                 }
                 Button("取消", role: .cancel) {}
             }
-        }.tint(AppTheme.primary).interactiveDismissDisabled(busy || editing)
+        }
+        .tint(AppTheme.primary)
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(busy || editing)
     }
 
     private func present<T>(_ value: Binding<T?>) -> Binding<Bool> {
@@ -171,51 +173,37 @@ struct LibraryNotebookView: View {
     }
 
     @ViewBuilder private func contents(_ page: NotebookPage) -> some View {
-        Button { managingProject.toggle() } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        Text(current?.title ?? "本次对话").font(serifFont(.title, .semibold))
-                            .foregroundStyle(ReadingSpace.ink).multilineTextAlignment(.leading)
-                        Image(systemName: managingProject ? "chevron.up" : "chevron.down").font(.caption.bold())
-                    }
-                    Text("\(page.entries.count) 份资料 · " + (current == nil ? "建立或加入项目" : "项目内共享"))
-                        .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
-                }
-                Spacer(minLength: 0)
-                if !typeSize.isAccessibilitySize {
-                    NotebookCat().frame(width: 104, height: 76).accessibilityHidden(true)
-                }
-            }.frame(minHeight: 56).contentShape(Rectangle())
+        DisclosureGroup(isExpanded: $managingProject) {
+            projectControls(page)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(current?.title ?? "本次对话")
+                    .font(serifFont(.title3, .medium)).foregroundStyle(ReadingSpace.ink)
+                Text("\(page.entries.count) 份资料 · " + (current == nil ? "建立或加入项目" : "项目内共享"))
+                    .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+            }.frame(minHeight: 44, alignment: .leading)
         }
-        .accessibilityHint(managingProject ? "收起项目管理" : "展开项目管理")
-        .padding(.bottom, 16)
-        if managingProject { projectControls(page).padding(.bottom, 16) }
         if let points = page.discussion, !points.isEmpty {
             DisclosureGroup(isExpanded: $expandSummary) {
                 ForEach(points) { point in
-                    Divider()
-                    discussionRow(point, page.entries).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                    discussionRow(point, page.entries)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } label: {
-                HStack {
-                    Label("讨论摘要", systemImage: "sparkles")
-                    Spacer()
-                    Text("\(points.filter { $0.reviewed.isEmpty }.count) 条待核对")
-                        .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
-                }.frame(minHeight: 46)
+                Text("讨论摘要 · \(points.filter { $0.reviewed.isEmpty }.count) 条待核对")
+                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
             }
-            .padding(.horizontal, 14).background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 16))
-            .padding(.bottom, 14)
         }
         if page.entries.isEmpty && error.isEmpty && !busy {
             VStack(spacing: 12) {
-                Text("还没有收藏的资料").font(serifFont(.title3, .semibold))
+                NotebookCat().frame(width: 104, height: 76).accessibilityHidden(true)
+                Text("还没有收藏的资料").font(serifFont(.title3, .medium))
                 Text("把喜欢的片段、人物设定和灵感留在这里吧。")
                     .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
                 Button("新建参考卡", systemImage: "plus") { begin(reference: true) }
-                    .buttonStyle(.borderedProminent)
-            }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 44)
+                    .frame(minHeight: 44)
+            }
+            .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 24)
         } else if !page.entries.isEmpty {
             library(page.entries)
         }
@@ -239,17 +227,7 @@ struct LibraryNotebookView: View {
     }
 
     @ViewBuilder private func library(_ items: [NotebookItem]) -> some View {
-        HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(ReadingSpace.profileMuted)
-            TextField("搜索资料、设定与摘录", text: $searchText)
-            if !searchText.isEmpty {
-                Button("清除搜索", systemImage: "xmark.circle.fill") { searchText = "" }
-                    .labelStyle(.iconOnly).frame(width: 44, height: 44)
-            }
-        }.padding(.horizontal, 14).frame(minHeight: 44)
-            .background(ReadingSpace.profileFill, in: RoundedRectangle(cornerRadius: 14))
-        filters.padding(.top, 8)
-        Divider()
+        filters
         let entries = items.filter {
             (filter.isEmpty || $0.data.kind == filter || $0.data.state == filter) &&
             (searchText.isEmpty || $0.data.title.localizedCaseInsensitiveContains(searchText) ||
@@ -261,78 +239,63 @@ struct LibraryNotebookView: View {
         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
             entryRow(entry).readingSpaceEntrance(index)
         }
-        .id([filter, searchText])
-        .animation(reduceSearchMotion ? nil : .easeOut(duration: 0.18), value: [filter, searchText])
     }
 
-    private var filters: some View {
+    @ViewBuilder private var filters: some View {
         let common = ["", "人物", "世界观", "情节"]
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                ForEach(common, id: \.self) { key in
-                    Button { filter = key } label: {
-                        Text(key.isEmpty ? "全部" : key).fixedSize().frame(minWidth: 44, minHeight: 44)
-                            .foregroundStyle(filter == key ? ReadingSpace.ink : ReadingSpace.profileMuted)
-                            .overlay(alignment: .bottom) {
-                                if filter == key { Rectangle().fill(AppTheme.primary).frame(height: 2) }
-                            }
-                    }.accessibilityAddTraits(filter == key ? .isSelected : [])
-                    Spacer(minLength: 0)
-                }
-                filterMenu(common.contains(filter) ? "更多" : filter).fixedSize()
+        if typeSize.isAccessibilitySize || !common.contains(filter) {
+            filterPicker.themedMenuPicker()
+        } else {
+            HStack(spacing: 8) {
+                Picker("资料分类", selection: $filter) {
+                    ForEach(common, id: \.self) { key in
+                        Text(key.isEmpty ? "全部" : key).tag(key)
+                    }
+                }.pickerStyle(.segmented)
+                Menu {
+                    filterPicker
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("全部分类与状态")
             }
-            filterMenu(filter.isEmpty ? "全部资料" : filter)
         }
     }
 
-    private func filterMenu(_ title: String) -> some View {
-        Menu {
-            Picker("筛选", selection: $filter) {
-                Text("全部资料").tag("")
-                ForEach(kinds + ["参考"] + states, id: \.self) { Text($0).tag($0) }
-            }
-        } label: {
-            HStack(spacing: 4) { Text(title); Image(systemName: "chevron.down").font(.caption) }
-                .frame(minWidth: 44, minHeight: 44)
+    private var filterPicker: some View {
+        Picker("筛选", selection: $filter) {
+            Text("全部资料").tag("")
+            ForEach(kinds + ["参考"] + states, id: \.self) { Text($0).tag($0) }
         }
     }
 
     private func entryRow(_ entry: NotebookItem) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 6) {
-                Button { begin(entry) } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(entry.data.title).font(serifFont(.title3, .semibold)).foregroundStyle(ReadingSpace.ink)
-                            Spacer(minLength: 0)
-                            Circle().fill(entry.data.state == "已确定" ? AppTheme.primary : ReadingSpace.profileMuted)
-                                .frame(width: 7, height: 7)
-                            Text(entry.data.state).font(.footnote).layoutPriority(1)
-                        }
-                        Text(entry.data.content).font(.subheadline).lineLimit(2)
-                        Text("\(entry.data.kind) · \(entry.data.kind == "参考" ? entry.usage : "项目共享") · 第 \(entry.revision) 版")
-                            .font(.caption)
-                        if let source = entry.data.source { Text(source.label).font(.caption) }
-                        if let review = entry.review { Text("待核对 · " + review).font(.caption) }
-                        if !entry.warning.isEmpty { Text(entry.warning + " · 已暂停").foregroundStyle(AppTheme.warning) }
-                    }.multilineTextAlignment(.leading).foregroundStyle(ReadingSpace.profileMuted)
-                        .padding(.vertical, 14).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityHint("编辑与历史")
-                Menu {
-                    Button("编辑与历史") { begin(entry) }
-                    if entry.data.kind == "参考" {
-                        Menu("使用范围 · " + entry.usage) {
-                            ForEach(choices, id: \.self) { choice in
-                                Button(choice) { nextUsage = choice; usageChange = entry }
-                            }
+        HStack(alignment: .top, spacing: 6) {
+            Button { begin(entry) } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(entry.data.title).font(.headline).foregroundStyle(ReadingSpace.ink)
+                    Text(entry.data.content).font(.subheadline).appTextLineLimit(2)
+                    Text("\(entry.data.kind) · \(entry.data.state) · \(entry.data.kind == "参考" ? entry.usage : "项目共享") · 第 \(entry.revision) 版")
+                        .font(.caption)
+                    if let source = entry.data.source { Text(source.label).font(.caption) }
+                    if let review = entry.review { Text("待核对 · " + review).font(.caption) }
+                    if !entry.warning.isEmpty { Text(entry.warning + " · 已暂停").foregroundStyle(AppTheme.warning) }
+                }.multilineTextAlignment(.leading).foregroundStyle(ReadingSpace.profileMuted)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityHint("编辑与历史")
+            Menu {
+                Button("编辑与历史") { begin(entry) }
+                if entry.data.kind == "参考" {
+                    Menu("使用范围 · " + entry.usage) {
+                        ForEach(choices, id: \.self) { choice in
+                            Button(choice) { nextUsage = choice; usageChange = entry }
                         }
                     }
-                    Button("删除", role: .destructive) { removing = entry }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel(entry.data.title + "的更多操作")
-            }
-            Divider()
+                }
+                Button("删除", role: .destructive) { removing = entry }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel(entry.data.title + "的更多操作")
         }
     }
 
@@ -516,7 +479,7 @@ struct LibraryNotebookView: View {
     }
 }
 
-/// 线稿使用归一化画布，随手记页头缩放。
+/// 线稿使用归一化画布，随手记空状态缩放。
 private struct NotebookCat: View {
     var body: some View {
         Canvas { context, size in
