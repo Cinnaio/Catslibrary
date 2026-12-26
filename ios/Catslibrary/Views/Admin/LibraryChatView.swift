@@ -275,11 +275,7 @@ struct LibraryConversationTools: View {
                     canInsert: !message.busy && message.pending == nil && APIClient.shared.token == token,
                     onInsert: applied)
             case .search:
-                LibrarySearchView(token: token, selected: message.selection.map(\.id)) { hit in
-                    guard message.insert(hit) else { return }
-                    applied()
-                    destination = nil
-                }
+                LibrarySearchView(token: token, message: message, onInsert: applied)
             }
         }
     }
@@ -287,7 +283,6 @@ struct LibraryConversationTools: View {
 
 struct LibraryConversationMode: View {
     @Bindable var message: LibraryChatDraft
-    let startSearch: Bool
     let startNotebook: Bool
     let historyPresented: Bool
     let index: LibraryHistory?
@@ -302,7 +297,6 @@ struct LibraryConversationMode: View {
     @State private var appeared = false
     private var current: LibrarySession? { message.current }
     private var busy: Bool { message.busy }
-    private var searchAvailable: Bool { index?.librarySearchAvailable == true }
     private struct Page: Decodable { let session: LibrarySession; let turns: [LibraryTurn]; let more: Bool }
     private let root = "/api/ai/agent/library"
     let token: String
@@ -335,7 +329,7 @@ struct LibraryConversationMode: View {
     @State private var refreshing = false
     private var readingOverlay: Bool {
         historyPresented || toolsPresented || material != nil || showingNotebook || referenceSeed != nil ||
-        showingLaunch || choosingTarget || editingProject || editingPlan || picking || searchingLibrary || rename || remove
+        showingLaunch || choosingTarget || editingProject || editingPlan || picking || rename || remove
     }
     @State private var choosingTarget = false
     @State private var selectedBook: AdminNovelSummary?
@@ -346,7 +340,6 @@ struct LibraryConversationMode: View {
     }
     @State private var toolsPresented = false
     @State private var toolNotebook = false
-    @State private var searchingLibrary = false
     @State private var picking = false
     @State private var error = ""
     @State private var title = ""
@@ -396,8 +389,7 @@ struct LibraryConversationMode: View {
                         guard !message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                         Task { await send() }
                         return
-                    } else if startSearch && searchAvailable { searchingLibrary = true }
-                    else if startNotebook && current != nil { showingNotebook = true }
+                    } else if startNotebook && current != nil { showingNotebook = true }
                     else if current == nil { inputFocus = .message }
                 }
                 // A send may have begun in a previous presentation of this draft.
@@ -457,12 +449,6 @@ struct LibraryConversationMode: View {
             .sheet(isPresented: $picking) {
                 LibraryReferencePicker(message: message, books: books, loadingBooks: loadingBooks,
                                        booksError: booksError, retryBooks: retryBooks)
-            }
-            .sheet(isPresented: $searchingLibrary) {
-                LibrarySearchView(token: token, selected: message.selection.map(\.id)) { hit in
-                    guard message.insert(hit) else { return }
-                    searchingLibrary = false
-                }
             }
             .alert("修改对话标题", isPresented: $rename) {
                 TextField("标题", text: $title)
@@ -1195,7 +1181,7 @@ private extension LibraryChatDraft {
     }
 }
 
-private struct LibrarySearchView: View {
+struct LibrarySearchView: View {
     @FocusState private var queryFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private struct Status: Decodable {
@@ -1229,8 +1215,9 @@ private struct LibrarySearchView: View {
     }
 
     let token: String
-    let selected: [String]
-    let choose: (LibrarySearchHit) -> Void
+    let message: LibraryChatDraft
+    var onInsert: () -> Void = {}
+    private var selected: [String] { message.selection.map(\.id) }
     private let root = "/api/ai/agent/library"
     @Environment(\.dismiss) private var dismiss
     @State private var status: Status?
@@ -1403,7 +1390,9 @@ private struct LibrarySearchView: View {
             let included = selected.contains(hit.novelId)
             Button(included ? "已引用这本书" : selected.count >= 3 ? "已选三本书" : "引用这段原文") {
                 guard APIClient.shared.token == token else { return }
-                choose(hit)
+                guard message.insert(hit) else { return }
+                onInsert()
+                dismiss()
             }
             .buttonStyle(AgentPanelButtonStyle())
             .disabled(included || selected.count >= 3)

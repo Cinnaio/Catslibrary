@@ -10,6 +10,7 @@ struct AdminAIAgentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var homeFocus: ConversationInputFocus?
+    @State private var showHomeSearch = false
     @State private var showHomeReferences = false
     @State private var showAttachments = false
     @State private var selectedID = ""
@@ -32,7 +33,7 @@ struct AdminAIAgentView: View {
     }
     private enum Destination {
         case book(AIAgentSession)
-        case library(LibraryChatDraft, search: Bool, notebook: Bool)
+        case library(LibraryChatDraft, notebook: Bool)
     }
 
     @State private var destination: Destination?
@@ -53,7 +54,7 @@ struct AdminAIAgentView: View {
     }
     private var selectedHistoryID: String? {
         if let activeSession { return CreationHistoryItem.book(activeSession).id }
-        if case .library(let draft, _, _) = destination, let session = draft.current {
+        if case .library(let draft, _) = destination, let session = draft.current {
             if let target = library?.sessions.first(where: { $0.id == session.id })?.linkedSessionId,
                historyItems.contains(where: { $0.id == "book:" + target }) { return "book:" + target }
             return CreationHistoryItem.library(session, "").id
@@ -112,7 +113,16 @@ struct AdminAIAgentView: View {
 
     var body: some View {
         Group {
-            if appState.user?.isAdmin == true { workspace }
+            if appState.user?.isAdmin == true {
+                if isTabRoot {
+                    workspace()
+                } else {
+                    workspace()
+                        .navigationDestination(isPresented: inConversation) {
+                            workspace(embeddedChat: true)
+                        }
+                }
+            }
             else {
                 AgentPanelEmptyState(title: "需要管理员权限", symbol: "lock.shield")
                     .readingSpaceNavigation(softTopEdge: false)
@@ -130,6 +140,7 @@ struct AdminAIAgentView: View {
                 showCreate = false
                 selectedForCreation = false
                 showPicker = false
+                showHomeSearch = false
                 showHomeReferences = false
                 showAttachments = false
                 indexRevision = ContentAccessStore.shared.revision
@@ -188,15 +199,15 @@ struct AdminAIAgentView: View {
     }
 
     @ViewBuilder
-    private var workspace: some View {
+    private func workspace(embeddedChat: Bool = false) -> some View {
         if ReadingSpaceWindowLayout.usesIPadLayout {
-            iPadWorkspace
+            iPadWorkspace(embeddedChat: embeddedChat)
         } else {
-            phoneWorkspace
+            phoneWorkspace(embeddedChat: embeddedChat)
         }
     }
 
-    private var phoneWorkspace: some View {
+    private func phoneWorkspace(embeddedChat: Bool) -> some View {
         GeometryReader { geometry in
             let isWide = geometry.size.width >= 820 && !dynamicTypeSize.isAccessibilitySize
             let drawerOpen = showHistory && !isWide
@@ -225,7 +236,7 @@ struct AdminAIAgentView: View {
                             .accessibilityHidden(!sidebarExpanded)
                     }
                     navigationPane(
-                        isWide: isWide, historyVisible: historyVisible, drawerOpen: drawerOpen
+                        isWide: isWide, historyVisible: historyVisible, drawerOpen: drawerOpen, embeddedChat: embeddedChat
                     )
                         .disabled(drawerOpen)
                         .allowsHitTesting(!drawerOpen)
@@ -277,7 +288,7 @@ struct AdminAIAgentView: View {
         }
     }
 
-    private var iPadWorkspace: some View {
+    private func iPadWorkspace(embeddedChat: Bool) -> some View {
         GeometryReader { geometry in
             let isWide = geometry.size.width >= 820 && !dynamicTypeSize.isAccessibilitySize
             let drawerOpen = showHistory && !isWide
@@ -302,7 +313,7 @@ struct AdminAIAgentView: View {
                     }
 
                 navigationPane(
-                    isWide: isWide, historyVisible: historyVisible, drawerOpen: drawerOpen
+                    isWide: isWide, historyVisible: historyVisible, drawerOpen: drawerOpen, embeddedChat: embeddedChat
                 )
                     .disabled(drawerOpen)
                     .allowsHitTesting(!drawerOpen)
@@ -356,7 +367,7 @@ struct AdminAIAgentView: View {
 
     // The tab owns its navigation inside the moving pane. Pushed entries retain their parent stack and back button.
     @ViewBuilder private func navigationPane(
-        isWide: Bool, historyVisible: Bool, drawerOpen: Bool
+        isWide: Bool, historyVisible: Bool, drawerOpen: Bool, embeddedChat: Bool
     ) -> some View {
         if isTabRoot {
             NavigationStack {
@@ -391,22 +402,15 @@ struct AdminAIAgentView: View {
             }
         } else {
             Group {
-                if destination == nil {
-                    creationHome
-                } else {
+                if embeddedChat {
                     conversation(historyPresented: drawerOpen)
+                } else {
+                    creationHome
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     historyToggle(isWide: isWide, historyVisible: historyVisible)
-                }
-                if destination != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: returnHome) {
-                            AppNavigationIcon("助手首页", systemName: "house")
-                        }
-                    }
                 }
             }
         }
@@ -474,8 +478,8 @@ struct AdminAIAgentView: View {
                 }
                 .environment(\.creationBookIndex, books)
                 .id(session.id)
-            case .library(let draft, let search, let notebook):
-                LibraryConversationMode(message: draft, startSearch: search, startNotebook: notebook,
+            case .library(let draft, let notebook):
+                LibraryConversationMode(message: draft, startNotebook: notebook,
                     historyPresented: historyPresented, index: library, reload: { await loadLibrary() },
                     books: books, loadingBooks: loadingBooks, booksError: booksError,
                     retryBooks: { Task { await loadBooks() } },
@@ -489,10 +493,10 @@ struct AdminAIAgentView: View {
                         libraryRequest = UUID()
                         library = nil
                         libraryDrafts[id] = nil
-                        if case .library(let visible, _, _) = destination, visible === draft { returnHome() }
+                        if case .library(let visible, _) = destination, visible === draft { returnHome() }
                         Task { await loadLibrary() }
                     }, token: token) { session in
-                        guard APIClient.shared.token == token, case .library(let visible, _, _) = destination,
+                        guard APIClient.shared.token == token, case .library(let visible, _) = destination,
                               visible === draft else { return }
                         openSession(session)
                         Task { await loadBooks(); await refreshHistory() }
@@ -616,6 +620,11 @@ struct AdminAIAgentView: View {
                                          retryBooks: { Task { await loadBooks() } })
             }
         }
+        .sheet(isPresented: $showHomeSearch) {
+            if let draft = libraryDrafts[""], let token = APIClient.shared.token {
+                LibrarySearchView(token: token, message: draft)
+            }
+        }
         .sheet(isPresented: $showHomeReferences) {
             if let draft = libraryDrafts[""] {
                 LibraryReferencePicker(message: draft, books: books, loadingBooks: loadingBooks,
@@ -638,7 +647,11 @@ struct AdminAIAgentView: View {
                 .disabled(loadingBooks && books.isEmpty)
                 .accessibilityIdentifier("agent.novelPicker")
             if library?.librarySearchAvailable == true {
-                shortcut("找一段原文", symbol: "text.magnifyingglass") { openLibrary(nil, search: true) }
+                shortcut("找一段原文", symbol: "text.magnifyingglass") {
+                    homeFocus = nil
+                    _ = homeDraft()
+                    showHomeSearch = true
+                }
                     .disabled(libraryDrafts[""]?.canAddReference == false || libraryDrafts[""]?.allowSearch == false)
             }
         }
@@ -787,7 +800,7 @@ struct AdminAIAgentView: View {
         }
     }
 
-    private func openLibrary(_ session: LibrarySession?, search: Bool = false, notebook: Bool = false,
+    private func openLibrary(_ session: LibrarySession?, notebook: Bool = false,
                              sendOnOpen: Bool = false) {
         guard appState.user?.isAdmin == true, APIClient.shared.token != nil else { return }
         openingRequest = UUID()
@@ -798,7 +811,7 @@ struct AdminAIAgentView: View {
         draft.sendOnOpen = sendOnOpen
         libraryDrafts[key] = draft
         filterByBook = false
-        destination = .library(draft, search: search, notebook: notebook)
+        destination = .library(draft, notebook: notebook)
         setHistoryVisible(false)
     }
 
@@ -887,6 +900,7 @@ struct AdminAIAgentView: View {
                 books = []
                 selectedForCreation = false
                 showPicker = false
+                showHomeSearch = false
                 showHomeReferences = false
                 showAttachments = false
                 await cache?.invalidateLibrary(Self.booksKey)

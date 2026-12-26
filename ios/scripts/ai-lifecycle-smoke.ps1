@@ -99,7 +99,9 @@ Require-LifecyclePattern "composer reference and studio panels pause transcript 
     $conversation.Contains('case .references, .lookup, .passage:') -and
     $conversation.Contains('systemImage: "square.and.pencil", action: showWritingStudio') -and
     $libraryChat.Contains('showingNotebook || referenceSeed != nil') -and
-    $libraryChat.Contains('picking || searchingLibrary')
+    $libraryChat.Contains('editingPlan || picking') -and
+    $workspace.Contains('.sheet(isPresented: $showHomeSearch)') -and
+    $workspace.Contains('LibrarySearchView(token: token, message: draft)')
 )
 Require-LifecyclePattern "child sheets keep their presenting tools or book picker until a confirmed action" (
     $layout.Contains('.sheet(isPresented: $toolsPresented) { tools() }') -and
@@ -116,13 +118,14 @@ Require-LifecyclePattern "child sheets keep their presenting tools or book picke
 )
 Require-LifecyclePattern "creation tab owns a single native conversation destination" (
     $workspace.Contains('.navigationDestination(isPresented: inConversation)') -and
+    $workspace.Contains('workspace(embeddedChat: true)') -and
     $workspace.Contains('get: { destination != nil }') -and
     $workspace.Contains('.toolbarVisibility(.hidden, for: .tabBar)') -and
     $workspace.Contains('sessions: historyItems') -and
     $workspace.Contains('BookConversationMode(session: session') -and
     $workspace.Contains('LibraryConversationMode(message: draft') -and
     $workspace.Contains('case .book(let session):') -and
-    $workspace.Contains('case .library(let draft, let search, let notebook):') -and
+    $workspace.Contains('case .library(let draft, let notebook):') -and
     -not $workspace.Contains('.sheet(isPresented: $showLibrary)')
 )
 Require-LifecyclePattern "library draft follows first send into its own session" (

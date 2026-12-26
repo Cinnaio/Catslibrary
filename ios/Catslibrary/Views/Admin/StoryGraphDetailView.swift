@@ -1,7 +1,32 @@
 import SwiftUI
 import CatslibraryCore
 
-struct StoryGraphDetailView: View {
+struct StoryGraphDetailStack: View {
+    let root: StoryGraphSelection
+    let graph: StoryGraph
+    let response: StoryGraphResponse
+    @State private var path: [StoryGraphSelection] = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            detail(root)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                }
+                .navigationDestination(for: StoryGraphSelection.self) { item in
+                    detail(item)
+                }
+        }
+        .interactiveDismissDisabled(!path.isEmpty)
+    }
+
+    private func detail(_ item: StoryGraphSelection) -> some View {
+        StoryGraphDetailView(selection: item, graph: graph, response: response) { path.append($0) }
+    }
+}
+
+private struct StoryGraphDetailView: View {
     let selection: StoryGraphSelection
     let graph: StoryGraph
     let response: StoryGraphResponse

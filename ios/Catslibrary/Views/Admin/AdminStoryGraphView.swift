@@ -47,7 +47,7 @@ private struct StoryGraphRangeWorkspace: View {
     }
 }
 
-enum StoryGraphSelection: Identifiable {
+enum StoryGraphSelection: Identifiable, Hashable {
     case person(String), relationship(String), thread(String)
     var id: String {
         switch self {
@@ -157,12 +157,7 @@ private struct StoryGraphWorkspace: View {
         }
         .sheet(item: $selection) { item in
             if let response = model.response, let graph = response.readyGraph {
-                NavigationStack {
-                    StoryGraphDetailView(selection: item, graph: graph, response: response) { select($0, graph: graph) }
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) { Button("完成") { selection = nil } }
-                        }
-                }
+                StoryGraphDetailStack(root: item, graph: graph, response: response)
             }
         }
         .transaction { if reduceMotion { $0.animation = nil } }
@@ -345,7 +340,6 @@ private struct StoryGraphWorkspace: View {
 
     private func select(_ item: StoryGraphSelection, graph: StoryGraph) {
         searching = false
-        query = ""
         selectedRelationshipID = nil
         selectedThreadID = nil
         switch item {
