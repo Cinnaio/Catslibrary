@@ -215,34 +215,6 @@ struct ConversationInputBar<Field: View, Action: View>: View {
 }
 
 // Wait for the tools sheet to close before presenting the selected destination.
-private struct ConversationToolLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 14) {
-            configuration.icon
-                .font(.title3)
-                .foregroundStyle(AppTheme.primary)
-                .frame(width: 26)
-                .accessibilityHidden(true)
-            configuration.title
-                .font(.body)
-                .foregroundStyle(ReadingSpace.ink)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-}
-
-private struct ConversationToolButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.45)
-    }
-}
-
 struct ConversationTools<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -250,21 +222,11 @@ struct ConversationTools<Content: View>: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    content()
-                        .labelStyle(ConversationToolLabelStyle())
-                        .buttonStyle(ConversationToolButtonStyle())
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 4)
-                .padding(.bottom, 12)
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
+            AgentSelectionList("添加到对话") {
+                content()
+                    .font(.body)
+                    .tint(ReadingSpace.ink)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .background(ReadingSpace.profilePaper)
-            .readingSpaceNavigation(title: "添加到对话")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button { dismiss() } label: {

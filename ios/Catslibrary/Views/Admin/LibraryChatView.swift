@@ -222,38 +222,35 @@ struct LibraryConversationTools: View {
 
     var body: some View {
         ConversationTools {
-            Button("引用书籍", systemImage: "book") { chooseTool(.reference) }
+            Button("引用书籍") { chooseTool(.reference) }
                 .disabled(!message.allowSearch || !message.canAddReference)
-            Button("添加摘录", systemImage: "text.quote") { chooseTool(.excerpt) }
+            Button("添加摘录") { chooseTool(.excerpt) }
                 .disabled(message.pending != nil)
-            Button("导入文档", systemImage: "doc") { chooseTool(.document) }
+            Button("导入文档") { chooseTool(.document) }
                 .disabled(message.pending != nil)
             if searchAvailable {
-                Button("搜索书库", systemImage: "magnifyingglass") { chooseTool(.search) }
+                Button("搜索书库") { chooseTool(.search) }
                     .disabled(!message.allowSearch || active || !message.canAddReference)
             }
-            Divider().overlay(ReadingSpace.profileLine).padding(.vertical, 6)
             Button { chooseTool(.notebook) } label: {
-                Label {
+                HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("创作手记")
                         Text(message.current.map { index?.context(for: $0) ?? "当前对话" } ?? "发送首条消息后可用")
                             .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
                     }
-                } icon: { Image(systemName: "book.closed") }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                        .accessibilityHidden(true)
+                }
+                .padding(.top, 6)
+                .contentShape(Rectangle())
             }
             .disabled(message.current == nil || active || message.pending != nil)
-            Toggle(isOn: $message.allowSearch) {
-                Label {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("允许 AI 查书")
-                        Text("回答时可检索书库内容")
-                            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-                    }
-                } icon: { Image(systemName: "books.vertical") }
-            }
-            .toggleStyle(.switch)
-            .padding(.top, 8)
+            Toggle("允许 AI 查书", isOn: $message.allowSearch)
+                .tint(AppTheme.primary)
+                .accessibilityHint("开启后，AI 可在回答时检索书库内容。")
         }
     }
 }

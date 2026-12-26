@@ -91,7 +91,7 @@ Require-LifecyclePattern "composer reference and studio panels pause transcript 
     $conversation.Contains('historyPresented || panel != nil') -and
     $conversation.Contains('showWritingReferences: { panel = .writingReferences }') -and
     $conversation.Contains('showWritingStudio: { panel = .writingStudio }') -and
-    $conversation.Contains('Button("写作参考", systemImage: "books.vertical") { select(.references) }') -and
+    $conversation.Contains('Button("写作参考") { select(.references) }') -and
     $conversation.Contains('case .references: showWritingReferences()') -and
     $conversation.Contains('systemImage: "square.and.pencil", action: showWritingStudio') -and
     $libraryChat.Contains('showingNotebook || referenceSeed != nil') -and
