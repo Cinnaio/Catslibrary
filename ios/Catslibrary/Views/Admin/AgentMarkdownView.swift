@@ -96,13 +96,22 @@ private struct AgentMarkdownBlockView: View {
             let start = value.characters.index(value.startIndex, offsetBy: plain.distance(from: plain.startIndex, to: match.range.lowerBound))
             let end = value.characters.index(start, offsetBy: match.0.count)
             guard value[start..<end].runs.allSatisfy({ $0.link == nil && $0.inlinePresentationIntent?.contains(.code) != true }) else { continue }
-            var note = AttributedString(" \(number) ")
+            // Replace model-supplied spacing too, so the superscript wraps with its anchor.
+            var anchor = start
+            while anchor > value.startIndex {
+                let previous = value.characters.index(before: anchor)
+                guard value.characters[previous].isWhitespace else { break }
+                anchor = previous
+            }
+            // Separate adjacent citation numbers with a narrow nonbreaking space.
+            let followsBracket = anchor > value.startIndex && value.characters[value.characters.index(before: anchor)] == "]"
+            let joiner = anchor == value.startIndex ? "" : (followsBracket ? "\u{202F}" : "\u{2060}")
+            var note = AttributedString("\(joiner)\(number)")
             note.link = URL(string: "catslibrary-citation://source/\(number)")
             note.swiftUI.font = .caption.weight(.medium)
             note.swiftUI.baselineOffset = 4
             note.swiftUI.foregroundColor = AppTheme.primary
-            note.swiftUI.backgroundColor = AppTheme.primary.opacity(0.08)
-            value.replaceSubrange(start..<end, with: note)
+            value.replaceSubrange(anchor..<end, with: note)
         }
         return value
     }
