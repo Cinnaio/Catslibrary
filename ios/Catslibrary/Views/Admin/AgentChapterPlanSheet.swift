@@ -657,7 +657,7 @@ private struct AgentOutlineConversationDestination: View {
     var body: some View {
         Group {
             if let session {
-                AdminAIAgentConversationView(session: session, userID: model.userID, token: model.api.token,
+                BookConversationMode(session: session, userID: model.userID, token: model.api.token,
                     onOpenContinuation: { self.session = $0 }).id(session.id)
             } else if let error { AgentPanelNotice(error, isError: true) }
             else { AppLoadingState("读取创作对话…", skeleton: .rows) }

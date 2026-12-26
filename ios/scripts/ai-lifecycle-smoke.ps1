@@ -10,6 +10,7 @@ function Read-Utf8 {
 $writing = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIWritingView.swift")
 $cover = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAICoverView.swift")
 $conversation = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIAgentConversationView.swift")
+$layout = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AgentPanelLayout.swift")
 $workspace = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIAgentView.swift")
 $libraryChat = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/LibraryChatView.swift")
 $taskCoordinator = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Services/AdminAITaskCoordinator.swift")
@@ -60,18 +61,49 @@ Require-LifecyclePattern "task resume retries transient status reads" (
     $taskCoordinator.Contains('private func retryDelay(for attempt: Int)') -and
     $taskCoordinator -match 'for attempt in 0\.\.<attempts'
 )
+Require-LifecyclePattern "both modes share the conversation surface, navigation and scroll owner" (
+    $conversation.Contains('mode: .book(title:') -and
+    $libraryChat.Contains('mode: .library(title:') -and
+    $layout.Contains('struct ConversationPage<') -and
+    $layout.Contains('.background(ReadingSpace.profilePaper.ignoresSafeArea(.container))') -and
+    $layout.Contains('.readingSpaceNavigation(title: mode.title') -and
+    $layout.Contains('.defaultScrollAnchor(.top, for: .alignment)') -and
+    $layout.Contains('.safeAreaBar(edge: .bottom, spacing: 0) { composerBar(proxy) }') -and
+    $layout.Contains('geometry.conversationAwayFromEnd') -and
+    $layout.Contains('if awayFromEnd && !followsBottom') -and
+    $layout.Contains('guard followsBottom, scrollPhase == .idle, !readingOverlay') -and
+    $layout.Contains('ConversationQuoteBar(quote: $quote)') -and
+    $layout.Contains('text: $input') -and
+    -not $workspace.Contains('usesWorkspaceSurface')
+)
+foreach ($mode in @($conversation, $libraryChat)) {
+    Require-LifecyclePattern "mode delegates scrolling, composer and overlay pauses to the shared page" (
+        $mode.Contains('ConversationPage(') -and
+        $mode.Contains('ConversationComposer(') -and
+        $mode.Contains('readingOverlay: readingOverlay') -and
+        $mode.Contains('followsBottom: $followsBottom') -and
+        $mode.Contains('toolsPresented || material != nil') -and
+        -not $mode.Contains('.onScrollGeometryChange(') -and
+        -not $mode.Contains('proxy.scrollTo(')
+    )
+}
 Require-LifecyclePattern "composer reference and studio panels pause transcript following" (
-    $conversation.Contains('readingOverlay: historyPresented || panel != nil') -and
+    $conversation.Contains('historyPresented || panel != nil') -and
     $conversation.Contains('showWritingReferences: { panel = .writingReferences }') -and
     $conversation.Contains('showWritingStudio: { panel = .writingStudio }') -and
-    $conversation.Contains('Button("写作参考", systemImage: "books.vertical", action: showWritingReferences)') -and
-    $conversation.Contains('Button("写作工坊", systemImage: "square.and.pencil", action: showWritingStudio)')
+    $conversation.Contains('Button("写作参考", systemImage: "books.vertical") { select(.references) }') -and
+    $conversation.Contains('case .references: showWritingReferences()') -and
+    $conversation.Contains('systemImage: "square.and.pencil", action: showWritingStudio') -and
+    $libraryChat.Contains('showingNotebook || referenceSeed != nil') -and
+    $libraryChat.Contains('picking || searchingLibrary')
 )
 Require-LifecyclePattern "creation tab owns a single native conversation destination" (
     $workspace.Contains('.navigationDestination(isPresented: inConversation)') -and
     $workspace.Contains('get: { destination != nil }') -and
     $workspace.Contains('.toolbarVisibility(.hidden, for: .tabBar)') -and
-    $workspace.Contains('historyItems.prefix(3)') -and
+    $workspace.Contains('sessions: historyItems') -and
+    $workspace.Contains('BookConversationMode(session: session') -and
+    $workspace.Contains('LibraryConversationMode(message: draft') -and
     $workspace.Contains('case .book(let session):') -and
     $workspace.Contains('case .library(let draft, let search, let notebook):') -and
     -not $workspace.Contains('.sheet(isPresented: $showLibrary)')
@@ -79,7 +111,7 @@ Require-LifecyclePattern "creation tab owns a single native conversation destina
 Require-LifecyclePattern "library draft follows first send into its own session" (
     $workspace.Contains('libraryDrafts[session.id] = draft') -and
     $workspace.Contains('libraryDrafts[""] === draft') -and
-    $libraryChat.Contains('text: $message.input') -and
+    $libraryChat.Contains('input: $message.input, quote: $message.quote') -and
     $libraryChat.Contains('ForEach($message.selection)') -and
     $libraryChat.Contains('message.current = created') -and
     $libraryChat.Contains('didCreate(created)')

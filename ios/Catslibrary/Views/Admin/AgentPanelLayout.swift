@@ -510,7 +510,240 @@ struct ConversationReply: View {
     }
 }
 
-struct ConversationTranscript<Content: View>: View {
+enum ConversationMode {
+    case library(title: String?)
+    case book(title: String, pending: Int)
+
+    var title: String? {
+        switch self {
+        case .library(let title): title
+        case .book(let title, _): title
+        }
+    }
+
+    var pending: Int {
+        if case .book(_, let count) = self { return count }
+        return 0
+    }
+
+    var latestIdentifier: String {
+        switch self {
+        case .library: "agent.library.scrollToLatest"
+        case .book: "agent.scrollToLatest"
+        }
+    }
+}
+
+struct ConversationHistoryPage {
+    let loading: Bool
+    let disabled: Bool
+    let load: () -> Void
+}
+
+/// 两种业务模式只提供内容、操作和会话状态。页面统一管理导航、滚动与底部安全区。
+struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
+    let mode: ConversationMode
+    let menuDisabled: Bool
+    let ready: Bool
+    let error: String?
+    let refreshing: Bool
+    let retry: () -> Void
+    let earlier: ConversationHistoryPage?
+    let readingOverlay: Bool
+    let scrollMarker: String
+    @Binding var followsBottom: Bool
+    @ViewBuilder let menuItems: () -> MenuItems
+    @ViewBuilder let messages: () -> Messages
+    @ViewBuilder let composer: () -> Composer
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var awayFromEnd = false
+    @State private var scrollPhase: ScrollPhase = .idle
+    private var usesSolidBar: Bool { reduceTransparency || contrast == .increased }
+
+    private struct TranscriptLayout: Equatable {
+        let contentSize: CGSize
+        let containerSize: CGSize
+        let contentInsets: EdgeInsets
+    }
+
+    var body: some View {
+        Group {
+            if ready {
+                conversation
+            } else if let error {
+                ContentUnavailableView {
+                    Label("暂时无法读取对话", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                        .foregroundStyle(ReadingSpace.ink)
+                } description: { Text(error).foregroundStyle(ReadingSpace.profileMuted) } actions: {
+                    Button("重试", action: retry).buttonStyle(AgentPanelButtonStyle()).disabled(refreshing)
+                }
+            } else {
+                AppLoadingState("正在读取对话…", skeleton: .rows)
+                    .frame(maxWidth: 760, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ReadingSpace.profilePaper.ignoresSafeArea(.container))
+        .tint(AppTheme.primary)
+        .readingSpaceNavigation(title: mode.title == nil ? "助手" : "")
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if let title = mode.title {
+                ToolbarItem(placement: .principal) {
+                    Menu { menuItems() } label: {
+                        ConversationTitle(title: title, pending: mode.pending)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(menuDisabled)
+                }
+            }
+        }
+    }
+
+    private var conversation: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                ConversationTranscript {
+                    if let earlier {
+                        Button {
+                            followsBottom = false
+                            earlier.load()
+                        } label: {
+                            HStack {
+                                Text("查看更早的消息")
+                                if earlier.loading { ProgressView() }
+                            }.frame(maxWidth: .infinity, minHeight: 44)
+                        }.disabled(earlier.loading || earlier.disabled)
+                    }
+                    messages()
+                    if let error {
+                        LoadErrorNotice(message: error, isLoading: refreshing, retry: retry)
+                    }
+                    Color.clear.frame(height: 1).id("agent-bottom")
+                }
+            }
+            .defaultScrollAnchor(.top, for: .alignment)
+            .scrollDismissesKeyboard(.interactively)
+            .onScrollPhaseChange { previous, phase in
+                scrollPhase = phase
+                if previous == .animating && phase == .idle && followsBottom && !readingOverlay {
+                    proxy.scrollTo("agent-bottom")
+                }
+            }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.conversationAwayFromEnd
+            } action: { _, away in
+                awayFromEnd = away
+                if !away { followsBottom = true; return }
+                guard !readingOverlay else { return }
+                switch scrollPhase {
+                case .tracking, .interacting, .decelerating: followsBottom = false
+                default: break
+                }
+            }
+            .onScrollGeometryChange(for: TranscriptLayout.self) { geometry in
+                TranscriptLayout(contentSize: geometry.contentSize, containerSize: geometry.containerSize,
+                                 contentInsets: geometry.contentInsets)
+            } action: { _, _ in
+                guard followsBottom, scrollPhase == .idle, !readingOverlay else { return }
+                // Reply replacement and keyboard resizing must settle before following the laid-out end.
+                proxy.scrollTo("agent-bottom")
+            }
+            .onChange(of: scrollMarker, initial: true) { old, new in
+                if readingOverlay {
+                    if old != new { followsBottom = false }
+                } else if followsBottom && scrollPhase == .idle {
+                    // A forced bottom anchor displaces short conversations when the preview is replaced.
+                    proxy.scrollTo("agent-bottom")
+                }
+            }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
+            .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
+            .safeAreaBar(edge: .bottom, spacing: 0) { composerBar(proxy) }
+        }
+    }
+
+    private func composerBar(_ proxy: ScrollViewProxy) -> some View {
+        VStack(spacing: 6) {
+            if awayFromEnd && !followsBottom {
+                Button {
+                    followsBottom = true
+                    withAnimation(reduceMotion ? nil : AppMotion.structural) {
+                        proxy.scrollTo("agent-bottom")
+                    }
+                } label: {
+                    Label("回到最新", systemImage: "arrow.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(AppTheme.primary)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                }
+                .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.paper))
+                .accessibilityIdentifier(mode.latestIdentifier)
+                .transition(reduceMotion ? .identity : .offset(y: 8).combined(with: .opacity))
+            }
+            composer()
+                .padding(.horizontal, 16).padding(.bottom, 12)
+                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+        }
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity)
+        .background {
+            if usesSolidBar { ReadingSpace.profilePaper.ignoresSafeArea(.container, edges: .bottom) }
+        }
+        .animation(reduceMotion ? nil : AppMotion.panel, value: followsBottom)
+    }
+}
+
+enum ConversationInputFocus: Hashable {
+    case message
+    case ordinal(String)
+}
+
+/// 引用、字数提示和键盘焦点共用一套布局；取材和发送仍调用当前模式的操作。
+struct ConversationComposer<Context: View, Action: View, Tools: View>: View {
+    @Binding var input: String
+    @Binding var quote: AIAgentQuote?
+    @FocusState.Binding var focus: ConversationInputFocus?
+    @Binding var toolsPresented: Bool
+    let historyPresented: Bool
+    let inputIdentifier: String
+    let overLimit: Bool
+    let showsAction: Bool
+    let openSelection: () -> Void
+    @ViewBuilder let context: () -> Context
+    @ViewBuilder let action: () -> Action
+    @ViewBuilder let tools: () -> Tools
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            context()
+            if overLimit {
+                Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
+            }
+            ConversationQuoteBar(quote: $quote)
+                .onChange(of: quote?.label) { _, label in
+                    if label != nil { focus = .message }
+                }
+            ConversationInputBar(showsAction: showsAction, openTools: {
+                focus = nil
+                toolsPresented = true
+            }) {
+                AgentMessageField(placeholder: "聊聊你的想法…", text: $input)
+                    .focused($focus, equals: .message)
+                    .accessibilityLabel("消息")
+                    .accessibilityIdentifier(inputIdentifier)
+            } action: { action() }
+            .sheet(isPresented: $toolsPresented, onDismiss: openSelection) { tools() }
+        }
+        .onChange(of: historyPresented) { _, visible in if visible { focus = nil } }
+        .onChange(of: toolsPresented) { _, visible in if visible { focus = nil } }
+    }
+}
+
+private struct ConversationTranscript<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {

@@ -125,14 +125,9 @@ struct LibraryHistory: Decodable {
     init(_ session: LibrarySession?) { current = session }
 }
 
-enum LibraryInputFocus: Hashable {
-    case message
-    case ordinal(String)
-}
-
 struct LibraryReferenceRows: View {
     @Bindable var message: LibraryChatDraft
-    @FocusState.Binding var inputFocus: LibraryInputFocus?
+    @FocusState.Binding var inputFocus: ConversationInputFocus?
     @State private var expanded = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var verticalSize
@@ -256,7 +251,7 @@ struct LibraryConversationTools: View {
     }
 }
 
-struct LibraryChatView: View {
+struct LibraryConversationMode: View {
     @Bindable var message: LibraryChatDraft
     let startSearch: Bool
     let startNotebook: Bool
@@ -269,7 +264,7 @@ struct LibraryChatView: View {
     let retryBooks: () -> Void
     let didCreate: (LibrarySession) -> Void
     let didDelete: (String) -> Void
-    @FocusState private var inputFocus: LibraryInputFocus?
+    @FocusState private var inputFocus: ConversationInputFocus?
     @State private var appeared = false
     private var current: LibrarySession? { message.current }
     private var busy: Bool { message.busy }
@@ -292,7 +287,6 @@ struct LibraryChatView: View {
     @State private var showingNotebook = false
     @State private var referenceSeed: ConversationReferenceSeed?
     @State private var expandedSources: Set<String> = []
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reviewing = false
     @State private var proposedName = ""
     @State private var turns: [LibraryTurn] = []
@@ -303,11 +297,11 @@ struct LibraryChatView: View {
     @State private var planReady = false
     @State private var material: ConversationMaterial?
     @State private var followsBottom = true
-    @State private var awayFromEnd = false
-    @State private var scrollPhase: ScrollPhase = .idle
+    @State private var loadingEarlier = false
+    @State private var refreshing = false
     private var readingOverlay: Bool {
         historyPresented || toolsPresented || material != nil || showingNotebook || referenceSeed != nil ||
-        showingLaunch || choosingTarget || editingProject || editingPlan || picking || searchingLibrary
+        showingLaunch || choosingTarget || editingProject || editingPlan || picking || searchingLibrary || rename || remove
     }
     @State private var choosingTarget = false
     @State private var selectedBook: AdminNovelSummary?
@@ -327,27 +321,37 @@ struct LibraryChatView: View {
     private var active: Bool { turns.last?.active == true }
     private var path: String { root + "/sessions/" + (current?.id ?? "") }
 
+    private var earlier: ConversationHistoryPage? {
+        guard more else { return nil }
+        return ConversationHistoryPage(loading: loadingEarlier, disabled: active || busy || refreshing) {
+            Task { await read(older: true) }
+        }
+    }
+
+    private var page: some View {
+        ConversationPage(
+            mode: .library(title: current?.title), menuDisabled: busy,
+            ready: current == nil || planReady || message.pending != nil,
+            error: current == nil || error.isEmpty ? nil : error, refreshing: refreshing || busy,
+            retry: { Task { await refresh() } }, earlier: earlier,
+            readingOverlay: readingOverlay,
+            scrollMarker: "\(turns.last?.taskId ?? ""):\(turns.last?.status ?? "")",
+            followsBottom: $followsBottom
+        ) {
+            menuItems
+        } messages: {
+            if turns.isEmpty {
+                AgentConversationWelcomeView(title: "想写一个怎样的故事？",
+                    detail: "直接聊灵感，或用 @ 选书，\n比较人物和情节。")
+            }
+            ForEach(turns) { turn in exchange(turn) }
+        } composer: {
+            composer
+        }
+    }
+
     var body: some View {
-        Group {
-            VStack(spacing: 8) {
-                transcript
-                if !error.isEmpty {
-                    AgentPanelNotice(error, isError: true)
-                    Button("刷新") { Task { await refresh() } }.buttonStyle(AgentPanelButtonStyle())
-                }
-                composer
-            }
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
-            .tint(AppTheme.primary)
-            .background(ReadingSpace.profilePaper)
-            .readingSpaceNavigation(title: current == nil ? "助手" : "")
-            .toolbar {
-                if current != nil {
-                    ToolbarItem(placement: .principal) { conversationMenu.disabled(busy) }
-                }
-            }
-            .onChange(of: historyPresented) { _, visible in if visible { inputFocus = nil } }
+        page
             .task {
                 if !appeared {
                     appeared = true
@@ -433,7 +437,6 @@ struct LibraryChatView: View {
             .confirmationDialog("删除对话、全部消息和本对话的新书草案？独立项目、参考卡和已建作品会保留。", isPresented: $remove, titleVisibility: .visible) {
                 Button("删除", role: .destructive) { Task { await mutate(delete: true) } }
             }
-        }
     }
 
     private var notebookClips: [String] {
@@ -454,79 +457,17 @@ struct LibraryChatView: View {
         }
     }
 
-    private var conversationMenu: some View {
-        Menu {
-            if current != nil {
-                if index?.linkingAvailable == true, linkedID == nil {
-                    Button("关联已有作品", systemImage: "link") { choosingTarget = true }
-                        .disabled(active || !planReady || message.pending != nil)
-                        .accessibilityIdentifier("agent.library.connect")
-                }
-                if let linkedID {
-                    Button("返回作品对话", systemImage: "book") { Task { await resumeWriting(linkedID) } }
-                }
-                Button("重命名") { title = current?.title ?? ""; rename = true }
-                Button("删除", role: .destructive) { remove = true }
-            }
-        } label: {
-            ConversationTitle(title: current?.title ?? "助手")
+    @ViewBuilder private var menuItems: some View {
+        if index?.linkingAvailable == true, linkedID == nil {
+            Button("关联已有作品", systemImage: "link") { choosingTarget = true }
+                .disabled(active || !planReady || message.pending != nil)
+                .accessibilityIdentifier("agent.library.connect")
         }
-        .buttonStyle(.plain)
-    }
-
-    private var transcript: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                ConversationTranscript {
-                    if more {
-                        Button("查看更早消息") { followsBottom = false; Task { await read(older: true) } }
-                            .buttonStyle(ReaderPanelInlineButtonStyle())
-                            .disabled(active || busy)
-                    }
-                    if turns.isEmpty {
-                        AgentConversationWelcomeView(title: "想写一个怎样的故事？",
-                            detail: "直接聊灵感，或用 @ 选书，\n比较人物和情节。")
-                    }
-                    ForEach(turns) { turn in
-                        exchange(turn)
-                    }
-                    Color.clear.frame(height: 1).id("end")
-                }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .onScrollPhaseChange { _, phase in scrollPhase = phase }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.conversationAwayFromEnd
-            } action: { _, away in
-                awayFromEnd = away
-                if !away { followsBottom = true; return }
-                guard !readingOverlay else { return }
-                switch scrollPhase {
-                case .tracking, .interacting, .decelerating: followsBottom = false
-                default: break
-                }
-            }
-            .onChange(of: turns.last?.taskId) { _, _ in followReply(proxy) }
-            .onChange(of: turns.last?.status) { _, _ in followReply(proxy) }
-            .safeAreaBar(edge: .bottom, spacing: 0) {
-                if awayFromEnd && !followsBottom {
-                    Button {
-                        followsBottom = true
-                        withAnimation(reduceMotion ? nil : AppMotion.structural) { proxy.scrollTo("end") }
-                    } label: {
-                        Label("回到最新", systemImage: "arrow.down")
-                            .font(.footnote.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: 44)
-                    }
-                    .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.paper))
-                    .accessibilityIdentifier("agent.library.scrollToLatest")
-                }
-            }
+        if let linkedID {
+            Button("返回作品对话", systemImage: "book") { Task { await resumeWriting(linkedID) } }
         }
-    }
-
-    private func followReply(_ proxy: ScrollViewProxy) {
-        if readingOverlay || scrollPhase != .idle { followsBottom = false }
-        if followsBottom { proxy.scrollTo("end") }
+        Button("重命名") { title = current?.title ?? ""; rename = true }
+        Button("删除", role: .destructive) { remove = true }
     }
 
     private func exchange(_ turn: LibraryTurn) -> some View {
@@ -891,60 +832,54 @@ struct LibraryChatView: View {
     }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        ConversationComposer(
+            input: $message.input, quote: $message.quote, focus: $inputFocus,
+            toolsPresented: $toolsPresented, historyPresented: historyPresented,
+            inputIdentifier: "agent.library.input", overLimit: message.composedInput.utf16.count > 8000,
+            showsAction: active || !message.input.isEmpty, openSelection: openSelectedTool
+        ) {
+            if current == nil && !error.isEmpty { AgentPanelNotice(error, isError: true) }
             if !message.allowSearch {
                 Button("查书已关闭", systemImage: "books.vertical") { toolsPresented = true }
-                    .font(.subheadline)
-                    .frame(minHeight: 44)
-            }
-            if message.composedInput.utf16.count > 8000 {
-                Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
+                    .font(.subheadline).frame(minHeight: 44)
             }
             LibraryReferenceRows(message: message, inputFocus: $inputFocus)
-            ConversationQuoteBar(quote: $message.quote)
-                .onChange(of: message.quote?.label) { _, label in
-                    if label != nil { inputFocus = .message }
-                }
-            ConversationInputBar(showsAction: active || !message.input.isEmpty, openTools: {
-                inputFocus = nil
-                toolsPresented = true
-            }) {
-                AgentMessageField(placeholder: "聊聊你的想法…", text: $message.input)
-                    .focused($inputFocus, equals: .message)
-                    .accessibilityLabel("消息")
-                    .accessibilityIdentifier("agent.library.input")
-                    .onChange(of: message.input) { _, value in
-                        if message.allowSearch && message.canAddReference && value.hasSuffix("@") {
-                            message.input = String(value.dropLast())
-                            picking = true
-                        }
-                    }
-            } action: {
-                Button {
-                    if active { Task { await cancel() } }
-                    else { followsBottom = true; Task { await send() } }
-                } label: {
-                    ConversationActionIcon(stopping: active)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(active ? "停止" : "发送")
-                .disabled(!active && (message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || message.composedInput.utf16.count > 8000))
+        } action: {
+            Button {
+                if active { Task { await cancel() } }
+                else { followsBottom = true; Task { await send() } }
+            } label: {
+                ConversationActionIcon(stopping: active)
             }
-            .sheet(isPresented: $toolsPresented, onDismiss: openSelectedTool) {
-                LibraryConversationTools(message: message, index: index, active: active, chooseTool: chooseTool)
+            .buttonStyle(.plain)
+            .accessibilityLabel(active ? "停止" : "发送")
+            .disabled(!active && (message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || message.composedInput.utf16.count > 8000))
+        } tools: {
+            LibraryConversationTools(message: message, index: index, active: active, chooseTool: chooseTool)
+        }
+        .onChange(of: message.input) { _, value in
+            if message.allowSearch && message.canAddReference && value.hasSuffix("@") {
+                message.input = String(value.dropLast())
+                picking = true
             }
         }
-        .padding(.horizontal, 16).padding(.bottom, 12)
         .disabled(busy || (current != nil && !planReady && message.pending == nil))
     }
 
     private func refresh() async {
+        refreshing = true
+        defer { refreshing = false }
         await reload()
         await read()
     }
 
     private func read(older: Bool = false) async {
         guard let id = current?.id else { return }
+        if older {
+            guard !loadingEarlier else { return }
+            loadingEarlier = true
+        }
+        defer { if older { loadingEarlier = false } }
         let suffix = older ? "?before=" + (turns.first?.cursor ?? "") : ""
         do {
             let page: Page = try await AdminAPI.parityRequest("GET", path + suffix, token: token)

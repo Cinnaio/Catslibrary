@@ -1,9 +1,8 @@
 import SwiftUI
 import CatslibraryCore
 
-struct AdminAIAgentConversationView: View {
+struct BookConversationMode: View {
     let historyPresented: Bool
-    let usesWorkspaceSurface: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: AdminAIAgentConversationModel
     @State private var panel: Panel?
@@ -32,105 +31,134 @@ struct AdminAIAgentConversationView: View {
     }
 
     init(session: AIAgentSession, userID: String, token: String,
-         historyPresented: Bool = false, usesWorkspaceSurface: Bool = false,
+         historyPresented: Bool = false,
          openDiscussion: ((String) -> Void)? = nil,
          onOpenContinuation: @escaping (AIAgentSession) -> Void) {
         self.historyPresented = historyPresented
-        self.usesWorkspaceSurface = usesWorkspaceSurface
         self.openDiscussion = openDiscussion
         self.onOpenContinuation = onOpenContinuation
         _model = State(initialValue: AdminAIAgentConversationModel(session: session, userID: userID, token: token))
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if model.hasLoaded {
-                AgentMessagesView(model: model, parentOverlay: historyPresented || panel != nil
-                                  || model.selectedAction != nil || chapterLink != nil,
-                                  showArtifact: { panel = .artifact($0) }, showOutputs: { panel = .outputs },
-                                  showChapterPlan: { panel = $0 ? .outline : .chapterPlan },
-                                  showWritingReferences: { panel = .writingReferences }, showLookup: { panel = $0 ? .passage : .lookup },
-                                  showWritingStudio: { panel = .writingStudio })
-                    .environment(\.openURL, OpenURLAction { url in
-                        guard let site = ServerConfig.shared.baseURL,
-                              let link = ReaderChapterLink(url: url, site: site) else { return .systemAction }
-                        guard model.isCurrentAccount else { return .discarded }
-                        chapterLink = link
-                        return .handled
-                    })
-            } else if let error = model.loadError {
-                ContentUnavailableView {
-                    Label("暂时无法读取对话", systemImage: "bubble.left.and.exclamationmark.bubble.right")
-                        .foregroundStyle(ReadingSpace.ink)
-                } description: { Text(error).foregroundStyle(ReadingSpace.profileMuted) } actions: {
-                    Button("重试") { Task { await model.refresh() } }.buttonStyle(AgentPanelButtonStyle())
-                }
-            } else {
-                AppLoadingState("正在读取对话…", skeleton: .rows)
-                    .frame(maxHeight: .infinity)
-            }
+    @State private var toolsPresented = false
+    @State private var material: ConversationMaterial?
+    @State private var referenceSeed: ConversationReferenceSeed?
+    @State private var followsBottom = true
+    @State private var recoveryOffer: AIAgentRecovery?
+
+    private var readingOverlay: Bool {
+        historyPresented || panel != nil || model.selectedAction != nil || chapterLink != nil ||
+        toolsPresented || material != nil || referenceSeed != nil || recoveryOffer != nil
+    }
+
+    private var earlier: ConversationHistoryPage? {
+        guard model.hasEarlier else { return nil }
+        return ConversationHistoryPage(loading: model.loadingEarlier, disabled: false) {
+            Task { await model.loadEarlier() }
         }
-        .background(usesWorkspaceSurface ? Color.clear : ReadingSpace.profilePaper)
-        .readingSpaceNavigation(title: usesWorkspaceSurface ? model.session.novelTitle : "")
-        .toolbar(.visible, for: .navigationBar)
+    }
+
+    private var scrollMarker: String {
+        "\(model.events.last?.id ?? 0):\(model.activeTask?.id ?? ""):\(model.activeTask?.status ?? ""):\(model.activeTask?.step ?? ""):\(model.liveReply?.progress?.updatedAt ?? 0):\(model.interruptedReply?.taskId ?? ""):\(!model.streamErrors.isEmpty)"
+    }
+
+    private var page: some View {
+        ConversationPage(
+            mode: .book(title: model.session.title.isEmpty ? model.session.novelTitle : model.session.title,
+                        pending: model.pendingActionCount),
+            menuDisabled: !model.hasLoaded,
+            ready: model.hasLoaded, error: model.loadError, refreshing: model.isRefreshing,
+            retry: { Task { await model.refresh() } }, earlier: earlier,
+            readingOverlay: readingOverlay, scrollMarker: scrollMarker, followsBottom: $followsBottom
+        ) {
+            menuItems
+        } messages: {
+            messages
+        } composer: {
+            AgentComposerView(model: model, historyPresented: historyPresented, followsBottom: $followsBottom,
+                              toolsPresented: $toolsPresented, material: $material,
+                              showWritingReferences: { panel = .writingReferences },
+                              showLookup: { panel = $0 ? .passage : .lookup })
+        }
+        .environment(\.openURL, OpenURLAction { url in
+            guard let site = ServerConfig.shared.baseURL,
+                  let link = ReaderChapterLink(url: url, site: site) else { return .systemAction }
+            guard model.isCurrentAccount else { return .discarded }
+            chapterLink = link
+            return .handled
+        })
         .navigationDestination(item: $chapterLink) { link in
             SavedChapterDestination(novelID: link.novelID, chapterID: link.chapterID)
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Menu {
-                    Section {
-                        Text(contextSummary)
-                        AgentModelMenu(model: model)
-                        Button("会话设置", systemImage: "slider.horizontal.3") { panel = .settings }
-                    }
-                    Section {
-                        if let source = model.session.librarySessionId, let openDiscussion {
-                            Button("回看关联前的讨论", systemImage: "text.bubble") { openDiscussion(source) }
-                        }
-                        Button(model.pendingMemoryCount > 0 ? "作品记忆 · \(model.pendingMemoryCount) 条待确认" : "作品记忆",
-                               systemImage: "bookmark") { panel = .memory }
-                        Button("故事星图", systemImage: "point.3.connected.trianglepath.dotted") { panel = .storyGraph }
-                        Button("文档与采纳", systemImage: "doc.on.doc") { panel = .outputs }
-                            .badge(model.pendingActionCount)
-                    }
-                } label: {
-                    ConversationTitle(title: model.session.title.isEmpty ? model.session.novelTitle : model.session.title,
-                                      pending: model.pendingActionCount)
-                }
-                .buttonStyle(.plain)
-                .disabled(!model.hasLoaded)
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        Section {
+            Text(contextSummary)
+            AgentModelMenu(model: model)
+            Button("会话设置", systemImage: "slider.horizontal.3") { panel = .settings }
+        }
+        Section {
+            if let source = model.session.librarySessionId, let openDiscussion {
+                Button("回看关联前的讨论", systemImage: "text.bubble") { openDiscussion(source) }
             }
+            Button(model.pendingMemoryCount > 0 ? "作品记忆 · \(model.pendingMemoryCount) 条待确认" : "作品记忆",
+                   systemImage: "bookmark") { panel = .memory }
+            Button("故事星图", systemImage: "point.3.connected.trianglepath.dotted") { panel = .storyGraph }
+            Button("文档与采纳", systemImage: "doc.on.doc") { panel = .outputs }
+                .badge(model.pendingActionCount)
         }
-        .sheet(item: $panel, onDismiss: openContinuation) { panel in
-            switch panel {
-            case .outputs: AgentOutputSheet(model: model, onOpenContinuation: finishContinuation)
-            case .artifact(let id): AgentOutputSheet(model: model, artifactID: id, onOpenContinuation: finishContinuation)
-            case .settings: AgentSettingsSheet(model: model)
-            case .memory: AgentMemoryView(model: model)
-            case .chapterPlan: AgentChapterPlanSheet(model: model)
-            case .outline: AgentChapterPlanSheet(model: model, openOutline: true)
-            case .lookup: AgentWritingReferencesView(model: model, startsWithLookup: true)
-            case .passage: AgentWritingReferencesView(model: model, startsWithPassage: true)
-            case .writingReferences: AgentWritingReferencesView(model: model)
-            case .writingStudio: AgentWritingStudioView(model: model)
-            case .storyGraph:
-                NavigationStack {
-                    AdminStoryGraphView(novelID: model.session.novelId, novelTitle: model.session.novelTitle,
-                                        afterChapterID: model.session.afterChapterId.isEmpty ? nil : model.session.afterChapterId)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { self.panel = nil } } }
+    }
+
+    var body: some View {
+        page
+            .sheet(item: $material) { item in
+                ConversationMaterialEditor(material: item, input: Binding(
+                    get: { model.localDraft.input },
+                    set: { model.localDraft.input = $0 }
+                ), canInsert: model.isCurrentAccount && !model.sending && model.localDraft.pending == nil)
+            }
+            .sheet(item: $referenceSeed) { seed in
+                AgentWritingReferencesView(model: model, seed: seed)
+            }
+            .confirmationDialog(recoveryOffer?.canRetryPlanning == true ? "重试拟计划？" : "继续整理回复？", isPresented: Binding(get: { recoveryOffer != nil }, set: {
+                if !$0 { recoveryOffer = nil }
+            }), titleVisibility: .visible, presenting: recoveryOffer) { offer in
+                Button(offer.canRetryPlanning == true ? "确认重试拟计划" : "确认继续整理") { Task { await model.resume(offer) } }
+                Button("取消", role: .cancel) {}
+            } message: { offer in
+                Text(offer.canRetryPlanning == true ? "会再次调用文本模型，用原来的要求和取材重新拟定计划。草稿仍须另行确认生成。"
+                     : "会再次调用文本模型，仅查阅和答复。已有草稿、封面和采纳预览会保留，不会重新生成。")
+            }
+            .sheet(item: $panel, onDismiss: openContinuation) { panel in
+                switch panel {
+                case .outputs: AgentOutputSheet(model: model, onOpenContinuation: finishContinuation)
+                case .artifact(let id): AgentOutputSheet(model: model, artifactID: id, onOpenContinuation: finishContinuation)
+                case .settings: AgentSettingsSheet(model: model)
+                case .memory: AgentMemoryView(model: model)
+                case .chapterPlan: AgentChapterPlanSheet(model: model)
+                case .outline: AgentChapterPlanSheet(model: model, openOutline: true)
+                case .lookup: AgentWritingReferencesView(model: model, startsWithLookup: true)
+                case .passage: AgentWritingReferencesView(model: model, startsWithPassage: true)
+                case .writingReferences: AgentWritingReferencesView(model: model)
+                case .writingStudio: AgentWritingStudioView(model: model)
+                case .storyGraph:
+                    NavigationStack {
+                        AdminStoryGraphView(novelID: model.session.novelId, novelTitle: model.session.novelTitle,
+                                            afterChapterID: model.session.afterChapterId.isEmpty ? nil : model.session.afterChapterId)
+                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { self.panel = nil } } }
+                    }
                 }
             }
-        }
-        .sheet(item: Binding(get: { panel == nil ? model.selectedAction : nil },
-                             set: { if panel == nil { model.selectedAction = $0 } }), onDismiss: openContinuation) { action in
-            AgentActionSheet(model: model, initialAction: action, onOpenContinuation: finishContinuation)
-        }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { model.pause(); return }
-            await model.monitor()
-        }
-        .onDisappear { model.pause() }
+            .sheet(item: Binding(get: { panel == nil ? model.selectedAction : nil },
+                                 set: { if panel == nil { model.selectedAction = $0 } }), onDismiss: openContinuation) { action in
+                AgentActionSheet(model: model, initialAction: action, onOpenContinuation: finishContinuation)
+            }
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { model.pause(); return }
+                await model.monitor()
+            }
+            .onDisappear { model.pause() }
     }
 
     private func finishContinuation(_ session: AIAgentSession) {
@@ -153,173 +181,62 @@ struct AdminAIAgentConversationView: View {
             : "续写起点：\(session.anchorTitle)"
         return session.contentPreferences.adultContentMode == "explicit" ? origin + " · 成人模式" : origin
     }
-}
 
-private struct AgentMessagesView: View {
-    let model: AdminAIAgentConversationModel
-    let parentOverlay: Bool
-    @State private var toolsPresented = false
-    @State private var material: ConversationMaterial?
-    @State private var referenceSeed: ConversationReferenceSeed?
-    private var readingOverlay: Bool { parentOverlay || toolsPresented || material != nil || referenceSeed != nil }
-    let showArtifact: (String) -> Void
-    let showOutputs: () -> Void
-    let showChapterPlan: (Bool) -> Void
-    let showWritingReferences: () -> Void
-    let showLookup: (Bool) -> Void
-    let showWritingStudio: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-    @State private var followsBottom = true
-    @State private var awayFromEnd = false
-    @State private var scrollPhase: ScrollPhase = .idle
-    @State private var recoveryOffer: AIAgentRecovery?
-
-    private var usesSolidBar: Bool { reduceTransparency || contrast == .increased }
-
-    private struct TranscriptLayout: Equatable {
-        let contentSize: CGSize
-        let containerSize: CGSize
-        let contentInsets: EdgeInsets
-    }
-
-    private var scrollMarker: String {
-        "\(model.events.last?.id ?? 0):\(model.activeTask?.id ?? ""):\(model.activeTask?.status ?? ""):\(model.activeTask?.step ?? ""):\(model.liveReply?.progress?.updatedAt ?? 0):\(model.interruptedReply?.taskId ?? ""):\(!model.streamErrors.isEmpty)"
-    }
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView { transcript }
-            .defaultScrollAnchor(.top, for: .alignment)
-            .scrollDismissesKeyboard(.interactively)
-            .onScrollPhaseChange { previous, phase in
-                scrollPhase = phase
-                if previous == .animating && phase == .idle && followsBottom && !readingOverlay {
-                    proxy.scrollTo("agent-bottom")
-                }
-            }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.conversationAwayFromEnd
-            } action: { _, away in
-                awayFromEnd = away
-                if !away { followsBottom = true; return }
-                guard !readingOverlay else { return }
-                switch scrollPhase {
-                case .tracking, .interacting, .decelerating: followsBottom = false
-                default: break
-                }
-            }
-            .onScrollGeometryChange(for: TranscriptLayout.self) { geometry in
-                TranscriptLayout(contentSize: geometry.contentSize, containerSize: geometry.containerSize,
-                                 contentInsets: geometry.contentInsets)
-            } action: { _, _ in
-                guard followsBottom, scrollPhase == .idle, !readingOverlay else { return }
-                // Reply replacement and keyboard resizing must settle before following the laid-out end.
-                proxy.scrollTo("agent-bottom")
-            }
-            .onChange(of: scrollMarker, initial: true) { old, new in
-                if readingOverlay {
-                    if old != new { followsBottom = false }
-                } else if followsBottom && scrollPhase == .idle {
-                    // A forced bottom anchor displaces short conversations when the preview is replaced.
-                    proxy.scrollTo("agent-bottom")
-                }
-            }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
-            .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
-            .safeAreaBar(edge: .bottom, spacing: 0) { composerBar(proxy) }
-        }
-        .sheet(item: $material) { item in
-            ConversationMaterialEditor(material: item, input: Binding(
-                get: { model.localDraft.input },
-                set: { model.localDraft.input = $0 }
-            ), canInsert: model.isCurrentAccount && !model.sending && model.localDraft.pending == nil)
-        }
-        .sheet(item: $referenceSeed) { seed in
-            AgentWritingReferencesView(model: model, seed: seed)
-        }
-        .confirmationDialog(recoveryOffer?.canRetryPlanning == true ? "重试拟计划？" : "继续整理回复？", isPresented: Binding(get: { recoveryOffer != nil }, set: {
-            if !$0 { recoveryOffer = nil }
-        }), titleVisibility: .visible, presenting: recoveryOffer) { offer in
-            Button(offer.canRetryPlanning == true ? "确认重试拟计划" : "确认继续整理") { Task { await model.resume(offer) } }
-            Button("取消", role: .cancel) {}
-        } message: { offer in
-            Text(offer.canRetryPlanning == true ? "会再次调用文本模型，用原来的要求和取材重新拟定计划。草稿仍须另行确认生成。"
-                 : "会再次调用文本模型，仅查阅和答复。已有草稿、封面和采纳预览会保留，不会重新生成。")
-        }
-    }
-
-    private var transcript: some View {
+    @ViewBuilder private var messages: some View {
         let groups = AgentMessageGroup.grouped(model.events)
-        return ConversationTranscript {
-            if !model.hasEarlier, let excerpts = model.session.libraryDiscussion, !excerpts.isEmpty {
-                DisclosureGroup("关联前的讨论节选 · \(excerpts.count) 轮") {
-                    ForEach(excerpts, id: \.cursor) { excerpt in
-                        VStack(alignment: .leading, spacing: 10) {
-                            ConversationQuestion(text: excerpt.question, quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
-                            ConversationReply(text: excerpt.answer, material: $material,
-                                      quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }),
-                                              canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
-                                referenceSeed = ConversationReferenceSeed(text: excerpt.answer)
-                            }
+        if !model.hasEarlier, let excerpts = model.session.libraryDiscussion, !excerpts.isEmpty {
+            DisclosureGroup("关联前的讨论节选 · \(excerpts.count) 轮") {
+                ForEach(excerpts, id: \.cursor) { excerpt in
+                    VStack(alignment: .leading, spacing: 10) {
+                        ConversationQuestion(text: excerpt.question, quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
+                        ConversationReply(text: excerpt.answer, material: $material,
+                                  quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }),
+                                          canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
+                            referenceSeed = ConversationReferenceSeed(text: excerpt.answer)
                         }
-                        .padding(.vertical, 8)
                     }
+                    .padding(.vertical, 8)
                 }
-                .foregroundStyle(ReadingSpace.ink)
             }
-            if model.hasEarlier {
-                Button {
-                    followsBottom = false
-                    Task { await model.loadEarlier() }
-                } label: {
-                    HStack { Text("查看更早的消息"); if model.loadingEarlier { ProgressView() } }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }.disabled(model.loadingEarlier)
-            }
-            if model.session.continuationNotesStale == true {
-                AgentPanelNotice("起点正文已更新，旧的正文交接事项暂不带入写作。")
-            }
-            if let notes = model.session.continuationNotes, !notes.isEmpty {
-                DisclosureGroup("承接的创作事项") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(notes.indices, id: \.self) { index in
-                            AgentPanelFact(title: notes[index].kind.title, value: notes[index].text)
-                        }
-                    }.padding(.top, 10)
-                }
-                .font(.subheadline).foregroundStyle(ReadingSpace.ink)
-            }
-            if model.events.isEmpty, model.session.librarySessionId != nil {
-                AgentPanelNotice("已关联《\(model.session.novelTitle)》。讨论节选只供参考，不会自动写入作品记忆。")
-            } else if model.events.isEmpty {
-                AgentConversationWelcomeView(title: "今天想怎么写？",
-                    detail: "聊聊情节，打磨文字，\n或一起构思故事的封面。")
-            }
-            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+            .foregroundStyle(ReadingSpace.ink)
+        }
+        if model.session.continuationNotesStale == true {
+            AgentPanelNotice("起点正文已更新，旧的正文交接事项暂不带入写作。")
+        }
+        if let notes = model.session.continuationNotes, !notes.isEmpty {
+            DisclosureGroup("承接的创作事项") {
                 VStack(alignment: .leading, spacing: 12) {
-                    replyHeading(for: group.firstEvent, after: index > 0 ? groups[index - 1].firstEvent : nil)
-                    if group.activities.isEmpty {
-                        AgentMessageRow(event: group.firstEvent, model: model, showArtifact: showArtifact,
-                                        pauseFollowing: { followsBottom = false }, material: $material,
-                                        referenceSeed: $referenceSeed, showChapterPlan: showChapterPlan,
-                                        showWritingStudio: showWritingStudio)
-                    } else {
-                        AgentActivityGroupView(events: group.activities, showArtifact: showArtifact) { followsBottom = false }
+                    ForEach(notes.indices, id: \.self) { index in
+                        AgentPanelFact(title: notes[index].kind.title, value: notes[index].text)
                     }
+                }.padding(.top, 10)
+            }
+            .font(.subheadline).foregroundStyle(ReadingSpace.ink)
+        }
+        if model.events.isEmpty, model.session.librarySessionId != nil {
+            AgentPanelNotice("已关联《\(model.session.novelTitle)》。讨论节选只供参考，不会自动写入作品记忆。")
+        } else if model.events.isEmpty {
+            AgentConversationWelcomeView(title: "今天想怎么写？",
+                detail: "聊聊情节，打磨文字，\n或一起构思故事的封面。")
+        }
+        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+            VStack(alignment: .leading, spacing: 12) {
+                replyHeading(for: group.firstEvent, after: index > 0 ? groups[index - 1].firstEvent : nil)
+                if group.activities.isEmpty {
+                    AgentMessageRow(event: group.firstEvent, model: model, showArtifact: { panel = .artifact($0) },
+                                    pauseFollowing: { followsBottom = false }, material: $material,
+                                    referenceSeed: $referenceSeed, showChapterPlan: { panel = $0 ? .outline : .chapterPlan },
+                                    showWritingStudio: { panel = .writingStudio })
+                } else {
+                    AgentActivityGroupView(events: group.activities, showArtifact: { panel = .artifact($0) }) { followsBottom = false }
                 }
             }
-            replyStatus
-            if let offer = model.interruptedReply { recoveryRow(offer) }
-            if let error = model.loadError {
-                LoadErrorNotice(message: error, isLoading: model.isRefreshing) { Task { await model.refresh() } }
-            }
-            if !model.streamErrors.isEmpty {
-                Text("实时进度暂时断开，正在重新连接。离开对话不会停止任务。")
-                    .font(.caption).foregroundStyle(AppTheme.textSecondary)
-            }
-            Color.clear.frame(height: 1).id("agent-bottom")
+        }
+        replyStatus
+        if let offer = model.interruptedReply { recoveryRow(offer) }
+        if !model.streamErrors.isEmpty {
+            Text("实时进度暂时断开，正在重新连接。离开对话不会停止任务。")
+                .font(.caption).foregroundStyle(AppTheme.textSecondary)
         }
     }
 
@@ -359,7 +276,7 @@ private struct AgentMessagesView: View {
             Text(AgentDisplay.recoveryPhase(offer.phase)).font(.footnote.weight(.semibold))
             Text(offer.message).font(.footnote).foregroundStyle(AppTheme.textSecondary)
             if !model.artifacts.isEmpty || !model.actions.isEmpty {
-                Button("查看已有产出", systemImage: "doc.on.doc", action: showOutputs)
+                Button("查看已有产出", systemImage: "doc.on.doc") { panel = .outputs }
                     .font(.footnote).frame(minHeight: 44)
             }
             if offer.canResume {
@@ -371,34 +288,6 @@ private struct AgentMessagesView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func composerBar(_ proxy: ScrollViewProxy) -> some View {
-        VStack(spacing: 6) {
-            if awayFromEnd && !followsBottom {
-                Button {
-                    followsBottom = true
-                    withAnimation(reduceMotion ? nil : AppMotion.structural) {
-                        proxy.scrollTo("agent-bottom")
-                    }
-                } label: {
-                    Label("回到最新", systemImage: "arrow.down")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(AppTheme.primary)
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                }
-                .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.paper))
-                .accessibilityIdentifier("agent.scrollToLatest")
-                .transition(reduceMotion ? .identity : .offset(y: 8).combined(with: .opacity))
-            }
-            AgentComposerView(model: model, toolsPresented: $toolsPresented, material: $material,
-                              showWritingReferences: showWritingReferences, showLookup: showLookup)
-        }
-        .padding(.top, 4)
-        .frame(maxWidth: .infinity)
-        .background {
-            if usesSolidBar { ReadingSpace.profilePaper.ignoresSafeArea(.container, edges: .bottom) }
-        }
-        .animation(reduceMotion ? nil : AppMotion.panel, value: followsBottom)
-    }
 }
 
 struct AgentReplyHeading: View {
@@ -834,46 +723,37 @@ private struct AgentModelMenu: View {
 
 private struct AgentComposerView: View {
     @Bindable var model: AdminAIAgentConversationModel
+    let historyPresented: Bool
+    @Binding var followsBottom: Bool
     @Binding var toolsPresented: Bool
     @Binding var material: ConversationMaterial?
     let showWritingReferences: () -> Void
     let showLookup: (Bool) -> Void
-    @FocusState private var messageFocused: Bool
+    @FocusState private var inputFocus: ConversationInputFocus?
     @State private var showDiscard = false
 
     @State private var destination: Destination?
     private enum Destination { case references, lookup, passage, document, excerpt }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        ConversationComposer(
+            input: $model.localDraft.input, quote: $model.localDraft.quote, focus: $inputFocus,
+            toolsPresented: $toolsPresented, historyPresented: historyPresented,
+            inputIdentifier: "agent.composer", overLimit: model.composedInput.utf16.count > 8_000,
+            showsAction: model.replying || model.sending || model.canSend || !model.localDraft.input.isEmpty,
+            openSelection: openDestination
+        ) {
             if let error = model.operationError { Text(error).font(.caption).foregroundStyle(AppTheme.danger).textSelection(.enabled) }
             if let error = model.messageError { Text(error).font(.caption).foregroundStyle(AppTheme.danger).textSelection(.enabled) }
             if let pending = model.localDraft.pending {
                 pendingMessage(pending)
             }
             contextBar
-            ConversationQuoteBar(quote: $model.localDraft.quote)
-                .onChange(of: model.localDraft.quote?.label) { _, label in
-                    if label != nil { messageFocused = true }
-                }
-            ConversationInputBar(showsAction: model.replying || model.sending || model.canSend || !model.localDraft.input.isEmpty, openTools: {
-                messageFocused = false
-                toolsPresented = true
-            }) {
-                AgentMessageField(placeholder: "聊聊你的想法…", text: $model.localDraft.input)
-                    .focused($messageFocused)
-                    .accessibilityLabel("消息")
-                    .accessibilityIdentifier("agent.composer")
-            } action: {
-                messageAction
-            }
-            .sheet(isPresented: $toolsPresented, onDismiss: openDestination) { tools }
-            if model.composedInput.utf16.count > 8_000 {
-                Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
-            }
+        } action: {
+            messageAction
+        } tools: {
+            tools
         }
-        .padding(.horizontal, 16).padding(.bottom, 12)
-        .frame(maxWidth: 760).frame(maxWidth: .infinity)
         .confirmationDialog("先核对消息是否已发送", isPresented: $showDiscard, titleVisibility: .visible) {
             Button(model.localDraft.pending?.chapterPlanIntent == nil ? "取回文字，结束本次重试" : "结束本次重试") {
                 model.discardPending()
@@ -974,7 +854,7 @@ private struct AgentComposerView: View {
             .disabled(model.working)
             .buttonStyle(.plain)
         } else {
-            Button { Task { await model.send() } } label: {
+            Button { followsBottom = true; Task { await model.send() } } label: {
                 ConversationActionIcon(stopping: false)
             }
             .accessibilityLabel(model.sending ? "正在发送" : "发送消息")
@@ -1002,7 +882,7 @@ private struct AgentComposerView: View {
         Button(model.isRefreshing ? "正在核对…" : "核对发送状态") { Task { await model.refresh() } }
             .font(.caption).frame(minHeight: 44).disabled(model.isRefreshing)
         if model.pendingReceiptChecked {
-            Button("重试原消息") { Task { await model.send(retry: true) } }
+            Button("重试原消息") { followsBottom = true; Task { await model.send(retry: true) } }
                 .font(.caption).frame(minHeight: 44).disabled(model.working || model.replying || model.isRefreshing)
         }
         Button(model.localDraft.pending?.chapterPlanIntent == nil ? "取回文字" : "结束重试") { showDiscard = true }

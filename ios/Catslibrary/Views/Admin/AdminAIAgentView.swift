@@ -9,7 +9,7 @@ struct AdminAIAgentView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var homeFocus: LibraryInputFocus?
+    @FocusState private var homeFocus: ConversationInputFocus?
     @State private var showHomeReferences = false
     @State private var showAttachments = false
     @State private var homeMaterial: ConversationMaterial?
@@ -454,8 +454,8 @@ struct AdminAIAgentView: View {
         if let user = appState.user, user.isAdmin, let token = APIClient.shared.token {
             switch destination {
             case .book(let session):
-                AdminAIAgentConversationView(session: session, userID: user.id, token: token,
-                                             historyPresented: historyPresented, usesWorkspaceSurface: true,
+                BookConversationMode(session: session, userID: user.id, token: token,
+                                             historyPresented: historyPresented,
                                              openDiscussion: { sourceID in
                     guard activeSession?.id == session.id, APIClient.shared.token == token else { return }
                     if let source = library?.sessions.first(where: { $0.id == sourceID }) {
@@ -476,7 +476,7 @@ struct AdminAIAgentView: View {
                 .environment(\.creationBookIndex, books)
                 .id(session.id)
             case .library(let draft, let search, let notebook):
-                LibraryChatView(message: draft, startSearch: search, startNotebook: notebook,
+                LibraryConversationMode(message: draft, startSearch: search, startNotebook: notebook,
                     historyPresented: historyPresented, index: library, reload: { await loadLibrary() },
                     books: books, loadingBooks: loadingBooks, booksError: booksError,
                     retryBooks: { Task { await loadBooks() } },
