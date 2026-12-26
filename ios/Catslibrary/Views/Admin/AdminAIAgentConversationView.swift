@@ -763,27 +763,25 @@ private struct AgentComposerView: View {
 
     private var tools: some View {
         ConversationTools(destination: $destination) {
-            ConversationToolGroup {
-                if model.supportsWritingReferences && model.supportsCrossBook {
-                    Button("添加本书选段") { select(.passage) }
-                        .disabled(!model.canChangeChapterPlan)
-                }
-                if model.supportsWritingReferences {
-                    Button("写作参考") { select(.references) }
-                        .disabled(!model.canChangeChapterPlan)
-                        .accessibilityValue(referenceSummary)
-                        .accessibilityIdentifier("agent.writingReferences")
-                } else {
-                    Button("添加摘录") { select(.excerpt) }
-                        .disabled(model.sending || model.localDraft.pending != nil)
-                }
-                Button("导入文档") { select(.document) }
+            if model.supportsWritingReferences && model.supportsCrossBook {
+                Button("添加本书选段") { select(.passage) }
+                    .disabled(!model.canChangeChapterPlan)
+            }
+            if model.supportsWritingReferences {
+                Button("写作参考") { select(.references) }
+                    .disabled(!model.canChangeChapterPlan)
+                    .accessibilityValue(referenceSummary)
+                    .accessibilityIdentifier("agent.writingReferences")
+            } else {
+                Button("添加摘录") { select(.excerpt) }
                     .disabled(model.sending || model.localDraft.pending != nil)
-                if model.supportsWritingReferences && model.supportsCrossBook {
-                    Button("搜索书库") { select(.lookup) }
-                        .disabled(!model.canChangeChapterPlan)
-                        .accessibilityIdentifier("agent.lookup")
-                }
+            }
+            Button("导入文档") { select(.document) }
+                .disabled(model.sending || model.localDraft.pending != nil)
+            if model.supportsWritingReferences && model.supportsCrossBook {
+                Button("搜索书库") { select(.lookup) }
+                    .disabled(!model.canChangeChapterPlan)
+                    .accessibilityIdentifier("agent.lookup")
             }
         } page: { target, applied in
             switch target {

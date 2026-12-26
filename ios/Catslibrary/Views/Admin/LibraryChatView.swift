@@ -231,37 +231,59 @@ struct LibraryConversationTools: View {
     @State private var destination: LibraryTool?
     private var searchAvailable: Bool { index?.librarySearchAvailable == true }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var notebookLabel: some View {
+        let context = message.current.map { index?.context(for: $0) ?? "当前对话" } ?? "发送首条消息后可用"
+        let stacked = typeSize >= .xxxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                             : AnyLayout(HStackLayout(spacing: 12))
+        return HStack(spacing: 8) {
+            layout {
+                Text("创作手记").layoutPriority(1)
+                if !stacked { Spacer(minLength: 0) }
+                Text(context)
+                    .font(.subheadline)
+                    .foregroundStyle(ReadingSpace.profileMuted)
+                    .lineLimit(stacked ? nil : 1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(ReadingSpace.profileMuted)
+                .accessibilityHidden(true)
+        }
+        .multilineTextAlignment(.leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("创作手记")
+        .accessibilityValue(context)
+    }
+
     var body: some View {
         ConversationTools(destination: $destination) {
-            VStack(spacing: 10) {
-                ConversationToolGroup {
-                    Button("引用书籍") { destination = .reference }
-                        .disabled(!message.allowSearch || !message.canAddReference)
-                    Button("添加摘录") { destination = .excerpt }
-                        .disabled(message.pending != nil)
-                    Button("导入文档") { destination = .document }
-                        .disabled(message.pending != nil)
-                    if searchAvailable {
-                        Button("搜索书库") { destination = .search }
-                            .disabled(!message.allowSearch || active || !message.canAddReference)
-                    }
-                }
-                ConversationToolGroup {
-                    Button { openNotebook?() } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("创作手记")
-                            Text(message.current.map { index?.context(for: $0) ?? "当前对话" } ?? "发送首条消息后可用")
-                                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-                        }
-                    }
-                    .disabled(openNotebook == nil || message.current == nil || active || message.pending != nil)
-                }
-                Toggle("允许 AI 查书", isOn: $message.allowSearch)
-                    .tint(AppTheme.primary)
-                    .accessibilityHint("开启后，AI 可在回答时检索书库内容。")
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
+            Button("引用书籍") { destination = .reference }
+                .disabled(!message.allowSearch || !message.canAddReference)
+            Button("添加摘录") { destination = .excerpt }
+                .disabled(message.pending != nil)
+            Button("导入文档") { destination = .document }
+                .disabled(message.pending != nil)
+            if searchAvailable {
+                Button("搜索书库") { destination = .search }
+                    .disabled(!message.allowSearch || active || !message.canAddReference)
             }
+            Button { openNotebook?() } label: {
+                notebookLabel
+                    .frame(minHeight: 36)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(ReadingSpace.profileLine).frame(height: 0.5)
+                            .offset(y: -8).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+            }
+            .disabled(openNotebook == nil || message.current == nil || active || message.pending != nil)
+            Toggle("允许 AI 查书", isOn: $message.allowSearch)
+                .tint(AppTheme.primary)
+                .accessibilityHint("开启后，AI 可在回答时检索书库内容。")
         } page: { target, applied in
             switch target {
             case .reference:

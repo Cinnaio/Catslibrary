@@ -214,50 +214,6 @@ struct ConversationInputBar<Field: View, Action: View>: View {
     }
 }
 
-struct ConversationToolGroup<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Group(subviews: content()) { rows in
-                ForEach(rows) { row in
-                    if row.id != rows.first?.id {
-                        Divider().padding(.leading, 16)
-                    }
-                    row
-                }
-            }
-        }
-        .buttonStyle(ConversationToolStyle())
-        .background(ReadingSpace.profileFill.opacity(0.7),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-}
-
-private struct ConversationToolStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 12) {
-            configuration.label
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.forward")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(ReadingSpace.profileMuted.opacity(contrast == .increased ? 1 : 0.75))
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .foregroundStyle(ReadingSpace.ink)
-        .contentShape(Rectangle())
-        .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.45)
-    }
-}
-
 // 子页面由添加面板呈现。只有明确应用了资料，才在子页面退出后收起面板。
 struct ConversationTools<Destination: Identifiable, Content: View, Page: View>: View {
     @Binding var destination: Destination?
@@ -270,10 +226,17 @@ struct ConversationTools<Destination: Identifiable, Content: View, Page: View>: 
 
     var body: some View {
         NavigationStack {
-            AgentSelectionList("添加到对话") {
-                content()
-                    .font(.body)
-                    .tint(ReadingSpace.ink)
+            AdminWorkspaceList(maximumWidth: 760) {
+                AgentPanelHeading("添加到对话")
+                    .padding(.top, 8)
+                // AdminWorkspaceList adds 8 pt above and below each native row.
+                Group(subviews: content()) { rows in
+                    ForEach(rows) { row in
+                        row.font(.body)
+                            .tint(ReadingSpace.ink)
+                            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                    }
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
