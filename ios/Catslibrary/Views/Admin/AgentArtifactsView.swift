@@ -455,11 +455,8 @@ private struct AgentDraftResultView: View {
             if !opening.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("正文节选").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                    Text(verbatim: opening).font(serifFont(.body)).lineSpacing(7).appTextLineLimit(5)
-                        .foregroundStyle(ReadingSpace.ink).frame(maxWidth: .infinity, alignment: .leading)
+                    ReadingSpacePassage(text: opening)
                 }
-                .padding(18)
-                .background(ReadingSpace.paper, in: RoundedRectangle(cornerRadius: 20))
             }
             NavigationLink { draftReader } label: {
                 Label("阅读全文", systemImage: "doc.plaintext")

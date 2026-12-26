@@ -12,6 +12,7 @@ struct AgentStoryThreadsPage: View {
     @State private var loading = true
     @State private var initialized = false
     @State private var error: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
     @State private var edit: ThreadEdit?
     @State private var removing: AIAgentStoryThreadPlan?
@@ -67,6 +68,7 @@ struct AgentStoryThreadsPage: View {
             }
         }
         .navigationTitle("线索安排")
+        .animation(reduceMotion ? nil : AppMotion.state, value: query)
         .searchable(text: $query, prompt: "搜索可加入的星图线索")
         .buttonStyle(.borderless)
         .task {

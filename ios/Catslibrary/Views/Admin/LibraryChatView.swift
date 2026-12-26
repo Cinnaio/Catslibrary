@@ -20,7 +20,7 @@ private struct ProjectResult: Decodable {
     let session: AIAgentSession?
 }
 
-private struct LibraryPlan: Decodable {
+private struct LibraryPlan: Decodable, Equatable {
     var keep = ""
     var avoid = ""
     var scope = ""
@@ -283,6 +283,9 @@ struct LibraryChatView: View {
     @State private var working = LibraryProject()
     @State private var editingProject = false
     @State private var confirmBook = false
+    @State private var discardingProject = false
+    @State private var discardingPlan = false
+    @State private var clearingPlan = false
     @State private var excerpt = ""
     @State private var category = 0
     @State private var showingLaunch = false
@@ -663,6 +666,9 @@ struct LibraryChatView: View {
         }
     }
 
+    private var projectChanged: Bool { working != project || !excerpt.isEmpty }
+    private var planChanged: Bool { draft != (plan ?? LibraryPlan()) }
+
     private var projectEditor: some View {
         NavigationStack {
             AgentPanelForm {
@@ -699,9 +705,13 @@ struct LibraryChatView: View {
                         Button("舍弃摘录") { excerpt = "" }
                     }
                 }
-                Section("新书资料 · 建书时必填") {
+                Section {
                     TextField("书名", text: $working.title)
                     TextField("作者", text: $working.author)
+                } header: {
+                    Text("新书资料 · 建书时必填")
+                } footer: {
+                    Text("仅管理员可见，不发布正文。")
                 }
                 DisclosureGroup("核对创作约定", isExpanded: $reviewingFields) {
                     projectField("人物", $working.characters)
@@ -709,27 +719,44 @@ struct LibraryChatView: View {
                     projectField("情节", $working.plot)
                     projectField("参考偏好", $working.preferences)
                 }
-                Section("仅管理员可见，不发布正文") {
-                    Button("保存草案") { Task { await changeProject(confirm: false) } }
-                        .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                        .disabled(working == project || !excerpt.isEmpty)
-                    if working == project && project.revision > 0 && !project.title.isEmpty && !project.author.isEmpty &&
+                Section {
+                    if !excerpt.isEmpty {
+                        AgentPanelNotice("保存前，请先将摘录加入草案或舍弃摘录。")
+                    }
+                    if !projectChanged && project.revision > 0 && !project.title.isEmpty && !project.author.isEmpty &&
                         ![project.characters, project.world, project.plot, project.preferences].allSatisfy({ $0.isEmpty }) {
                         Button("确认建书") { confirmBook = true }
                             .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                            .disabled(!excerpt.isEmpty)
+                            .disabled(active)
                     }
-                    if !error.isEmpty { Text(error).foregroundStyle(AppTheme.danger) }
+                    if busy { ProgressView("正在处理…") }
+                    if !error.isEmpty { AgentPanelNotice(error, isError: true) }
                 }
             }
             .disabled(busy)
             .navigationTitle("新书草案")
-            .toolbar { Button(working == project ? "完成" : "放弃修改") { editingProject = false }.disabled(busy) }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(projectChanged ? "取消" : "完成") {
+                        if projectChanged { discardingProject = true } else { editingProject = false }
+                    }
+                    .disabled(busy)
+                    .confirmationDialog("放弃未保存的草案和摘录？", isPresented: $discardingProject, titleVisibility: .visible) {
+                        Button("放弃修改", role: .destructive) { editingProject = false }
+                        Button("继续编辑", role: .cancel) {}
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { Task { await changeProject(confirm: false) } }
+                        .disabled(busy || active || working == project || !excerpt.isEmpty)
+                }
+            }
             .confirmationDialog("确认创建《\(project.title)》并写入以上创作约定？", isPresented: $confirmBook, titleVisibility: .visible) {
                 Button("创建并开始创作") { Task { await changeProject(confirm: true) } }
             }
         }
-        .interactiveDismissDisabled(busy || working != project || !excerpt.isEmpty)
+        .presentationBackground(ReadingSpace.profilePaper)
+        .interactiveDismissDisabled(busy || projectChanged)
     }
 
     private func projectField(_ label: String, _ value: Binding<String>) -> some View {
@@ -774,19 +801,40 @@ struct LibraryChatView: View {
                         Text("长期").tag(0)
                         ForEach([1, 7, 30], id: \.self) { days in Text("\(days) 天").tag(days) }
                     }.themedMenuPicker()
-                    Button("保存档案") { Task { await updatePlan(clear: false) } }
-                        .buttonStyle(AgentPanelButtonStyle(prominent: true))
-                    if plan != nil {
-                        Button("撤销档案（保留聊天记录）", role: .destructive) { Task { await updatePlan(clear: true) } }
-                    }
                 }
-                if !error.isEmpty { Text(error).foregroundStyle(AppTheme.danger) }
+                if busy { ProgressView("正在处理…") }
+                if !error.isEmpty { AgentPanelNotice(error, isError: true) }
+                if plan != nil {
+                    Section {
+                        Button("撤销档案", role: .destructive) { clearingPlan = true }
+                            .disabled(active)
+                            .confirmationDialog("撤销档案并放弃本次编辑？聊天记录会保留。", isPresented: $clearingPlan, titleVisibility: .visible) {
+                                Button("撤销档案", role: .destructive) { Task { await updatePlan(clear: true) } }
+                                Button("取消", role: .cancel) {}
+                            }
+                    } footer: { Text("撤销后保留聊天记录。") }
+                }
             }
             .disabled(busy)
             .navigationTitle("参考档案")
-            .toolbar { Button("取消") { editingPlan = false }.disabled(busy) }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        if planChanged { discardingPlan = true } else { editingPlan = false }
+                    }
+                    .disabled(busy)
+                    .confirmationDialog("放弃未保存的档案修改？", isPresented: $discardingPlan, titleVisibility: .visible) {
+                        Button("放弃修改", role: .destructive) { editingPlan = false }
+                        Button("继续编辑", role: .cancel) {}
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { Task { await updatePlan(clear: false) } }.disabled(busy || active)
+                }
+            }
         }
-        .interactiveDismissDisabled(busy)
+        .presentationBackground(ReadingSpace.profilePaper)
+        .interactiveDismissDisabled(busy || planChanged)
     }
 
     private func updatePlan(clear: Bool) async {
@@ -1026,13 +1074,19 @@ private struct LibraryLaunchView: View {
     @State private var busy = false
     @State private var error = ""
 
+    @State private var discarding = false
+
+    private var hasInput: Bool {
+        !title.isEmpty || !author.isEmpty || !summary.isEmpty || !brief.isEmpty || !versions.isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             AgentPanelForm {
-                if busy { ProgressView() }
+                if busy { ProgressView("正在处理…") }
                 if !error.isEmpty {
                     Section {
-                        Text(error)
+                        AgentPanelNotice(error, isError: true)
                         Button("重新选择资料") { Task { await run("list") } }
                             .buttonStyle(AgentPanelButtonStyle())
                     }
@@ -1044,12 +1098,27 @@ private struct LibraryLaunchView: View {
             .navigationTitle(preview == nil ? "从项目正式建书" : "确认建书内容")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }.disabled(busy)
+                    Button(preview == nil ? "取消" : "返回修改") {
+                        if preview != nil {
+                            preview = nil
+                            error = ""
+                        } else if hasInput {
+                            discarding = true
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .disabled(busy)
+                    .confirmationDialog("放弃本次建书填写的内容？", isPresented: $discarding, titleVisibility: .visible) {
+                        Button("放弃修改", role: .destructive) { dismiss() }
+                        Button("继续编辑", role: .cancel) {}
+                    }
                 }
             }
-            .interactiveDismissDisabled(busy)
             .task { await run("list") }
         }
+        .presentationBackground(ReadingSpace.profilePaper)
+        .interactiveDismissDisabled(busy || hasInput)
     }
 
     @ViewBuilder private func editor(_ page: Catalog) -> some View {
@@ -1104,8 +1173,6 @@ private struct LibraryLaunchView: View {
             }
         }
         Section("保留原项目，不发布章节") {
-            Button("返回修改") { preview = nil; error = "" }
-                .buttonStyle(AgentPanelButtonStyle())
             Button("确认建书并进入作品助手") { Task { await run("confirm", value.token) } }
                 .buttonStyle(AgentPanelButtonStyle(prominent: true))
         }
@@ -1120,10 +1187,9 @@ private struct LibraryLaunchView: View {
         do {
             switch action {
             case "list":
+                let page: Catalog = try await AdminAPI.parityRequest("POST", path, body: body, token: token)
                 versions = [:]
                 preview = nil
-                catalog = nil
-                let page: Catalog = try await AdminAPI.parityRequest("POST", path, body: body, token: token)
                 catalog = page
             case "preview":
                 body["title"] = title

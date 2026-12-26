@@ -1015,32 +1015,37 @@ private struct CreationProjectsSheet: View {
                     if starting { ProgressView("正在创建对话…") }
                     if let error { AgentPanelNotice(error, isError: true) }
                 } footer: {
-                    Text("在对话中说「创建创作项目」，再从助手的回复中核对并命名。")
+                    Text("新建对话后，在创作手记中展开「本次对话」，建立或加入项目。")
                 }
-                ForEach(index?.workspaces ?? []) { project in
-                    NavigationLink {
-                        AgentPanelForm {
-                            Button("在此项目中新开对话", systemImage: "square.and.pencil") {
-                                Task { await start(project) }
-                            }
-                            ForEach(index?.sessions.filter { $0.workspaceId == project.id } ?? []) { session in
-                                Button { onSelect(session, false) } label: {
-                                    Text(session.title.isEmpty ? "未命名对话" : session.title)
-                                        .foregroundStyle(ReadingSpace.ink)
-                                        .multilineTextAlignment(.leading)
-                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                        .contentShape(Rectangle())
+                Section("已有项目") {
+                    if index?.workspaces?.isEmpty == true { AgentPanelNotice("还没有创作项目。") }
+                    ForEach(index?.workspaces ?? []) { project in
+                        NavigationLink {
+                            AgentPanelForm {
+                                Button("在此项目中新开对话", systemImage: "square.and.pencil") {
+                                    Task { await start(project) }
                                 }
-                                .buttonStyle(.plain)
+                                ForEach(index?.sessions.filter { $0.workspaceId == project.id } ?? []) { session in
+                                    Button { onSelect(session, false) } label: {
+                                        Text(session.title.isEmpty ? "未命名对话" : session.title)
+                                            .foregroundStyle(ReadingSpace.ink)
+                                            .multilineTextAlignment(.leading)
+                                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                if let error { AgentPanelNotice(error, isError: true) }
+                                if starting { ProgressView("正在创建对话…") }
                             }
-                            if let error { AgentPanelNotice(error, isError: true) }
-                            if starting { ProgressView("正在创建对话…") }
+                            .navigationTitle(project.title)
+                            .disabled(starting)
+                            .navigationBarBackButtonHidden(starting)
+                        } label: {
+                            Label {
+                                Text(project.title).font(serifFont(.headline, .medium))
+                            } icon: { Image(systemName: "folder") }
                         }
-                        .navigationTitle(project.title)
-                        .disabled(starting)
-                        .navigationBarBackButtonHidden(starting)
-                    } label: {
-                        Label(project.title, systemImage: "folder")
                     }
                 }
             }
