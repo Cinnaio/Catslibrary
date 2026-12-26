@@ -546,15 +546,8 @@ struct AdminAIAgentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     if isTabRoot {
-                        VStack(spacing: 24) {
-                            Text("今天想聊些什么？")
-                                .font(.title2.weight(.semibold))
-                                .foregroundStyle(ReadingSpace.ink)
-                                .multilineTextAlignment(.center)
-                                .accessibilityAddTraits(.isHeader)
-                            shortcuts
-                        }
-                        .frame(maxWidth: .infinity)
+                        homeWritingArea
+                            .padding(.bottom, min(56, viewport.size.height * 0.08))
                     } else {
                         creationTitle
                         chatEntry
@@ -568,16 +561,13 @@ struct AdminAIAgentView: View {
                         LoadErrorNotice(message: booksError, isLoading: loadingBooks) { Task { await loadBooks() } }
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 32)
+                .padding(.horizontal, isTabRoot ? 20 : 22)
+                .padding(.vertical, isTabRoot ? 16 : 32)
                 .frame(maxWidth: ReadingSpaceWindowLayout.usesIPadLayout ? ReadingSpaceWindowLayout.creationWidth : 560)
                 .frame(maxWidth: .infinity, minHeight: isTabRoot ? viewport.size.height : nil, alignment: .center)
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            if isTabRoot { homeComposer }
-        }
         .readingSpaceNavigation(title: isTabRoot ? "助手" : "")
         .refreshable { await refreshHistory(); await loadBooks() }
     }
@@ -605,46 +595,66 @@ struct AdminAIAgentView: View {
         return draft
     }
 
+    private var homeWritingArea: some View {
+        let writing = homeFocus == .message && libraryDrafts[""]?.input.isEmpty == false
+        return VStack(spacing: 0) {
+            Text("今天想聊些什么？")
+                .font(serifFont(.title, .medium))
+                .foregroundStyle(ReadingSpace.ink)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 22)
+            homeComposer
+            if !writing {
+                shortcuts.padding(.top, 10)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(reduceMotion ? nil : AppMotion.state, value: writing)
+    }
+
     private var homeComposer: some View {
         let draft = libraryDrafts[""]
         let input = Binding<String>(
             get: { libraryDrafts[""]?.input ?? "" },
             set: { homeDraft().input = $0 }
         )
-        return VStack(spacing: 6) {
+        let text = input.wrappedValue
+        let tooLong = text.utf16.count > 8000
+        let canSend = !tooLong && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return VStack(alignment: .leading, spacing: 4) {
             if let draft {
                 if !draft.allowSearch {
-                    Button("查书已关闭", systemImage: "books.vertical") {
-                        homeFocus = nil
-                        showAttachments = true
-                    }
+                    Button("查书已关闭", systemImage: "books.vertical", action: openHomeTools)
                         .font(.subheadline).frame(minHeight: 44)
                 }
                 LibraryReferenceRows(message: draft, inputFocus: $homeFocus)
             }
-            ConversationInputBar(showsAction: !input.wrappedValue.isEmpty, openTools: {
-                homeFocus = nil
-                _ = homeDraft()
-                showAttachments = true
-            }) {
-                AgentMessageField(placeholder: "聊聊你的想法…", text: input)
-                    .focused($homeFocus, equals: .message)
-                    .accessibilityIdentifier("agent.home.chat")
-            } action: {
-                Button { openLibrary(nil, sendOnOpen: true) } label: {
-                    ConversationActionIcon(stopping: false)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("发送")
-                .disabled(input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                          input.wrappedValue.utf16.count > 8000)
-            }
-            if input.wrappedValue.utf16.count > 8000 {
+            AgentMessageField(placeholder: "聊聊你的想法…", text: input, minimumLines: 2)
+                .font(.body)
+                .focused($homeFocus, equals: .message)
+                .accessibilityIdentifier("agent.home.chat")
+            if tooLong {
                 Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
             }
+            homeActions(canSend: canSend)
+                .padding(.horizontal, -8)
         }
-        .padding(.horizontal, 16).padding(.bottom, 12)
-        .frame(maxWidth: 760).frame(maxWidth: .infinity)
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 8)
+        .background {
+            shape.fill(ReadingSpace.paper)
+                .shadow(color: AppTheme.cardShadow.opacity(0.45), radius: 10, y: 3)
+        }
+        .overlay {
+            shape.strokeBorder(homeFocus == nil ? ReadingSpace.profileLine : AppTheme.primary.opacity(0.55),
+                               lineWidth: homeFocus == nil ? 0.5 : 1)
+                .allowsHitTesting(false)
+        }
+        .tint(AppTheme.primary)
         .disabled(draft?.busy == true)
         .sheet(isPresented: $showAttachments) {
             if let draft = libraryDrafts[""], let token = APIClient.shared.token {
@@ -667,26 +677,55 @@ struct AdminAIAgentView: View {
         .onChange(of: showHistory) { _, open in if open { homeFocus = nil } }
     }
 
-    private func pickHomeBook() {
+    private func openHomeTools() {
+        homeFocus = nil
         _ = homeDraft()
-        showHomeReferences = true
+        showAttachments = true
+    }
+
+    private func homeActions(canSend: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button(action: openHomeTools) {
+                Image(systemName: "plus")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(ReadingSpace.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("添加资料")
+            .accessibilityIdentifier("agent.tools")
+            Spacer(minLength: 0)
+            Button { openLibrary(nil, sendOnOpen: true) } label: {
+                ConversationActionIcon(stopping: false)
+            }
+            .accessibilityLabel("发送")
+            .disabled(!canSend)
+        }
+        .buttonStyle(.plain)
     }
 
     private var shortcuts: some View {
-        VStack(spacing: 8) {
-            shortcut("聊聊书里的角色", symbol: "book") { pickHomeBook() }
-                .disabled(libraryDrafts[""]?.canAddReference == false || libraryDrafts[""]?.allowSearch == false)
-            shortcut("继续写作", symbol: "pencil.line") { showPicker = true }
-                .disabled(loadingBooks && books.isEmpty)
-                .accessibilityIdentifier("agent.novelPicker")
-            if library?.librarySearchAvailable == true {
-                shortcut("找一段原文", symbol: "text.magnifyingglass") {
-                    homeFocus = nil
-                    _ = homeDraft()
-                    showHomeSearch = true
-                }
-                    .disabled(libraryDrafts[""]?.canAddReference == false || libraryDrafts[""]?.allowSearch == false)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) { shortcutItems }.fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: 0) { shortcutItems }
+        }
+    }
+
+    @ViewBuilder private var shortcutItems: some View {
+        shortcut("聊聊角色", symbol: "book") {
+            _ = homeDraft()
+            showHomeReferences = true
+        }
+        .disabled(libraryDrafts[""]?.canAddReference == false || libraryDrafts[""]?.allowSearch == false)
+        shortcut("继续写作", symbol: "pencil.line") { showPicker = true }
+            .disabled(loadingBooks && books.isEmpty)
+            .accessibilityIdentifier("agent.novelPicker")
+        if library?.librarySearchAvailable == true {
+            shortcut("找原文", symbol: "text.magnifyingglass") {
+                _ = homeDraft()
+                showHomeSearch = true
             }
+            .disabled(libraryDrafts[""]?.canAddReference == false || libraryDrafts[""]?.allowSearch == false)
         }
     }
 
@@ -695,11 +734,15 @@ struct AdminAIAgentView: View {
             homeFocus = nil
             action()
         } label: {
-            Label(title, systemImage: symbol)
-                .font(.subheadline).foregroundStyle(ReadingSpace.ink)
-                .frame(minHeight: 44).padding(.horizontal, 16)
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.footnote).accessibilityHidden(true)
+                Text(title).font(.subheadline)
+            }
+            .foregroundStyle(ReadingSpace.profileMuted)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(AppGlassButtonStyle(glass: .regular, fallback: ReadingSpace.paper))
+        .buttonStyle(.plain)
     }
 
     private var creationPanel: some View {

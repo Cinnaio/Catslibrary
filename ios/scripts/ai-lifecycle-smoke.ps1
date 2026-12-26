@@ -103,6 +103,13 @@ Require-LifecyclePattern "composer reference and studio panels pause transcript 
     $workspace.Contains('.sheet(isPresented: $showHomeSearch)') -and
     $workspace.Contains('LibrarySearchView(token: token, message: draft)')
 )
+Require-LifecyclePattern "home uses an inline draft and sends only on explicit action" (
+    $workspace -match '(?s)private var creationHome:.*?if isTabRoot \{\s*homeWritingArea' -and
+    $workspace.Contains('AgentMessageField(placeholder: "聊聊你的想法…", text: input, minimumLines: 2)') -and
+    $workspace.Contains('LibraryReferenceRows(message: draft, inputFocus: $homeFocus)') -and
+    $workspace.Contains('Button { openLibrary(nil, sendOnOpen: true) }') -and
+    -not $workspace.Contains('if isTabRoot { homeComposer }')
+)
 Require-LifecyclePattern "child sheets keep their presenting tools or book picker until a confirmed action" (
     $layout.Contains('.sheet(isPresented: $toolsPresented) { tools() }') -and
     $layout.Contains('.sheet(item: $destination, onDismiss:') -and
