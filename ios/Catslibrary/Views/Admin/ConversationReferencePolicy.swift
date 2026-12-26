@@ -42,7 +42,9 @@ struct ConversationScroll {
     enum End: Equatable { case unknown, reached, near, away }
     enum Jump: Equatable { case idle, requested, verifying }
 
-    private(set) var awayFromEnd = false
+    private var measuredEnd = End.unknown
+    var awayFromEnd: Bool { measuredEnd == .away }
+    var needsJump: Bool { awayFromEnd || measuredEnd == .near }
     private(set) var jump = Jump.idle
 
     static func end(content: Double, viewport: Double, visibleEnd: Double) -> End {
@@ -53,17 +55,15 @@ struct ConversationScroll {
         return remaining > 90 ? .away : .near
     }
 
-    // 离开 90pt 才显示。返回途中越过同一门槛时仍保留按钮，直到末尾可见。
+    // Visibility follows the current measurement. An existing jump still targets the
+    // actual bottom even after crossing the button's 90-point display threshold.
     mutating func observe(_ end: End) {
-        switch end {
-        case .reached:
-            awayFromEnd = false
-            jump = .idle
-        case .away:
-            awayFromEnd = true
-        case .unknown, .near:
-            break
-        }
+        measuredEnd = end
+        if end == .reached { jump = .idle }
+    }
+
+    func showsLatest(following: Bool) -> Bool {
+        awayFromEnd && !following && jump == .idle
     }
 
     mutating func requestJump() {
@@ -72,7 +72,7 @@ struct ConversationScroll {
     }
 
     mutating func beginIfReady(isIdle: Bool) -> Bool {
-        guard isIdle, jump == .requested, awayFromEnd else { return false }
+        guard isIdle, jump == .requested, needsJump else { return false }
         jump = .verifying
         return true
     }

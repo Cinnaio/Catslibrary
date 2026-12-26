@@ -99,7 +99,8 @@ final class ConversationReferencePolicyTests: XCTestCase {
         scroll.requestJump()
         XCTAssertTrue(scroll.beginIfReady(isIdle: true))
         scroll.observe(ConversationScroll.end(content: 1200, viewport: 500, visibleEnd: 1190.5))
-        XCTAssertTrue(scroll.awayFromEnd)
+        XCTAssertFalse(scroll.awayFromEnd)
+        XCTAssertTrue(scroll.needsJump)
         XCTAssertEqual(scroll.jump, .verifying)
         scroll.observe(ConversationScroll.end(content: 1200, viewport: 500, visibleEnd: 1191))
         XCTAssertFalse(scroll.awayFromEnd)
@@ -107,7 +108,7 @@ final class ConversationReferencePolicyTests: XCTestCase {
         XCTAssertEqual(ConversationScroll.end(content: 1200, viewport: 500, visibleEnd: 1205), .reached)
     }
 
-    func testJumpRemainsAvailableUntilEndIsVisible() {
+    func testPendingJumpContinuesPastButtonThreshold() {
         var scroll = ConversationScroll()
         scroll.observe(.near)
         XCTAssertFalse(scroll.awayFromEnd)
@@ -119,13 +120,40 @@ final class ConversationReferencePolicyTests: XCTestCase {
         scroll.observe(.unknown)
         scroll.observe(.near)
         XCTAssertEqual(scroll.jump, .verifying)
-        XCTAssertTrue(scroll.awayFromEnd)
+        XCTAssertFalse(scroll.showsLatest(following: false))
         scroll.observe(.reached)
         XCTAssertFalse(scroll.awayFromEnd)
         XCTAssertEqual(scroll.jump, .idle)
         scroll.observe(.away)
         scroll.requestJump()
         XCTAssertEqual(scroll.jump, .requested)
+    }
+
+    func testLatestButtonTracksDistanceInBothDirections() {
+        var scroll = ConversationScroll()
+        for distance in [0, 45, 90, 91, 300, 91, 90, 25, 0] {
+            scroll.observe(ConversationScroll.end(content: 1200, viewport: 500, visibleEnd: Double(1200 - distance)))
+            XCTAssertEqual(scroll.showsLatest(following: false), distance > 90)
+            XCTAssertFalse(scroll.showsLatest(following: true))
+        }
+        scroll.observe(.away)
+        scroll.observe(.unknown)
+        XCTAssertFalse(scroll.showsLatest(following: false))
+        scroll.observe(.away)
+        scroll.observe(ConversationScroll.end(content: 240, viewport: 600, visibleEnd: 100))
+        XCTAssertFalse(scroll.showsLatest(following: false))
+    }
+
+    func testQueuedJumpFinishesEvenWhenDecelerationHidesButton() {
+        var scroll = ConversationScroll()
+        scroll.observe(.away)
+        scroll.requestJump()
+        XCTAssertFalse(scroll.showsLatest(following: false))
+        scroll.observe(.near)
+        XCTAssertTrue(scroll.beginIfReady(isIdle: true))
+        scroll.observe(.reached)
+        XCTAssertFalse(scroll.needsJump)
+        XCTAssertEqual(scroll.jump, .idle)
     }
 
     func testTapWhileDeceleratingRunsOnceWhenIdle() {

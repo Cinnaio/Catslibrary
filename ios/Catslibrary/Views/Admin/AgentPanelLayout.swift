@@ -648,6 +648,19 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     }
 
     private var conversation: some View {
+        // Keep the composer outside the measured scroll viewport. Neither the jump
+        // control nor a change to the keyboard inset should count as unread content.
+        VStack(spacing: 0) {
+            transcript
+                .overlay(alignment: .bottom) { latestControl }
+            composer()
+                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
+                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                .background(ReadingSpace.profilePaper.ignoresSafeArea(.container, edges: .bottom))
+        }
+    }
+
+    private var transcript: some View {
         ScrollView {
             ConversationTranscript {
                 if let earlier {
@@ -687,6 +700,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
             return TranscriptSnapshot(end: geometry.conversationEnd, layout: layout)
         } action: { old, new in
             observeEnd(new.end)
+            if latest.jump == .requested && scrollPhase == .idle { jumpToLatest() }
             guard old.layout != new.layout, new.end != .reached,
                   followsBottom, scrollPhase == .idle, !readingOverlay else { return }
             position.scrollTo(edge: .bottom)
@@ -703,7 +717,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             guard !Task.isCancelled, latest.jump == .verifying, !readingOverlay else { return }
             latest.cancelJump()
-            if scrollPhase == .idle && latest.awayFromEnd {
+            if scrollPhase == .idle && latest.needsJump {
                 position.scrollTo(edge: .bottom)
             }
         }
@@ -716,7 +730,6 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
         }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
-        .safeAreaBar(edge: .bottom, spacing: 0) { composerBar }
     }
 
     private func observeEnd(_ end: ConversationScroll.End) {
@@ -738,10 +751,9 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
         }
     }
 
-    private var showsLatest: Bool { latest.awayFromEnd }
-
-    private var composerBar: some View {
-        VStack(spacing: 6) {
+    private var latestControl: some View {
+        let showsLatest = latest.showsLatest(following: followsBottom)
+        return ZStack {
             if showsLatest {
                 Button {
                     latest.requestJump()
@@ -756,15 +768,8 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
                 .accessibilityIdentifier(mode.latestIdentifier)
                 .transition(reduceMotion ? .identity : .offset(y: 8).combined(with: .opacity))
             }
-            composer()
-                .padding(.horizontal, 16).padding(.bottom, 12)
-                .frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
-        .padding(.top, 4)
-        .frame(maxWidth: .infinity)
-        .background {
-            if usesSolidBar { ReadingSpace.profilePaper.ignoresSafeArea(.container, edges: .bottom) }
-        }
+        .padding(.bottom, 6)
         .animation(reduceMotion ? nil : AppMotion.panel, value: showsLatest)
     }
 }

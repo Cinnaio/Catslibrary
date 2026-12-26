@@ -451,10 +451,18 @@ struct LiveReadingPage<Controls: View>: View {
     @State private var position = ScrollPosition(edge: .top)
     @State private var following = true
     @State private var phase = ScrollPhase.idle
-    @State private var away = false
+    @State private var end = ConversationScroll.End.unknown
     private var settings: ReaderSettingsStore { .shared }
     private var paper: Color { settings.backgroundColor(systemDark: scheme == .dark) }
     private var ink: Color { settings.textColor(systemDark: scheme == .dark) }
+
+    private func observeEnd(_ measured: ConversationScroll.End) {
+        end = measured
+        if measured == .reached { following = true }
+        else if measured != .unknown && (phase == .interacting || phase == .decelerating) {
+            following = false
+        }
+    }
 
     var body: some View {
         let paragraphs = text.split(whereSeparator: \.isNewline)
@@ -477,28 +485,29 @@ struct LiveReadingPage<Controls: View>: View {
             .frame(maxWidth: .infinity)
         }
         .scrollPosition($position)
-        .onScrollPhaseChange { _, value in phase = value }
+        .onScrollPhaseChange { _, value, context in
+            phase = value
+            observeEnd(context.geometry.conversationEnd)
+        }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { old, new in
             if new > old && following && phase == .idle && !settingsOpen && running {
                 position.scrollTo(edge: .bottom)
             }
         }
         .onScrollGeometryChange(for: ConversationScroll.End.self) { $0.conversationEnd } action: { _, end in
-            if end == .reached { following = true; away = false }
-            else if end != .unknown && (phase == .interacting || phase == .decelerating) {
-                following = false
-                away = true
-            }
+            observeEnd(end)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 2) {
                 HStack {
                     Text("\(status) · \(text.count) 字符").font(.footnote).foregroundStyle(ink.opacity(0.76))
                     Spacer()
-                    if away {
-                        Button("回到最新") { following = true; position.scrollTo(edge: .bottom) }
-                            .font(.footnote).frame(minHeight: 44)
-                    }
+                    let visible = end == .away && !following
+                    Button("回到最新") { following = true; position.scrollTo(edge: .bottom) }
+                        .font(.footnote).frame(minHeight: 44)
+                        .opacity(visible ? 1 : 0)
+                        .allowsHitTesting(visible)
+                        .accessibilityHidden(!visible)
                 }
                 controls()
             }

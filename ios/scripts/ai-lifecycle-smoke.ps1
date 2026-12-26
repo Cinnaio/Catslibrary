@@ -68,13 +68,14 @@ Require-LifecyclePattern "both modes share the conversation surface, navigation 
     $layout.Contains('.background(ReadingSpace.profilePaper.ignoresSafeArea(.container))') -and
     $layout.Contains('.readingSpaceNavigation(title: mode.title') -and
     $layout.Contains('.defaultScrollAnchor(.top, for: .alignment)') -and
-    $layout.Contains('.safeAreaBar(edge: .bottom, spacing: 0) { composerBar }') -and
+    $layout -match 'transcript\s*\.overlay\(alignment: \.bottom\) \{ latestControl \}\s*composer\(\)' -and
     $layout.Contains('skeleton: .conversation') -and
     $layout.Contains('.scrollPosition($position)') -and
     $layout.Contains('position.scrollTo(edge: .bottom)') -and
     $layout.Contains('geometry.conversationEnd') -and
     $layout.Contains('observeEnd(context.geometry.conversationEnd)') -and
-    $layout.Contains('private var showsLatest: Bool { latest.awayFromEnd }') -and
+    $layout.Contains('latest.showsLatest(following: followsBottom)') -and
+    $layout.Contains('latest.needsJump') -and
     $layout.Contains('latest.requestJump()') -and
     $layout.Contains('latest.beginIfReady(isIdle: scrollPhase == .idle)') -and
     $layout.Contains('latest.jump == .verifying') -and
