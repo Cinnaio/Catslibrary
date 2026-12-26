@@ -887,10 +887,11 @@ struct ConversationCitation {
     }
 }
 
-/// Scroll to the first line of the quote, even when the passage spans multiple screens.
-private struct ConversationHighlightedChapter: UIViewRepresentable {
+/// Keep a continuous selectable document. TextKit 2 lays out the viewport on demand.
+private struct ConversationChapterText: UIViewRepresentable {
     let chapter: ChapterFull
-    let range: NSRange
+    let highlight: NSRange?
+    let savedExcerpt: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     final class TextView: UITextView {
@@ -899,13 +900,14 @@ private struct ConversationHighlightedChapter: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard let initialOffset, bounds.width > 0, bounds.height > 0,
-                  let start = position(from: beginningOfDocument, offset: initialOffset) else { return }
-            // TextKit may still have an estimated height for a long chapter on first layout.
-            layoutManager.ensureLayout(for: textContainer)
+            guard let offset = initialOffset, bounds.width > 0, bounds.height > 0 else { return }
+            // Reveal just the start, not the end of a quote that spans several screens.
+            initialOffset = nil
+            let firstCharacter = (textStorage.string as NSString).rangeOfComposedCharacterSequence(at: offset)
+            UIView.performWithoutAnimation { scrollRangeToVisible(firstCharacter) }
+            guard let start = position(from: beginningOfDocument, offset: offset) else { return }
             let line = caretRect(for: start)
-            guard line.height > 0, line.minY.isFinite else { return }
-            self.initialOffset = nil
+            guard line.height > 0, line.minY.isFinite, line.intersects(bounds) else { return }
             let top = -adjustedContentInset.top
             let bottom = max(top, contentSize.height - bounds.height + adjustedContentInset.bottom)
             let y = min(bottom, max(top, line.minY - bounds.height * 0.22))
@@ -914,10 +916,12 @@ private struct ConversationHighlightedChapter: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> TextView {
-        let view = TextView(usingTextLayoutManager: false)
+        let view = TextView(usingTextLayoutManager: true)
         view.backgroundColor = .clear
         view.isEditable = false
         view.isSelectable = true
+        view.contentInsetAdjustmentBehavior = .never
+        view.topEdgeEffect.isHidden = true
         view.textContainerInset = UIEdgeInsets(top: 20, left: 20, bottom: 32, right: 20)
         view.textContainer.lineFragmentPadding = 0
         return view
@@ -925,22 +929,37 @@ private struct ConversationHighlightedChapter: UIViewRepresentable {
 
     func updateUIView(_ view: TextView, context: Context) {
         guard view.sizeCategory != typeSize else { return }
+        let isOpening = view.sizeCategory == nil
         view.sizeCategory = typeSize
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 7
         let title = UIFont.preferredFont(forTextStyle: .title3, compatibleWith: view.traitCollection)
         let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
-        let text = NSMutableAttributedString(string: chapter.title + "\n\n", attributes: [
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 7
+        // Match the reader's two full-width spaces without changing UTF-16 citation offsets.
+        paragraph.firstLineHeadIndent = (paragraphIndent as NSString).size(withAttributes: [.font: font]).width
+        let body: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: UIColor(ReadingSpace.ink), .paragraphStyle: paragraph
+        ]
+        let text = NSMutableAttributedString()
+        if let savedExcerpt, highlight == nil {
+            text.append(NSAttributedString(string: "无法在当前章节唯一定位，以下是引用时的节选。\n\n", attributes: [
+                .font: UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: view.traitCollection),
+                .foregroundColor: UIColor(ReadingSpace.profileMuted)
+            ]))
+            text.append(NSAttributedString(string: savedExcerpt + "\n\n", attributes: body))
+        }
+        text.append(NSAttributedString(string: chapter.title + "\n\n", attributes: [
             .font: UIFont(descriptor: title.fontDescriptor.withDesign(.serif) ?? title.fontDescriptor, size: title.pointSize),
             .foregroundColor: UIColor(ReadingSpace.ink)
-        ])
-        let mark = NSRange(location: text.length + range.location, length: range.length)
-        text.append(NSAttributedString(string: chapter.content, attributes: [
-            .font: font, .foregroundColor: UIColor(ReadingSpace.ink), .paragraphStyle: paragraph
         ]))
-        text.addAttribute(.backgroundColor, value: UIColor(AppTheme.primary).withAlphaComponent(0.18), range: mark)
+        let bodyStart = text.length
+        text.append(NSAttributedString(string: chapter.content, attributes: body))
+        if let highlight {
+            let mark = NSRange(location: bodyStart + highlight.location, length: highlight.length)
+            text.addAttribute(.backgroundColor, value: UIColor(AppTheme.primary).withAlphaComponent(0.18), range: mark)
+        }
         view.attributedText = text
-        view.initialOffset = mark.location
+        if isOpening, let highlight { view.initialOffset = bodyStart + highlight.location }
         view.setNeedsLayout()
     }
 }
@@ -960,26 +979,18 @@ struct ConversationChapterPreview: View {
     var body: some View {
         let access = ContentAccessStore.shared.revision
         Group {
-            if let chapter, let highlight {
-                ConversationHighlightedChapter(chapter: chapter, range: highlight)
-                    .frame(maxWidth: 740)
-            } else if let chapter {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let citation {
-                            Text("无法在当前章节唯一定位，以下是引用时的节选。")
-                                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
-                            Text(verbatim: citation.excerpt).lineSpacing(6).textSelection(.enabled)
-                            Divider()
+            if let chapter {
+                GeometryReader { geometry in
+                    ConversationChapterText(chapter: chapter, highlight: highlight, savedExcerpt: citation?.excerpt)
+                        .frame(width: min(geometry.size.width, 740), height: geometry.size.height)
+                        .frame(maxWidth: .infinity)
+                        .overlay(alignment: .top) {
+                            LinearGradient(colors: [ReadingSpace.profilePaper, ReadingSpace.profilePaper.opacity(0)],
+                                           startPoint: .top, endPoint: .bottom)
+                                .frame(height: 18)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                         }
-                        Text(verbatim: chapter.title).font(.system(.title3, design: .serif).weight(.semibold))
-                            .accessibilityAddTraits(.isHeader)
-                        Text(verbatim: chapter.content).font(.body).lineSpacing(7).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .foregroundStyle(ReadingSpace.ink)
-                    .frame(maxWidth: 700, alignment: .leading)
-                    .padding(20)
                 }
             } else if let error {
                 VStack(spacing: 12) {
@@ -992,6 +1003,7 @@ struct ConversationChapterPreview: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ReadingSpace.profilePaper)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .navigationTitle("原文预览")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
