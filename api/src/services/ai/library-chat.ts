@@ -96,7 +96,7 @@ export function beginLibrary(db: Db, user: string, id: string, question: string,
   })
 }
 
-const searchGuide = '作者只描述感觉、人物特质、关系变化、情节结构或想找相似片段时，优先用 search_library，保留多项线索并核对原文。只在实际读到的范围内比较。索引未启用或不完整时说明范围。人物和情节的匹配理由是线索，不能仅凭同段共现断言身份、知情、因果或双向感情。遇到矛盾要说明，标出章节与对应片段编号。'
+const searchGuide = '作者只描述感觉、人物特质、关系变化、情节结构或想找相似片段时，优先用 search_library，保留多项线索并核对原文。只在实际读到的范围内比较。仅在本轮检索工具明确报告索引未启用或不完整时说明范围。未检索或没有命中不能推断索引状态。已知作品仍可用 find_books 和 read_book 核对章节。历史编号仅属于对应回复，优先重新核对原文，不能把旧编号套到本轮其他片段上。人物和情节的匹配理由是线索，不能仅凭同段共现断言身份、知情、因果或双向感情。遇到矛盾要说明，标出章节与对应片段编号。'
 const guidance = `你是私人书库助手，可以聊书、找书、讨论新故事和试写。没有绑定作品，无权建书、保存设定或修改原作。
 作者明确要正式建书时，引导在「创作项目与参考库」确认设定并关联项目，再点「从项目正式建书」选择资料和试写版本，预览后由作者确认。不要声称已经执行。
 一般聊天直接回复。作者指定不查书时不检索。遇到提及的作品先用 find_books 定位，再用 read_book 查人物、情节或目录序号。优先使用本轮指定资料。同名作品不确定时先询问。
@@ -346,7 +346,9 @@ export async function replyLibrary(
         }
         continue
       }
-      if (r.refusal || r.truncated || r.finishReason === 'length') throw new AiError('invalid', '回复未完成，请缩小问题范围后再试', 422)
+      if (r.finishReason === 'length') throw new AiError('invalid', '本轮达到模型输出上限，回复未保存。可以要求分段回答。', 422)
+      if (r.truncated) throw new AiError('invalid', '模型在生成途中停止了输出，未保存不完整的回复。', 422)
+      if (r.refusal) throw new AiError('invalid', '模型拒绝了本次请求，请调整内容后再试。', 422)
       const calls = r.toolCalls ?? []
       if (!calls.length) {
         if (!r.text.trim()) {

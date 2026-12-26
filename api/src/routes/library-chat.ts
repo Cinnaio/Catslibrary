@@ -2,6 +2,7 @@ import { withProviderSnapshot } from '../services/ai/provider-snapshot'
 import { getProviderPreset } from '../services/ai/provider-presets'
 import { effectiveAgentPreferences, validateAgentPreferences } from '../services/ai/agent-scale'
 import type { DialogSettings } from '../services/ai/library-chat'
+import type { AgentEvidence } from '@shared/ai-agent'
 import { inspirations, changeInspiration } from '../services/ai/library-inspirations'
 import { connectLibrary, disconnectLibrary } from '../services/ai/library-conversation'
 import { indexStatus, manageIndex } from '../services/ai/library-index'
@@ -153,7 +154,8 @@ routes.get('/sessions/:id', async (c) => {
   const session = await ownLibrary(db, userId, id)
   const before = c.req.query('before') || '9223372036854775807'
   if (!/^\d{1,18}$/.test(before) && before !== '9223372036854775807') throw new AiError('invalid', '页码无效', 422)
-  const rows = await all<Speech & { pending: boolean }>(
+  type Source = AgentEvidence & { number: number; book: string }
+  const rows = await all<Speech & { pending: boolean; answer: string | null; sources: Source[] }>(
     db,
     `SELECT t.id::text AS cursor,t.task_id AS "taskId",t.request_id AS "requestId",t.question,t.selection,CASE WHEN ${visibleLibraryTurn('$4')} THEN t.answer ELSE '当前权限无法查看这条回复' END answer,
     COALESCE(a.status,CASE WHEN t.answer IS NULL THEN 'failed' ELSE 'completed' END) status,a.error,a.step,
@@ -166,6 +168,41 @@ routes.get('/sessions/:id', async (c) => {
     WHERE t.session_id=$1 AND t.id<$2 ORDER BY t.id DESC LIMIT 21`,
     [id, before, userId, restricted],
   )
+  // Resolve historical numbers only for follow-ups without their own numbering.
+  // Query by cursor so a page boundary never changes which chapter a link opens.
+  const missing = rows.slice(0, 20).filter(row => !row.sources.length && row.answer?.match(/\[\d{1,2}\]/u))
+  if (missing.length) {
+    const matches = await all<{ cursor: string; source: Source }>(db,
+      `SELECT target.id::text AS cursor, s.value AS source FROM ai_library_turns target
+       CROSS JOIN LATERAL (
+         SELECT h.answer,h.sources,h.reference_versions,h.review_state,h.point_reviews,h.restricted,h.dependencies
+         FROM ai_library_turns h WHERE h.session_id=target.session_id AND h.id<target.id
+           AND h.answer IS NOT NULL ORDER BY h.id DESC LIMIT 9
+       ) t
+       CROSS JOIN LATERAL jsonb_array_elements(t.sources) s(value)
+       JOIN novels n ON n.id=s.value->>'novelId'
+       JOIN chapters ch ON ch.novel_id=n.id AND ch.id=s.value->>'chapterId'
+       WHERE target.session_id=$1 AND target.id=ANY($2::bigint[]) AND target.sources='[]'::jsonb
+         AND strpos(t.answer, '[' || (s.value->>'number') || ']') > 0
+         AND strpos(target.answer, '[' || (s.value->>'number') || ']') > 0
+         AND target.reference_versions @> t.reference_versions
+         AND target.selection->>'useLibrary'='true' AND n.id=ANY(target.dependencies)
+         AND t.reference_versions->('chapter:'||ch.id)=to_jsonb(ch.write_revision)
+         AND t.review_state<>'saved' AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(t.point_reviews) p WHERE p.value='saved')
+         AND ${visibleLibraryTurn('$3')} AND ${visibleNovelSql(c)} AND ($3 OR n.content_rating<>'restricted')`,
+      [id, missing.map(row => row.cursor), restricted])
+    for (const row of missing) {
+      const candidates = matches.filter(match => match.cursor === row.cursor).map(match => match.source)
+      const numbers = new Set(candidates.map(source => source.number))
+      for (const number of numbers) {
+        const hits = candidates.filter(source => source.number === number)
+        const first = hits[0]
+        if (first && hits.every(source => source.id === first.id) && !row.sources.some(source => source.id === first.id)) {
+          row.sources.push(first)
+        }
+      }
+    }
+  }
   const turns = rows
     .slice(0, 20)
     .reverse()
