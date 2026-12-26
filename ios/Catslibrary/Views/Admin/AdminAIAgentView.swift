@@ -1144,49 +1144,71 @@ struct AdminAIAgentCreateSheet: View {
         return chapters.first { $0.id == anchor }?.title ?? "请重新选择续写起点"
     }
 
+    private var invalidAnchor: Bool {
+        !anchor.isEmpty && !chapters.contains { $0.id == anchor }
+    }
+
+    private var startPoint: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("续写起点").font(.subheadline.weight(.medium))
+            Menu {
+                Picker("起始章节", selection: $anchor) {
+                    if invalidAnchor { Text("请重新选择续写起点").tag(anchor).disabled(true) }
+                    Text(chapters.isEmpty ? "从头创作" : "最新正式章节").tag("")
+                    ForEach(chapters) { chapter in Text(chapter.title).tag(chapter.id) }
+                }
+            } label: {
+                HStack {
+                    Text(anchorTitle).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if loading { ProgressView().controlSize(.small) }
+                    Image(systemName: "chevron.up.chevron.down").font(.caption)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("续写起点")
+            .accessibilityValue(anchorTitle)
+            .disabled((!loaded && chapters.isEmpty) || creating)
+            if !loaded && !chapters.isEmpty { AgentPanelNotice("正在显示本机目录，联网核对后可开始对话。") }
+            if loaded && invalidAnchor { AgentPanelNotice("原章节已不在目录中，请重新选择续写起点。", isError: true) }
+            if let error { AgentPanelNotice(error, isError: true) }
+            if !loaded && !loading {
+                Button("重试读取章节", systemImage: "arrow.clockwise") { Task { await load() } }
+                    .buttonStyle(AgentPanelButtonStyle())
+            }
+            AgentPanelNotice("此起点用于本次对话取材，生成结果先保存为草稿。")
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            AgentPanelForm {
-                Section("当前作品") {
-                    Text(novelTitle).font(serifFont(.headline, .medium))
+            AgentSelectionList(libraryID == nil ? "新建对话" : "关联已有作品") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("当前作品").font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
+                    Text(novelTitle).font(serifFont(.title3, .medium)).fixedSize(horizontal: false, vertical: true)
                 }
                 if libraryID != nil {
                     Text("关联后可回看原讨论。每段讨论只能关联一本作品。").font(.footnote)
-                    Toggle("带入近期讨论", isOn: $includeDiscussion)
+                    Toggle("带入近期讨论", isOn: $includeDiscussion).disabled(creating)
                     AgentPanelNotice(includeDiscussion
                         ? "最多带入三轮可用讨论的节选，仅供理解上下文。受限、已归档或资料失效的内容会跳过。不会写入作品记忆。"
                         : "只保留回看入口，不将原讨论发给作品助手。")
                     AgentPanelNotice("未发送的文字和引用留在原讨论。关联后新增的书库消息不会自动带入。")
                 }
-                Section("续写起点") {
-                    Picker("起始章节", selection: $anchor) {
-                        Text(chapters.isEmpty ? "从头创作" : "最新正式章节").tag("")
-                        ForEach(chapters) { chapter in Text(chapter.title).tag(chapter.id) }
-                    }
-                    .pickerStyle(.navigationLink)
-                    .accessibilityLabel("续写起点")
-                    .accessibilityValue(anchorTitle)
-                    .disabled((!loaded && chapters.isEmpty) || creating)
-                    if loading && chapters.isEmpty { AppLoadingState("读取目录…", skeleton: .chapters) }
-                    if !loaded && !chapters.isEmpty { AgentPanelNotice("正在显示本机目录，联网核对后可开始对话。") }
-                    AgentPanelNotice("此起点用于本次对话取材；生成结果先保存为草稿。")
-                    if let error { AgentPanelNotice(error, isError: true) }
-                    if !loaded && !loading {
-                        Button("重试读取章节", systemImage: "arrow.clockwise") { Task { await load() } }
-                            .buttonStyle(AgentPanelButtonStyle())
-                    }
+                startPoint
+                Button { Task { await create() } } label: {
+                    HStack {
+                        if creating { ProgressView().tint(ReadingSpace.onSummary) }
+                        Text(libraryID == nil ? "开始对话" : "确认关联并继续")
+                    }.frame(maxWidth: .infinity, minHeight: 28)
                 }
-
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .tint(ReadingSpace.summary).foregroundStyle(ReadingSpace.onSummary)
+                .accessibilityValue(creating ? "正在创建对话" : "")
+                .disabled(!loaded || creating || invalidAnchor)
             }
-            .navigationTitle(libraryID == nil ? "新建对话" : "关联已有作品")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(creating) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(libraryID == nil ? "开始" : "关联") { Task { await create() } }
-                        .accessibilityLabel(libraryID == nil ? "开始对话" : "确认关联并继续")
-                        .accessibilityValue(creating ? "正在创建对话" : "")
-                        .disabled(!loaded || creating || (!anchor.isEmpty && !chapters.contains { $0.id == anchor }))
-                }
             }
             .task { anchor = initialAnchor; await load() }
             .interactiveDismissDisabled(creating)
@@ -1215,7 +1237,7 @@ struct AdminAIAgentCreateSheet: View {
             guard value.chapters.allSatisfy({ $0.novelId == novelID }) else { throw APIError.invalidResponse }
             chapters = value.chapters
             loaded = true
-            error = !anchor.isEmpty && !chapters.contains { $0.id == anchor } ? "原章节已不在目录中，请重新选择续写起点。" : nil
+            error = nil
             await cache?.save(value, key: key)
         } catch {
             guard current() else { return }
@@ -1228,7 +1250,7 @@ struct AdminAIAgentCreateSheet: View {
     }
 
     private func create() async {
-        guard !creating, loaded, AppState.shared.user?.isAdmin == true, APIClient.shared.token == token else { return }
+        guard !creating, loaded, !invalidAnchor, AppState.shared.user?.isAdmin == true, APIClient.shared.token == token else { return }
         creating = true
         defer { creating = false }
         do {

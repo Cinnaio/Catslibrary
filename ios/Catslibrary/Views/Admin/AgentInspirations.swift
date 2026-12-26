@@ -99,7 +99,7 @@ struct InspirationsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            AgentSelectionList("灵感收藏", detail: "个人收藏不会自动提供给创作 AI。") {
                 Picker("分类", selection: $category) {
                     Text("全部").tag("")
                     ForEach(categories, id: \.self) { Text($0).tag($0) }
@@ -119,23 +119,22 @@ struct InspirationsView: View {
                     ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
                         Button { editing = item } label: {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(item.title).font(.system(.headline, design: .serif))
-                                Text(item.content).font(.subheadline).lineLimit(3)
+                                Text(item.title).font(.headline)
+                                Text(item.content).font(.subheadline).appTextLineLimit(3)
                                 Text(item.category + (item.origin.isEmpty ? "" : " · " + item.origin))
                                     .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                            }.foregroundStyle(ReadingSpace.ink)
-                        }.readingSpaceEntrance(index)
+                            }
+                            .foregroundStyle(ReadingSpace.ink)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain).readingSpaceEntrance(index)
                     }.id([category, query])
                 } else if error == nil { AppLoadingState("加载灵感", skeleton: .rows) }
             }
-            .scrollContentBackground(.hidden)
-            .background(ReadingSpace.profilePaper)
-            .tint(AppTheme.primary)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: [category, query])
+            .animation(reduceMotion ? nil : AppMotion.state, value: [category, query])
             .searchable(text: $query, prompt: "标题、正文或来源")
-            .navigationTitle("灵感收藏")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button { editing = Inspiration() } label: {
                         AppNavigationIcon("新建灵感", systemName: "plus")
@@ -173,6 +172,8 @@ struct InspirationsView: View {
                 }
             }
         }
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -271,9 +272,6 @@ struct InspirationEditor: View {
                         }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(ReadingSpace.profilePaper)
-            .scrollDismissesKeyboard(.interactively)
             .disabled(busy)
             .navigationTitle(original.revision == 0 ? "收藏灵感" : "编辑灵感")
             .navigationBarTitleDisplayMode(.inline)
@@ -292,6 +290,7 @@ struct InspirationEditor: View {
             }
         }
         .tint(AppTheme.primary)
+        .presentationBackground(ReadingSpace.profilePaper)
         .interactiveDismissDisabled(busy || item != original)
     }
 
