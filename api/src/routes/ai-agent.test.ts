@@ -2727,6 +2727,39 @@ describe('library chat', () => {
     expect((await send('low')).status).toBe(409)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+  it.each([true, false])('checks revisions before preview and allows one answer-only retry (changed=%s)', async changed => {
+    const path = await create()
+    const original = Array.from({ length: 65 }, (_, i) => '雨落在第' + i + '扇窗前。她低头看了一眼手中的信。').join('\n')
+    const almost = original.replace('低头', '垂眸')
+    const revised = '她把信扔进炉火。门外的脚步声突然停了。'
+    const send = async (content: string, requestId: string) => {
+      const response = await request(path + '/messages', 'POST', { content, requestId })
+      expect(response.status).toBe(202)
+      return (await response.json() as { taskId: string }).taskId
+    }
+    fetchMock.mockResolvedValueOnce(completion(original))
+      .mockResolvedValueOnce(completion(almost))
+      .mockResolvedValueOnce(completion(changed ? revised : original))
+    await waitTask(await send('试写一段雨夜', 'rain-first'))
+    const id = await send('感觉还是不够紧张诶', 'rain-revise')
+    const previews: string[] = []
+    const stop = subscribeAiTask(id, patch => { if (patch.result) previews.push(patch.result) })
+    try {
+      const task = await waitTask(id)
+      expect(task?.status).toBe(changed ? 'completed' : 'failed')
+      if (!changed) expect(task?.error).toContain('重复')
+      expect(previews.join()).not.toContain('雨落在第')
+      const requests = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+      expect(requests).toHaveLength(3)
+      expect(requests[1].messages[0].content).toContain('待修改稿')
+      expect(requests[2].messages[0].content).toContain('上次尝试与原稿重复')
+      expect(requests[2].tools).toBeUndefined()
+      expect(requests[2].messages.at(-1).content).toBe('感觉还是不够紧张诶')
+      const saved = await (await request(path)).json()
+      expect(saved).toMatchObject({ turns: [{ answer: original }, { answer: changed ? revised : null }] })
+      expect(await first(t.db, 'SELECT count(*)::int AS n FROM ai_usage WHERE task_id=$1', [id])).toMatchObject({ n: 2 })
+    } finally { stop() }
+  })
   it('streams visible library text before completion, reconnects and clears the transient preview', async () => {
     const path = await create()
     let output!: ReadableStreamDefaultController<Uint8Array>

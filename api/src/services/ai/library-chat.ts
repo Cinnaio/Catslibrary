@@ -1,3 +1,4 @@
+import { libraryRevision } from './library-revision'
 import { trackExecution } from './agent-execution'
 import { conversationTone, scaleGuidance } from './agent-scale'
 import { DEFAULT_WRITING_CONTENT_PREFERENCES } from './writing-preferences'
@@ -233,8 +234,10 @@ export async function replyLibrary(
      AND (answer IS NOT NULL OR task_id=$2) ORDER BY id DESC LIMIT 120`,
       [id, taskId, access.restricted, JSON.stringify(notes.currentVersions), useLibrary],
     )
-    const turnGuide = guidance + '\n' + conversationTone + '\n' + scaleGuidance(settings?.contentPreferences ?? DEFAULT_WRITING_CONTENT_PREFERENCES, false) + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。')
-    const messages: AiMessage[] = [{ role: 'system', content: turnGuide }, ...libraryHistory(rows, notes.versions, notes.log)]
+    const history = libraryHistory(rows, notes.versions, notes.log)
+    const revision = libraryRevision(history, rows[1]?.answer)
+    const turnGuide = guidance + '\n' + conversationTone + '\n' + scaleGuidance(settings?.contentPreferences ?? DEFAULT_WRITING_CONTENT_PREFERENCES, false) + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。') + (revision ? '\n' + revision.guide : '')
+    const messages: AiMessage[] = [{ role: 'system', content: turnGuide }, ...(revision?.history ?? history)]
     if (notes.materials.length || notes.project || notes.missingReferences || notes.reviews.length || notes.comparison)
       messages.splice(-1, 0, {
         role: 'user',
@@ -273,17 +276,26 @@ export async function replyLibrary(
     const outlineBudget = 768
     let staged = false
     let remainingCalls = 8
-    let recovering = false
-    for (let round = 0; round < (recovering ? 5 : 4); round++) {
+    let recovery: 'empty' | 'duplicate' | undefined
+    for (let round = 0; round < (recovery ? 5 : 4); round++) {
+      const recovering = recovery !== undefined
+      const duplicate = recovery === 'duplicate'
       // Count evidence after tool reads too. A linked card and its original are one source.
       const books = new Set([...notes.linkedReferences, ...reader.sources.map((s) => s.novelId)])
       const outline: boolean = !recovering && canStage && !staged && round < 3 && books.size + notes.unlinkedReferences >= 2
       staged ||= outline
-      const step = recovering ? '正在重新生成回复' : outline ? '正在整理试写提纲' : staged ? '正在试写' : round ? '正在整理书库资料' : '正在思考'
+      const step = duplicate ? '上一版改动不足，正在重新修改'
+        : recovering ? '正在重新生成回复'
+        : outline ? '正在整理试写提纲'
+        : staged ? '正在试写'
+        : revision ? '正在修改上一版'
+        : round ? '正在整理书库资料' : '正在思考'
       if (!(await updateAiTask(db, taskId, { status: 'running', step }))) return
       const tools = !recovering && !outline && available.length && remainingCalls && round < 3 ? available : undefined
       const closing = recovering || (!outline && !tools && round > 0)
-      const guide = outline ? outlineGuidance : closing
+      const guide = outline ? outlineGuidance : duplicate
+        ? '上次尝试与原稿重复，已舍弃。请重新组织需要调整的部分，逐项落实最新反馈。仅使用已有资料，不再调用工具。'
+        : closing
         ? '本轮查阅已结束，不再调用工具。请根据已有资料直接用正文回答作者的问题。资料不足时说明缺口，不得编造。'
         : ''
       // Only delta.content is eligible. Outline rounds are internal, and a tool
@@ -291,6 +303,8 @@ export async function replyLibrary(
       const startedAt = Date.now()
       let preview = ''
       let lastSent = 0
+      let verified = !revision
+      let nextCheck = 0
       let trailing: ReturnType<typeof setTimeout> | undefined
       const clearPending = () => {
         clearTimeout(trailing)
@@ -315,6 +329,12 @@ export async function replyLibrary(
         onDelta: outline ? undefined : delta => {
           if (controller.signal.aborted || preview.length >= 24000) return
           preview += delta.slice(0, 24000 - preview.length)
+          if (!verified && revision) {
+            if (preview.length < nextCheck) return
+            nextCheck = preview.length + 128
+            verified = revision.canPreview(preview)
+            if (!verified) return
+          }
           const delay = 80 - (Date.now() - lastSent)
           if (delay <= 0) publish()
           else trailing ??= setTimeout(publish, delay)
@@ -323,14 +343,15 @@ export async function replyLibrary(
         tools,
         onRequestAttempt,
         maxTokens: outline ? outlineBudget : staged ? 4096 - outlineBudget : 4096,
-        ...execution.request(textProvider().model, staged || recovering),
+        ...execution.request(textProvider().model, staged || recovery === 'empty'),
         maxAttempts: 1,
         retryOnTimeout: false,
         timeoutMs: 120000,
         signal: controller.signal,
         returnIncompleteResult: true,
       }).finally(clearPending)
-      if (preview && !r.toolCalls?.length && !r.refusal && !r.truncated && r.finishReason !== 'length') publish()
+      const repeated = !outline && !r.toolCalls?.length && !!r.text.trim() && revision?.repeats(r.text)
+      if (!repeated && preview && !r.toolCalls?.length && !r.refusal && !r.truncated && r.finishReason !== 'length') publish()
       await log(r)
       if (!r.text.trim() || recovering) {
         console.info('[ai] library chat', {
@@ -356,11 +377,19 @@ export async function replyLibrary(
       if (r.refusal) throw new AiError('invalid', '模型拒绝了本次请求，请调整内容后再试。', 422)
       const calls = r.toolCalls ?? []
       if (!calls.length) {
+        if (repeated) {
+          if (recovering) throw new AiError('invalid', '回复与上一版重复，未保存为新稿。请指定想调整的段落或方向。', 422)
+          if (!(await isAiTaskActive(db, taskId))) return
+          publishLibraryPreview(taskId, '')
+          execution.step('检测到重复，重新修改')
+          recovery = 'duplicate'
+          continue
+        }
         if (!r.text.trim()) {
           if (recovering || (r.finishReason && r.finishReason !== 'stop')) throw new AiError('invalid', '模型没有返回内容', 422)
           // One answer-only attempt with the existing evidence. Never reopen tools or planning.
           execution.step('重新请求回复')
-          recovering = true
+          recovery = 'empty'
           continue
         }
         logQuoteWarnings(r.text, reader.sources, notes.log)

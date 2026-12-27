@@ -1,0 +1,59 @@
+import type { AiMessage } from './client'
+
+const revise = /重写|改写|改一改|改一下|再改|重来|换个写法|换一版|再来一版|润色|只改|仅改|微调|把.{1,30}改成|不够|再.{1,12}(?:一点|一些|些|点)|(?:能否|可以|能不能|可不可以|要|想要|希望|再)\s*更|^更.{1,16}(?:点|些|吗|嘛|吧|呢)|还是太/
+const preserve = /原样|原封不动|一字不改|照抄|逐字|重发|再发一遍|复述|不要改|不用改|先别改|只(?:分析|点评|解释|讨论)/
+const local = /只改|仅改|只需|仅需|只动|其余|其他不变|其它不变|保留原|微调|错别字|标点|排版|格式|替换|名字|改名|第.{1,5}[段行句]|开头|结尾|最后一段|局部|把.{1,30}改成/
+
+// Compare only the immediately preceding answer that survived permission, version,
+// review and context-budget filtering. Never fetch a missing draft from history.
+export function libraryRevision(history: AiMessage[], previous?: string | null) {
+  const question = history.at(-1)?.content.trim() ?? ''
+  const last = history.at(-2)
+  if (history.at(-1)?.role !== 'user' || !previous || last?.role !== 'assistant' || last.content !== previous ||
+      !revise.test(question) || preserve.test(question)) return
+
+  const original = previous.trim()
+  const limited = local.test(question)
+  const compact = (text: string) => text.replace(/[\s\p{P}]/gu, '')
+  const source = compact(previous)
+  const broad = !limited && source.length >= 240
+  const counts = new Map<string, number>()
+  if (broad) {
+    for (let i = 3; i < source.length; i++) {
+      const key = source.slice(i - 3, i + 1)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+  }
+  // Count repeated four-character spans with multiplicity, including dialogue.
+  function overlap(candidate: string) {
+    const remaining = new Map(counts)
+    let matches = 0
+    for (let i = 3; i < candidate.length; i++) {
+      const key = candidate.slice(i - 3, i + 1)
+      const n = remaining.get(key) ?? 0
+      if (n) { matches++; remaining.set(key, n - 1) }
+    }
+    return matches
+  }
+  function repeats(text: string) {
+    if (limited) return text.trim() === original
+    const candidate = compact(text)
+    if (candidate === source) return true
+    return broad && candidate.length >= 4 && 2 * overlap(candidate) >= 0.93 * (source.length + candidate.length - 6)
+  }
+  return {
+    guide: '作者正在反馈上一版。以最近一次助手回复为待修改稿，落实最后一条消息的具体要求，遵守本轮权限和内容限制。' +
+      (limited ? '只修改指定位置，保留其余内容。' : '在要求涉及的部分做出实质变化，不得仅替换零星词语或重发原稿。') +
+      '无法按要求调整时说明具体限制或询问需要澄清的地方。不要声称已修改保存的资料。',
+    repeats,
+    // Even a perfect continuation cannot reach 93% Dice once enough novel spans exist.
+    canPreview(text: string) {
+      if (limited) return !original.startsWith(text.trim())
+      const candidate = compact(text)
+      if (!broad) return !source.startsWith(candidate)
+      return candidate.length - 3 - overlap(candidate) > 0.16 * (source.length - 3)
+    },
+    // Keep author feedback in order, without repeatedly priming the model with the same draft.
+    history: history.filter(message => message === last || message.role !== 'assistant' || !repeats(message.content)),
+  }
+}
