@@ -121,13 +121,13 @@ Require-NavigationPattern 'a late bookshelf read cannot overwrite a detail favor
 )
 Require-NavigationPattern 'novel detail keeps synopsis expansion available when text is truncated' (
     $detailView -match 'synopsisFullHeight > synopsisCollapsedHeight \+ 1' -and
-    $detailView -match '(?s)private var synopsisContent.*?\.lineLimit\(4\).*?synopsisCollapsedHeight = height' -and
-    $detailView -match '(?s)\.frame\(height: synopsisVisibleHeight, alignment: \.topLeading\).*?synopsisFullHeight = height.*?\.clipped\(\)' -and
-    $detailView -match 'expandDescription \? synopsisFullHeight : synopsisCollapsedHeight' -and
+    $detailView -match '(?s)private func synopsisContent.*?\.lineLimit\(4\).*?synopsisCollapsedHeight = height' -and
+    $detailView -match '(?s)\.frame\(height: synopsisVisibleHeight\(progress\), alignment: \.topLeading\).*?synopsisFullHeight = height.*?\.clipped\(\)' -and
+    $detailView.Contains('synopsisCollapsedHeight + progress * (synopsisFullHeight - synopsisCollapsedHeight)') -and
     $detailView -notmatch 'lineLimit\(expandDescription \?' -and
     $detailView -match '(?s)private var synopsisText.*?Text\(currentNovel\.description\)'
 )
-Require-NavigationPattern 'synopsis collapses above the reading bar and keeps chapter rows visible' (
+Require-NavigationPattern 'synopsis reserves space above the reading bar and keeps chapter rows visible' (
     $detailView.Contains('SynopsisPreview(text: currentNovel.description') -and
     $detailView.Contains('expandDescription && synopsisVisible && !isSelectingOffline') -and
     $detailView.Contains('proxy.scrollTo(openedAtTop ? SynopsisAnchor.cover : .synopsis, anchor: .top)') -and
@@ -135,7 +135,7 @@ Require-NavigationPattern 'synopsis collapses above the reading bar and keeps ch
     $detailView.Contains('enabled: animateChapterEntrance')
 )
 Require-NavigationPattern 'novel detail reserves space for reading or selection actions' (
-    $detailView -match '(?s)\.safeAreaInset\(edge: \.bottom, spacing: 0\)\s*\{\s*bottomBar' -and
+    $detailView -match '(?s)\.safeAreaInset\(edge: \.bottom, spacing: 0\)\s*\{\s*VStack.*?collapseButton\(proxy\).*?bottomBar' -and
     $detailView -match '(?s)private func bottomBar.*?if isSelectingOffline \{\s*offlineSelectionBar\s*(?:\.transition\(selectionModeTransition\)\s*)?\} else \{\s*readingBar' -and
     $detailView -match '(?s)private var readButton.*?NavigationLink\s*\{\s*ReaderView'
 )

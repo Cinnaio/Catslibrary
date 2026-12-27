@@ -30,7 +30,7 @@ struct NovelDetailView: View {
     @State private var atDetailTop = true
     @State private var openedAtTop = true
     @State private var synopsisVisible = false
-    @State private var readingBarHeight: CGFloat = 0
+    @State private var synopsisTransition: Date?
     @State private var animateChapterEntrance = true
     @State private var expandDescription = false
     @State private var synopsisFullHeight: CGFloat = 0
@@ -70,16 +70,19 @@ struct NovelDetailView: View {
                     } action: { _, atTop in atDetailTop = atTop }
                     .onChange(of: chaptersDescending) { animateChapterEntrance = true }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        bottomBar(sideInset: sideInset)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { readingBarHeight = $0 }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if expandDescription && synopsisVisible && !isSelectingOffline {
-                            collapseButton(proxy)
-                                .padding(.bottom, readingBarHeight + 6)
+                        VStack(spacing: 0) {
+                            if expandDescription && synopsisVisible && !isSelectingOffline {
+                                collapseButton(proxy)
+                            }
+                            bottomBar(sideInset: sideInset)
                         }
                     }
             }
+        }
+        .task(id: synopsisTransition) {
+            guard synopsisTransition != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(270)) } catch { return }
+            synopsisTransition = nil
         }
         .onPreferenceChange(OfflineChapterFramePreferenceKey.self) { frames in
             selectionRowFrames = frames
@@ -238,7 +241,10 @@ struct NovelDetailView: View {
                 .listRowBackground(Color.clear)
 
             if !currentNovel.description.isEmpty {
-                synopsisBlock
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: synopsisTransition == nil)) { context in
+                    synopsisBlock(at: context.date)
+                }
+                .transaction { $0.disablesAnimations = true; $0.animation = nil }
                     .id(SynopsisAnchor.synopsis)
                     .onScrollVisibilityChange(threshold: 0.01) { synopsisVisible = $0 }
                     .listRowInsets(EdgeInsets(top: 0, leading: sideInset, bottom: 24, trailing: sideInset))
@@ -1033,23 +1039,28 @@ struct NovelDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var synopsisBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    // List animates a resized cell around its center. Give it concrete, clipped
+    // heights instead, leaving the title and the first line at the same origin.
+    private func synopsisBlock(at date: Date) -> some View {
+        let fraction = min(1, max(0, date.timeIntervalSince(synopsisTransition ?? date) / 0.26))
+        let eased = CGFloat(fraction * fraction * (3 - 2 * fraction))
+        let progress = synopsisTransition == nil ? (expandDescription ? CGFloat(1) : 0)
+            : (expandDescription ? eased : 1 - eased)
+        return VStack(alignment: .leading, spacing: 10) {
             Text("简介")
                 .font(serifFont(.title3, .medium))
                 .foregroundStyle(ReadingSpace.ink)
                 .accessibilityAddTraits(.isHeader)
-            synopsisContent
+            synopsisContent(progress: progress)
                 .accessibilityHidden(canExpandSynopsis && !expandDescription)
                 .overlay {
-                    if canExpandSynopsis && !expandDescription {
+                    if canExpandSynopsis && !expandDescription && synopsisTransition == nil {
                         Button {
                             interactionFeedback += 1
                             openedAtTop = atDetailTop
                             animateChapterEntrance = false
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
-                                expandDescription = true
-                            }
+                            synopsisTransition = reduceMotion ? nil : Date()
+                            expandDescription = true
                         } label: {
                             Color.clear.contentShape(Rectangle())
                         }
@@ -1069,24 +1080,24 @@ struct NovelDetailView: View {
     private func collapseButton(_ proxy: ScrollViewProxy) -> some View {
         Button {
             interactionFeedback += 1
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
-                expandDescription = false
-                if !atDetailTop {
-                    proxy.scrollTo(openedAtTop ? SynopsisAnchor.cover : .synopsis, anchor: .top)
-                }
+            if !atDetailTop {
+                proxy.scrollTo(openedAtTop ? SynopsisAnchor.cover : .synopsis, anchor: .top)
             }
+            synopsisTransition = reduceMotion || !atDetailTop ? nil : Date()
+            expandDescription = false
         } label: {
             Text("收起").font(.subheadline.weight(.medium))
                 .foregroundStyle(ReadingSpace.ink)
                 .padding(.horizontal, 18).frame(minHeight: 44)
         }
         .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.profilePaper))
+        .disabled(synopsisTransition != nil)
         .accessibilityLabel("收起简介")
         .accessibilityIdentifier("detail.synopsis.collapse")
         .transition(reduceMotion ? .identity : .opacity)
     }
 
-    private var synopsisContent: some View {
+    private func synopsisContent(progress: CGFloat) -> some View {
         // Keep both text layouts stable and animate only the clipped viewport.
         synopsisText
             .lineLimit(4)
@@ -1098,7 +1109,7 @@ struct NovelDetailView: View {
             }
             .hidden()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: synopsisVisibleHeight, alignment: .topLeading)
+            .frame(height: synopsisVisibleHeight(progress), alignment: .topLeading)
             .overlay(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
                     synopsisText
@@ -1119,7 +1130,7 @@ struct NovelDetailView: View {
                                 .background(ReadingSpace.profilePaper)
                         }
                         .frame(height: synopsisCollapsedHeight)
-                        .opacity(expandDescription ? 0 : 1)
+                        .opacity(progress == 0 ? 1 : 0)
                         .transaction { $0.animation = nil }
                     }
                 }
@@ -1131,8 +1142,8 @@ struct NovelDetailView: View {
             .accessibilityIdentifier("detail.synopsis")
     }
 
-    private var synopsisVisibleHeight: CGFloat? {
-        let height = expandDescription ? synopsisFullHeight : synopsisCollapsedHeight
+    private func synopsisVisibleHeight(_ progress: CGFloat) -> CGFloat? {
+        let height = synopsisCollapsedHeight + progress * (synopsisFullHeight - synopsisCollapsedHeight)
         return height > 0 ? height : nil
     }
 
