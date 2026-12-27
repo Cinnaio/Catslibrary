@@ -194,24 +194,24 @@ struct CitationSheet: View {
         TabView(selection: $index) {
             ForEach(sources.indices, id: \.self) { position in
                 let source = sources[position]
+                let pager = sources.count > 1
+                    ? CitationPager(position: position, count: sources.count, selection: $index) : nil
                 NavigationStack {
-                    Group {
-                        if let chapter = source.chapterID, !chapter.isEmpty {
-                            ConversationChapterPreview(novelID: source.novelID, chapterID: chapter, token: token,
-                                                       citation: source.citation, sourceTitle: source.title,
-                                                       close: { dismiss() })
-                        } else {
-                            ScrollView {
-                                Text(verbatim: source.citation.excerpt).lineSpacing(6).textSelection(.enabled).padding()
-                            }
-                            .navigationTitle(source.title).navigationBarTitleDisplayMode(.inline)
-                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+                    if let chapter = source.chapterID, !chapter.isEmpty {
+                        ConversationChapterPreview(novelID: source.novelID, chapterID: chapter, token: token,
+                                                   citation: source.citation, sourceTitle: source.title,
+                                                   close: { dismiss() }, pager: pager)
+                    } else {
+                        ScrollView {
+                            Text(verbatim: source.citation.excerpt).lineSpacing(6).textSelection(.enabled).padding()
                         }
+                        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+                        .safeAreaBar(edge: .bottom, spacing: 0) {
+                            CitationControlBar(pager: pager, openReader: nil)
+                        }
+                        .navigationTitle(source.title).navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
                     }
-                    .safeAreaBar(edge: .top, spacing: 0) {
-                        if sources.count > 1 { pagingBar(count: sources.count) }
-                    }
-                    .scrollEdgeEffectStyle(.soft, for: .top)
                 }.tag(position)
             }
         }
@@ -220,16 +220,85 @@ struct CitationSheet: View {
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
     }
+}
 
-    private func pagingBar(count: Int) -> some View {
-        HStack {
-            Button("上一条") { withAnimation { index = max(0, index - 1) } }.disabled(index == 0)
-            Spacer()
-            Text("\(index + 1) / \(count)").monospacedDigit().foregroundStyle(ReadingSpace.profileMuted)
-            Spacer()
-            Button("下一条") { withAnimation { index = min(count - 1, index + 1) } }.disabled(index == count - 1)
+struct CitationPager: View {
+    let position: Int
+    let count: Int
+    @Binding var selection: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 2) {
+            arrow(previous: true)
+            Text("\(position + 1) / \(count)")
+                .font(.subheadline.monospacedDigit())
+                .accessibilityLabel("第 \(position + 1) 条，共 \(count) 条引用")
+            arrow(previous: false)
         }
-        .font(.subheadline).padding(.horizontal, 20).frame(minHeight: 44)
+        .foregroundStyle(ReadingSpace.ink)
+    }
+
+    private func arrow(previous: Bool) -> some View {
+        let target = position + (previous ? -1 : 1)
+        return Button {
+            withAnimation(reduceMotion ? nil : AppMotion.panel) { selection = target }
+        } label: {
+            Image(systemName: previous ? "chevron.backward" : "chevron.forward")
+                .font(.body.weight(.medium))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(!(0..<count).contains(target))
+        .accessibilityLabel(previous ? "上一条引用" : "下一条引用")
+    }
+}
+
+struct CitationControlBar: View {
+    let pager: CitationPager?
+    let openReader: (() -> Void)?
+
+    var body: some View {
+        if pager != nil || openReader != nil {
+            Group {
+                if let pager, let openReader {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 0) {
+                            pager
+                            Divider().frame(height: 22)
+                            readerButton(openReader)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        VStack(spacing: 0) {
+                            pager
+                            readerButton(openReader)
+                        }
+                    }
+                } else if let pager {
+                    pager
+                } else if let openReader {
+                    readerButton(openReader)
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(4)
+            .appGlassEffect(.regular, fallback: ReadingSpace.profilePaper, in: RoundedRectangle(cornerRadius: 22))
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func readerButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("在阅读器中打开")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppTheme.primary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
     }
 }
 

@@ -997,6 +997,7 @@ struct ConversationChapterPreview: View {
     var citation: ConversationCitation? = nil
     var sourceTitle: String? = nil
     var close: (() -> Void)? = nil
+    var pager: CitationPager? = nil
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     private var solidEdges: Bool { reduceTransparency || contrast == .increased }
@@ -1040,10 +1041,7 @@ struct ConversationChapterPreview: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { if let close { close() } else { dismiss() } } } }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            if citation != nil, highlight != nil {
-                Button("在阅读器中打开") { reading = true }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
+            CitationControlBar(pager: pager, openReader: citation != nil && highlight != nil ? { reading = true } : nil)
         }
         .fullScreenCover(isPresented: $reading) {
             if let chapter, let citation {
