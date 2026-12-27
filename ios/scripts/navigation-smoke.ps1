@@ -132,9 +132,15 @@ Require-NavigationPattern 'synopsis collapses inline and returns before shrinkin
     $detailView -match '(?s)private func synopsisBlock.*?synopsisContent\(progress:.*?if canExpandSynopsis && !isSelectingOffline.*?collapseButton\(proxy\)' -and
     $detailView -match '(?s)private func collapseButton.*?proxy.scrollTo\(SynopsisAnchor.synopsis, anchor: .top\).*?completion:.*?expandDescription = false' -and
     $detailView -notmatch 'synopsisTransition|TimelineView\(' -and
-    $detailView.Contains('pinnedViews: [.sectionHeaders]') -and
     $detailView.Contains('animateChapterEntrance = false') -and
     $detailView.Contains('enabled: animateChapterEntrance')
+)
+Require-NavigationPattern 'directory actions move into the native toolbar without a second pinned header' (
+    !$detailView.Contains('pinnedViews: [.sectionHeaders]') -and
+    $detailView.Contains('geometry.frame(in: .named(DetailSpace.viewport)).midY - topInset') -and
+    $detailView.Contains('.accessibilityHidden(directoryInToolbar)') -and
+    $detailView -match '(?s)if directoryInToolbar \{\s*ToolbarItem\(placement: \.principal\).*?Text\(directoryCount\)' -and
+    $detailView -match '(?s)ToolbarItemGroup.*?if directoryInToolbar.*?if !isSelectingOffline.*?toggleChapterOrder.*?showChapterSearch = true.*?Menu.*?bookActions\(inMenu: true\).*?bookActions\(inMenu: false\)'
 )
 Require-NavigationPattern 'only the synopsis interpolates height and chapter rows retain their own sorting animation' (
     $detailView -match '(?s)private struct SynopsisReveal.*?View, Animatable.*?content\(min\(1, max\(0, animatableData\)\)\).*?\.transaction \{ \$0.animation = nil \}' -and

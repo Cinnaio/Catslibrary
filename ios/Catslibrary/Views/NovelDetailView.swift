@@ -27,6 +27,8 @@ struct NovelDetailView: View {
     @State private var bookshelfError: String?
     @State private var showRemoveConfirm = false
     private enum SynopsisAnchor: Hashable { case synopsis }
+    private enum DetailSpace: Hashable { case viewport }
+    @State private var directoryInToolbar = false
     @State private var atDetailTop = true
     @State private var animateChapterEntrance = true
     @State private var expandDescription = false
@@ -54,7 +56,7 @@ struct NovelDetailView: View {
         GeometryReader { geometry in
             let sideInset = max(22, AppLayout.readableInset(for: geometry.size.width))
             ScrollViewReader { proxy in
-                detailList(sideInset: sideInset, contentWidth: geometry.size.width - sideInset * 2, proxy: proxy)
+                detailList(sideInset: sideInset, contentWidth: geometry.size.width - sideInset * 2, proxy: proxy, topInset: geometry.safeAreaInsets.top)
                     .accessibilityIdentifier("detail.chapters")
                     .onChange(of: isSelectingOffline) { _, isSelecting in
                         if isSelecting, let chapter = downloadableChapters.first {
@@ -72,6 +74,7 @@ struct NovelDetailView: View {
                     }
             }
         }
+        .coordinateSpace(name: DetailSpace.viewport)
         .onPreferenceChange(OfflineChapterFramePreferenceKey.self) { frames in
             selectionRowFrames = frames
         }
@@ -85,42 +88,7 @@ struct NovelDetailView: View {
             Task { await load(refresh: true) }
         }
         .readingSpaceNavigation()
-        .toolbar {
-            if appState.user != nil && !isShowingOffline {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showKeepsakes = true } label: {
-                        AppNavigationIcon("合上书以后", systemName: "book.closed")
-                    }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showBodySearch = true } label: {
-                    AppNavigationIcon(isShowingOffline ? "离线正文搜索" : "正文搜索", systemName: "text.magnifyingglass")
-                }
-            }
-            if appState.user?.isAdmin == true {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showAdminWorkspace = true } label: {
-                        AppNavigationIcon("管理这本书", systemName: "slider.horizontal.3")
-                    }
-                    .accessibilityIdentifier("detail.manage")
-                }
-            }
-            if showsCloseButton {
-                ToolbarItem(placement: .cancellationAction) {
-                    NovelDetailCloseButton()
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showOfflineOptions = true
-                } label: {
-                    AppNavigationIcon("离线下载", systemName: "arrow.down.circle")
-                }
-                .disabled(chapters.isEmpty || isSelectingOffline || currentNovel.isRestricted)
-                .help(currentNovel.isRestricted ? "限制级作品暂不提供离线下载" : "离线下载")
-            }
-        }
+        .toolbar { detailToolbar }
         .sheet(isPresented: $showKeepsakes) {
             ReadingKeepsakesView(novelId: currentNovel.id)
         }
@@ -218,7 +186,85 @@ struct NovelDetailView: View {
         )
     }
 
-    private func detailList(sideInset: CGFloat, contentWidth: CGFloat, proxy: ScrollViewProxy) -> some View {
+    @ToolbarContentBuilder
+    private var detailToolbar: some ToolbarContent {
+        if showsCloseButton {
+            ToolbarItem(placement: .cancellationAction) { NovelDetailCloseButton() }
+        }
+        if directoryInToolbar {
+            ToolbarItem(placement: .principal) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Text(directoryTitle).font(.headline)
+                        Text(directoryCount).font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                    }
+                    .fixedSize()
+                    Text(directoryTitle).font(.headline)
+                }
+                .lineLimit(1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(directoryTitle)，\(directoryCount)")
+                .accessibilityAddTraits(.isHeader)
+            }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if directoryInToolbar {
+                if !isSelectingOffline {
+                    Button(action: toggleChapterOrder) {
+                        AppNavigationIcon(orderLabel, systemName: orderIcon)
+                    }
+                    if !chapters.isEmpty {
+                        Button { showChapterSearch = true } label: {
+                            AppNavigationIcon("搜索目录", systemName: "magnifyingglass")
+                        }
+                        .accessibilityHint("按章名或章号查找")
+                        .accessibilityIdentifier("detail.toolbarChapterSearch")
+                    }
+                }
+                Menu {
+                    bookActions(inMenu: true)
+                } label: {
+                    AppNavigationIcon("更多书籍操作", systemName: "ellipsis")
+                }
+            } else {
+                bookActions(inMenu: false)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bookActions(inMenu: Bool) -> some View {
+        if appState.user != nil && !isShowingOffline {
+            Button { showKeepsakes = true } label: {
+                bookActionLabel("合上书以后", "book.closed", inMenu: inMenu)
+            }
+        }
+        Button { showBodySearch = true } label: {
+            bookActionLabel(isShowingOffline ? "离线正文搜索" : "正文搜索", "text.magnifyingglass", inMenu: inMenu)
+        }
+        if appState.user?.isAdmin == true {
+            Button { showAdminWorkspace = true } label: {
+                bookActionLabel("管理这本书", "slider.horizontal.3", inMenu: inMenu)
+            }
+            .accessibilityIdentifier("detail.manage")
+        }
+        Button { showOfflineOptions = true } label: {
+            bookActionLabel("离线下载", "arrow.down.circle", inMenu: inMenu)
+        }
+        .disabled(chapters.isEmpty || isSelectingOffline || currentNovel.isRestricted)
+        .help(currentNovel.isRestricted ? "限制级作品暂不提供离线下载" : "离线下载")
+    }
+
+    @ViewBuilder
+    private func bookActionLabel(_ title: String, _ symbol: String, inMenu: Bool) -> some View {
+        if inMenu {
+            Label(title, systemImage: symbol)
+        } else {
+            AppNavigationIcon(title, systemName: symbol)
+        }
+    }
+
+    private func detailList(sideInset: CGFloat, contentWidth: CGFloat, proxy: ScrollViewProxy, topInset: CGFloat) -> some View {
         ScrollView {
             // The directory follows the measured viewport. Never animate the
             // positions of lazy rows as they enter or leave the visible region.
@@ -231,6 +277,24 @@ struct NovelDetailView: View {
                         .padding(.bottom, 24)
                         .id(SynopsisAnchor.synopsis)
                 }
+                // 标题始终参与布局，交接时不移动章节。回滚 6pt 后再恢复，避免边界抖动。
+                chapterSectionHeader
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+                    .opacity(directoryInToolbar ? 0 : 1)
+                    .allowsHitTesting(!directoryInToolbar)
+                    .accessibilityHidden(directoryInToolbar)
+                    .onGeometryChange(for: Bool?.self) { geometry in
+                        let y = geometry.frame(in: .named(DetailSpace.viewport)).midY - topInset
+                        if y <= 0 { return true }
+                        if y >= 6 { return false }
+                        return nil
+                    } action: { inToolbar in
+                        guard let inToolbar, directoryInToolbar != inToolbar else { return }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                            directoryInToolbar = inToolbar
+                        }
+                    }
                 chapterDirectory
                     .clipped()
                     .transaction(value: expandDescription) { transaction in
@@ -246,41 +310,34 @@ struct NovelDetailView: View {
     }
 
     private var chapterDirectory: some View {
-        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-            Section {
-                ReaderCatchupEntry(novelID: currentNovel.id, progress: progress)
-                if currentNovel.isRestricted {
-                    Label("限制级作品 · 支持阅读缓存", systemImage: "network")
-                        .font(.footnote)
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .padding(.vertical, 10)
-                }
-                if offlineStore.batchNovelID == currentNovel.id {
-                    downloadStatusRow.padding(.vertical, 10)
-                }
-                if isShowingOffline {
-                    Label("当前显示已下载的章节", systemImage: "wifi.slash")
-                        .font(.footnote)
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .padding(.vertical, 10)
-                }
-                if chapters.isEmpty {
-                    chapterEmptyState.padding(.vertical, 10)
-                }
-                ForEach(visibleChapters) { chapter in
-                    chapterRow(chapter)
-                        .padding(.vertical, 10)
-                        .overlay(alignment: .bottom) {
-                            Rectangle().fill(ReadingSpace.profileLine).frame(height: 0.5)
-                                .allowsHitTesting(false)
-                        }
-                        .id(chapter.id)
-                }
-            } header: {
-                chapterSectionHeader
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
-                    .background(ReadingSpace.profilePaper)
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ReaderCatchupEntry(novelID: currentNovel.id, progress: progress)
+            if currentNovel.isRestricted {
+                Label("限制级作品 · 支持阅读缓存", systemImage: "network")
+                    .font(.footnote)
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .padding(.vertical, 10)
+            }
+            if offlineStore.batchNovelID == currentNovel.id {
+                downloadStatusRow.padding(.vertical, 10)
+            }
+            if isShowingOffline {
+                Label("当前显示已下载的章节", systemImage: "wifi.slash")
+                    .font(.footnote)
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .padding(.vertical, 10)
+            }
+            if chapters.isEmpty {
+                chapterEmptyState.padding(.vertical, 10)
+            }
+            ForEach(visibleChapters) { chapter in
+                chapterRow(chapter)
+                    .padding(.vertical, 10)
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(ReadingSpace.profileLine).frame(height: 0.5)
+                            .allowsHitTesting(false)
+                    }
+                    .id(chapter.id)
             }
         }
     }
@@ -1160,6 +1217,17 @@ struct NovelDetailView: View {
             .lineSpacing(6)
     }
 
+    private var directoryTitle: String { isSelectingOffline ? "选择章节" : "目录" }
+    private var directoryCount: String { isLoading && chapters.isEmpty ? "加载中" : "\(chapters.count) 章" }
+    private var orderIcon: String { chaptersDescending ? "arrow.up" : "arrow.down" }
+    private var orderLabel: String { chaptersDescending ? "目录倒序，点按改为正序" : "目录正序，点按改为倒序" }
+
+    private func toggleChapterOrder() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+            chaptersDescending.toggle()
+        }
+    }
+
     private var chapterSectionHeader: some View {
         let headerLayout = dynamicTypeSize >= .xxxLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
@@ -1167,29 +1235,25 @@ struct NovelDetailView: View {
 
         return headerLayout {
             HStack(spacing: 8) {
-                Text(isSelectingOffline ? "选择章节" : "目录")
+                Text(directoryTitle)
                     .font(serifFont(.title3, .medium))
                     .foregroundStyle(ReadingSpace.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text(isLoading && chapters.isEmpty ? "加载中" : "\(chapters.count) 章")
+                Text(directoryCount)
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(ReadingSpace.profileMuted)
             }
             HStack(spacing: 4) {
                 if !isSelectingOffline {
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                            chaptersDescending.toggle()
-                        }
-                    } label: {
-                        Label(chaptersDescending ? "倒序" : "正序", systemImage: chaptersDescending ? "arrow.up" : "arrow.down")
+                    Button(action: toggleChapterOrder) {
+                        Label(chaptersDescending ? "倒序" : "正序", systemImage: orderIcon)
                             .labelStyle(.iconOnly)
                             .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel(chaptersDescending ? "目录倒序，点按改为正序" : "目录正序，点按改为倒序")
+                    .accessibilityLabel(Text(orderLabel))
 
                     if !chapters.isEmpty {
                         Button {
