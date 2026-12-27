@@ -179,6 +179,20 @@ Require-LifecyclePattern "URLSession resource budget covers the long model reque
     $apiClient -match 'config\.timeoutIntervalForResource = 420'
 )
 
+$sidebar = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAgentHistorySidebar.swift")
+$historyActions = [regex]::Match($sidebar, '(?s)sessionButton\(session\)(.*?)\.id\(').Groups[1].Value
+Require-LifecyclePattern "all history rows offer swipe and long-press deletion with confirmation" (
+    $historyActions.Contains('.swipeActions(edge: .trailing, allowsFullSwipe: false)') -and
+    $historyActions.Contains('.contextMenu') -and
+    ([regex]::Matches($historyActions, 'onDelete\(session\)').Count -eq 2) -and
+    $historyActions -notmatch 'if case|switch session' -and
+    $workspace.Contains('presenting: deleteTarget') -and
+    $workspace.Contains('session.deletionMessage') -and
+    $workspace.Contains('try await api.removeLibrarySession(source.id)') -and
+    $workspace.Contains('guard detail.session.id == row.id') -and
+    $workspace.Contains('try await api.remove(session.id)')
+)
+
 if ($failures.Count -gt 0) {
     throw "AI lifecycle smoke failed:`n - $($failures -join "`n - ")"
 }

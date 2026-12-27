@@ -104,7 +104,7 @@ struct AdminAIAgentView: View {
     @State private var listNovelID = ""
     @State private var nextSessionOffset = 0
     @State private var filterByBook = false
-    @State private var deleteTarget: AIAgentSession?
+    @State private var deleteTarget: CreationHistoryItem?
     @State private var showDelete = false
     @State private var deleting = false
     @State private var deleteError: String?
@@ -290,7 +290,7 @@ struct AdminAIAgentView: View {
             Button("取消", role: .cancel) { deleteTarget = nil }
             Button("删除", role: .destructive) { Task { await remove(session) } }
         } message: { session in
-            Text("将永久删除「\(session.title)」的消息和摘要。已生成的产出和作品记忆会保留。")
+            Text(verbatim: session.deletionMessage)
         }
     }
 
@@ -367,7 +367,7 @@ struct AdminAIAgentView: View {
             Button("取消", role: .cancel) { deleteTarget = nil }
             Button("删除", role: .destructive) { Task { await remove(session) } }
         } message: { session in
-            Text("将永久删除「\(session.title)」的消息和摘要。已生成的产出和作品记忆会保留。")
+            Text(verbatim: session.deletionMessage)
         }
     }
 
@@ -513,12 +513,7 @@ struct AdminAIAgentView: View {
                 Task { await loadLibrary() }
             }, didDelete: { id in
                 guard APIClient.shared.token == token else { return }
-                libraryRequest = UUID()
-                library = nil
-                libraryDrafts[id] = nil
-                if discussion === draft { discussion = nil }
-                else if case .library(let visible, _) = destination, visible === draft { returnHome() }
-                Task { await loadLibrary() }
+                didRemoveLibrarySession(id)
             }, didDisconnect: { source in
                 guard APIClient.shared.token == token else { return }
                 if discussion === draft { openLibrary(source) }
@@ -1072,28 +1067,68 @@ struct AdminAIAgentView: View {
         }
     }
 
-    private func remove(_ session: AIAgentSession) async {
+    private func didRemoveLibrarySession(_ id: String) {
+        libraryRequest = UUID()
+        library?.sessions.removeAll { $0.id == id }
+        libraryDrafts[id] = nil
+        if discussion?.current?.id == id { discussion = nil }
+        if case .library(let visible, _) = destination, visible.current?.id == id {
+            returnHome()
+        } else {
+            Task { await loadLibrary() }
+        }
+    }
+
+    private func remove(_ item: CreationHistoryItem) async {
         guard !deleting, let user = appState.user, user.isAdmin, let token = APIClient.shared.token else { return }
         let site = ServerConfig.shared.baseURL?.absoluteString ?? ""
+        let scope = indexScope
         let cache = ReaderSnapshot()
+        let api = AdminAgentAPI(token: token)
         deleting = true
         deleteError = nil
         defer { deleting = false; deleteTarget = nil }
         do {
-            try await AdminAgentAPI(token: token).remove(session.id)
+            let session: AIAgentSession
+            switch item {
+            case .library(let source, _):
+                guard !source.id.isEmpty else { return }
+                guard libraryDrafts[source.id]?.busy != true else {
+                    deleteError = "这段对话正在处理中，请稍后再试。"
+                    return
+                }
+                try await api.removeLibrarySession(source.id)
+                await cache?.invalidateLibrary(SavedLibraryIndex.key)
+                guard accepts(token, cache, scope) else { return }
+                didRemoveLibrarySession(source.id)
+                return
+            case .saved(let row):
+                // Cached titles omit the novel ID. Resolve the owned session before deleting.
+                let detail: AIAgentDetail = try await AdminAPI.parityRequest("GET", AdminAgentAPI.path(row.id),
+                    token: token, timeout: ReaderSnapshot.refreshTimeout)
+                guard accepts(token, cache, scope) else { return }
+                guard detail.session.id == row.id else {
+                    deleteError = "对话信息不一致，请刷新后重试。"
+                    return
+                }
+                session = detail.session
+            case .book(let book):
+                session = book
+            }
+            try await api.remove(session.id)
             AIAgentDraftStore().remove(site: site, userID: user.id, sessionID: session.id)
-            guard APIClient.shared.token == token else { return }
+            guard accepts(token, cache, scope) else { return }
             listRequest = UUID()
             savedHistory = nil
             sessions.removeAll { $0.id == session.id }
             await cache?.invalidateLibrary(SavedBookHistory.key(""))
             await cache?.invalidateLibrary(SavedBookHistory.key(session.novelId))
-            guard APIClient.shared.token == token else { return }
+            guard accepts(token, cache, scope) else { return }
             if activeSession?.id == session.id { returnHome() }
             await loadSessions()
             if session.librarySessionId != nil { await loadLibrary() }
         } catch {
-            if APIClient.shared.token == token { deleteError = AppCopy.friendlyError(error) }
+            if accepts(token, cache, scope) { deleteError = AppCopy.friendlyError(error) }
         }
     }
 }

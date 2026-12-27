@@ -105,7 +105,7 @@ struct SavedLibraryIndex: Codable {
 }
 
 struct LibraryHistory: Decodable {
-    let sessions: [LibrarySession]
+    var sessions: [LibrarySession]
     let workspaces: [LibraryWorkspace]?
     let librarySearchAvailable: Bool?
     var inspirationsAvailable: Bool? = nil
@@ -1385,13 +1385,17 @@ struct LibraryConversationMode: View {
     private func mutate(delete: Bool) async {
         message.busy = true
         defer { message.busy = false }
+        guard let id = current?.id, !id.isEmpty else { return }
         let cache = ReaderSnapshot()
         do {
-            let _: EmptyResponse = try await AdminAPI.parityRequest(delete ? "DELETE" : "PATCH", path,
-                body: delete ? nil : ["title": title], token: token)
+            if delete {
+                try await AdminAgentAPI(token: token).removeLibrarySession(id)
+            } else {
+                let _: EmptyResponse = try await AdminAPI.parityRequest("PATCH", path, body: ["title": title], token: token)
+            }
             await cache?.invalidateLibrary(SavedLibraryIndex.key)
             guard APIClient.shared.token == token else { return }
-            if delete, let id = current?.id { didDelete(id); return }
+            if delete { didDelete(id); return }
             await refresh()
         } catch { self.error = error.localizedDescription }
     }

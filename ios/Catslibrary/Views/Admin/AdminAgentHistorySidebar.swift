@@ -45,6 +45,15 @@ enum CreationHistoryItem: Identifiable {
         case .library(let value, _): value.title
         }
     }
+    var deletionMessage: String {
+        let name = title.isEmpty ? "新的对话" : title
+        switch self {
+        case .library:
+            return "将永久删除「\(name)」的全部消息和本对话的新书草案。独立项目、参考卡和已建作品会保留。"
+        case .book, .saved:
+            return "将永久删除「\(name)」的消息和摘要。已生成的产出和作品记忆会保留。"
+        }
+    }
     var subtitle: String {
         switch self {
         case .book(let value): value.novelTitle
@@ -85,7 +94,7 @@ struct AdminAgentHistorySidebar: View {
     let projectsAvailable: Bool
     let onArchive: (() -> Void)?
     let onOpen: (CreationHistoryItem) -> Void
-    let onDelete: (AIAgentSession) -> Void
+    let onDelete: (CreationHistoryItem) -> Void
     let onRefresh: () async -> Void
     let onLoadMore: () async -> Void
     @State private var loadingEarlier = false
@@ -166,17 +175,13 @@ struct AdminAgentHistorySidebar: View {
                         sessionButton(session)
                             .readingSpaceEntrance(index)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                if case .book(let book) = session {
-                                    Button("删除", systemImage: "trash") { onDelete(book) }
-                                        .tint(AppTheme.danger)
-                                        .disabled(deleting)
-                                }
+                                Button("删除", systemImage: "trash") { onDelete(session) }
+                                    .tint(AppTheme.danger)
+                                    .disabled(deleting)
                             }
                             .contextMenu {
-                                if case .book(let book) = session {
-                                    Button("删除对话", systemImage: "trash", role: .destructive) { onDelete(book) }
-                                        .disabled(deleting)
-                                }
+                                Button("删除对话", systemImage: "trash", role: .destructive) { onDelete(session) }
+                                    .disabled(deleting)
                             }
                     }
                     .id("\(filterByBook):\(searchTerm)")
