@@ -13,6 +13,7 @@ struct AdminAIAgentView: View {
     @FocusState private var homeFocus: ConversationInputFocus?
     @State private var showHomeSearch = false
     @State private var showHomeReferences = false
+    @State private var homeMention = false
     @State private var showAttachments = false
     @State private var selectedID = ""
     @State private var books: [AdminNovelSummary] = []
@@ -620,10 +621,20 @@ struct AdminAIAgentView: View {
         let draft = libraryDrafts[""]
         let input = Binding<String>(
             get: { libraryDrafts[""]?.input ?? "" },
-            set: { homeDraft().input = $0 }
+            set: { value in
+                let draft = homeDraft()
+                let previous = draft.input
+                draft.input = value
+                if homeFocus == .message && !draft.busy && !draft.awaitingReceipt && draft.allowSearch
+                    && draft.canAddReference && ConversationReferencePolicy.startsReference(previous: previous, current: value) {
+                    homeMention = true
+                    homeFocus = nil
+                    showHomeReferences = true
+                }
+            }
         )
         let text = input.wrappedValue
-        let tooLong = text.utf16.count > 8000
+        let tooLong = (draft?.composedInput ?? text).utf16.count > 8000
         let canSend = !tooLong && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         return VStack(alignment: .leading, spacing: 4) {
@@ -633,6 +644,7 @@ struct AdminAIAgentView: View {
                         .font(.subheadline).frame(minHeight: 44)
                 }
                 LibraryReferenceRows(message: draft, inputFocus: $homeFocus)
+                ConversationQuoteBar(quote: Binding(get: { draft.quote }, set: { draft.quote = $0 }), focus: $homeFocus)
             }
             AgentMessageField(placeholder: "聊聊你的想法…", text: input, minimumLines: 2)
                 .font(.body)
@@ -674,10 +686,15 @@ struct AdminAIAgentView: View {
                 LibrarySearchView(token: token, message: draft)
             }
         }
-        .sheet(isPresented: $showHomeReferences) {
+        .sheet(isPresented: $showHomeReferences, onDismiss: {
+            if homeMention && destination == nil && !showHistory { homeFocus = .message }
+            homeMention = false
+        }) {
             if let draft = libraryDrafts[""] {
                 LibraryReferencePicker(message: draft, books: books, loadingBooks: loadingBooks,
-                                       booksError: booksError, retryBooks: { Task { await loadBooks() } })
+                                       booksError: booksError, retryBooks: { Task { await loadBooks() } }) {
+                    if homeMention && draft.input.last == "@" { draft.input.removeLast() }
+                }
             }
         }
         .onChange(of: showHistory) { _, open in if open { homeFocus = nil } }
@@ -893,7 +910,6 @@ struct AdminAIAgentView: View {
         let key = session?.id ?? ""
         let draft = libraryDrafts[key] ?? LibraryChatDraft(session)
         guard destination == nil || !sendOnOpen else { return }
-        homeFocus = nil
         if sendOnOpen {
             guard !appState.pathUnavailable else {
                 AppFeedbackCenter.shared.show("连接网络后可发送，草稿已保留", kind: .info)
@@ -902,6 +918,7 @@ struct AdminAIAgentView: View {
             guard draft.stageMessage() else { return }
             draft.sendOnOpen = true
         }
+        homeFocus = nil
         libraryDrafts[key] = draft
         filterByBook = false
         discussion = nil

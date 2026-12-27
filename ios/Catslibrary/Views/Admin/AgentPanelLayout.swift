@@ -458,33 +458,53 @@ struct AgentPanelEmptyState: View {
 /// owns the sheets so scrolling a lazy row off screen cannot discard an edit.
 struct ConversationQuestion: View {
     let text: String
-    @Binding var quoted: AIAgentQuote?
+    let quoted: Binding<AIAgentQuote?>?
+
+    @State private var replacing = false
 
     var body: some View {
         ConversationBubble(text: text)
             .contextMenu {
                 Button("复制提问", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-                Button("引用提问", systemImage: "text.quote", action: quote)
+                if quoted != nil { Button("引用提问", systemImage: "text.quote", action: quote) }
             }
-            .accessibilityAction(named: "引用提问") { quote() }
+            .accessibilityActions {
+                if quoted != nil { Button("引用提问", action: quote) }
+            }
+            .confirmQuoteReplacement($replacing, target: quoted, label: "提问", text: text)
     }
 
-    private func quote() { quoted = AIAgentQuote(label: "提问", text: text) }
+    private func quote() {
+        if quoted?.wrappedValue != nil { replacing = true }
+        else { quoted?.wrappedValue = AIAgentQuote(label: "提问", text: text) }
+    }
+}
+
+private extension View {
+    func confirmQuoteReplacement(_ presented: Binding<Bool>, target: Binding<AIAgentQuote?>?,
+                                 label: String, text: String) -> some View {
+        confirmationDialog("替换输入框中的引用？", isPresented: presented, titleVisibility: .visible) {
+            Button("替换引用", role: .destructive) {
+                target?.wrappedValue = AIAgentQuote(label: label, text: text)
+            }
+            Button("保留原引用", role: .cancel) {}
+        }
+    }
 }
 
 struct ConversationReply: View {
     var citations: Set<Int> = []
     let text: String
     @Binding var material: ConversationMaterial?
-    @Binding var quoted: AIAgentQuote?
+    let quoted: Binding<AIAgentQuote?>?
     let canReference: Bool
     var saveDraft: (() -> Void)? = nil
     let useReference: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            AgentMarkdownView(content: text, citations: citations, quoteTarget: $quoted)
+            AgentMarkdownView(content: text, citations: citations, quoteTarget: quoted)
                 .foregroundStyle(ReadingSpace.ink)
-            ConversationReplyActions(text: text, material: $material, quoted: $quoted,
+            ConversationReplyActions(text: text, material: $material, quoted: quoted,
                                      canReference: canReference, saveDraft: saveDraft, useReference: useReference)
         }
     }
@@ -493,11 +513,12 @@ struct ConversationReply: View {
 struct ConversationReplyActions: View {
     let text: String
     @Binding var material: ConversationMaterial?
-    @Binding var quoted: AIAgentQuote?
+    let quoted: Binding<AIAgentQuote?>?
     let canReference: Bool
     var saveDraft: (() -> Void)? = nil
     let useReference: () -> Void
     @State private var copied = false
+    @State private var replacing = false
 
     var body: some View {
         if !text.isEmpty {
@@ -515,10 +536,14 @@ struct ConversationReplyActions: View {
                     do { try await Task.sleep(for: .seconds(2)) } catch { return }
                     copied = false
                 }
-                Button {
-                    quoted = AIAgentQuote(label: "回复", text: text)
-                } label: { icon("text.quote") }
-                .accessibilityLabel("引用回复")
+                if let quoted {
+                    Button {
+                        if quoted.wrappedValue != nil { replacing = true }
+                        else { quoted.wrappedValue = AIAgentQuote(label: "回复", text: text) }
+                    } label: { icon("text.quote") }
+                    .accessibilityLabel("引用回复")
+                    .confirmQuoteReplacement($replacing, target: quoted, label: "回复", text: text)
+                }
                 Menu {
                     Button("换一种写法", systemImage: "arrow.clockwise") {
                         material = ConversationMaterial(title: "请换一种写法", text: text)
@@ -593,21 +618,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var titleWidth: CGFloat = 144
     @State private var latest = ConversationScroll()
-    @State private var tailVisible = false
-    @State private var scrollPhase: ScrollPhase = .idle
-    @State private var position = ScrollPosition(edge: .bottom)
     private var usesSolidBar: Bool { reduceTransparency || contrast == .increased }
-
-    private struct TranscriptSnapshot: Equatable {
-        let end: ConversationScroll.End
-        let layout: TranscriptLayout
-    }
-
-    private struct TranscriptLayout: Equatable {
-        let contentSize: CGSize
-        let containerSize: CGSize
-        let contentInsets: EdgeInsets
-    }
 
     var body: some View {
         Group {
@@ -687,86 +698,23 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
                     LoadErrorNotice(message: error, isLoading: refreshing, retry: retry)
                 }
                 Color.clear.frame(height: ConversationScroll.markerHeight)
-                    .onScrollVisibilityChange(threshold: 0.5) { visible in
-                        tailVisible = visible
-                        if visible { observeEnd(.reached) }
-                    }
                     .accessibilityHidden(true)
             }
         }
-        .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
-        .onScrollPhaseChange { _, phase, context in
-            scrollPhase = phase
-            if phase == .interacting {
-                latest.cancelJump()
-            }
-            observeEnd(context.geometry.conversationEnd)
-        }
-        .onScrollGeometryChange(for: TranscriptSnapshot.self) { geometry in
-            let layout = TranscriptLayout(contentSize: geometry.contentSize, containerSize: geometry.containerSize,
-                                          contentInsets: geometry.contentInsets)
-            return TranscriptSnapshot(end: geometry.conversationEnd, layout: layout)
-        } action: { old, new in
-            observeEnd(new.end)
-            guard latest.jump == .idle, old.layout != new.layout, new.end != .reached,
-                  followsBottom, scrollPhase == .idle, !readingOverlay else { return }
-            position.scrollTo(edge: .bottom)
-        }
-        .onChange(of: readingOverlay) { _, presented in
-            if presented { latest.cancelJump() }
-        }
-        .onDisappear {
-            latest.cancelJump()
-            scrollPhase = .idle
-        }
-        .task(id: latest.jump) {
-            guard latest.jump != .idle else { return }
-            do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
-            guard !Task.isCancelled, !readingOverlay, !tailVisible else { return }
-            if latest.retryIfNeeded() {
-                position.scrollTo(edge: .bottom)
-            } else {
-                latest.cancelJump()
-            }
-        }
-        .onChange(of: scrollMarker) { old, new in
-            if readingOverlay {
-                if old != new { followsBottom = false }
-            } else if latest.jump == .idle && followsBottom && latest.needsJump && scrollPhase == .idle {
-                position.scrollTo(edge: .bottom)
-            }
-        }
+        .modifier(ConversationScrolling(latest: $latest, following: $followsBottom,
+                                        paused: readingOverlay, marker: scrollMarker))
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
     }
 
-    private func observeEnd(_ end: ConversationScroll.End) {
-        latest.observe(end)
-        guard !readingOverlay else { return }
-        if end == .reached {
-            followsBottom = true
-        } else if (end == .near || end == .away) &&
-                    (scrollPhase == .interacting || scrollPhase == .decelerating) {
-            // Even a short drag pauses streaming. The jump button keeps its own 90pt threshold.
-            followsBottom = false
-        }
-    }
-
-    private func jumpToLatest() {
-        guard !readingOverlay, latest.beginJump() else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
-            position.scrollTo(edge: .bottom)
-        }
-    }
-
     private var latestControl: some View {
-        let showsLatest = !tailVisible && latest.showsLatest(following: followsBottom)
+        let showsLatest = latest.showsLatest && !readingOverlay
         return ZStack {
             if showsLatest {
-                Button(action: jumpToLatest) {
+                Button { _ = latest.beginJump() } label: {
                     Label("回到最新", systemImage: "arrow.down")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(ReadingSpace.ink)
@@ -784,6 +732,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
 }
 
 enum ConversationInputFocus: Hashable {
+    case quote
     case message
     case ordinal(String)
 }
@@ -796,7 +745,7 @@ struct ConversationComposer<Context: View, Action: View, Tools: View>: View {
     @Binding var toolsPresented: Bool
     let historyPresented: Bool
     let inputIdentifier: String
-    let overLimit: Bool
+    let messageLength: Int
     let showsAction: Bool
     @ViewBuilder let context: () -> Context
     @ViewBuilder let action: () -> Action
@@ -805,12 +754,17 @@ struct ConversationComposer<Context: View, Action: View, Tools: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             context()
-            if overLimit {
-                Text("消息最多 8000 字，请缩短后发送。").font(.caption).foregroundStyle(AppTheme.danger)
+            if messageLength > 8000 {
+                Text("消息已超出 \(messageLength - 8000) 字，请缩短后发送。")
+                    .font(.caption).foregroundStyle(AppTheme.danger)
+            } else if quote != nil {
+                Text("含引用还可输入 \(8000 - messageLength) 字")
+                    .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
             }
-            ConversationQuoteBar(quote: $quote)
-                .onChange(of: quote?.label) { _, label in
-                    if label != nil { focus = .message }
+            ConversationQuoteBar(quote: $quote, focus: $focus)
+                .onChange(of: quote) { _, value in
+                    guard value != nil, focus != .quote, !toolsPresented, !historyPresented else { return }
+                    focus = .message
                 }
             ConversationInputBar(showsAction: showsAction, openTools: {
                 focus = nil

@@ -11,6 +11,16 @@ final class ConversationReferencePolicyTests: XCTestCase {
         XCTAssertNil(ReplyExcerpt.selectedText(in: text, range: NSRange(location: 0, length: 0)))
     }
 
+    func testExcerptRequiresWholeCharactersAndInBoundsSelection() {
+        let message = "猫👨‍👩‍👧‍👦e\u{301}"
+        let family = (message as NSString).range(of: "👨‍👩‍👧‍👦")
+        XCTAssertEqual(ReplyExcerpt.selectedText(in: message, range: family), "👨‍👩‍👧‍👦")
+        XCTAssertNil(ReplyExcerpt.selectedText(in: message, range: NSRange(location: 1, length: 2)))
+        XCTAssertNil(ReplyExcerpt.selectedText(in: message, range: NSRange(location: NSMaxRange(family), length: 1)))
+        XCTAssertNil(ReplyExcerpt.selectedText(in: message, range: NSRange(location: NSNotFound, length: 1)))
+        XCTAssertNil(ReplyExcerpt.selectedText(in: message, range: NSRange(location: 1, length: Int.max)))
+    }
+
     func testLiveReplyStabilizesParagraphsAndResetsForNewRound() {
         var buffer = ConversationTextBuffer()
         let message = "第一段。\n\n**第二段**[1]。\n\n- 春天\n- 夏天\n\n👨‍👩‍👧‍👦"
@@ -126,7 +136,7 @@ final class ConversationReferencePolicyTests: XCTestCase {
         scroll.observe(.unknown)
         scroll.observe(.near)
         XCTAssertEqual(scroll.jump, .verifying)
-        XCTAssertFalse(scroll.showsLatest(following: false))
+        XCTAssertFalse(scroll.showsLatest)
         scroll.observe(.reached)
         XCTAssertFalse(scroll.awayFromEnd)
         XCTAssertEqual(scroll.jump, .idle)
@@ -139,22 +149,65 @@ final class ConversationReferencePolicyTests: XCTestCase {
         var scroll = ConversationScroll()
         for distance in [0, 45, 90, 91, 300, 91, 90, 25, 0] {
             scroll.observe(ConversationScroll.end(content: 1200, viewport: 500, visibleEnd: Double(1200 - distance)))
-            XCTAssertEqual(scroll.showsLatest(following: false), distance > 90)
-            XCTAssertFalse(scroll.showsLatest(following: true))
+            XCTAssertEqual(scroll.showsLatest, distance > 90)
         }
         scroll.observe(.away)
         scroll.observe(.unknown)
-        XCTAssertFalse(scroll.showsLatest(following: false))
+        XCTAssertFalse(scroll.showsLatest)
         scroll.observe(.away)
         scroll.observe(ConversationScroll.end(content: 240, viewport: 600, visibleEnd: 100))
-        XCTAssertFalse(scroll.showsLatest(following: false))
+        XCTAssertFalse(scroll.showsLatest)
     }
 
-    func testTapDuringDecelerationStartsImmediatelyAndRetriesOnlyOnce() {
+    func testReferenceShortcutRequiresSingleAppendAtWordBoundary() {
+        XCTAssertTrue(ConversationReferencePolicy.startsReference(previous: "", current: "@"))
+        XCTAssertTrue(ConversationReferencePolicy.startsReference(previous: "看 ", current: "看 @"))
+        XCTAssertTrue(ConversationReferencePolicy.startsReference(previous: "前文\n", current: "前文\n@"))
+        XCTAssertFalse(ConversationReferencePolicy.startsReference(previous: "name", current: "name@"))
+        XCTAssertFalse(ConversationReferencePolicy.startsReference(previous: "", current: "粘贴 @"))
+        XCTAssertFalse(ConversationReferencePolicy.startsReference(previous: "@", current: "@@"))
+        XCTAssertFalse(ConversationReferencePolicy.startsReference(previous: "a ", current: "a @b"))
+    }
+
+    func testDecelerationWaitCanBeInterruptedOrFinishNaturally() {
         var scroll = ConversationScroll()
         scroll.observe(.away)
         XCTAssertTrue(scroll.beginJump())
-        XCTAssertFalse(scroll.showsLatest(following: false))
+        scroll.waitForIdle()
+        XCTAssertEqual(scroll.jump, .waiting)
+        scroll.cancelJump()
+        scroll.resumeJump()
+        XCTAssertEqual(scroll.jump, .idle)
+        XCTAssertTrue(scroll.showsLatest)
+        XCTAssertTrue(scroll.beginJump())
+        scroll.waitForIdle()
+        scroll.observe(.reached)
+        scroll.resumeJump(force: true)
+        XCTAssertEqual(scroll.jump, .idle)
+        XCTAssertFalse(scroll.showsLatest)
+    }
+
+    func testMissedIdleCallbackDoesNotHideLatestForever() {
+        var scroll = ConversationScroll()
+        scroll.observe(.away)
+        XCTAssertTrue(scroll.beginJump())
+        scroll.waitForIdle()
+        scroll.resumeJump(force: true)
+        XCTAssertEqual(scroll.jump, .retrying)
+        XCTAssertFalse(scroll.retryIfNeeded())
+        scroll.cancelJump()
+        XCTAssertTrue(scroll.showsLatest)
+    }
+
+    func testTapDuringDecelerationWaitsAndRetriesOnlyOnce() {
+        var scroll = ConversationScroll()
+        scroll.observe(.away)
+        XCTAssertTrue(scroll.beginJump())
+        scroll.waitForIdle()
+        XCTAssertEqual(scroll.jump, .waiting)
+        XCTAssertFalse(scroll.showsLatest)
+        scroll.resumeJump()
+        XCTAssertEqual(scroll.jump, .verifying)
         XCTAssertFalse(scroll.beginJump())
         scroll.observe(.near)
         XCTAssertTrue(scroll.retryIfNeeded())

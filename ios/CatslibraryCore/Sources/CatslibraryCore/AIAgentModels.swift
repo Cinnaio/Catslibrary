@@ -479,8 +479,15 @@ public struct AIAgentPendingMessage: Codable, Equatable, Sendable {
     public let chapterPlanIntent: ChapterPlanIntent?
     public let referenceSelection: AIAgentReferenceSelection?
     public let planInputsVersion: String?
+    // Only for local recovery. The request still sends the exact staged content and ID.
+    public let originalInput: String?
+    public let originalQuote: AIAgentQuote?
 
-    public init(content: String, providerPresetId: String, chapterPlanIntent: ChapterPlanIntent? = nil, referenceSelection: AIAgentReferenceSelection? = nil, planInputsVersion: String? = nil) {
+    public init(content: String, providerPresetId: String, chapterPlanIntent: ChapterPlanIntent? = nil,
+                referenceSelection: AIAgentReferenceSelection? = nil, planInputsVersion: String? = nil,
+                originalInput: String? = nil, originalQuote: AIAgentQuote? = nil) {
+        self.originalInput = originalInput
+        self.originalQuote = originalQuote
         requestId = "ios_agent_" + UUID().uuidString
         self.content = content
         self.providerPresetId = providerPresetId
@@ -508,6 +515,18 @@ public struct AIAgentLocalDraft: Codable, Equatable, Sendable {
     public var referenceSelection: AIAgentReferenceSelection?
     public var selectedReferences: [AIAgentWritingReference]?
     public init() {}
+
+    public mutating func recoverPending() {
+        guard let pending else { return }
+        self.pending = nil
+        guard pending.chapterPlanIntent == nil else { return }
+        if input.isEmpty && quote == nil {
+            input = pending.originalInput ?? pending.content
+            quote = pending.originalQuote
+        } else {
+            input = pending.content + (input.isEmpty ? "" : "\n\n" + input)
+        }
+    }
 }
 
 /// A separate namespace prevents chat inputs from appearing as writing-workbench drafts.

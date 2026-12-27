@@ -4,6 +4,11 @@ enum ConversationReferencePolicy {
     static let notebookLimit = 1_200
     static let personalLimit = 8_000
 
+    /// Trigger only on one appended character. A cancelled picker leaves the literal @ in place.
+    static func startsReference(previous: String, current: String) -> Bool {
+        current.last == "@" && (previous.last?.isWhitespace ?? true) && current.dropLast() == previous
+    }
+
     static func title(for text: String) -> String {
         guard let line = text.split(whereSeparator: \.isNewline).first(where: {
             $0.contains { !$0.isWhitespace }
@@ -40,7 +45,7 @@ enum ConversationReferencePolicy {
 struct ConversationScroll {
     static let markerHeight = 9.0
     enum End: Equatable { case unknown, reached, near, away }
-    enum Jump: Equatable { case idle, verifying, retrying }
+    enum Jump: Equatable { case idle, waiting, verifying, retrying }
 
     private var measuredEnd = End.unknown
     var awayFromEnd: Bool { measuredEnd == .away }
@@ -62,11 +67,18 @@ struct ConversationScroll {
         if end == .reached { jump = .idle }
     }
 
-    func showsLatest(following: Bool) -> Bool {
-        awayFromEnd && !following && jump == .idle
+    var showsLatest: Bool { awayFromEnd && jump == .idle }
+
+    mutating func waitForIdle() {
+        if jump == .verifying { jump = .waiting }
     }
 
-    // A tap takes over from deceleration. Only a new drag should interrupt it.
+    mutating func resumeJump(force: Bool = false) {
+        guard jump == .waiting else { return }
+        jump = force ? .retrying : .verifying
+    }
+
+    // Keep the request alive through deceleration until the scroll view is idle.
     mutating func beginJump() -> Bool {
         guard needsJump, jump == .idle else { return false }
         jump = .verifying

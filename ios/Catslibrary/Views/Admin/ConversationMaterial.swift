@@ -130,7 +130,7 @@ extension AIAgentQuote {
 struct ConversationQuoteBar: View {
     @Binding var quote: AIAgentQuote?
     @State private var editing = false
-    @FocusState private var focused: Bool
+    @FocusState.Binding var focus: ConversationInputFocus?
 
     var body: some View {
         if let item = Binding($quote) {
@@ -138,10 +138,10 @@ struct ConversationQuoteBar: View {
                 Capsule().fill(AppTheme.primary).frame(width: 3)
                 if editing {
                     TextField("编辑引用", text: item.text, axis: .vertical)
-                        .lineLimit(1...4).focused($focused)
-                        .onAppear { focused = true }
-                        .onSubmit { editing = false }
-                    Button("完成") { editing = false }.frame(minHeight: 44)
+                        .lineLimit(1...4).focused($focus, equals: .quote)
+                        .onAppear { focus = .quote }
+                        .onSubmit { editing = false; focus = .message }
+                    Button("完成") { editing = false; focus = .message }.frame(minHeight: 44)
                 } else {
                     Button { editing = true } label: {
                         Text(verbatim: item.wrappedValue.text)
@@ -151,13 +151,14 @@ struct ConversationQuoteBar: View {
                     }
                     .accessibilityHint("轻点编辑引用")
                 }
-                Button { editing = false; quote = nil } label: {
+                Button { editing = false; quote = nil; focus = .message } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
                 }.accessibilityLabel("移除引用")
             }
             .fixedSize(horizontal: false, vertical: true)
             .font(.subheadline).foregroundStyle(ReadingSpace.profileMuted)
             .buttonStyle(.plain).padding(.leading, 8)
+            .onChange(of: focus) { _, value in if value != .quote { editing = false } }
             .onDisappear { editing = false }
         }
     }

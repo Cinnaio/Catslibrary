@@ -147,6 +147,7 @@ struct LibraryHistory: Decodable {
     }
     fileprivate var pending: Outgoing?
     var awaitingReceipt: Bool { pending != nil }
+    var hasDraft: Bool { !input.isEmpty || quote != nil || !selection.isEmpty }
     var deliveryFailure: String? { pending?.failure }
 
     @discardableResult func stageMessage() -> Bool {
@@ -159,13 +160,14 @@ struct LibraryHistory: Decodable {
         return true
     }
 
-    func editFailedMessage() {
-        guard !busy, let pending, pending.failure != nil, pending.taskID == nil else { return }
+    @discardableResult func editFailedMessage(replacing: Bool = false) -> Bool {
+        guard !busy, replacing || !hasDraft, let pending, pending.failure != nil, pending.taskID == nil else { return false }
         input = pending.input
         quote = pending.quote
         selection = pending.selection
         allowSearch = pending.allowSearch
         self.pending = nil
+        return true
     }
 
     init(_ session: LibrarySession?) { current = session }
@@ -250,7 +252,7 @@ struct LibraryReferencePicker: View {
             loadError: booksError,
             retry: retryBooks
         ) { book in
-            guard !message.busy, message.canAddReference,
+            guard !message.busy, !message.awaitingReceipt, message.canAddReference,
                   !message.selection.contains(where: { $0.id == book.id }) else { return }
             message.allowSearch = true
             message.selection.append(LibrarySelection(id: book.id, title: book.title))
@@ -467,7 +469,7 @@ struct LibraryConversationMode: View {
     @State private var loadingEarlier = false
     @State private var refreshing = false
     private var readingOverlay: Bool {
-        historyPresented || toolsPresented || material != nil || sourceRequest != nil || citationSelection != nil || chapterRequest != nil || showingNotebook || referenceSeed != nil ||
+        historyPresented || toolsPresented || confirmRecovery || restoreTarget != nil || material != nil || sourceRequest != nil || citationSelection != nil || chapterRequest != nil || showingNotebook || referenceSeed != nil ||
         readingRequest != nil || editingSettings || showingLaunch || choosingTarget || editingProject || editingPlan || picking || rename || remove
     }
     @State private var choosingTarget = false
@@ -480,6 +482,24 @@ struct LibraryConversationMode: View {
     @State private var toolsPresented = false
     @State private var toolNotebook = false
     @State private var picking = false
+    @State private var restoreTarget: LibraryTurn?
+    @State private var confirmRecovery = false
+
+    private func recoverOutgoing(replacing: Bool = false) {
+        guard token == APIClient.shared.token else { return }
+        if message.hasDraft && !replacing { confirmRecovery = true; return }
+        guard message.editFailedMessage(replacing: replacing) else { return }
+        error = ""
+        inputFocus = .message
+    }
+
+    private var quoteTarget: Binding<AIAgentQuote?>? {
+        guard !busy, !message.awaitingReceipt else { return nil }
+        return Binding(get: { message.quote }, set: { value in
+            guard !message.busy, !message.awaitingReceipt, token == APIClient.shared.token else { return }
+            message.quote = value
+        })
+    }
     @State private var error = ""
     @State private var title = ""
     @State private var rename = false
@@ -513,10 +533,10 @@ struct LibraryConversationMode: View {
                     if let failure = outgoing.failure {
                         LoadErrorNotice(message: failure, isLoading: busy, retry: { Task { await deliver() } })
                         if outgoing.taskID == nil {
-                            Button("恢复到输入框") {
-                                message.editFailedMessage()
-                                error = ""
-                                inputFocus = .message
+                            Button("恢复到输入框") { recoverOutgoing() }
+                            .confirmationDialog("用待确认的消息替换当前草稿和引用？", isPresented: $confirmRecovery, titleVisibility: .visible) {
+                                Button("替换草稿", role: .destructive) { recoverOutgoing(replacing: true) }
+                                Button("保留当前草稿", role: .cancel) {}
                             }
                             .buttonStyle(ReaderPanelInlineButtonStyle())
                             .disabled(busy)
@@ -639,9 +659,19 @@ struct LibraryConversationMode: View {
             }
             .sheet(isPresented: $editingProject) { projectEditor }
             .sheet(isPresented: $editingPlan) { planEditor }
-            .sheet(isPresented: $picking) {
+            .sheet(isPresented: $picking, onDismiss: {
+                if !historyPresented && !message.awaitingReceipt { inputFocus = .message }
+            }) {
                 LibraryReferencePicker(message: message, books: books, loadingBooks: loadingBooks,
-                                       booksError: booksError, retryBooks: retryBooks)
+                                       booksError: booksError, retryBooks: retryBooks) {
+                    if message.input.last == "@" { message.input.removeLast() }
+                }
+            }
+            .confirmationDialog("用这条历史消息替换当前草稿和引用？", isPresented: Binding(
+                get: { restoreTarget != nil }, set: { if !$0 { restoreTarget = nil } }
+            ), titleVisibility: .visible, presenting: restoreTarget) { turn in
+                Button("替换草稿", role: .destructive) { restore(turn) }
+                Button("保留当前草稿", role: .cancel) {}
             }
             .alert("修改对话标题", isPresented: $rename) {
                 TextField("标题", text: $title)
@@ -795,9 +825,21 @@ struct LibraryConversationMode: View {
         inputFocus = .message
     }
 
+    private func restore(_ turn: LibraryTurn) {
+        guard !busy, !message.awaitingReceipt, token == APIClient.shared.token else { return }
+        message.quote = nil
+        message.input = turn.question
+        message.allowSearch = turn.selection.useLibrary
+        message.selection = turn.selection.selection.map { ref in
+            LibrarySelection(id: ref.novelId, title: turn.sources.first { $0.novelId == ref.novelId }?.book ?? "原引用",
+                             ordinal: ref.ordinal > 0 ? String(ref.ordinal) : "", pin: ref.pin)
+        }
+        inputFocus = .message
+    }
+
     private func exchange(_ turn: LibraryTurn) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ConversationQuestion(text: turn.question, quoted: $message.quote)
+            ConversationQuestion(text: turn.question, quoted: quoteTarget)
             VStack(alignment: .leading, spacing: 0) {
                 if !turn.sources.isEmpty || turn.materials?.isEmpty == false { evidence(turn) }
                 if let answer = turn.answer {
@@ -805,7 +847,7 @@ struct LibraryConversationMode: View {
                         AgentMarkdownView(content: answer).foregroundStyle(ReadingSpace.ink)
                     } else {
                         ConversationReply(citations: Set(turn.sources.map(\.number)), text: answer, material: $material,
-                                          quoted: $message.quote, canReference: current != nil && !active && planReady && !busy,
+                                          quoted: quoteTarget, canReference: current != nil && !active && planReady && !busy,
                                           saveDraft: current?.settingsRevision == nil ? nil : {
                             referenceSeed = ConversationReferenceSeed(text: answer, isDraft: true)
                         }) {
@@ -835,16 +877,11 @@ struct LibraryConversationMode: View {
                         .textSelection(.enabled)
                         .foregroundStyle(turn.status == "cancelled" ? ReadingSpace.profileMuted : AppTheme.danger)
                     Button("恢复到输入框") {
-                        message.quote = nil
-                        message.input = turn.question
-                        message.allowSearch = turn.selection.useLibrary
-                        message.selection = turn.selection.selection.map { ref in
-                            LibrarySelection(id: ref.novelId, title: turn.sources.first { $0.novelId == ref.novelId }?.book ?? "原引用",
-                                ordinal: ref.ordinal > 0 ? String(ref.ordinal) : "", pin: ref.pin)
-                        }
+                        if message.hasDraft || message.allowSearch != turn.selection.useLibrary { restoreTarget = turn }
+                        else { restore(turn) }
                     }
                     .buttonStyle(ReaderPanelInlineButtonStyle())
-                    .disabled(busy)
+                    .disabled(busy || message.awaitingReceipt)
                 }
             }
             if let answer = turn.answer, !turn.active, !answer.contains("当前权限无法查看这条回复") {
@@ -887,9 +924,9 @@ struct LibraryConversationMode: View {
                 citationSelection = CitationSelection(sources: items)
             }
         })
-        if !active && planReady && !busy && message.quote == nil {
+        if !active && planReady && !busy && !message.awaitingReceipt && message.quote == nil {
             actions.quote = { source in
-                guard token == APIClient.shared.token, !active, !busy, planReady, message.quote == nil else { return }
+                guard token == APIClient.shared.token, !active, !busy, !message.awaitingReceipt, planReady, message.quote == nil else { return }
                 message.quote = AIAgentQuote(label: source.title, text: source.citation.excerpt)
                 inputFocus = .message
             }
@@ -1168,9 +1205,17 @@ struct LibraryConversationMode: View {
 
     private var composer: some View {
         ConversationComposer(
-            input: $message.input, quote: $message.quote, focus: $inputFocus,
+            input: Binding(get: { message.input }, set: { value in
+                let previous = message.input
+                message.input = value
+                if inputFocus == .message && !busy && !message.awaitingReceipt && message.allowSearch
+                    && message.canAddReference && ConversationReferencePolicy.startsReference(previous: previous, current: value) {
+                    inputFocus = nil
+                    picking = true
+                }
+            }), quote: $message.quote, focus: $inputFocus,
             toolsPresented: $toolsPresented, historyPresented: historyPresented,
-            inputIdentifier: "agent.library.input", overLimit: message.composedInput.utf16.count > 8000,
+            inputIdentifier: "agent.library.input", messageLength: message.composedInput.utf16.count,
             showsAction: active || !message.input.isEmpty
         ) {
             if !message.allowSearch {
@@ -1181,7 +1226,7 @@ struct LibraryConversationMode: View {
         } action: {
             Button {
                 if active { Task { await cancel() } }
-                else { followsBottom = true; Task { await send() } }
+                else { Task { await send() } }
             } label: {
                 ConversationActionIcon(stopping: active)
             }
@@ -1196,12 +1241,6 @@ struct LibraryConversationMode: View {
                     LibraryNotebookView(token: token, path: path + "/notebook", clips: notebookClips,
                                         sources: notebookSources, reviewing: false, referenceSeed: nil)
                 }
-        }
-        .onChange(of: message.input) { _, value in
-            if message.allowSearch && message.canAddReference && value.hasSuffix("@") {
-                message.input = String(value.dropLast())
-                picking = true
-            }
         }
         .matchedGeometryEffect(id: "assistantComposer", in: composerMotion, properties: .position)
         .disabled(busy || message.pending != nil || (current != nil && !planReady))
@@ -1338,6 +1377,7 @@ struct LibraryConversationMode: View {
             message.pending?.failure = "连接网络后可重试"
             return
         }
+        followsBottom = true
         message.busy = true
         message.pending?.failure = nil
         error = ""
@@ -1588,7 +1628,7 @@ private struct LibrarySearchHit: Decodable, Identifiable {
 
 private extension LibraryChatDraft {
     func insert(_ hit: LibrarySearchHit) -> Bool {
-        guard !busy, canAddReference, !selection.contains(where: { $0.id == hit.novelId }) else { return false }
+        guard !busy, !awaitingReceipt, canAddReference, !selection.contains(where: { $0.id == hit.novelId }) else { return false }
         allowSearch = true
         selection.append(LibrarySelection(id: hit.novelId, title: hit.book + " · " + hit.title,
             pin: LibraryPin(chapterId: hit.chapterId, revision: hit.revision, offset: hit.offset)))

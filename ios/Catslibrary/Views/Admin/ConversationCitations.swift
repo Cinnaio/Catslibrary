@@ -3,7 +3,11 @@ import CatslibraryCore
 
 enum ReplyExcerpt {
     static func selectedText(in text: String, range: NSRange) -> String? {
-        guard range.length > 0, let selection = Range(range, in: text) else { return nil }
+        let body = text as NSString
+        guard range.location >= 0, range.length > 0, range.location <= body.length,
+              range.length <= body.length - range.location,
+              body.rangeOfComposedCharacterSequences(for: range) == range,
+              let selection = Range(range, in: text) else { return nil }
         // Source badges are attachments, never part of the author's quotation.
         let excerpt = String(text[selection])
             .replacingOccurrences(of: "\u{FFFC}", with: "")
@@ -55,7 +59,9 @@ struct CitationText: UIViewRepresentable {
                   let excerpt = ReplyExcerpt.selectedText(in: view.textStorage.string, range: range) else { return nil }
             let quote = UIAction(title: "引用选段", image: UIImage(systemName: "text.quote")) { [weak view] _ in
                 guard target.wrappedValue == nil else { return }
-                target.wrappedValue = AIAgentQuote(label: "回复选段", text: excerpt)
+                let item = AIAgentQuote(label: "回复选段", text: excerpt)
+                target.wrappedValue = item
+                guard target.wrappedValue == item else { return }
                 view?.selectedRange = NSRange(location: 0, length: 0)
                 UIAccessibility.post(notification: .announcement, argument: "选段已加入输入框")
             }

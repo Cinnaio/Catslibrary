@@ -193,6 +193,38 @@ final class AIAgentTests: XCTestCase {
         XCTAssertEqual(store.read(site: "site_A", userID: "", sessionID: "session_A"), .init())
     }
 
+    func testRecoverPendingPreservesEditableQuoteAndInputAfterReload() throws {
+        var draft = AIAgentLocalDraft()
+        let quote = AIAgentQuote(label: "回复选段", text: "这一句")
+        draft.pending = AIAgentPendingMessage(content: "【回复选段】\n> 这一句\n\n改写", providerPresetId: "",
+                                             originalInput: " 改写\n", originalQuote: quote)
+        var restored = try JSONDecoder().decode(AIAgentLocalDraft.self, from: JSONEncoder().encode(draft))
+        restored.recoverPending()
+        XCTAssertEqual(restored.input, " 改写\n")
+        XCTAssertEqual(restored.quote, quote)
+        XCTAssertNil(restored.pending)
+        restored.recoverPending()
+        XCTAssertEqual(restored.input, " 改写\n")
+    }
+
+    func testLegacyRecoveryAndNewDraftDoNotLoseText() throws {
+        var draft = AIAgentLocalDraft()
+        let data = Data(#"{"content":"旧内容","requestId":"id","providerPresetId":""}"#.utf8)
+        let old = try JSONDecoder().decode(AIAgentPendingMessage.self, from: data)
+        draft.pending = old
+        draft.recoverPending()
+        XCTAssertEqual(draft.input, "旧内容")
+        draft.input = "新问题"
+        draft.quote = AIAgentQuote(label: "提问", text: "新引用")
+        draft.pending = old
+        draft.recoverPending()
+        XCTAssertEqual(draft.input, "旧内容\n\n新问题")
+        XCTAssertEqual(draft.quote?.text, "新引用")
+        draft.pending = AIAgentPendingMessage(content: "计划指令", providerPresetId: "", chapterPlanIntent: .planning)
+        draft.recoverPending()
+        XCTAssertEqual(draft.input, "旧内容\n\n新问题")
+    }
+
     func testPendingChapterPlanTurnRetainsRequestModeAndConfirmedRevision() throws {
         let decoder = JSONDecoder()
         let old = #"{"requestId":"ios_agent_legacy","content":"调整开头","providerPresetId":"preset_A"}"#

@@ -1,6 +1,16 @@
 import SwiftUI
 import CatslibraryCore
 
+private extension AdminAIAgentConversationModel {
+    var transcriptQuote: Binding<AIAgentQuote?>? {
+        guard !sending, localDraft.pending == nil else { return nil }
+        return Binding(get: { self.localDraft.quote }, set: { value in
+            guard self.isCurrentAccount, !self.sending, self.localDraft.pending == nil else { return }
+            self.localDraft.quote = value
+        })
+    }
+}
+
 struct BookConversationMode: View {
     let historyPresented: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -226,9 +236,9 @@ struct BookConversationMode: View {
             DisclosureGroup("关联前的讨论节选 · \(excerpts.count) 轮") {
                 ForEach(excerpts, id: \.cursor) { excerpt in
                     VStack(alignment: .leading, spacing: 10) {
-                        ConversationQuestion(text: excerpt.question, quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
+                        ConversationQuestion(text: excerpt.question, quoted: model.transcriptQuote)
                         ConversationReply(text: excerpt.answer, material: $material,
-                                  quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }),
+                                  quoted: model.transcriptQuote,
                                           canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
                             referenceSeed = ConversationReferenceSeed(text: excerpt.answer)
                         }
@@ -552,7 +562,7 @@ private struct AgentMessageRow: View {
 
     @ViewBuilder private var message: some View {
         if event.role == "user" {
-            ConversationQuestion(text: event.content, quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
+            ConversationQuestion(text: event.content, quoted: model.transcriptQuote)
         } else if event.role == "assistant" && event.metadata.error != true {
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -625,7 +635,7 @@ private struct AgentMessageRow: View {
 
     private var replyActions: ConversationReplyActions {
         ConversationReplyActions(text: event.content, material: $material,
-                                 quoted: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }),
+                                 quoted: model.transcriptQuote,
                                  canReference: model.supportsWritingReferences && model.canChangeChapterPlan) {
             referenceSeed = ConversationReferenceSeed(text: event.content)
         }
@@ -658,7 +668,7 @@ private struct AgentMessageRow: View {
     @ViewBuilder private var replyText: some View {
         let actions = citationActions
         let text = AgentMarkdownView(content: event.content, citations: Set(actions.sources.map(\.number)),
-                                     quoteTarget: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
+                                     quoteTarget: model.transcriptQuote)
             .environment(\.citationActions, actions)
             .foregroundStyle(ReadingSpace.ink)
         if group.attachments.count == 1, let id = group.attachments.first?.metadata.artifactTaskId,
@@ -937,7 +947,7 @@ private struct AgentComposerView: View {
         ConversationComposer(
             input: $model.localDraft.input, quote: $model.localDraft.quote, focus: $inputFocus,
             toolsPresented: $toolsPresented, historyPresented: historyPresented,
-            inputIdentifier: "agent.composer", overLimit: model.composedInput.utf16.count > 8_000,
+            inputIdentifier: "agent.composer", messageLength: model.composedInput.utf16.count,
             showsAction: model.replying || model.sending || model.canSend || !model.localDraft.input.isEmpty
         ) {
             if let error = model.operationError { Text(error).font(.caption).foregroundStyle(AppTheme.danger).textSelection(.enabled) }
@@ -953,7 +963,9 @@ private struct AgentComposerView: View {
         }
         .confirmationDialog("先核对消息是否已发送", isPresented: $showDiscard, titleVisibility: .visible) {
             Button(model.localDraft.pending?.chapterPlanIntent == nil ? "取回文字，结束本次重试" : "结束本次重试") {
+                let restore = model.localDraft.pending?.chapterPlanIntent == nil
                 model.discardPending()
+                if restore { inputFocus = .message }
             }
             Button("取消", role: .cancel) {}
         } message: { Text("服务器可能已接收此消息。结束重试不会停止任务，再次发送会创建新的一轮。") }
@@ -1051,7 +1063,7 @@ private struct AgentComposerView: View {
             .disabled(model.working)
             .buttonStyle(.plain)
         } else {
-            Button { followsBottom = true; Task { await model.send() } } label: {
+            Button { Task { await model.send { followsBottom = true } } } label: {
                 ConversationActionIcon(stopping: false)
             }
             .accessibilityLabel(model.sending ? "正在发送" : "发送消息")
@@ -1079,7 +1091,7 @@ private struct AgentComposerView: View {
         Button(model.isRefreshing ? "正在核对…" : "核对发送状态") { Task { await model.refresh() } }
             .font(.caption).frame(minHeight: 44).disabled(model.isRefreshing)
         if model.pendingReceiptChecked {
-            Button("重试原消息") { followsBottom = true; Task { await model.send(retry: true) } }
+            Button("重试原消息") { Task { await model.send(retry: true) { followsBottom = true } } }
                 .font(.caption).frame(minHeight: 44).disabled(model.working || model.replying || model.isRefreshing)
         }
         Button(model.localDraft.pending?.chapterPlanIntent == nil ? "取回文字" : "结束重试") { showDiscard = true }

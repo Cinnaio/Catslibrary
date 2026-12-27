@@ -307,7 +307,7 @@ final class AdminAIAgentConversationModel {
         } catch { report(error) }
     }
 
-    func send(retry: Bool = false) async {
+    func send(retry: Bool = false, onStaged: () -> Void) async {
         guard isCurrentAccount, !sending, !working else { return }
         guard !AppState.shared.pathUnavailable else {
             AppFeedbackCenter.shared.show("连接网络后可发送，草稿已保留", kind: .info)
@@ -318,11 +318,13 @@ final class AdminAIAgentConversationModel {
         } else {
             guard canSend else { return }
             localDraft.pending = AIAgentPendingMessage(content: composedInput.trimmingCharacters(in: .whitespacesAndNewlines),
-                                                       providerPresetId: localDraft.providerPresetId, referenceSelection: referenceSelection)
+                                                       providerPresetId: localDraft.providerPresetId, referenceSelection: referenceSelection,
+                                                       originalInput: localDraft.input, originalQuote: localDraft.quote)
             localDraft.input = ""
             localDraft.quote = nil
         }
         guard let pending = localDraft.pending else { return }
+        onStaged()
         await deliver(pending)
     }
 
@@ -400,11 +402,8 @@ final class AdminAIAgentConversationModel {
     }
 
     func discardPending() {
-        guard !sending, let pending = localDraft.pending else { return }
-        if pending.chapterPlanIntent == nil {
-            localDraft.input = localDraft.input.isEmpty ? pending.content : pending.content + "\n\n" + localDraft.input
-        }
-        localDraft.pending = nil
+        guard isCurrentAccount, !sending, localDraft.pending != nil else { return }
+        localDraft.recoverPending()
         checkedRequestID = nil
         messageError = nil
     }
