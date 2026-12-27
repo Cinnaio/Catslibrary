@@ -70,7 +70,7 @@ export function analysisSourceMaterial({ id, chapterTitle, part, text }: Analysi
 
 /** Each saved section shares the same outline and book notes, with bounded local output. */
 export function analysisDraftPrompt(stage: import('./novel-analysis-draft').DraftStage, kind: AnalysisKind, final = false): string {
-  const base = `${PRINCIPLES}\n${FOCUS[kind]}\n${RECONCILE}`
+  const base = kind === 'style' ? `${PRINCIPLES}\n${FOCUS[kind]}` : `${PRINCIPLES}\n${FOCUS[kind]}\n${RECONCILE}`
   const reread = final ? '回查已经结束，仅使用已提供的材料；直接按本步骤指定格式输出，不再请求工具。' : kind === 'style' ? STYLE_REREAD : REREAD
   const outline = '小节结构为 {"title":"简短标题","focus":"本节分析范围，避免和其他节重复","sourceIds":["S1"]}。sourceIds 只能使用提供的编号，每节至多 24 个。'
   if (stage === 'outline') return `${base}\n为长篇分析规划目录，只输出 JSON：{"overview":"全局概览：统一人物称呼、时间顺序、关键关系与已确认变化，至多 800 字","sections":[小节结构]}。安排 3–6 个互补小节，按分析主题组织而非逐章复述；最多 8 节。每节 focus 至多 200 字。${outline} 文风分析的首节为续写文风要点。目录和概览不是新增事实依据。`

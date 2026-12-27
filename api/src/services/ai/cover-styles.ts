@@ -176,12 +176,12 @@ export const GENRE_STYLES: Record<Genre, GenreStyle> = {
   },
   romance: {
     tag: 'character-driven romance cover art with editorial emotional realism',
-    figure: 'two distinct protagonists shown through a story-specific gesture, distance, or consequence; never a generic posed couple',
-    background: 'a concrete setting and visual motif drawn from the novel premise, never a stock romance backdrop',
-    color: 'palette must follow the story emotion and setting; do not default to pink, warm white, or gold',
-    light: 'lighting must follow the emotional temperature and location; avoid automatic dreamy bokeh and sunset glow',
-    titleFont: 'mood-matched editorial title lettering with a distinctive but restrained treatment, never automatic pink glow',
-    authorFont: 'small clean author lettering with color and weight matched to the chosen visual concept, no decorative heart motif',
+    figure: 'two distinct protagonists shown through a story-specific gesture, distance, or consequence grounded in the premise',
+    background: 'a concrete setting and visual motif drawn directly from the novel premise',
+    color: 'story-matched palette anchored in the novel mood, setting, and season',
+    light: 'location-appropriate directional or ambient lighting matching the emotional temperature',
+    titleFont: 'mood-matched editorial title lettering with restrained, story-appropriate treatment',
+    authorFont: 'small clean author lettering with color and weight matched to the chosen visual concept',
   },
   mystery: {
     tag: 'dark mystery thriller, noir atmosphere, high contrast shadows',

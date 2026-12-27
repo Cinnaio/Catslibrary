@@ -92,6 +92,7 @@ export function buildCoverStoryPrompt(material: PreparedCoverMaterial, genreList
     'Use only directly supported facts. Keep unknown age, gender, clothing, objects, time period, and relationships unknown when the source does not state them.',
     'A standalone R18, 18+, 18禁, 成人向, or 成人内容 label is a rating/category marker, not a request for explicit content. Set contentMode=non_explicit unless the source describes an explicit request for this cover.',
     'Do not invent a ring from jewelry, a letter from a message, a train ticket from an airport, a palace from an ancient category, or a fixed character identity from a genre label.',
+    'Example: if description says "她戴着祖母的珠宝在机场收到分手消息", record object="grandmother\'s jewelry", setting="airport", event="received a breakup message"; list "specific jewelry type, message medium, character age, clothing" in unknowns.',
     `SOURCE_JSON=${material.analysisText}`,
   ].join('\n')
 }
@@ -112,7 +113,7 @@ export function buildCoverVisualPrompt(args: {
   }
   return [
     'Task: design one concise, non-explicit English visual concept for a novel cover.',
-    'Return one JSON object only with version=1, subject, action, setting, spatial, supportingDetail, factIds, inventedPresentation.',
+    'Return one JSON object only: {"version":1,"subject":"<=200 chars","action":"<=200 chars","setting":"<=200 chars","spatial":"<=200 chars","supportingDetail":"<=200 chars","factIds":["verified id"],"inventedPresentation":["up to 3 framing/lighting choices"]}.',
     'Every story detail must come from the verified facts. inventedPresentation may only choose camera distance, light intensity, negative space, texture, or framing; it may not add plot facts.',
     `Composition: ${direction.composition}. Composition rule: ${compositionPrompt}.`,
     `Selected visual treatment (the only style source): ${stylePrompt}.`,

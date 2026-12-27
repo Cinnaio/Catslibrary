@@ -1,5 +1,13 @@
 # 变更记录
 
+## API 1.35.1（追加提示词质量 P2 优化，源码候选）
+
+- 内容分级 AI 使用 `<DATA>...</DATA>` 成对边界封装快照，补充置信度校准标尺、3 组典型边界示例（含武侠弱词误报与 `hasBody=false`），并说明脱敏短引规则以降低上游策略拦截误伤。
+- 封面 `buildCoverStoryPrompt` 补充 1 组反脑补示例，`buildCoverVisualPrompt` 明示各字段字符上限；将 `GENRE_STYLES.romance` 中的密集否定约束改为正向视觉描述，降低图像模型反向触发风险。
+- 增量账本按需裁剪系统提示词：仅在 `goalReviewTargets` 非空时注入旧目标复核细则，仅在存在 `previousValidationError` 时注入重试修正规则。
+- `agent-continuation` 补充 `text`、`goal`、`beats` 长度上限说明；`novel-analysis-prompts` 的 `analysisDraftPrompt` 在 `style` 模式下跳过无关的 `RECONCILE` 规则。
+- 来源为本条所在提交，沿用未部署的 API 1.35.1 候选版本，无新增迁移或客户端改动。API 类型检查通过；未运行测试套件、构建、部署或真机验收。
+
 ## API 1.35.1（追加提示词质量 P1 修复，源码候选）
 
 - 封面 v3 视觉概念生成改为固定传无标题版 `stylePrompt`，精简 `VERIFIED_BRIEF` 移除审计字段，并在 `buildCoverStoryPrompt` 明确英文输出语言；修复 `cover-prompt` 与 `cover` 中正则替换缺少单词边界及 `no watermark`/`no logo` 被改写为 `no extra mark` 的问题，统一 `doodle_journal` 无文字版配色，转义书名/作者单引号。
