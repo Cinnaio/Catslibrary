@@ -19,6 +19,17 @@ function Require-ReaderPattern {
     }
 }
 
+Require-ReaderPattern "chapter loading keeps the paper clear and delays only the indicator" (
+    $readerView -notmatch 'skeleton:\s*\.text|正在排版本章' -and
+    $readerView -match '(?s)struct ReaderLoadingIndicator: View.*?\.allowsHitTesting\(false\).*?Task\.sleep\(for: \.milliseconds\(400\)\).*?if !Task\.isCancelled' -and
+    $readerView -match '(?s)if waitingForBody \{\s*ReaderLoadingIndicator.*?\.id\(.*?chapterOrder.*?requestedChapterID' -and
+    ([regex]::Matches($readerView, 'chapterFailure\(errorMessage\)').Count -eq 2)
+)
+Require-ReaderPattern "reader status shows offline mode without a cache probe" (
+    $readerView -match 'offlineOnly \|\| appState\.pathUnavailable \? percentText \+ " · 离线" : percentText' -and
+    $readerView -notmatch 'chapterAvailabilityLabel|chapterIsSaved|阅读缓存|未缓存'
+)
+
 $configureBlock = [regex]::Match(
     $selectableTextView,
     '(?s)private func configure\(_ view: ThoughtSelectableTextView\) \{(.*?)\r?\n    \}\r?\n\}'

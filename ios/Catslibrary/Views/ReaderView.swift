@@ -2,6 +2,29 @@ import SwiftUI
 import CatslibraryCore
 import UIKit
 
+/// 只延迟等待提示。正文或错误一旦就绪，移除视图即可取消计时。
+private struct ReaderLoadingIndicator: View {
+    let ink: Color
+    @State private var visible = false
+
+    var body: some View {
+        ZStack {
+            if visible { AppActivityIndicator(tint: ink.opacity(0.7)) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在读取本章")
+        .accessibilityHidden(!visible)
+        .task {
+            visible = false
+            do { try await Task.sleep(for: .milliseconds(400)) }
+            catch { return }
+            if !Task.isCancelled { visible = true }
+        }
+    }
+}
+
 private final class ReaderPercentBox {
     var value: Double = 0
 }
@@ -104,7 +127,7 @@ struct ReaderView: View {
     @State private var requestedChapterID: String
     @State private var initialCitation: ConversationCitation?
     @State private var searchNeedsJump: Bool
-    @State private var echoNavigationRevision = 0
+    @State private var chapterLoadRevision = 0
     @State private var pendingSearchCharacter: Int?
     @State private var searchLocationMissing = false
     @State private var showEdge = false
@@ -142,7 +165,6 @@ struct ReaderView: View {
     @State private var pendingRestorePercent: Double?
     @State private var interactionFeedback = 0
     @State private var fontRevision = 0
-    @State private var chapterIsSaved = false
     /// 同一宽度与字阶下只增加保留高度，避免进度文字换行导致分页反复重排。
     @State private var measuredChromeSize = CGSize(width: 0, height: 78)
     @State private var measuredChromeTypeSize: DynamicTypeSize?
@@ -334,6 +356,12 @@ struct ReaderView: View {
                     pagedReader(geo: geo)
                 } else {
                     readerScroll(geo: geo)
+                }
+            }
+            .overlay {
+                if waitingForBody {
+                    ReaderLoadingIndicator(ink: ink)
+                        .id("\(chapterOrder):\(requestedChapterID)")
                 }
             }
         }
@@ -671,7 +699,7 @@ struct ReaderView: View {
         .modifier(ReaderStatisticsModifier(owner: statsOwner, novelID: novel.id,
             chapterID: chapter?.id, mode: offlineOnly ? "safe" : ContentAccessStore.shared.mode,
             visible: statisticsVisible))
-        .task(id: "\(novel.id)-\(chapterOrder)-\(requestedChapterID)-\(ContentAccessStore.shared.mode)-\(echoNavigationRevision)") { await load() }
+        .task(id: "\(novel.id)-\(chapterOrder)-\(requestedChapterID)-\(ContentAccessStore.shared.mode)-\(chapterLoadRevision)") { await load() }
         .task(id: ContentAccessStore.shared.revision) {
             let selection = directorySelection
             guard !offlineOnly, preloadedChapters.isEmpty,
@@ -764,23 +792,34 @@ struct ReaderView: View {
         .readerContentAccess(isRestricted: novel.isRestricted)
     }
 
-    /// 阅读区内容：加载中 / 加载失败 / 章节正文（居中标题 + 带首行缩进的段落）。
+    private var waitingForBody: Bool {
+        if chapter == nil { return isLoading }
+        return settings.pageMode == "page" ? pages.isEmpty : isPositioningChapter
+    }
+
+    private func chapterFailure(_ message: String) -> some View {
+        ContentUnavailableView {
+            Label("无法打开这一章", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(message)
+        } actions: {
+            Button {
+                chapterLoadRevision &+= 1
+            } label: {
+                Text("重试")
+                    .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(ScaleButtonStyle(pressedScale: 0.98))
+        }
+        .foregroundStyle(ink)
+        .frame(maxWidth: .infinity, minHeight: 300)
+    }
+
     @ViewBuilder
     private func readingContent(width: CGFloat) -> some View {
-        if isLoading && chapter == nil {
-            AppLoadingState("正在读取本章…", tint: ink, skeleton: .text)
-                .frame(minHeight: 300)
-        } else if let errorMessage, chapter == nil {
-            ContentUnavailableView {
-                Label("无法打开这一章", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(errorMessage)
-            } actions: {
-                Button("重试") { Task { await load() } }
-                    .buttonStyle(ScaleButtonStyle(pressedScale: 0.98))
-            }
-            .foregroundStyle(ink)
-            .frame(maxWidth: .infinity, minHeight: 300)
+        if let errorMessage, chapter == nil, !isLoading {
+            chapterFailure(errorMessage)
         } else if let chapter {
             let paragraphThoughts = thoughtsByParagraph
             let mediaByPosition = Dictionary(grouping: resolvedIllustrations, by: \.position).mapValues { $0.map(\.item) }
@@ -1176,23 +1215,10 @@ struct ReaderView: View {
         let key = "\(chapter?.id ?? "-"):\(Int(contentWidth)):\(Int(contentHeight)):\(settings.fontSizeIndex):\(settings.lineHeight):\(readerParagraphSpacing):\(settings.useSerif):\(dynamicTypeSize):\(fontRevision):\(thoughtIDs):\(mediaKey):\(isLoading):\(searchQuery):\(pendingSearchCharacter ?? -1)"
 
         return Group {
-            if isLoading && chapter == nil {
-                AppLoadingState("正在读取本章…", tint: ink, skeleton: .text)
-                    .frame(minHeight: 300)
-            } else if let errorMessage, chapter == nil {
-                ContentUnavailableView {
-                    Label("无法打开这一章", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(errorMessage)
-                } actions: {
-                    Button("重试") { Task { await load() } }
-                        .buttonStyle(ScaleButtonStyle(pressedScale: 0.98))
-                }
-                .foregroundStyle(ink)
-                .frame(maxWidth: .infinity, minHeight: 300)
-            } else if pages.isEmpty {
-                AppLoadingState("正在排版本章…", tint: ink)
-                    .frame(minHeight: 300)
+            if let errorMessage, chapter == nil, !isLoading {
+                chapterFailure(errorMessage)
+            } else if chapter == nil || pages.isEmpty {
+                Color.clear
             } else {
                 TabView(selection: $currentPage) {
                     ForEach(pages.indices, id: \.self) { index in
@@ -1406,7 +1432,7 @@ struct ReaderView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(ScaleButtonStyle(pressedScale: 0.92))
-            .accessibilityLabel("第 \(chapterOrder) / \(totalOrderCount) 章，\(percentText)，\(chapterAvailabilityLabel)，目录")
+            .accessibilityLabel("第 \(chapterOrder) / \(totalOrderCount) 章，\(readingProgressLabel)，目录")
             .accessibilityValue(chapter?.title ?? "")
             .accessibilityHint("打开章节目录")
             .accessibilityIdentifier("reader.progress")
@@ -1422,9 +1448,8 @@ struct ReaderView: View {
         .appGlassEffect(.regular, fallback: paper, in: RoundedRectangle(cornerRadius: 22))
     }
 
-    private var chapterAvailabilityLabel: String {
-        if !offlineOnly && ContentAccessStore.shared.mode == "adult" { return chapterIsSaved ? "已缓存" : "阅读缓存" }
-        return chapterIsSaved ? "离线可读" : "未缓存"
+    private var readingProgressLabel: String {
+        offlineOnly || appState.pathUnavailable ? percentText + " · 离线" : percentText
     }
 
     private var readerStatusText: some View {
@@ -1435,23 +1460,13 @@ struct ReaderView: View {
                 .contentTransition(.numericText())
                 .foregroundStyle(ink)
                 .appTextLineLimit(1)
-            Group {
-                if dynamicTypeSize >= .xxxLarge {
-                    VStack(spacing: 2) {
-                        Text(percentText).monospacedDigit().contentTransition(.numericText())
-                        Text(chapterAvailabilityLabel)
-                    }
-                } else {
-                    HStack(spacing: 5) {
-                        Text(percentText).monospacedDigit().contentTransition(.numericText())
-                        Text("·").accessibilityHidden(true)
-                        Text(chapterAvailabilityLabel)
-                    }
-                }
-            }
-            .font(.caption2)
-            .foregroundStyle(ink.opacity(0.72))
-            .fixedSize(horizontal: false, vertical: true)
+            Text(readingProgressLabel)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .multilineTextAlignment(.center)
+                .font(.caption2)
+                .foregroundStyle(ink.opacity(0.72))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 6)
     }
@@ -1803,7 +1818,6 @@ struct ReaderView: View {
         pendingRestorePercent = nil
         pendingScrollRestore = nil
         openingScrollTarget = nil
-        chapterIsSaved = false
         chapterThoughts = []
         chapterIllustrations = nil
         illustrationPositions = [:]
@@ -2028,11 +2042,6 @@ struct ReaderView: View {
         suppressPercent = isPositioningChapter || pendingScrollRestore != nil || !isScrolling
         loadThoughts(for: r.chapter.id)
         prefetchNextChapter()
-        let isSaved = await APIClient.shared.hasCachedChapter(
-            id: r.chapter.id, mode: offlineOnly ? "safe" : ContentAccessStore.shared.mode
-        )
-        guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
-        chapterIsSaved = isSaved
         isLoading = false
         if restoredBody && !appState.readingLocally {
             async let refresh: Void = refreshCachedChapter(id: id, order: order)
@@ -2143,7 +2152,7 @@ struct ReaderView: View {
         if chapter?.id == source.chapterId {
             // Reload even within the current chapter before checking the source fingerprint.
             resetForNewChapter()
-            echoNavigationRevision &+= 1
+            chapterLoadRevision &+= 1
         } else {
             requestedChapterID = source.chapterId
             chapterOrder = source.chapterOrder
@@ -2397,7 +2406,7 @@ struct ReaderView: View {
               directory.target(id: target.id, order: target.order)?.order == target.order else { return false }
         if chapter?.id == target.id && chapterOrder == target.order { return true }
         if requestedChapterID == target.id && chapterOrder == target.order {
-            if !isLoading { echoNavigationRevision &+= 1 }
+            if !isLoading { chapterLoadRevision &+= 1 }
             return true
         }
         // Capture the old position before either half of the chapter identity changes.
