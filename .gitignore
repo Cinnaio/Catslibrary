@@ -25,6 +25,7 @@ data/
 
 # ── OS / 编辑器 ──
 .DS_Store
+._*
 Thumbs.db
 .claude/
 .codex/
