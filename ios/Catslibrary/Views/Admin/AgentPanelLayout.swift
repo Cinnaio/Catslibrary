@@ -169,8 +169,8 @@ struct ConversationBubble: View {
             Text(verbatim: text).textSelection(.enabled)
                 .foregroundStyle(ReadingSpace.ink).lineSpacing(4)
                 .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(ReadingSpace.userMessage, in: UnevenRoundedRectangle(
-                    topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20))
+                .background(ReadingSpace.profileFill, in: UnevenRoundedRectangle(
+                    topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 12, topTrailingRadius: 20))
         }
     }
 }
@@ -412,13 +412,19 @@ struct ConversationProgress: View {
     }
 
     var body: some View {
-        Text(verbatim: label)
-            .font(.footnote)
-            .foregroundStyle(ReadingSpace.profileMuted)
-            .opacity(!reduceMotion && dimmed ? 0.72 : 1)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 1.15).repeatForever(autoreverses: true), value: dimmed)
-            .onAppear { dimmed = true }
-            .accessibilityIdentifier("agent.reply.progress")
+        HStack(spacing: 8) {
+            NotebookCat(compact: true)
+                .frame(width: 38, height: 28)
+                .scaleEffect(x: 1, y: dimmed ? 0.92 : 1, anchor: .bottom)
+                .opacity(dimmed ? 0.78 : 1)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: dimmed)
+                .onChange(of: reduceMotion, initial: true) { _, reduced in dimmed = !reduced }
+                .accessibilityHidden(true)
+            Text(verbatim: label)
+                .font(.footnote)
+                .foregroundStyle(ReadingSpace.profileMuted)
+                .accessibilityIdentifier("agent.reply.progress")
+        }
     }
 }
 
@@ -476,7 +482,7 @@ struct ConversationReply: View {
     let useReference: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            AgentMarkdownView(content: text, citations: citations)
+            AgentMarkdownView(content: text, citations: citations, quoteTarget: $quoted)
                 .foregroundStyle(ReadingSpace.ink)
             ConversationReplyActions(text: text, material: $material, quoted: $quoted,
                                      canReference: canReference, saveDraft: saveDraft, useReference: useReference)
@@ -827,7 +833,7 @@ private struct ConversationTranscript<Content: View>: View {
 
     var body: some View {
         // Measure loaded messages before resolving the bottom edge. History is paged.
-        VStack(alignment: .leading, spacing: 18) { content() }
+        VStack(alignment: .leading, spacing: 22) { content() }
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .frame(maxWidth: 760, alignment: .leading)

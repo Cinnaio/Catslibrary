@@ -4,11 +4,12 @@ import CatslibraryCore
 struct AgentMarkdownView: View {
     let content: String
     var citations: Set<Int> = []
+    var quoteTarget: Binding<AIAgentQuote?>? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(AgentMarkdown.blocks(content).enumerated()), id: \.offset) { _, block in
-                AgentMarkdownBlockView(block: block, citations: citations)
+                AgentMarkdownBlockView(quoteTarget: quoteTarget, block: block, citations: citations)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -16,7 +17,8 @@ struct AgentMarkdownView: View {
     }
 }
 
-private struct AgentMarkdownBlockView: View, Equatable {
+private struct AgentMarkdownBlockView: View {
+    var quoteTarget: Binding<AIAgentQuote?>? = nil
     let block: AgentMarkdownBlock
     let citations: Set<Int>
     var streaming = false
@@ -25,9 +27,10 @@ private struct AgentMarkdownBlockView: View, Equatable {
     var body: some View {
         switch block {
         case .paragraph(let text):
-            inlineView(text, spacing: 5).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+            inlineView(text, spacing: 6).lineSpacing(6).fixedSize(horizontal: false, vertical: true)
         case .heading(let level, let text):
             inlineView(text, style: level <= 2 ? .title3 : .headline, bold: true).font(level <= 2 ? .title3.weight(.semibold) : .headline)
+                .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
         case .item(let marker, let text, let indent):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -37,7 +40,7 @@ private struct AgentMarkdownBlockView: View, Equatable {
             .padding(.leading, CGFloat(indent) * 12)
         case .quote(let text):
             HStack(spacing: 12) {
-                Rectangle().fill(AppTheme.border).frame(width: 3)
+                Capsule().fill(ReadingSpace.profileLine).frame(width: 2)
                 inlineView(text, spacing: 4, secondary: true).foregroundStyle(AppTheme.textSecondary).lineSpacing(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -54,7 +57,7 @@ private struct AgentMarkdownBlockView: View, Equatable {
                     ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                inlineView(cell, bold: rowIndex == 0, allowsCursor: false).fontWeight(rowIndex == 0 ? .semibold : .regular)
+                                inlineView(cell, bold: rowIndex == 0, tableCell: true).fontWeight(rowIndex == 0 ? .semibold : .regular)
                                     .frame(minWidth: 80, maxWidth: 260, alignment: .leading)
                             }
                         }
@@ -68,13 +71,13 @@ private struct AgentMarkdownBlockView: View, Equatable {
     }
 
     @ViewBuilder private func inlineView(_ text: String, style: UIFont.TextStyle = .body, spacing: CGFloat = 0,
-                                         secondary: Bool = false, bold: Bool = false, allowsCursor: Bool = true) -> some View {
-        let (value, groups) = inline(text, allowsCursor: allowsCursor)
-        if groups.isEmpty {
+                                         secondary: Bool = false, bold: Bool = false, tableCell: Bool = false) -> some View {
+        let (value, groups) = inline(text, allowsCursor: !tableCell)
+        if groups.isEmpty && (quoteTarget == nil || tableCell) {
             Text(value)
         } else {
             CitationText(value: value, groups: groups, streaming: streaming, style: style,
-                         spacing: spacing, secondary: secondary, bold: bold)
+                         spacing: spacing, secondary: secondary, bold: bold, quoteTarget: tableCell ? nil : quoteTarget)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -173,6 +176,16 @@ struct ConversationTextBuffer {
     }
 }
 
+// Only live blocks skip unchanged renders. Completed replies carry a session-specific binding.
+private struct StreamingBlock: View, Equatable {
+    let block: AgentMarkdownBlock
+    let cursor: Bool
+
+    var body: some View {
+        AgentMarkdownBlockView(block: block, citations: [], streaming: true, cursor: cursor)
+    }
+}
+
 struct ConversationStreamText: View {
     let preview: String
     var running = true
@@ -183,7 +196,7 @@ struct ConversationStreamText: View {
         VStack(alignment: .leading, spacing: 12) {
             let blocks = buffer.blocks
             ForEach(blocks.indices, id: \.self) { index in
-                AgentMarkdownBlockView(block: blocks[index], citations: [], streaming: true,
+                StreamingBlock(block: blocks[index],
                     cursor: running && !reduceMotion && index == blocks.count - 1)
                     .equatable()
             }

@@ -2,6 +2,15 @@ import XCTest
 @testable import Catslibrary
 
 final class ConversationReferencePolicyTests: XCTestCase {
+    func testReplyExcerptUsesUTF16SelectionAndOmitsSourceBadges() {
+        let text = "前文🐾 她\u{FFFC}笑了。 后文"
+        let selected = (text as NSString).range(of: " 她\u{FFFC}笑了。 ")
+        XCTAssertEqual(ReplyExcerpt.selectedText(in: text, range: selected), "她笑了。")
+        XCTAssertNil(ReplyExcerpt.selectedText(in: text, range: (text as NSString).range(of: "\u{FFFC}")))
+        XCTAssertNil(ReplyExcerpt.selectedText(in: text, range: NSRange(location: 3, length: 1)))
+        XCTAssertNil(ReplyExcerpt.selectedText(in: text, range: NSRange(location: 0, length: 0)))
+    }
+
     func testLiveReplyStabilizesParagraphsAndResetsForNewRound() {
         var buffer = ConversationTextBuffer()
         let message = "第一段。\n\n**第二段**[1]。\n\n- 春天\n- 夏天\n\n👨‍👩‍👧‍👦"

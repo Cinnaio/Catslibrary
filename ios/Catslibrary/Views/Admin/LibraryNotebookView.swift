@@ -521,7 +521,9 @@ struct LibraryNotebookView: View {
 }
 
 /// 线稿使用归一化画布，随手记空状态缩放。
-private struct NotebookCat: View {
+struct NotebookCat: View {
+    var compact = false
+
     var body: some View {
         Canvas { context, size in
             context.scaleBy(x: size.width / 120, y: size.height / 86)
@@ -538,9 +540,11 @@ private struct NotebookCat: View {
             line(101, 54)
             move(11, 56); line(51, 61); line(114, 56)
             move(51, 61); curve(45, 65, 45, 75, 51, 80)
-            move(45, 61); curve(40, 65, 40, 74, 45, 79)
-            move(109, 61); line(64, 65); move(52, 76); line(108, 70)
-            move(108, 67); line(86, 69)
+            if !compact {
+                move(45, 61); curve(40, 65, 40, 74, 45, 79)
+                move(109, 61); line(64, 65); move(52, 76); line(108, 70)
+                move(108, 67); line(86, 69)
+            }
             // 蜷起的身体与尾巴
             move(48, 33); curve(69, 6, 108, 19, 107, 41)
             curve(107, 56, 90, 57, 68, 55)
@@ -548,19 +552,19 @@ private struct NotebookCat: View {
             curve(97, 52, 99, 39, 88, 35)
             move(63, 47); curve(64, 37, 74, 32, 83, 34)
             move(49, 49); curve(52, 53, 56, 54, 61, 53)
-            move(69, 49); line(68, 53); move(74, 50); line(73, 54)
+            if !compact { move(69, 49); line(68, 53); move(74, 50); line(73, 54) }
             // 耳朵、闭眼与胡须
             move(18, 39); line(15, 23); line(28, 31)
             curve(32, 30, 36, 30, 39, 31); line(50, 23); line(48, 39)
             curve(56, 59, 11, 62, 18, 39)
-            move(19, 29); line(21, 35); move(46, 29); line(44, 35)
+            if !compact { move(19, 29); line(21, 35); move(46, 29); line(44, 35) }
             move(23, 42); curve(25, 45, 28, 45, 30, 42)
             move(36, 42); curve(38, 45, 41, 45, 43, 42)
             move(31, 47); line(33, 49); line(35, 47); line(31, 47)
             move(24, 47); line(10, 44); move(24, 49); line(10, 51)
             move(42, 47); line(55, 44); move(42, 49); line(54, 51)
             context.stroke(lines, with: .color(AppTheme.primary.opacity(0.87)),
-                           style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round))
+                           style: StrokeStyle(lineWidth: compact ? 2.8 : 1.15, lineCap: .round, lineJoin: .round))
             for (x, y, r) in [(35.0, 15.0, 3.0), (55.0, 10.0, 6.0), (106.0, 20.0, 3.5)] {
                 var star = Path()
                 star.move(to: CGPoint(x: x, y: y - r))

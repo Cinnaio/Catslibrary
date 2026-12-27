@@ -1,11 +1,22 @@
 import SwiftUI
 import CatslibraryCore
 
+enum ReplyExcerpt {
+    static func selectedText(in text: String, range: NSRange) -> String? {
+        guard range.length > 0, let selection = Range(range, in: text) else { return nil }
+        // Source badges are attachments, never part of the author's quotation.
+        let excerpt = String(text[selection])
+            .replacingOccurrences(of: "\u{FFFC}", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return excerpt.isEmpty ? nil : excerpt
+    }
+}
+
 private final class CitationAttachment: NSTextAttachment {
     var numbers: [Int] = []
 }
 
-/// Only paragraphs with receipts use TextKit. An attachment never splits across two lines.
+/// TextKit supports selection menus and keeps each source attachment on one line.
 struct CitationText: UIViewRepresentable {
     let value: AttributedString
     let groups: [CitationGroup]
@@ -14,6 +25,7 @@ struct CitationText: UIViewRepresentable {
     let spacing: CGFloat
     let secondary: Bool
     let bold: Bool
+    let quoteTarget: Binding<AIAgentQuote?>?
     @Environment(\.citationActions) private var actions
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -34,6 +46,22 @@ struct CitationText: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var rendered: LayoutKey?
         var actions = CitationActions()
+        var quoteTarget: Binding<AIAgentQuote?>?
+
+        func textView(_ view: UITextView, editMenuForTextInRanges ranges: [NSValue],
+                      suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard let target = quoteTarget, target.wrappedValue == nil, ranges.count == 1,
+                  let range = ranges.first?.rangeValue,
+                  let excerpt = ReplyExcerpt.selectedText(in: view.textStorage.string, range: range) else { return nil }
+            let quote = UIAction(title: "引用选段", image: UIImage(systemName: "text.quote")) { [weak view] _ in
+                guard target.wrappedValue == nil else { return }
+                target.wrappedValue = AIAgentQuote(label: "回复选段", text: excerpt)
+                view?.selectedRange = NSRange(location: 0, length: 0)
+                UIAccessibility.post(notification: .announcement, argument: "选段已加入输入框")
+            }
+            return UIMenu(children: [quote] + suggestedActions)
+        }
+
         var follow: (URL) -> Void = { _ in }
 
         private func sources(_ view: UITextView, _ item: UITextItem) -> [CitationSource] {
@@ -94,6 +122,7 @@ struct CitationText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.quoteTarget = quoteTarget
         context.coordinator.actions = actions
         context.coordinator.follow = { openURL($0) }
         // Draft changes refresh the menu actions but must not reset an active text selection.

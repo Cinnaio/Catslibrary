@@ -267,6 +267,7 @@ struct BookConversationMode: View {
                     AgentActivityGroupView(events: group.activities, references: group.references, showArtifact: { panel = .artifact($0) }) { followsBottom = false }
                 }
             }
+            .padding(.top, index > 0 && group.firstEvent.role == "user" ? 6 : 0)
         }
         replyStatus
         if let offer = model.interruptedReply { recoveryRow(offer) }
@@ -656,7 +657,8 @@ private struct AgentMessageRow: View {
 
     @ViewBuilder private var replyText: some View {
         let actions = citationActions
-        let text = AgentMarkdownView(content: event.content, citations: Set(actions.sources.map(\.number)))
+        let text = AgentMarkdownView(content: event.content, citations: Set(actions.sources.map(\.number)),
+                                     quoteTarget: Binding(get: { model.localDraft.quote }, set: { model.localDraft.quote = $0 }))
             .environment(\.citationActions, actions)
             .foregroundStyle(ReadingSpace.ink)
         if group.attachments.count == 1, let id = group.attachments.first?.metadata.artifactTaskId,
