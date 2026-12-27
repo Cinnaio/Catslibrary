@@ -7,12 +7,29 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 
 def run(*args, **kwargs):
     subprocess.run(args, check=True, **kwargs)
+
+
+def prepare_metal():
+    # The optional toolchain can be installed but not yet mounted after a VM restart.
+    # Invoke the compiler itself: locating the xcrun shim does not verify readiness.
+    print("[Metal] 正在检查 iPhoneOS 着色器编译器…")
+    for attempt in range(2):
+        try:
+            run("xcrun", "--sdk", "iphoneos", "metal", "-v", timeout=60)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            if attempt:
+                sys.exit(f"error: Metal 编译器不可用（{error}）。请在 Mac 上检查 xcodebuild -showComponent MetalToolchain，"
+                         "若缺失请运行 xcodebuild -downloadComponent MetalToolchain。")
+            print("[Metal] 编译器暂未就绪，3 秒后重试…")
+            time.sleep(3)
 
 
 def verify(app, version, build):
@@ -59,6 +76,7 @@ def main(mode, version, build):
         os.chdir(source)
         os.environ["PATH"] = f"{Path.home()}/.local/bin:/usr/local/bin:/opt/homebrew/bin:" + os.environ["PATH"]
         run("xcodebuild", "-version")
+        prepare_metal()
         run("xcodegen", "generate", "--use-cache")
         derived = root / mode
         fast = mode == "fast"
