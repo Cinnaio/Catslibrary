@@ -145,16 +145,17 @@ struct NovelDetailView: View {
             ChapterListView(
                 novel: currentNovel,
                 currentOrder: directory.first { $0.id == progress?.chapterId }?.order,
+                currentID: progress?.chapterId,
                 initialChapters: directory,
                 offlineOnly: offline,
                 directorySort: $chaptersDescending,
                 onClose: { showChapterSearch = false }
-            ) { order in
-                guard directory.contains(where: { $0.order == order }) else { return }
+            ) { target, entries in
                 pendingReaderRequest = DetailReaderRequest(
-                    launch: ReaderLaunch(novel: currentNovel, chapterOrder: order, preloadedChapters: directory),
-                    offlineOnly: offline
+                    launch: ReaderLaunch(novel: currentNovel, chapterOrder: target.order, preloadedChapters: entries),
+                    offlineOnly: offline, initialChapterID: target.id
                 )
+                return true
             }
         }
         .sheet(isPresented: $showOfflineOptions) {
@@ -213,7 +214,7 @@ struct NovelDetailView: View {
     private func openReader(_ chapter: ChapterMeta) {
         readerRequest = DetailReaderRequest(
             launch: ReaderLaunch(novel: currentNovel, chapterOrder: chapter.order, preloadedChapters: chapters),
-            offlineOnly: isShowingOffline
+            offlineOnly: isShowingOffline, initialChapterID: chapter.id
         )
     }
 
@@ -497,7 +498,7 @@ struct NovelDetailView: View {
                         novel: currentNovel,
                         chapterOrder: chapter.order,
                         preloadedChapters: chapters,
-                        offlineOnly: isShowingOffline
+                        offlineOnly: isShowingOffline, initialChapterID: chapter.id
                     )
                 } label: {
                     chapterRowLabel(chapter, selectionMode: false)
@@ -878,7 +879,7 @@ struct NovelDetailView: View {
                             novel: currentNovel,
                             chapterOrder: chapter.order,
                             preloadedChapters: chapters,
-                            offlineOnly: isShowingOffline
+                            offlineOnly: isShowingOffline, initialChapterID: chapter.id
                         )
                     } label: {
                         continueReadingLabel(chapter)

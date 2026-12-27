@@ -29,7 +29,7 @@ final class OfflineReadingStore {
 
     private let defaults: UserDefaults
     private let preserveChapter: (String, String) async throws -> Bool
-    private let removeChapter: (String, String) async -> Void
+    private let removeChapter: (String, String) async -> Bool
     private let downloadChapter: (String, String) async throws -> Void
     private let hasChapter: (String, String) async -> Bool
     private let savedBodyRevision: (String, String) async -> Int?
@@ -42,7 +42,9 @@ final class OfflineReadingStore {
     private var downloadJobs: [UUID: DownloadJob] = [:]
     private var clearingUserIDs: Set<String> = []
     var isRemovingAll: Bool { activeUserID.map { clearingUserIDs.contains($0) } ?? false }
-    private var sessionGeneration = UUID()
+    private(set) var sessionGeneration = UUID()
+    private var removingSelection: Session?
+    var isRemovingBooks: Bool { removingSelection != nil && removingSelection == currentSession }
     private(set) var manifestRevision = UUID()
     private(set) var activeUserID: String?
     private(set) var isOfflineSession = false
@@ -62,7 +64,7 @@ final class OfflineReadingStore {
         preserveChapter: @escaping (String, String) async throws -> Bool = { chapterID, userID in
             try await APIClient.shared.preserveOfflineChapter(id: chapterID, userID: userID)
         },
-        removeChapter: @escaping (String, String) async -> Void = { chapterID, userID in
+        removeChapter: @escaping (String, String) async -> Bool = { chapterID, userID in
             await APIClient.shared.removeCachedChapter(id: chapterID, userID: userID)
         },
         downloadChapter: @escaping (String, String) async throws -> Void = { chapterID, userID in
@@ -194,7 +196,7 @@ final class OfflineReadingStore {
             lastError = "限制级作品仅支持在线阅读，暂不支持离线下载。"
             return
         }
-        guard let session = currentSession, !isRemovingAll, batchNovelID == nil else { return }
+        guard let session = currentSession, !isRemovingAll, !isRemovingBooks, batchNovelID == nil else { return }
 
         batchNovelID = novel.id
         batchCompleted = 0
@@ -280,8 +282,9 @@ final class OfflineReadingStore {
 
     @discardableResult
     func remove(novelID: String, chapterID: String) async -> Bool {
-        guard let session = currentSession else { return false }
-        await removeChapter(chapterID, session.userID)
+        guard let session = currentSession, !isRemovingBooks, !isRemovingAll,
+              books.contains(where: { $0.id == novelID && $0.chapters.contains { $0.id == chapterID } }),
+              await removeChapter(chapterID, session.userID) else { return false }
         guard isCurrent(session) else { return false }
         guard let bookIndex = books.firstIndex(where: { $0.novel.id == novelID }) else { return false }
         guard books[bookIndex].chapters.contains(where: { $0.id == chapterID }) else { return false }
@@ -294,31 +297,39 @@ final class OfflineReadingStore {
         return true
     }
 
-    /// 删除选中的离线书籍及其全部章节缓存。
+    /// Commit only verified removals. A retry sees just the remaining chapters.
     @discardableResult
     func removeBooks(novelIDs: Set<String>) async -> Bool {
-        guard let session = currentSession, !novelIDs.isEmpty else { return false }
+        guard let session = currentSession, !novelIDs.isEmpty, !isRemovingBooks, !isRemovingAll,
+              !isBatchDownloading, downloadingChapterIDs.isEmpty else { return false }
+        removingSelection = session
+        defer { if removingSelection == session { removingSelection = nil } }
+        let ids = Set(books.filter { novelIDs.contains($0.id) }.flatMap { $0.chapters.map(\.id) })
+        return await removeChapters(ids, session: session)
+    }
 
-        let chapterIDs = Set(
-            books
-                .filter { novelIDs.contains($0.novel.id) }
-                .flatMap { $0.chapters.map(\.id) }
-        )
-        for chapterID in chapterIDs {
-            await removeChapter(chapterID, session.userID)
+    private func removeChapters(_ ids: Set<String>, session: Session) async -> Bool {
+        var removed = Set<String>()
+        for id in ids {
+            if Task.isCancelled { break }
+            if await removeChapter(id, session.userID) { removed.insert(id) }
             guard isCurrent(session) else { return false }
         }
-
         guard isCurrent(session) else { return false }
-        books.removeAll { novelIDs.contains($0.novel.id) }
+        var remaining = books
+        for index in remaining.indices {
+            remaining[index].chapters.removeAll { removed.contains($0.id) }
+        }
+        remaining.removeAll { $0.chapters.isEmpty }
+        books = remaining
         persist()
-        return true
+        return removed.count == ids.count
     }
 
     /// 删除离线目录中的全部章节；不影响尚未登记的普通阅读缓存。
     @discardableResult
     func removeAll() async -> Bool {
-        guard let previousSession = currentSession, !isRemovingAll else { return false }
+        guard let previousSession = currentSession, !isRemovingAll, !isRemovingBooks else { return false }
         let pending = downloadJobs.values.filter { $0.session.userID == previousSession.userID }
         let chapterIDs = Set(books.flatMap { $0.chapters.map(\.id) } + pending.map(\.chapterID))
         clearingUserIDs.insert(previousSession.userID)
@@ -332,14 +343,7 @@ final class OfflineReadingStore {
         // Cancellation alone is insufficient: a disk write may already be running.
         for job in pending { _ = await job.task.result }
         guard isCurrent(session) else { return false }
-        for chapterID in chapterIDs {
-            await removeChapter(chapterID, session.userID)
-            guard isCurrent(session) else { return false }
-        }
-        guard isCurrent(session) else { return false }
-        books = []
-        persist()
-        return true
+        return await removeChapters(chapterIDs, session: session)
     }
 
     /// Protect every account's legacy downloads before clearing or shrinking shared caches.
@@ -366,7 +370,7 @@ final class OfflineReadingStore {
     }
 
     private func refresh(session: Session) async {
-        guard !isRemovingAll, isCurrent(session) else { return }
+        guard !isRemovingAll, !isRemovingBooks, isCurrent(session) else { return }
         let revision = manifestRevision
 
         var refreshed: [DownloadedBook] = []
@@ -394,7 +398,7 @@ final class OfflineReadingStore {
         }
 
         // 同账号的下载/删除也能在 await 期间改变清单，不能提交旧快照。
-        guard isCurrent(session), manifestRevision == revision else { return }
+        guard isCurrent(session), !isRemovingBooks, manifestRevision == revision else { return }
         if refreshed != books {
             books = refreshed
             persist()
@@ -406,7 +410,7 @@ final class OfflineReadingStore {
             lastError = "限制级作品仅支持在线阅读，暂不支持离线下载。"
             return false
         }
-        guard isCurrent(session), !isRemovingAll, !Task.isCancelled,
+        guard isCurrent(session), !isRemovingAll, !isRemovingBooks, !Task.isCancelled,
               !chapter.id.isEmpty, !isDownloading(chapter.id) else { return false }
         let jobID = UUID()
         let task = Task { try await downloadChapter(chapter.id, session.userID) }

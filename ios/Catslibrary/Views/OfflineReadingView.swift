@@ -14,6 +14,7 @@ struct OfflineReadingView: View {
     @State private var expandedBookIDsBeforeSelection: Set<String>?
     @State private var showDeleteSelectedConfirm = false
     @State private var isRemovingSelectedBooks = false
+    @State private var removalFailure: String?
     @State private var interactionFeedback = 0
     @State private var checkingBookID: String?
 
@@ -58,6 +59,7 @@ struct OfflineReadingView: View {
                             bookHeader(book, selectionMode: isSelectingBooks)
                         }
                         .buttonStyle(ScaleButtonStyle(pressedScale: 0.985))
+                        .disabled(isRemovingSelectedBooks)
                         .readingSpaceEntrance(bookIndex)
                         .listRowSeparator(.hidden)
                         .accessibilityLabel("\(book.novel.title)，\(displayAuthor(for: book.novel))")
@@ -98,7 +100,7 @@ struct OfflineReadingView: View {
                                         novel: book.novel,
                                         chapterOrder: chapter.order,
                                         preloadedChapters: book.chapters,
-                                        offlineOnly: true
+                                        offlineOnly: true, initialChapterID: chapter.id
                                     )
                                 } label: {
                                     chapterRow(chapter)
@@ -140,13 +142,20 @@ struct OfflineReadingView: View {
         .background(ReadingSpace.profilePaper)
         .readingSpaceNavigation()
         .sensoryFeedback(.selection, trigger: interactionFeedback)
+        .onChange(of: offlineStore.sessionGeneration) { _, _ in
+            isRemovingSelectedBooks = false
+            showDeleteSelectedConfirm = false
+            exitBookSelection()
+            expandedBookIDs.removeAll()
+            expandedBookIDsBeforeSelection = nil
+        }
         .toolbar {
             if !offlineStore.books.isEmpty {
                 if isSelectingBooks {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("取消") {
                             exitBookSelection()
-                        }
+                        }.disabled(isRemovingSelectedBooks)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(role: .destructive) {
@@ -155,15 +164,15 @@ struct OfflineReadingView: View {
                             if isRemovingSelectedBooks {
                                 ProgressView()
                             } else {
-                                Text("删除")
+                                Text(removalFailure == nil ? "删除" : "重试删除")
                             }
                         }
                         .disabled(
                             selectedBookIDs.isEmpty
-                                || isRemovingSelectedBooks
+                                || isRemovingSelectedBooks || offlineStore.isRemovingBooks || !offlineStore.downloadingChapterIDs.isEmpty
                                 || offlineStore.isBatchDownloading
                         )
-                        .accessibilityLabel("删除所选书籍")
+                        .accessibilityLabel(removalFailure == nil ? "删除所选书籍" : "重试删除所选书籍")
                     }
                 } else {
                     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -281,9 +290,9 @@ struct OfflineReadingView: View {
                 Text("已选 \(selectedBookIDs.count) 本")
                     .font(serifFont(.headline, .medium))
                     .foregroundStyle(ReadingSpace.ink)
-                Text("选择要删除的离线书籍")
+                Text(removalFailure ?? "选择要删除的离线书籍")
                     .font(.caption)
-                    .foregroundStyle(ReadingSpace.profileMuted)
+                    .foregroundStyle(removalFailure == nil ? ReadingSpace.profileMuted : AppTheme.danger)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -442,6 +451,7 @@ struct OfflineReadingView: View {
     }
 
     private func exitBookSelection() {
+        removalFailure = nil
         withAnimation(reduceMotion ? nil : AppMotion.structural) {
             isSelectingBooks = false
             selectedBookIDs.removeAll()
@@ -454,6 +464,7 @@ struct OfflineReadingView: View {
     }
 
     private func toggleBookSelection(_ bookID: String) {
+        removalFailure = nil
         interactionFeedback &+= 1
         withAnimation(reduceMotion ? nil : AppMotion.state) {
             if selectedBookIDs.contains(bookID) {
@@ -465,6 +476,7 @@ struct OfflineReadingView: View {
     }
 
     private func toggleAllBookSelection() {
+        removalFailure = nil
         let bookIDs = Set(offlineStore.books.map(\.id))
         interactionFeedback &+= 1
         withAnimation(reduceMotion ? nil : AppMotion.state) {
@@ -482,16 +494,22 @@ struct OfflineReadingView: View {
               !isRemovingSelectedBooks,
               !offlineStore.isBatchDownloading else { return }
         isRemovingSelectedBooks = true
+        let session = offlineStore.sessionGeneration
         Task {
-            let removed = await offlineStore.removeBooks(novelIDs: bookIDs)
+            guard session == offlineStore.sessionGeneration else { return }
+            await offlineStore.removeBooks(novelIDs: bookIDs)
+            guard session == offlineStore.sessionGeneration else { return }
             isRemovingSelectedBooks = false
-            if removed {
-                AppFeedback.success("已删除 \(bookIDs.count) 本离线书籍")
-            } else {
-                AppFeedback.error("离线书籍删除失败，请重试")
-            }
-            exitBookSelection()
             synchronizeExpandedBooks()
+            let count = bookIDs.count - selectedBookIDs.count
+            if selectedBookIDs.isEmpty {
+                AppFeedback.success("已删除 \(count) 本离线书籍")
+                exitBookSelection()
+            } else {
+                let message = "已删除 \(count) 本，剩余 \(selectedBookIDs.count) 本未删完，可重试删除。"
+                removalFailure = message
+                AppFeedback.error(message)
+            }
         }
     }
 

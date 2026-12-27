@@ -762,13 +762,13 @@ final class APIClient: NSObject, URLSessionTaskDelegate {
         return try await ChapterDiskCache.shared.preserveOffline(url.absoluteString, scope: userID)
     }
 
-    func removeCachedChapter(id: String, userID: String? = nil) async {
+    @discardableResult func removeCachedChapter(id: String, userID: String? = nil) async -> Bool {
         let path = ContentPolicy.safePath("/api/chapters/\(id)")
-        guard let url = try? makeURL(path) else { return }
+        guard let url = try? makeURL(path) else { return false }
         guard let cacheScope = await chapterCacheScope.snapshot(),
-              userID == nil || userID == cacheScope.userID else { return }
+              userID == nil || userID == cacheScope.userID else { return false }
         chapterDataCache.removeObject(forKey: chapterCacheKey(for: url, scope: cacheScope))
-        await ChapterDiskCache.shared.remove(url.absoluteString, scope: cacheScope.userID)
+        return await ChapterDiskCache.shared.remove(url.absoluteString, scope: cacheScope.userID)
     }
 
     private func chapterCacheKey(for url: URL, scope: ChapterCacheScope.Snapshot) -> NSString {

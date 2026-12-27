@@ -39,6 +39,38 @@ final class OfflineReadingStoreTests: XCTestCase {
         XCTAssertTrue(LocalLibrary.filter(result, query: ["", "历史", "", "updated_at"]).isEmpty)
     }
 
+    func testPartialRemovalRetainsOnlyFailedChaptersAndRetryDoesNotRepeatSuccesses() async throws {
+        let suite = "OfflineReadingStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var attempts: [String: Int] = [:]
+        let store = OfflineReadingStore(defaults: defaults, removeChapter: { id, _ in
+            attempts[id, default: 0] += 1
+            return id != "A2" || attempts[id] == 2
+        }, downloadChapter: { _, _ in }, hasChapter: { _, _ in true })
+        store.activate(userID: "alice")
+        for id in ["A", "B", "C"] {
+            let novel = Novel(id: id, title: id, author: "", description: "", coverUrl: "",
+                              categories: [], status: "", sourceUrl: "", chapterCount: 2,
+                              remoteChapterCount: 2, updateCheckedAt: 0, createdAt: 0, updatedAt: 0)
+            for order in 1...2 {
+                await store.download(novel: novel, chapter: ChapterMeta(id: id + String(order), novelId: id,
+                    title: "", order: order, wordCount: 1, sourceUrl: "", createdAt: 0))
+            }
+        }
+        let first = await store.removeBooks(novelIDs: ["A", "B"])
+        XCTAssertFalse(first)
+        let reopened = OfflineReadingStore(defaults: defaults)
+        reopened.activate(userID: "alice")
+        XCTAssertEqual(reopened.chapters(for: "A").map(\.id), ["A2"])
+        XCTAssertTrue(reopened.chapters(for: "B").isEmpty)
+        XCTAssertEqual(reopened.chapters(for: "C").count, 2)
+        let retry = await store.removeBooks(novelIDs: ["A"])
+        XCTAssertTrue(retry)
+        XCTAssertEqual(attempts, ["A1": 1, "A2": 2, "B1": 1, "B2": 1])
+        XCTAssertEqual(store.books.map(\.id), ["C"])
+    }
+
     func testChecksOnlySavedChaptersAndDownloadsOnlyTheChangedBody() async {
         let suite = "OfflineReadingStoreTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -83,7 +115,7 @@ final class OfflineReadingStoreTests: XCTestCase {
                 validation = continuation
                 validationStarted.fulfill()
             }
-        }, removeChapter: { _, _ in })
+        }, removeChapter: { _, _ in true })
         store.activate(userID: "alice")
         let refresh = Task { await store.refresh() }
         await fulfillment(of: [validationStarted], timeout: 1)
@@ -120,7 +152,7 @@ final class OfflineReadingStoreTests: XCTestCase {
         var holdWrites = true
         let store = OfflineReadingStore(defaults: defaults,
             preserveChapter: { id, _ in disk.contains(id) },
-            removeChapter: { id, _ in disk.remove(id) },
+            removeChapter: { id, _ in disk.remove(id); return true },
             downloadChapter: { id, _ in
                 calls.append(id)
                 if holdWrites {
@@ -183,7 +215,7 @@ final class OfflineReadingStoreTests: XCTestCase {
         var removedUsers: [String] = []
         let store = OfflineReadingStore(defaults: defaults,
             preserveChapter: { _, _ in true },
-            removeChapter: { _, user in removedUsers.append(user) },
+            removeChapter: { _, user in removedUsers.append(user); return true },
             downloadChapter: { _, user in
                 if user == "alice" {
                     await withTaskCancellationHandler {

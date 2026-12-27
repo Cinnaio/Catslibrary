@@ -5,10 +5,11 @@ import CatslibraryCore
 struct ChapterListView: View {
     let novel: Novel
     let currentOrder: Int?
+    let currentID: String?
     let initialChapters: [ChapterMeta]
     let offlineOnly: Bool
     let directorySort: Binding<Bool>?
-    let onSelect: (Int) -> Void
+    let onSelect: (ChapterMeta, [ChapterMeta]) -> Bool
 
     private let isSidebar: Bool
     private let onClose: (() -> Void)?
@@ -29,15 +30,17 @@ struct ChapterListView: View {
     init(
         novel: Novel,
         currentOrder: Int?,
+        currentID: String? = nil,
         initialChapters: [ChapterMeta] = [],
         offlineOnly: Bool = false,
         directorySort: Binding<Bool>? = nil,
         isSidebar: Bool = false,
         onClose: (() -> Void)? = nil,
-        onSelect: @escaping (Int) -> Void
+        onSelect: @escaping (ChapterMeta, [ChapterMeta]) -> Bool
     ) {
         self.novel = novel
         self.currentOrder = currentOrder
+        self.currentID = currentID
         self.initialChapters = initialChapters
         self.offlineOnly = offlineOnly
         self.directorySort = directorySort
@@ -65,7 +68,22 @@ struct ChapterListView: View {
     }
 
     private var currentChapter: ChapterMeta? {
-        availableChapters.first { $0.order == currentOrder }
+        availableChapters.first(where: isCurrent)
+    }
+
+    private func isCurrent(_ chapter: ChapterMeta) -> Bool {
+        if let currentID, !currentID.isEmpty { return chapter.id == currentID }
+        return chapter.order == currentOrder
+    }
+
+    private func select(_ chapter: ChapterMeta) {
+        guard chapter.novelId == novel.id, !chapter.id.isEmpty,
+              onSelect(chapter, availableChapters) else {
+            errorMessage = "目录已变化，请刷新后重新选择章节。"
+            AppFeedback.error("暂时无法打开这章，请刷新目录。")
+            return
+        }
+        closePanel()
     }
 
     private func closePanel() {
@@ -98,8 +116,7 @@ struct ChapterListView: View {
                                     .refreshable { await load(refresh: true) }
                                     .onAppear { scrollToCurrent(proxy) }
                                     .onChange(of: chapters) { _, _ in
-                                        hasScrolledToCurrent = false
-                                        scrollToCurrent(proxy)
+                                        if query.isEmpty { scrollToCurrent(proxy) }
                                     }
                             } else {
                                 chapterList
@@ -167,8 +184,7 @@ struct ChapterListView: View {
                 TextField("章号", text: $jumpOrder).keyboardType(.numberPad)
                 Button("开始阅读") {
                     guard let chapter = jumpTarget else { return }
-                    closePanel()
-                    onSelect(chapter.order)
+                    select(chapter)
                 }
                 .disabled(jumpTarget == nil)
                 Button("取消", role: .cancel) {}
@@ -231,11 +247,10 @@ struct ChapterListView: View {
     }
 
     private func chapterButton(_ chapter: ChapterMeta) -> some View {
-        let isCurrent = chapter.order == currentOrder
+        let isCurrent = self.isCurrent(chapter)
 
         return Button {
-            closePanel()
-            onSelect(chapter.order)
+            select(chapter)
         } label: {
             HStack(spacing: 14) {
                 Text(chapter.directoryNumber)
@@ -290,6 +305,8 @@ struct ChapterListView: View {
             let r: ChaptersResponse = try await APIClient.shared.getReader(
                 "/api/chapters?novelId=\(novel.id)", refresh: refresh
             )
+            try Task.checkCancellation()
+            guard r.chapters.allSatisfy({ $0.novelId == novel.id }) else { throw APIError.invalidResponse }
             chapters = r.chapters
             isShowingOffline = false
             errorMessage = nil
@@ -297,7 +314,7 @@ struct ChapterListView: View {
             return
         } catch {
             let saved = ContentAccessStore.shared.mode == "adult" || novel.isRestricted ? [] : offlineStore.chapters(for: novel.id)
-            if !saved.isEmpty {
+            if !saved.isEmpty && chapters.isEmpty {
                 chapters = saved
                 isShowingOffline = true
                 errorMessage = nil

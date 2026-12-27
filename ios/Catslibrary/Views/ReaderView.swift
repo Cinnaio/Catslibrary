@@ -80,8 +80,15 @@ struct ReaderView: View {
     @ScaledMetric(relativeTo: .footnote) private var readerControlWidth: CGFloat = 300
 
     @State private var chapter: ChapterFull?
-    @State private var chapterMetas: [ChapterMeta] = []
-    @State private var chapterCount = 0
+    @State private var directory = ReaderDirectory()
+    @State private var directorySelection = UUID()
+    @State private var loadedAccess: UUID?
+    @State private var returnPositions: [String: Double] = [:]
+    @State private var positionSession: UUID?
+    private var chapterMetas: [ChapterMeta] {
+        get { directory.chapters }
+        nonmutating set { directory = ReaderDirectory(newValue.filter { $0.novelId == novel.id }) }
+    }
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var statsOwner = UUID()
@@ -151,9 +158,15 @@ struct ReaderView: View {
     @State private var thoughtsError: String?
     @State private var activeThoughtParagraph: Int?
     @State private var activeThoughtSelection = ""
+    @GestureState private var swiping = false
+    @State private var swipe = ReaderChapterSwipe()
     @State private var chapterSwipeProgress: CGFloat = 0
     @State private var hasFiredSwipeHaptic = false
-    @State private var isSelectingBodyText = false
+    @State private var textSelection = ReaderTextSelection()
+    private var isSelectingBodyText: Bool { textSelection.owner != nil }
+    private var allowsBodyGesture: Bool {
+        !hasReadingOverlay && textSelection.allowsTap(at: ProcessInfo.processInfo.systemUptime)
+    }
     @State private var showBookmark = false
     @State private var showRecap = false
     @State private var showKeepsakes = false
@@ -172,14 +185,14 @@ struct ReaderView: View {
     private enum OpeningViewportPosition: Equatable { case top, middle, end }
 
     private var previousChapter: ChapterMeta? {
-        chapterMetas.filter { $0.order < chapterOrder }.max { $0.order < $1.order }
+        directory.neighbor(order: chapterOrder, offset: -1, offline: offlineOnly || appState.readingLocally)
     }
 
     private var isPositioningChapter: Bool { openingScrollTarget != nil }
     private var scrolledParagraph: Int? { scrollPosition.viewID(type: Int.self) }
 
     private var nextChapter: ChapterMeta? {
-        chapterMetas.first { $0.order == chapterOrder + 1 }
+        directory.neighbor(order: chapterOrder, offset: 1, offline: offlineOnly || appState.readingLocally)
     }
 
     private var hasReadingOverlay: Bool {
@@ -228,7 +241,8 @@ struct ReaderView: View {
         self.offlineOnly = offlineOnly
         _chapterOrder = State(initialValue: chapterOrder)
         _searchQuery = State(initialValue: searchQuery)
-        _requestedChapterID = State(initialValue: initialChapterID)
+        let resumeID = entryProgress?.novelId == novel.id ? entryProgress?.chapterId : nil
+        _requestedChapterID = State(initialValue: initialChapterID.isEmpty ? (resumeID ?? "") : initialChapterID)
         _initialCitation = State(initialValue: initialCitation)
         _searchNeedsJump = State(initialValue: !searchQuery.isEmpty)
         _bodySearchSnapshot = State(initialValue: searchSnapshot)
@@ -236,10 +250,7 @@ struct ReaderView: View {
     }
 
     var totalOrderCount: Int {
-        if offlineOnly {
-            return max(chapterCount, chapterMetas.map(\.order).max() ?? 0)
-        }
-        return max(chapterCount, novel.chapterCount, chapterMetas.count)
+        max(chapterMetas.last?.order ?? 0, chapterOrder, offlineOnly ? chapterMetas.count : novel.chapterCount)
     }
 
     /// 系统深色：跟随 @Environment 而非 UIScreen.main（多窗口/iPad 更准，且实时响应外观切换）。
@@ -306,17 +317,8 @@ struct ReaderView: View {
             && hasNextChapter
     }
 
-    private var hasPreviousChapter: Bool {
-        offlineOnly
-            ? chapterMetas.contains { $0.order == chapterOrder - 1 }
-            : chapterOrder > 1
-    }
-
-    private var hasNextChapter: Bool {
-        offlineOnly
-            ? chapterMetas.contains { $0.order == chapterOrder + 1 }
-            : chapterOrder < totalOrderCount
-    }
+    private var hasPreviousChapter: Bool { previousChapter != nil }
+    private var hasNextChapter: Bool { nextChapter != nil }
 
     /// Bound the generic modifier chains so Release compilation can infer each layer independently.
     private var readerSurface: some View {
@@ -557,12 +559,16 @@ struct ReaderView: View {
             ChapterListView(
                 novel: novel,
                 currentOrder: chapterOrder,
+                currentID: chapter?.id ?? requestedChapterID,
                 initialChapters: chapterMetas,
                 offlineOnly: offlineOnly,
                 isSidebar: isSidebar,
                 onClose: { showTOC = false }
-            ) { order in
-                go(to: order)
+            ) { target, entries in
+                guard target.novelId == novel.id, !offlineOnly || offlineStore.isDownloaded(target.id) else { return false }
+                directorySelection = UUID()
+                chapterMetas = entries
+                return go(to: target)
             }
         case .search:
             BookSearchView(novel: novel, state: $bodySearchSnapshot, initialQuery: searchQuery,
@@ -665,6 +671,7 @@ struct ReaderView: View {
             visible: statisticsVisible))
         .task(id: "\(novel.id)-\(chapterOrder)-\(requestedChapterID)-\(ContentAccessStore.shared.mode)-\(echoNavigationRevision)") { await load() }
         .task(id: ContentAccessStore.shared.revision) {
+            let selection = directorySelection
             guard !offlineOnly, preloadedChapters.isEmpty,
                   let list: ChaptersResponse = await APIClient.shared.cachedReaderChapter("/api/chapters?novelId=\(novel.id)"),
                   !list.chapters.isEmpty else { return }
@@ -672,10 +679,10 @@ struct ReaderView: View {
                 let updated: ChaptersResponse = try await APIClient.shared.getReader(
                     "/api/chapters?novelId=\(novel.id)", timeout: ReaderSnapshot.refreshTimeout
                 )
-                guard !Task.isCancelled, let current = chapterMetas.first(where: { $0.order == chapterOrder }),
+                guard !Task.isCancelled, selection == directorySelection,
+                      let current = directory.target(id: requestedChapterID, order: chapterOrder),
                       updated.chapters.contains(where: { $0.id == current.id && $0.order == current.order }) else { return }
                 chapterMetas = updated.chapters
-                chapterCount = updated.chapters.count
             } catch { /* 当前目录仍可用于翻章，正文按章节单独校验。 */ }
         }
         .task(id: "\(sourceThoughtsKey):\(sourceThoughtsAttempt)") {
@@ -713,14 +720,17 @@ struct ReaderView: View {
             resetForNewChapter()
         }
         .onChange(of: requestedChapterID) { _, id in
-            if chapter?.id != id { resetForNewChapter() }
+            if let chapter, chapter.id != id { resetForNewChapter() }
         }
         .onChange(of: settings.pageMode) { _, mode in
             autoScrollPaused = true
             prepareForModeChange(to: mode)
         }
         .onChange(of: isSelectingBodyText) { _, selecting in
-            if selecting { autoScrollPaused = true }
+            if selecting {
+                autoScrollPaused = true
+                if swiping { swipe.block(); chapterSwipeProgress = 0 }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             edgeStore.setForeground(phase == .active)
@@ -915,7 +925,7 @@ struct ReaderView: View {
             thoughtMarkerColor: inkUIColor.withAlphaComponent(0.65),
             onThoughtMarkerTap: { openThoughtPanel(for: index) },
             onBodyTap: { handleScrollTap(x: $0.x, width: width) },
-            onSelectionChange: { isSelectingBodyText = $0 },
+            onSelectionChange: { updateSelection($0, owner: .paragraph(index)) },
             onEcho: echoEnabled && !offlineOnly ? { selectedText, _ in
                 openEcho(for: index, selectedText: selectedText)
             } : nil,
@@ -927,6 +937,7 @@ struct ReaderView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .onDisappear { updateSelection(false, owner: .paragraph(index)) }
         .accessibilityHint(offlineOnly ? "" : "选中文字后，在菜单中选择写段评")
     }
 
@@ -1050,17 +1061,21 @@ struct ReaderView: View {
         .accessibilityAction(named: showChrome ? "隐藏阅读控制" : "显示阅读控制") {
             toggleChrome()
         }
-        // 整个正文都接收横向滑动；与纵向滚动、原生选字同时监听，按方向过滤。
+        // 保留系统边缘手势，纵向滚动和拖动选区不能在抬手时转为切章。
         .simultaneousGesture(
             DragGesture(minimumDistance: 18)
+                .updating($swiping) { _, active, _ in active = true }
                 .onChanged { value in
-                    updateChapterSwipeProgress(value)
+                    updateChapterSwipeProgress(value, width: geo.size.width)
                 }
                 .onEnded { value in
-                    handleChapterSwipe(value)
-                    chapterSwipeProgress = 0
+                    updateChapterSwipeProgress(value, width: geo.size.width)
+                    if chapterSwipeProgress == -1 { go(to: nextChapter) }
+                    else if chapterSwipeProgress == 1 { go(to: previousChapter) }
+                    resetSwipe()
                 }
         )
+        .onChange(of: swiping) { _, active in if !active { resetSwipe() } }
         // 控制区放进 ScrollView 的安全区，滚动到末尾时也不会压住正文。
         .safeAreaInset(edge: .bottom, spacing: 0) {
             readerChrome
@@ -1207,7 +1222,8 @@ struct ReaderView: View {
             }
         }
         .task(id: key) { await rebuildPages(size: pageSize) }
-        .onChange(of: currentPage) { _, page in
+        .onChange(of: currentPage) { old, page in
+            updateSelection(false, owner: .page(old))
             ReadingStatsStore.shared.activity(owner: statsOwner)
             allowProgressAfterInteraction()
             updatePageProgress(page)
@@ -1232,6 +1248,9 @@ struct ReaderView: View {
                     textColor: inkUIColor,
                     isThoughtActionEnabled: !offlineOnly,
                     accessibilityID: "reader.page.\(pageIndex)",
+                    onSelectionChange: { selected in
+                        if pageIndex == currentPage { updateSelection(selected, owner: .page(pageIndex)) }
+                    },
                     onEcho: echoEnabled && !offlineOnly ? { selectedText, selectedRange in
                         guard pageRanges.indices.contains(pageIndex) else { return }
                         let start = pageRanges[pageIndex].location + selectedRange.location
@@ -1273,8 +1292,13 @@ struct ReaderView: View {
         })
     }
 
+    private func updateSelection(_ selected: Bool, owner: ReaderTextSelection.Owner) {
+        guard selected || textSelection.owner == owner else { return }
+        textSelection.update(selected, owner: owner, now: ProcessInfo.processInfo.systemUptime)
+    }
+
     private func handlePageTap(x: CGFloat, width: CGFloat) {
-        guard !pages.isEmpty else { return }
+        guard allowsBodyGesture, !pages.isEmpty else { return }
         guard settings.clickPagingEnabled else {
             toggleChrome()
             return
@@ -1290,6 +1314,7 @@ struct ReaderView: View {
     }
 
     private func handleScrollTap(x: CGFloat, width: CGFloat) {
+        guard allowsBodyGesture, !isPositioningChapter else { return }
         guard scrollTapGuard.allowsTap(at: ProcessInfo.processInfo.systemUptime) else { return }
         guard settings.clickPagingEnabled else {
             toggleChrome()
@@ -1298,56 +1323,30 @@ struct ReaderView: View {
         // 保留较窄的边缘热区，避免普通阅读点按意外切章。
         let edge = width * 0.18
         if x < edge {
-            go(to: chapterOrder - 1)
+            go(to: previousChapter)
         } else if x > width - edge {
-            go(to: chapterOrder + 1)
+            go(to: nextChapter)
         } else {
             toggleChrome()
         }
     }
 
-    private func updateChapterSwipeProgress(_ value: DragGesture.Value) {
-        let horizontal = value.translation.width
-        let vertical = abs(value.translation.height)
-
-        guard !isLoading, !isSelectingBodyText,
-              abs(horizontal) > 0,
-              abs(horizontal) >= vertical / 0.6,
-              (horizontal < 0 ? hasNextChapter : hasPreviousChapter)
-        else {
-            chapterSwipeProgress = 0
-            hasFiredSwipeHaptic = false
-            return
-        }
-
-        let ratio = min(1, abs(horizontal) / 60)
-        chapterSwipeProgress = (horizontal < 0 ? -1 : 1) * ratio
-        if ratio >= 1.0 {
-            if !hasFiredSwipeHaptic {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                hasFiredSwipeHaptic = true
-            }
-        } else {
-            hasFiredSwipeHaptic = false
-        }
+    private func resetSwipe() {
+        swipe = ReaderChapterSwipe()
+        chapterSwipeProgress = 0
+        hasFiredSwipeHaptic = false
     }
 
-    private func handleChapterSwipe(_ value: DragGesture.Value) {
-        hasFiredSwipeHaptic = false
-        let horizontal = value.translation.width
-        let vertical = value.translation.height
-
-        // 与 Web 相同，以实际位移和横纵比例判定；短拖动、纵向滚动不切章。
-        guard !isLoading, !isSelectingBodyText,
-              abs(horizontal) >= 60,
-              abs(vertical) <= abs(horizontal) * 0.6
-        else { return }
-
-        if horizontal < 0 {
-            go(to: chapterOrder + 1)
-        } else {
-            go(to: chapterOrder - 1)
-        }
+    private func updateChapterSwipeProgress(_ value: DragGesture.Value, width: CGFloat) {
+        let dx = value.translation.width
+        let enabled = !isLoading && allowsBodyGesture && !isPositioningChapter
+            && chapter != nil && (dx < 0 ? hasNextChapter : hasPreviousChapter)
+        chapterSwipeProgress = swipe.progress(start: value.startLocation.x, width: width, x: dx,
+                                              y: value.translation.height, enabled: enabled)
+        if chapterSwipeProgress != 0 { autoScrollPaused = true }
+        let ready = abs(chapterSwipeProgress) == 1
+        if ready && !hasFiredSwipeHaptic { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        hasFiredSwipeHaptic = ready
     }
 
     private func goPage(_ page: Int) {
@@ -1394,7 +1393,7 @@ struct ReaderView: View {
     private var readerControlBar: some View {
         HStack(spacing: 4) {
             chromeSegmentButton(systemName: "chevron.left", label: "上一章", isEnabled: hasPreviousChapter) {
-                go(to: chapterOrder - 1)
+                go(to: previousChapter)
             }
             Button {
                 showTOC = true
@@ -1412,7 +1411,7 @@ struct ReaderView: View {
 
             chromeSegmentButton(systemName: atChapterEnd ? "arrow.right" : "chevron.right",
                                 label: "下一章", isEnabled: hasNextChapter) {
-                go(to: chapterOrder + 1)
+                go(to: nextChapter)
             }
             .accessibilityHint(nextChapter?.title ?? "打开下一章")
             .accessibilityIdentifier(atChapterEnd ? "reader.next-chapter" : "reader.progress.next")
@@ -1464,7 +1463,7 @@ struct ReaderView: View {
             if hasNextChapter {
                 Button {
                     interactionFeedback += 1
-                    go(to: chapterOrder + 1)
+                    go(to: nextChapter)
                 } label: {
                     HStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 6) {
@@ -1750,8 +1749,8 @@ struct ReaderView: View {
     }
 
     private func prepareForModeChange(to mode: String) {
-        isSelectingBodyText = false
-        chapterSwipeProgress = 0
+        textSelection = ReaderTextSelection()
+        resetSwipe()
         if mode == "page" {
             openingScrollTarget = nil
             pages = []
@@ -1782,8 +1781,8 @@ struct ReaderView: View {
         showRecap = false
         showKeepsakes = false
         echoInput = nil
-        isSelectingBodyText = false
-        chapterSwipeProgress = 0
+        textSelection = ReaderTextSelection()
+        resetSwipe()
         saveTask?.cancel()
         thoughtsLoadTask?.cancel()
         paragraphTextCache.removeAll()
@@ -1816,6 +1815,19 @@ struct ReaderView: View {
     }
 
     private func load() async {
+        let session = ReaderProgressStore.shared.sessionID
+        if positionSession != session || loadedAccess != ContentAccessStore.shared.revision {
+            returnPositions.removeAll()
+            positionSession = session
+        }
+        // Returning from a pushed destination must not reinstall the opening anchor.
+        if !isLoading, let chapter, chapter.order == chapterOrder,
+           requestedChapterID.isEmpty || chapter.id == requestedChapterID,
+           restoredProgressSession == session, loadedAccess == ContentAccessStore.shared.revision,
+           !searchNeedsJump, errorMessage == nil {
+            if isLoadingThoughts { loadThoughts(for: chapter.id) }
+            return
+        }
         progressRestored = false
         restoredProgressSession = nil
         guard !offlineOnly || !novel.isRestricted else {
@@ -1850,7 +1862,6 @@ struct ReaderView: View {
                                                 wordCount: c.wordCount, sourceUrl: c.sourceUrl, createdAt: c.createdAt,
                                                 contentRevision: c.contentRevision)]
                     chapterMetas += offlineStore.chapters(for: novel.id).filter { $0.id != c.id && $0.order != c.order }
-                    chapterMetas.sort { $0.order < $1.order }
                 } else if appState.readingLocally && !novel.isRestricted {
                     chapterMetas = offlineStore.chapters(for: novel.id)
                 } else {
@@ -1858,6 +1869,7 @@ struct ReaderView: View {
                         let list: ChaptersResponse = try await APIClient.shared.getReader(
                             "/api/chapters?novelId=\(novel.id)", offline: offlineOnly, timeout: ReaderSnapshot.refreshTimeout
                         )
+                        try Task.checkCancellation()
                         chapterMetas = list.chapters
                     } catch is CancellationError {
                         throw CancellationError()
@@ -1873,7 +1885,6 @@ struct ReaderView: View {
                     }
                 }
             }
-            chapterCount = chapterMetas.count
 
             guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return } // 用户已切章，丢弃过期结果
 
@@ -1882,7 +1893,7 @@ struct ReaderView: View {
                 errorMessage = "本机目录与上次阅读位置不一致，请从目录选章。"
                 return
             }
-            guard let meta = chapterMetas.first(where: { requestedChapterID.isEmpty ? $0.order == chapterOrder : $0.id == requestedChapterID }) else {
+            guard let meta = directory.target(id: targetID, order: order) else {
                 if offlineOnly || appState.readingLocally {
                     errorMessage = "这一章尚未下载，请联网后在详情页下载。"
                     return
@@ -1890,17 +1901,18 @@ struct ReaderView: View {
                 let list: ChaptersResponse = try await APIClient.shared.getReader(
                     "/api/chapters?novelId=\(novel.id)", offline: offlineOnly, refresh: !offlineOnly, timeout: ReaderSnapshot.refreshTimeout
                 )
-                chapterMetas = list.chapters
-                chapterCount = list.chapters.count
                 guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
-                guard let retry = chapterMetas.first(where: { requestedChapterID.isEmpty ? $0.order == chapterOrder : $0.id == requestedChapterID }) else {
+                chapterMetas = list.chapters
+                guard let retry = directory.target(id: targetID, order: order) else {
                     errorMessage = "未找到第 \(chapterOrder) 章"
                     return
                 }
+                if retry.order != order { chapterOrder = retry.order; return }
                 try await loadContent(id: retry.id)
                 return
             }
 
+            if meta.order != order { chapterOrder = meta.order; return }
             try await loadContent(id: meta.id)
         } catch is CancellationError {
             return
@@ -1944,6 +1956,21 @@ struct ReaderView: View {
         }
         guard r.chapter.id == id, r.chapter.novelId == novel.id else { throw APIError.invalidResponse }
         guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
+        if !useOfflineText && r.chapter.order != order {
+            // The book may have been reordered between fetching the directory and the body.
+            let updated: ChaptersResponse = try await APIClient.shared.getReader(
+                "/api/chapters?novelId=\(novel.id)", refresh: true, timeout: ReaderSnapshot.refreshTimeout
+            )
+            guard chapterOrder == order, requestedChapterID == targetID, !Task.isCancelled else { return }
+            guard updated.chapters.contains(where: {
+                $0.novelId == novel.id && $0.id == id && $0.order == r.chapter.order
+            }) else { throw APIError.network("目录已变化，请刷新后重选章节。") }
+            directorySelection = UUID()
+            chapterMetas = updated.chapters
+            requestedChapterID = id
+            chapterOrder = r.chapter.order
+            return
+        }
         let content = r.chapter.content
         let parsingTask = Task.detached(priority: .utility) {
             guard !Task.isCancelled else { return [String]() }
@@ -1968,7 +1995,8 @@ struct ReaderView: View {
         }
         entryProgress = nil
         let latest = ReaderProgressStore.shared.latestBody(for: novel.id)
-        let restore = latest?.chapterId == r.chapter.id ? (latest?.scrollPercent ?? 0) : 0
+        let restore = latest?.chapterId == r.chapter.id ? (latest?.scrollPercent ?? 0) : (returnPositions[id] ?? 0)
+        loadedAccess = ContentAccessStore.shared.revision
         let isOpeningChapter = chapter?.id != r.chapter.id
         let isScrolling = settings.pageMode == "scroll"
 
@@ -2319,7 +2347,9 @@ struct ReaderView: View {
     }
 
     private func saveProgressNow() {
-        guard APIClient.shared.isAuthenticated, let body = progressBody() else { return }
+        guard let body = progressBody() else { return }
+        returnPositions[body.chapterId] = body.scrollPercent
+        guard APIClient.shared.isAuthenticated else { return }
         ReaderProgressStore.shared.enqueue(body, novel: novel)
         flushProgress()
     }
@@ -2337,7 +2367,7 @@ struct ReaderView: View {
 
     private func prefetchNextChapter() {
         guard !offlineOnly, !appState.readingLocally, ContentAccessStore.shared.mode == "safe", !novel.isRestricted else { return }
-        guard let next = chapterMetas.first(where: { $0.order == chapterOrder + 1 }) else { return }
+        guard let next = nextChapter else { return }
         let nextID = next.id
         Task {
             await APIClient.shared.prefetchChapter(id: nextID)
@@ -2346,8 +2376,9 @@ struct ReaderView: View {
 
     /// 进度体与当前展示章节强一致：切章失败/错位时不写脏数据。
     private func progressBody() -> SaveProgressBody? {
-        guard !isPositioningChapter, progressRestored, restoredProgressSession == ReaderProgressStore.shared.sessionID,
-              let chapter, chapter.order == chapterOrder else { return nil }
+        guard !isPositioningChapter, pendingScrollRestore == nil, progressRestored,
+              restoredProgressSession == ReaderProgressStore.shared.sessionID, let chapter,
+              chapter.order == chapterOrder, requestedChapterID.isEmpty || chapter.id == requestedChapterID else { return nil }
         return SaveProgressBody(
             novelId: novel.id,
             chapterId: chapter.id,
@@ -2359,20 +2390,25 @@ struct ReaderView: View {
         )
     }
 
-    private func go(to order: Int) {
-        guard order >= 1, order <= totalOrderCount else { return }
-        if offlineOnly && !chapterMetas.contains(where: { $0.order == order }) { return }
-        guard order != chapterOrder else { return }
-        // 必须在修改 chapterOrder 前捕获旧章节进度，否则 resetForNewChapter
-        // 会清空 chapter，旧章节就没有可保存的快照了。
+    @discardableResult private func go(to target: ChapterMeta?) -> Bool {
+        guard let target, target.novelId == novel.id, !target.id.isEmpty,
+              directory.target(id: target.id, order: target.order)?.order == target.order else { return false }
+        if chapter?.id == target.id && chapterOrder == target.order { return true }
+        if requestedChapterID == target.id && chapterOrder == target.order {
+            if !isLoading { echoNavigationRevision &+= 1 }
+            return true
+        }
+        // Capture the old position before either half of the chapter identity changes.
         saveTask?.cancel()
         saveProgressNow()
-        requestedChapterID = ""
+        entryProgress = nil
         echoTarget = nil
         searchQuery = ""
         pendingSearchCharacter = nil
         searchNeedsJump = false
-        chapterOrder = order
+        requestedChapterID = target.id
+        chapterOrder = target.order
+        return true
     }
 
     /// 章节段落切分：静态纯函数，仅在加载时执行一次。

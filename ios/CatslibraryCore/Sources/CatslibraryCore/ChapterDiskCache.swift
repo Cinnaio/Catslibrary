@@ -75,14 +75,17 @@ public actor ChapterDiskCache {
             || fileManager.fileExists(atPath: fileURL(for: key, scope: scope).path)
     }
 
-    public func remove(_ key: String, scope: String = "default") {
-        guard !key.isEmpty else { return }
-        try? fileManager.removeItem(at: fileURL(for: key, scope: scope))
-        if !fileManager.fileExists(atPath: fileURL(for: key, scope: scope).path) {
-            forget(fileURL(for: key, scope: scope))
+    @discardableResult public func remove(_ key: String, scope: String = "default") -> Bool {
+        guard !key.isEmpty else { return false }
+        // Keep the offline body available for retry if removal of another copy fails.
+        let cached = fileURL(for: key, scope: scope)
+        for url in [cached, historyURL(for: key, scope: scope), offlineURL(for: key, scope: scope)] {
+            do { try fileManager.removeItem(at: url) }
+            catch CocoaError.fileNoSuchFile { /* Already absent. */ }
+            catch { return false }
+            if url == cached { forget(url) }
         }
-        try? fileManager.removeItem(at: offlineURL(for: key, scope: scope))
-        try? fileManager.removeItem(at: historyURL(for: key, scope: scope))
+        return true
     }
 
     public func store(_ data: Data, for key: String, scope: String = "default",
