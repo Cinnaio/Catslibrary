@@ -129,12 +129,20 @@ Require-NavigationPattern 'novel detail keeps synopsis expansion available when 
 )
 Require-NavigationPattern 'synopsis collapses inline and returns before shrinking the directory' (
     $detailView.Contains('SynopsisPreview(text: currentNovel.description') -and
-    $detailView -match '(?s)private func synopsisBlock.*?synopsisContent\(progress:.*?if canExpandSynopsis && expandDescription && !isSelectingOffline.*?collapseButton\(proxy\)' -and
+    $detailView -match '(?s)private func synopsisBlock.*?synopsisContent\(progress:.*?if canExpandSynopsis && !isSelectingOffline.*?collapseButton\(proxy\)' -and
     $detailView -match '(?s)private func collapseButton.*?proxy.scrollTo\(SynopsisAnchor.synopsis, anchor: .top\).*?completion:.*?expandDescription = false' -and
     $detailView -notmatch 'synopsisTransition|TimelineView\(' -and
     $detailView.Contains('pinnedViews: [.sectionHeaders]') -and
     $detailView.Contains('animateChapterEntrance = false') -and
     $detailView.Contains('enabled: animateChapterEntrance')
+)
+Require-NavigationPattern 'only the synopsis interpolates height and chapter rows retain their own sorting animation' (
+    $detailView -match '(?s)private struct SynopsisReveal.*?View, Animatable.*?content\(min\(1, max\(0, animatableData\)\)\).*?\.transaction \{ \$0.animation = nil \}' -and
+    $detailView -match '(?s)SynopsisReveal\(animatableData: expandDescription \? 1 : 0\).*?synopsisContent\(progress: progress\).*?collapseHeight \* progress.*?\.animation\(reduceMotion \? nil : .*?value: expandDescription\)' -and
+    $detailView -match '(?s)chapterDirectory\s*\.clipped\(\)\s*\.transaction\(value: expandDescription\).*?transaction.animation = nil.*?transaction.disablesAnimations = true' -and
+    $detailView -notmatch 'withAnimation[^\n]*\{\s*expandDescription =' -and
+    $detailView.Contains('.opacity(progress == 0 ? 1 : 0)') -and
+    $detailView.Contains('.onChange(of: chaptersDescending) { animateChapterEntrance = true }')
 )
 Require-NavigationPattern 'novel detail reserves space for reading or selection actions' (
     $detailView -match '(?s)\.safeAreaInset\(edge: \.bottom, spacing: 0\)\s*\{\s*bottomBar' -and

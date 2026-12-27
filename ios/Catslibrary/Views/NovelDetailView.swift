@@ -31,6 +31,7 @@ struct NovelDetailView: View {
     @State private var animateChapterEntrance = true
     @State private var expandDescription = false
     @State private var synopsisFullHeight: CGFloat = 0
+    @State private var collapseHeight: CGFloat = 44
     @State private var synopsisCollapsedHeight: CGFloat = 0
     @State private var interactionFeedback = 0
     @State private var isShowingOffline = false
@@ -218,8 +219,8 @@ struct NovelDetailView: View {
 
     private func detailList(sideInset: CGFloat, contentWidth: CGFloat, proxy: ScrollViewProxy) -> some View {
         ScrollView {
-            // The synopsis and the directory share a single layout animation. Only
-            // chapters are lazy, so the synopsis origin never depends on estimated rows.
+            // The directory follows the measured viewport. Never animate the
+            // positions of lazy rows as they enter or leave the visible region.
             VStack(alignment: .leading, spacing: 0) {
                 bookHeader(availableWidth: contentWidth)
                     .padding(.top, 24)
@@ -230,6 +231,11 @@ struct NovelDetailView: View {
                         .id(SynopsisAnchor.synopsis)
                 }
                 chapterDirectory
+                    .clipped()
+                    .transaction(value: expandDescription) { transaction in
+                        transaction.animation = nil
+                        transaction.disablesAnimations = true
+                    }
             }
             .padding(.horizontal, sideInset)
         }
@@ -1024,37 +1030,45 @@ struct NovelDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var synopsisAnimation: Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.30)
-    }
-
     private func synopsisBlock(_ proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("简介")
                 .font(serifFont(.title3, .medium))
                 .foregroundStyle(ReadingSpace.ink)
                 .accessibilityAddTraits(.isHeader)
-            synopsisContent(progress: expandDescription ? 1 : 0)
-                .accessibilityHidden(canExpandSynopsis && !expandDescription)
-                .overlay {
-                    if canExpandSynopsis && !expandDescription {
-                        Button {
-                            interactionFeedback += 1
-                            animateChapterEntrance = false
-                            withAnimation(synopsisAnimation) { expandDescription = true }
-                        } label: {
-                            Color.clear.contentShape(Rectangle())
+            SynopsisReveal(animatableData: expandDescription ? 1 : 0) { progress in
+                VStack(alignment: .leading, spacing: 0) {
+                    synopsisContent(progress: progress)
+                        .accessibilityHidden(canExpandSynopsis && !expandDescription)
+                        .overlay {
+                            if canExpandSynopsis && !expandDescription {
+                                Button {
+                                    interactionFeedback += 1
+                                    animateChapterEntrance = false
+                                    expandDescription = true
+                                } label: {
+                                    Color.clear.contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("展开简介")
+                                .accessibilityValue(Text(verbatim: currentNovel.description))
+                                .accessibilityIdentifier("detail.synopsis.toggle")
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("展开简介")
-                        .accessibilityValue(Text(verbatim: currentNovel.description))
-                        .accessibilityIdentifier("detail.synopsis.toggle")
-                        .transition(.identity)
+                    if canExpandSynopsis && !isSelectingOffline {
+                        collapseButton(proxy)
+                            .padding(.top, 10)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { collapseHeight = $0 }
+                            .frame(height: collapseHeight * progress, alignment: .top)
+                            .clipped()
+                            .opacity(progress)
+                            .allowsHitTesting(expandDescription)
+                            .accessibilityHidden(!expandDescription)
                     }
                 }
-            if canExpandSynopsis && expandDescription && !isSelectingOffline {
-                collapseButton(proxy)
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.30), value: expandDescription)
         }
     }
 
@@ -1067,14 +1081,14 @@ struct NovelDetailView: View {
             interactionFeedback += 1
             if atDetailTop || reduceMotion {
                 if !atDetailTop { proxy.scrollTo(SynopsisAnchor.synopsis, anchor: .top) }
-                withAnimation(synopsisAnimation) { expandDescription = false }
+                expandDescription = false
             } else {
                 // Return while the text still occupies its full height. Shrinking
                 // first would force the scroll view to clamp its offset mid-flight.
                 withAnimation(.easeOut(duration: 0.22), completionCriteria: .removed) {
                     proxy.scrollTo(SynopsisAnchor.synopsis, anchor: .top)
                 } completion: {
-                    withAnimation(synopsisAnimation) { expandDescription = false }
+                    expandDescription = false
                 }
             }
         } label: {
@@ -1087,7 +1101,6 @@ struct NovelDetailView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("收起简介")
         .accessibilityIdentifier("detail.synopsis.collapse")
-        .transition(.opacity)
     }
 
     private func synopsisContent(progress: CGFloat) -> some View {
@@ -1124,7 +1137,6 @@ struct NovelDetailView: View {
                         }
                         .frame(height: synopsisCollapsedHeight)
                         .opacity(progress == 0 ? 1 : 0)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: progress)
                     }
                 }
                 .allowsHitTesting(false)
@@ -1445,6 +1457,18 @@ private struct OfflineChapterFramePreferenceKey: PreferenceKey {
     }
 }
 
+
+/// Interpolate one scalar locally, including when a tap reverses an unfinished
+/// reveal. Each frame supplies concrete heights to the parent scroll layout.
+private struct SynopsisReveal<Content: View>: View, Animatable {
+    var animatableData: CGFloat
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View {
+        content(min(1, max(0, animatableData)))
+            .transaction { $0.animation = nil }
+    }
+}
 
 /// Fit the disclosure in the last visible line, including newlines and composed characters.
 private struct SynopsisPreview: UIViewRepresentable, Equatable {
