@@ -33,6 +33,61 @@ enum LocalLibrary {
         return available.sorted { $0.order < $1.order }
     }
 
+    /// 按已缓存的分页链读取收藏，遇到缺页或重复页即停，不把下载误标为收藏。
+    static func favorites(cache: ReaderSnapshot) async -> [FavoriteItem] {
+        var items = [FavoriteItem]()
+        var seen = Set<String>()
+        while cache.isCurrent && !Task.isCancelled {
+            let key = ReaderSnapshot.pageKey("shelf", query: ["", "manual", "", "safe", ""],
+                                             page: items.count, after: items.last?.novelId)
+            guard let page = await cache.read(BookshelfResponse.self, key: key),
+                  !page.favorites.isEmpty, page.favorites.allSatisfy({ seen.insert($0.novelId).inserted }) else { break }
+            items += page.favorites
+            if items.count >= (page.totals?.favorites ?? Int.max) { break }
+        }
+        return items
+    }
+
+    static func catalog(cache: ReaderSnapshot, query: [String]) async -> NovelListResponse? {
+        let recent = await cache.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey)
+        let shelf = await favorites(cache: cache)
+        var books = [Novel]()
+        var page = 1
+        while !Task.isCancelled && cache.isCurrent {
+            let key = ReaderSnapshot.pageKey("catalog", query: ["", "", "", "updated_at"], page: page, after: books.last?.id)
+            guard let result = await cache.read(NovelListResponse.self, key: key),
+                  result.page == page, !result.novels.isEmpty else { break }
+            books += result.novels
+            if !result.hasMore || page >= result.totalPages { break }
+            page += 1
+        }
+        guard cache.isCurrent, !Task.isCancelled, ContentAccessStore.shared.mode == "safe" else { return nil }
+        let downloaded = OfflineReadingStore.shared.books.map(\.novel)
+        let blocked = recent?.items.map(\.asNovel).filter(\.isRestricted) ?? []
+        let all = merge(recent: recent?.visible.map(\.asNovel) ?? [],
+                        saved: books + downloaded + shelf.map(\.asNovel) + blocked)
+        guard !all.isEmpty else { return nil }
+        let matches = filter(all, query: query)
+        return NovelListResponse(novels: matches, total: matches.count, page: 1, limit: matches.count,
+                                 totalPages: 1, hasMore: false, availableCategories: Set(all.flatMap(\.categories)).sorted())
+    }
+
+    static func filter(_ books: [Novel], query: [String]) -> [Novel] {
+        guard query.count == 4 else { return [] }
+        var matches = books.filter { book in
+            !book.isRestricted &&
+            (query[0].isEmpty || book.title.localizedStandardContains(query[0]) || book.author.localizedStandardContains(query[0])) &&
+            (query[1].isEmpty || book.categories.contains(query[1])) &&
+            (query[2].isEmpty || book.status == query[2])
+        }
+        switch query[3] {
+        case "title": matches.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case "chapter_count": matches.sort { $0.chapterCount > $1.chapterCount }
+        default: matches.sort { $0.updatedAt > $1.updatedAt }
+        }
+        return matches
+    }
+
     static func merge(recent: [Novel], saved: [Novel]) -> [Novel] {
         var seen = Set<String>()
         let metadata = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

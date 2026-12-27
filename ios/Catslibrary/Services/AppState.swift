@@ -8,7 +8,37 @@ import CatslibraryCore
 final class AppState {
     static let shared = AppState()
 
-    var user: User?
+    struct ProfileSummary: Codable {
+        let id: String
+        let name: String
+        let updatedAt: Int64
+
+        init(_ user: User) {
+            id = user.id
+            name = user.displayName.isEmpty ? user.username : user.displayName
+            updatedAt = user.updatedAt
+        }
+    }
+
+    var readerID: String? { user?.id ?? localAccountID }
+    private var savedProfile: ProfileSummary?
+    var profileSummary: ProfileSummary? {
+        if let user { return ProfileSummary(user) }
+        guard let account = localAccountID, savedProfile?.id == account else { return nil }
+        return savedProfile
+    }
+
+    var user: User? {
+        didSet {
+            savedProfile = nil
+            guard let user, let cache = ReaderSnapshot() else { return }
+            let summary = ProfileSummary(user)
+            Task {
+                guard cache.isCurrent else { return }
+                await cache.save(summary, key: "profile-summary")
+            }
+        }
+    }
     var isBooting = true
     private(set) var requiresLogin = false
     private(set) var sessionExpired = false
@@ -319,5 +349,10 @@ final class AppState {
         ReaderSettingsStore.shared.activate(userID: userID)
         ReaderProgressStore.shared.activate(userID: userID)
         ReadingStatsStore.shared.activate(userID: userID)
+        if let cache = ReaderSnapshot(),
+           let summary = await cache.read(ProfileSummary.self, key: "profile-summary"),
+           cache.isCurrent, localAccountID == summary.id {
+            savedProfile = summary
+        }
     }
 }

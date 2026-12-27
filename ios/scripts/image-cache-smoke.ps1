@@ -23,7 +23,7 @@ Require-ImageCachePattern "decoded image cache is process-wide" (
 )
 
 Require-ImageCachePattern "same URL requests are coalesced" (
-    $source -match '(?s)actor ImageRequestCache.*?inFlight:\s*\[String:\s*Task<Data\?,\s*Never>\].*?if let task = inFlight\[key\].*?return await task\.value'
+    $source -match '(?s)actor ImageRequestCache.*?inFlight:\s*\[String:\s*Task<Result\?,\s*Never>\].*?if let task = inFlight\[key\].*?return await task\.value'
 )
 
 Require-ImageCachePattern "cache key separates URL and rendered size" (
@@ -33,17 +33,22 @@ Require-ImageCachePattern "cache key separates URL and rendered size" (
 )
 
 Require-ImageCachePattern "load task checks decoded cache before starting a request" (
-    $loader -match '(?s)if let cached = decodedImageCache\.object\(forKey:.*?return cached.*?await self\.data\(for: url\)' -and
-    $source -match '(?s)\.task\(id:.*?await ImageCache\.loadThumbnail\('
+    $loader -match '(?s)if let cached = decodedImageCache\.object\(forKey:.*?return \(cached, true\).*?await ImageRequestCache\.shared\.data\(for: url\)' -and
+    $source -match '(?s)\.task\(id:.*?await ImageCache\.thumbnail\('
 )
 
 Require-ImageCachePattern "cancelled request cannot publish a decoded image" (
-    $loader -match '(?s)await self\.data\(for: url\), !Task\.isCancelled,.*?downsample\(.*?\), !Task\.isCancelled,.*?decodedImageCache\.setObject\(' -and
-    $source -match '(?s)if let img = await ImageCache\.loadThumbnail.*?guard !Task\.isCancelled, key == taskKey else \{ return \}.*?image = img'
+    $loader -match '(?s)await ImageRequestCache\.shared\.data\(for: url\), !Task\.isCancelled,.*?downsample\(.*?\), !Task\.isCancelled,.*?decodedImageCache\.setObject\(' -and
+    $source -match '(?s)let result = await ImageCache\.thumbnail.*?guard !Task\.isCancelled, key == taskKey else \{ return \}.*?image = result\.image'
 )
 
 Require-ImageCachePattern "reloading keeps an already displayed image" (
-    $source -match '(?s)\.task\(id:.*?if loadedKey == key, image != nil \{ return \}.*?if loadedKey != nil && loadedKey != key \{.*?image = nil'
+    $source -match '(?s)\.task\(id:.*?if loadedKey == key, image != nil \{ return \}.*?if loadedKey != key \{.*?image = nil'
+)
+
+Require-ImageCachePattern "versioned avatars and covers prefer the credential-scoped cache" (
+    $source -match 'isCoverURL\(url\) \|\| versionedAvatar \? \.returnCacheDataElseLoad' -and
+    $source -match 'isAPIURL\(url\) \? APIClient\.shared\.imageCacheIdentity'
 )
 
 if ($failures.Count -gt 0) {

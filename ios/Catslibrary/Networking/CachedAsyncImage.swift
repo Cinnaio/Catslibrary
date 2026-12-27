@@ -56,7 +56,8 @@ enum ImageCache {
         var request = URLRequest(url: url)
         // Cover images are reused directly from URLCache after their first successful fetch.
         // Cache keys remain partitioned by the credentials used to fetch each image.
-        request.cachePolicy = isCoverURL(url) ? .returnCacheDataElseLoad : .useProtocolCachePolicy
+        let versionedAvatar = isAPIURL(url) && url.path.hasPrefix("/api/avatar/") && url.query?.hasPrefix("v=") == true
+        request.cachePolicy = isCoverURL(url) || versionedAvatar ? .returnCacheDataElseLoad : .useProtocolCachePolicy
         if isAPIURL(url) { request.httpShouldHandleCookies = false }
         if isAPIURL(url), let token = APIClient.shared.token, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

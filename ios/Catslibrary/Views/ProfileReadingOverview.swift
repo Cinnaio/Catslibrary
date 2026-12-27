@@ -23,10 +23,10 @@ struct ProfileReadingOverview: View {
     @State private var loadingRecent = false
 
     private var scope: [String] {
-        [appState.user?.id ?? "", APIClient.shared.token ?? "",
+        [appState.readerID ?? "", APIClient.shared.token ?? "",
          ServerConfig.shared.baseURL?.absoluteString ?? "", ContentAccessStore.shared.revision.uuidString]
     }
-    private var refreshScope: [String] { scope + [scenePhase == .active ? "active" : "inactive"] }
+    private var refreshScope: [String] { scope + [appState.refreshRevision.uuidString, scenePhase == .active ? "active" : "inactive"] }
     private var recentRefreshScope: [String] {
         refreshScope + [dynamicTypeSize.isAccessibilitySize ? "text-only" : String(Double(displayScale)),
                         String(isAtRoot), ReaderProgressStore.shared.recentRevision.uuidString]

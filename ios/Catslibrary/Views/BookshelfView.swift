@@ -853,7 +853,7 @@ struct BookshelfView: View {
         let prefix = offset == 0 ? [] : (response?.favorites ?? [])
         let key = ReaderSnapshot.pageKey("shelf", query: ticket.query, page: offset, after: prefix.last?.novelId)
         var restored = false
-        if offset == 0, response != nil, displayedQuery == ticket.query, hasMore {
+        if offset == 0, response != nil, displayedQuery == ticket.query {
             requests.finish(ticket, succeeded: true)
             isLoading = false
             errorMessage = nil
@@ -866,10 +866,21 @@ struct BookshelfView: View {
             if let cached {
                 applyPage(cached, prefix: prefix, offset: offset, ticket: ticket, animate: false)
                 restored = true
-            } else if response == nil, recent?.visible.isEmpty == false, !filtersFavorites {
-                // 在其他入口保存过续读时，无需等待收藏请求。
-                response = BookshelfResponse(favorites: [], recent: [], thoughts: [])
-                displayedQuery = ticket.query
+            } else if offset == 0, !searchTerm.isEmpty, reading.isEmpty, groupID.isEmpty,
+                      sort == "manual", ContentAccessStore.shared.mode == "safe", let cache {
+                let items = await LocalLibrary.favorites(cache: cache)
+                guard cache.isCurrent, !Task.isCancelled, requests.accepts(ticket, query: shelfQuery) else { return }
+                if !items.isEmpty {
+                    let matches = items.filter { $0.title.localizedStandardContains(searchTerm) || $0.author.localizedStandardContains(searchTerm) }
+                    let page = BookshelfResponse(favorites: matches, recent: [], thoughts: [],
+                                                 totals: BookshelfTotals(favorites: matches.count, thoughts: 0))
+                    applyPage(page, prefix: [], offset: 0, ticket: ticket, animate: false)
+                    restored = true
+                }
+            } else if offset == 0, recent?.visible.isEmpty == false, !filtersFavorites {
+                let page = BookshelfResponse(favorites: [], recent: [], thoughts: [])
+                applyPage(page, prefix: [], offset: 0, ticket: ticket, animate: false)
+                restored = true
             }
         }
         do {

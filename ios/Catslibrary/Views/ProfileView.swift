@@ -90,7 +90,7 @@ struct ProfileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
         .task { await offlineStore.refresh() }
-        .onChange(of: appState.user?.id) { _, _ in section = .reading }
+        .onChange(of: appState.readerID) { _, _ in section = .reading }
         .sheet(isPresented: $showReaderSettings) {
             ReaderSettingsView()
                 .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
@@ -257,9 +257,9 @@ struct ProfileView: View {
         .frame(maxWidth: .infinity)
         .padding(.top, compactSpacing ? 56 : 62)
         .overlay(alignment: .top) {
-            if let user = appState.user {
+            if let summary = appState.profileSummary {
                 NavigationLink(value: ProfileRoute.account) {
-                    ProfileAvatar(user: user, size: 78)
+                    ProfileAvatar(summary: summary, size: 78)
                         .padding(5)
                         .background(ReadingSpace.profilePaper, in: Circle())
                         .overlay(alignment: .bottomTrailing) {
@@ -280,8 +280,7 @@ struct ProfileView: View {
     }
 
     private var roomTitle: String {
-        guard let user = appState.user else { return "我的书房" }
-        let name = user.displayName.isEmpty ? user.username : user.displayName
+        guard let name = appState.profileSummary?.name else { return "我的书房" }
         return "\(name)的书房"
     }
 
@@ -444,12 +443,21 @@ struct ProfileIdentityRow: View {
 }
 
 struct ProfileAvatar: View {
-    let user: User
-    var size: CGFloat = 72
+    let summary: AppState.ProfileSummary
+    let size: CGFloat
+
+    init(user: User, size: CGFloat = 72) {
+        self.init(summary: AppState.ProfileSummary(user), size: size)
+    }
+
+    init(summary: AppState.ProfileSummary, size: CGFloat) {
+        self.summary = summary
+        self.size = size
+    }
 
     var body: some View {
         CachedAsyncImage(
-            url: APIClient.shared.avatarURL(userId: user.id, updatedAt: user.updatedAt),
+            url: APIClient.shared.avatarURL(userId: summary.id, updatedAt: summary.updatedAt),
             targetSize: CGSize(width: size, height: size),
             showsRetry: false
         ) { image in
@@ -457,7 +465,7 @@ struct ProfileAvatar: View {
         } placeholder: {
             ZStack {
                 AppTheme.primaryLight
-                Text(String((user.displayName.isEmpty ? user.username : user.displayName).prefix(1)))
+                Text(String(summary.name.prefix(1)))
                     .font(.system(size: size * 0.4, weight: .medium))
                     .foregroundStyle(AppTheme.primary)
             }

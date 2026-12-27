@@ -86,7 +86,7 @@ struct HomeView: View {
     }
 
     private var rankingPreferenceKey: String? {
-        guard let userID = appState.user?.id else { return nil }
+        guard let userID = appState.readerID else { return nil }
         return "sourceRanking.selection.\(ServerConfig.serverURL)|\(userID)"
     }
 
@@ -957,6 +957,11 @@ struct HomeView: View {
         } else if let cached = await cache?.read(NovelListResponse.self, key: key), cached.page == target {
             guard !Task.isCancelled, scope == contentScope, requests.accepts(ticket, query: catalogQuery) else { return }
             applyPage(cached, prefix: prefix, ticket: ticket, scope: scope)
+            restored = true
+        } else if !append, scope.mode == "safe", let cache,
+                  let local = await LocalLibrary.catalog(cache: cache, query: ticket.query) {
+            guard !Task.isCancelled, scope == contentScope, requests.accepts(ticket, query: catalogQuery) else { return }
+            applyPage(local, prefix: [], ticket: ticket, scope: scope)
             restored = true
         }
         guard !Task.isCancelled, scope == contentScope, requests.isLatest(ticket, query: catalogQuery) else { return }

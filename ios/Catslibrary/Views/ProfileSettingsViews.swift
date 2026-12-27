@@ -14,6 +14,11 @@ struct ProfileAccountView: View {
 
                 if let user = appState.user {
                     identity(user)
+                } else if let summary = appState.profileSummary {
+                    HStack {
+                        ProfileAvatar(summary: summary, size: 64)
+                        Text(summary.name).font(.headline)
+                    }
                 }
 
                 accountSection("登录与找回") {
@@ -26,6 +31,7 @@ struct ProfileAccountView: View {
                     }
                     .accessibilityLabel("修改密码")
                 }
+                .disabled(appState.user == nil)
 
                 accountSection("设备与密钥") {
                     NavigationLink { AccountSessionsView() } label: {
@@ -38,6 +44,7 @@ struct ProfileAccountView: View {
                     .accessibilityLabel("Passkey")
                     .accessibilityIdentifier("account.passkey")
                 }
+                .disabled(appState.user == nil)
 
                 Button(role: .destructive) {
                     showLogoutConfirm = true

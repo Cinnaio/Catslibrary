@@ -4,7 +4,7 @@ import CatslibraryCore
 
 struct ReadingStatsView: View {
     var localOnly = false
-    private var account: String? { localOnly ? appState.localAccountID : appState.user?.id }
+    private var account: String? { appState.readerID }
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -648,7 +648,7 @@ private struct ReadingStatsWorksDetail: View {
     var body: some View {
         List {
             Group {
-                if let accountID, (localOnly ? appState.localAccountID : appState.user?.id) == accountID,
+                if let accountID, (appState.readerID) == accountID,
                    ContentAccessStore.shared.revision == contentRevision {
                     ReaderPanelHeading("阅读作品", detail: summary)
                         .padding(.vertical, 12)
