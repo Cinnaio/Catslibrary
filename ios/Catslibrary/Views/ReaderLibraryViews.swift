@@ -84,7 +84,7 @@ struct SavedChapterDestination: View {
         if localOnly {
             guard let account = AppState.shared.localAccountID else { return nil }
             let candidates = [current] + (download?.chapters ?? []) + (list?.chapters ?? [])
-            let available = await OfflineShelfView.readableChapters(candidates, novelID: novelID, account: account)
+            let available = await LocalLibrary.readableChapters(candidates, novelID: novelID, account: account)
             guard available.contains(where: { $0.id == chapterID }) else { return nil }
             return ReaderLaunch(novel: book, chapterOrder: current.order, preloadedChapters: available)
         }

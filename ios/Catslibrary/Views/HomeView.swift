@@ -27,9 +27,6 @@ struct HomeView: View {
     @State private var page = 1
     @State private var totalPages = 1
     @State private var totalNovelCount = 0
-    @State private var initialAccessWaitElapsed = false
-    @State private var checkedRecentCache = false
-    @State private var checkedRankingCache = false
     @State private var catalogScope: ContentScope?
     @State private var recentReading: RecentReadingPresentation?
     @State private var recentReadingScope: ContentScope?
@@ -83,21 +80,9 @@ struct HomeView: View {
         return ContentScope(account: access.accountRevision, revision: access.revision, mode: access.mode)
     }
 
-    private var waitingForInitialAccess: Bool {
-        let access = ContentAccessStore.shared
-        return !initialAccessWaitElapsed && !access.hasSyncedStatus && access.notice == nil && access.mode == "safe"
-    }
-
-    // 只等本机续读和榜单快照，不让它们的在线刷新阻塞书库首屏。
-    private var initialDiscoveryReady: Bool {
-        errorMessage != nil || (catalogScope != nil && checkedRecentCache && checkedRankingCache)
-    }
-
-    private var discoveryRevision: UUID? { waitingForInitialAccess ? nil : contentScope.revision }
-
     private var recentRefreshScope: [String] {
         RecentReadingPresentation.scope + [ReaderProgressStore.shared.recentRevision.uuidString,
-                                           String(showsTabBar), String(waitingForInitialAccess)]
+                                           String(showsTabBar), appState.refreshRevision.uuidString]
     }
 
     private var rankingPreferenceKey: String? {
@@ -329,6 +314,7 @@ struct HomeView: View {
             }
         }
         .refreshable {
+            if appState.sessionRestoreFailed { await appState.bootstrap() }
             if isSearchingSources {
                 sourceSearchSubmission = UUID()
             } else {
@@ -340,15 +326,6 @@ struct HomeView: View {
                 await sources
                 await recent
             }
-        }
-        .onChange(of: initialDiscoveryReady, initial: true) { _, ready in
-            if ready && appState.preparingDiscovery { appState.finishDiscoveryStartup() }
-        }
-        .task(id: waitingForInitialAccess) {
-            guard waitingForInitialAccess else { return }
-            do { try await Task.sleep(for: .milliseconds(1_200)) }
-            catch { return }
-            initialAccessWaitElapsed = true
         }
         .task(id: recentRefreshScope) {
             if showsTabBar { await loadReadingContext() }
@@ -389,8 +366,7 @@ struct HomeView: View {
                 }
             }
         }
-        .task(id: discoveryRevision) {
-            guard !waitingForInitialAccess else { return }
+        .task(id: [contentScope.revision, appState.refreshRevision]) {
             if ContentAccessStore.shared.mode == "safe" {
                 novels.removeAll { $0.isRestricted }
             }
@@ -480,7 +456,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private var catalogContent: some View {
-        if visibleNovels.isEmpty && (waitingForInitialAccess || isLoading || (catalogScope == nil && errorMessage == nil)) {
+        if visibleNovels.isEmpty && (isLoading || (catalogScope == nil && errorMessage == nil)) {
             AppLoadingState("正在读取书库…", skeleton: .covers)
                 .frame(minHeight: 220)
         } else if let errorMessage, visibleNovels.isEmpty {
@@ -802,7 +778,6 @@ struct HomeView: View {
     }
 
     func reload() async {
-        guard !waitingForInitialAccess else { return }
         loadMoreError = nil
         let ticket = requests.begin(catalogQuery)
         isLoading = true
@@ -811,7 +786,7 @@ struct HomeView: View {
     }
 
     @MainActor private func loadReadingContext() async {
-        guard !waitingForInitialAccess, APIClient.shared.isAuthenticated else { return }
+        guard APIClient.shared.isAuthenticated else { return }
         let scope = contentScope
         let requestScope = RecentReadingPresentation.scope
         let request = UUID()
@@ -825,7 +800,6 @@ struct HomeView: View {
             setRecentReading(RecentReadingPresentation(item: item, cover: cover), scope: scope)
         }
         guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
-        checkedRecentCache = true
         do {
             let response: BookshelfResponse = try await APIClient.shared.getReader(
                 "/api/bookshelf?sort=manual&limit=50&offset=0",
@@ -876,7 +850,6 @@ struct HomeView: View {
     }
 
     private func loadRankingPreview() async {
-        guard !waitingForInitialAccess else { return }
         let scope = contentScope
         let rankingID = rankingPreferenceKey.flatMap { UserDefaults.standard.string(forKey: $0) }
         let request = UUID()
@@ -892,7 +865,6 @@ struct HomeView: View {
             setRankingPreview(saved.preview(), scope: scope)
         }
         guard current() else { return }
-        checkedRankingCache = true
         do {
             var response = try await SourceRankingResponse.load(rankingID: rankingID, preview: true)
             guard current() else { return }
@@ -928,7 +900,6 @@ struct HomeView: View {
     }
 
     private func loadSearchSources() async {
-        guard !waitingForInitialAccess else { return }
         let scope = contentScope
         let ticket = UUID()
         sourcesRequest = ticket

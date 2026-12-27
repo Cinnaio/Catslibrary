@@ -12,9 +12,8 @@ final class AppState {
     var isBooting = true
     private(set) var requiresLogin = false
     private(set) var sessionExpired = false
-    private(set) var preparingDiscovery = false
     private(set) var restoring = false
-    private(set) var activatingSession = false
+    private(set) var refreshRevision = UUID()
 
     var localAccountID: String? {
         let store = OfflineReadingStore.shared
@@ -65,38 +64,39 @@ final class AppState {
         Task { await startSession() }
     }
 
-    /// 冷启动只在网络或服务异常且凭证仍在时准备离线书目，避免先呈现临时标签栏。
+    /// 只在本机身份匹配时提前进入书房。展示数据不授予任何账号权限。
     private func startSession() async {
-        defer { isBooting = false }
         guard APIClient.shared.isAuthenticated else {
             requiresLogin = true
+            isBooting = false
             return
         }
+        await activateOfflineFallbackIfAvailable()
+        if localAccountID != nil { isBooting = false }
         await bootstrap()
-        if user != nil {
-            preparingDiscovery = true
-        } else if sessionRestoreFailed && APIClient.shared.isAuthenticated {
-            await activateOfflineFallbackIfAvailable()
+        if user == nil && localAccountID == nil { requiresLogin = true }
+        isBooting = false
+    }
+
+    func refreshConnection() async {
+        if user == nil {
+            await bootstrap()
         } else {
-            requiresLogin = true
+            refreshRevision = UUID()
+            syncAccountStateInBackground()
         }
     }
 
-    func finishDiscoveryStartup() {
-        preparingDiscovery = false
-    }
-
-    func bootstrap(canActivate: () -> Bool = { true }) async {
+    func bootstrap() async {
         guard !restoring, user == nil, let restoreToken = APIClient.shared.token,
               !restoreToken.isEmpty else { return }
         restoring = true
-        defer { restoring = false; activatingSession = false }
+        defer { restoring = false }
         do {
             let r: MeResponse = try await APIClient.shared.request(
                 "GET", "/api/auth/me", auth: true, expectedToken: restoreToken, timeout: 3
             )
-            guard APIClient.shared.token == restoreToken, user == nil, canActivate() else { return }
-            activatingSession = true
+            guard APIClient.shared.token == restoreToken, user == nil else { return }
             await activateAccount(r.user)
             guard APIClient.shared.token == restoreToken, user?.id == r.user.id else { return }
             sessionRestoreFailed = false
@@ -114,6 +114,9 @@ final class AppState {
                     return
                 default: break
                 }
+            }
+            if !sessionRestoreFailed, localAccountID != nil {
+                AppFeedbackCenter.shared.show("暂时无法连接，已显示本地内容", kind: .info)
             }
             sessionRestoreFailed = true
         }
@@ -256,19 +259,27 @@ final class AppState {
 
     private func activateAccount(_ user: User) async {
         let activationToken = APIClient.shared.token
-        ContentAccessStore.shared.activate(token: activationToken)
-        await APIClient.shared.setChapterCacheScope(userID: user.id)
+        let resuming = localAccountID == user.id
+        if resuming {
+            ContentAccessStore.shared.resumeVerifiedSession(token: activationToken)
+        } else {
+            ContentAccessStore.shared.activate(token: activationToken)
+            await APIClient.shared.setChapterCacheScope(userID: user.id)
+        }
         guard APIClient.shared.token == activationToken else { return }
         OfflineReadingStore.shared.activate(userID: user.id, token: activationToken)
         try? await OfflineReadingStore.shared.migrateLegacyDownloads()
         guard APIClient.shared.token == activationToken else { return }
-        ReaderSettingsStore.shared.activate(userID: user.id)
-        ReaderProgressStore.shared.activate(userID: user.id)
-        ReadingStatsStore.shared.activate(userID: user.id)
+        if !resuming {
+            ReaderSettingsStore.shared.activate(userID: user.id)
+            ReaderProgressStore.shared.activate(userID: user.id)
+            ReadingStatsStore.shared.activate(userID: user.id)
+        }
         AdminAITaskCoordinator.shared.activate(userID: user.id)
         sessionExpired = false
         requiresLogin = false
         self.user = user
+        if resuming && sessionRestoreFailed { refreshRevision = UUID() }
         LibraryWidgetStore.shared.activate(userID: user.id)
         ReadingReminderStore.shared.activate(userID: user.id)
     }
@@ -283,7 +294,6 @@ final class AppState {
     }
 
     private func deactivateLocalAccount(clearOfflineFallback: Bool) async {
-        preparingDiscovery = false
         LibraryWidgetStore.shared.deactivate()
         ReadingReminderStore.shared.deactivate()
         ContentAccessStore.shared.activate(token: nil)

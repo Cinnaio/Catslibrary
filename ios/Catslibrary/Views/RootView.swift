@@ -11,7 +11,7 @@ struct RootView: View {
     }
 
     var body: some View {
-        let starting = appState.isBooting || appState.preparingDiscovery
+        let starting = appState.isBooting
         ZStack {
             if !appState.isBooting {
                 Group {
@@ -28,13 +28,6 @@ struct RootView: View {
                 BootView()
                     .transition(.opacity)
             }
-        }
-        .task(id: appState.preparingDiscovery) {
-            guard appState.preparingDiscovery else { return }
-            // 缓存命中、空书库或错误都会提前揭开首页，不为慢请求无限等待。
-            do { try await Task.sleep(for: .milliseconds(1600)) }
-            catch { return }
-            appState.finishDiscoveryStartup()
         }
         .accessibilityHidden(requiresPrivacyCover)
         .overlay {
@@ -149,30 +142,17 @@ struct BrandMark: View {
 struct MainTabView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.horizontalSizeClass) private var windowSizeClass
-    @State private var local = LocalHome()
     @Environment(\.scenePhase) private var phase
     @State private var selectedTab = "discover"
     var body: some View {
         TabView(selection: $selectedTab) {
             Tab("发现", systemImage: "sparkle.magnifyingglass", value: "discover") {
-                Group {
-                    if appState.user != nil {
-                        HomeView()
-                    } else {
-                        OfflineShelfView(home: local, page: .discover)
-                    }
-                }
-                .environment(\.horizontalSizeClass, windowSizeClass)
+                HomeView()
+                    .environment(\.horizontalSizeClass, windowSizeClass)
             }
             Tab("书架", systemImage: "books.vertical", value: "shelf") {
-                Group {
-                    if appState.user != nil {
-                        BookshelfView()
-                    } else {
-                        OfflineShelfView(home: local, page: .shelf)
-                    }
-                }
-                .environment(\.horizontalSizeClass, windowSizeClass)
+                BookshelfView()
+                    .environment(\.horizontalSizeClass, windowSizeClass)
             }
             if appState.user?.isAdmin == true {
                 Tab("助手", systemImage: "bubble.left.and.bubble.right", value: "create") {
@@ -181,27 +161,14 @@ struct MainTabView: View {
                 }
             }
             Tab("我的", systemImage: "person", value: "profile") {
-                Group {
-                    if appState.user != nil {
-                        ProfileView(openBookshelf: { selectedTab = "shelf" })
-                    } else {
-                        OfflineShelfView(home: local, page: .profile)
-                    }
-                }
-                .environment(\.horizontalSizeClass, windowSizeClass)
+                ProfileView(openBookshelf: { selectedTab = "shelf" })
+                    .environment(\.horizontalSizeClass, windowSizeClass)
             }
         }
         .id(ContentAccessStore.shared.accountRevision)
-        .task(id: appState.user?.id) {
-            guard appState.user == nil else { return }
-            await local.monitor(appState)
-        }
-        .onChange(of: phase, initial: true) { old, value in
-            local.active = value == .active
-            if old != value && local.active && appState.sessionRestoreFailed { local.retryOnReturn = true }
-        }
-        .onChange(of: local.readyToRetry) { _, ready in
-            if ready { local.reconnect(appState) }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            await LocalLibrary.monitor(appState)
         }
         .fullScreenCover(item: Binding(get: { LibraryWidgetStore.shared.route }, set: { LibraryWidgetStore.shared.route = $0 })) { route in
             LibraryWidgetDestination(route: route)

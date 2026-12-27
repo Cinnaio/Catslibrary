@@ -10,6 +10,7 @@ struct BookshelfView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(AppState.self) private var appState
     @State private var editMode: EditMode = .inactive
     @State private var shelfSection: ShelfSection?
     @State private var displayedQuery: [String]?
@@ -142,7 +143,7 @@ struct BookshelfView: View {
                 NovelDetailView(novel: novel, showsCloseButton: true)
             }
         }
-        .task(id: shelfQuery + [ContentAccessStore.shared.revision.uuidString]) {
+        .task(id: shelfQuery + [ContentAccessStore.shared.revision.uuidString, appState.refreshRevision.uuidString]) {
             await load(debounce: true)
         }
         .task(id: currentRecent?.id) {
@@ -190,7 +191,10 @@ struct BookshelfView: View {
             .readingSpaceNavigation()
             .toolbar { bookshelfToolbar }
             .environment(\.editMode, $editMode)
-            .refreshable { await load() }
+            .refreshable {
+                if appState.sessionRestoreFailed { await appState.bootstrap() }
+                await load()
+            }
             .onChange(of: sort) { _, _ in shelfSection = .favorites }
             .onChange(of: ContentAccessStore.shared.mode) { _, mode in
                 if mode == "safe" { response = nil }

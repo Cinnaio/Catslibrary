@@ -22,28 +22,13 @@ final class OfflineReadingStoreTests: XCTestCase {
         XCTAssertNil(reopened.activateLastKnownAccountForOffline(token: "rotated"))
     }
 
-    func testReconnectionWaitsForReaderAndSheets() {
-        let home = LocalHome()
-        home.retryOnReturn = true
-        XCTAssertFalse(home.readyToRetry)
-        home.active = true
-        XCTAssertTrue(home.readyToRetry)
-        home.paths[.shelf] = NavigationPath(["chapter"])
-        XCTAssertFalse(home.readyToRetry)
-        home.presenting = true
-        home.paths[.shelf] = NavigationPath()
-        XCTAssertFalse(home.readyToRetry)
-        home.presenting = false
-        XCTAssertTrue(home.readyToRetry)
-    }
-
     func testOfflineShelfKeepsReadingOrderAndFiltersRestrictedCopies() async {
         func book(_ id: String, _ title: String, restricted: Bool = false) -> Novel {
             Novel(id: id, title: title, author: "", description: "", coverUrl: "", categories: [],
                   status: "", sourceUrl: "", chapterCount: 0, remoteChapterCount: 0, updateCheckedAt: 0,
                   createdAt: 0, updatedAt: 0, contentRating: restricted ? "restricted" : "general")
         }
-        let result = OfflineShelfView.merge(
+        let result = LocalLibrary.merge(
             recent: [book("a", "旧标题"), book("b", "旧副本")],
             saved: [book("c", "已下载"), book("a", "完整资料"), book("b", "已限制", restricted: true)]
         )

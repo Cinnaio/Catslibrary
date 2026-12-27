@@ -36,6 +36,12 @@ final class ContentAccessStore {
     private var monitor: Task<Void, Never>?
     private var syncTask: Task<Void, Never>?
 
+    // 同一令牌和账号从本地安全模式恢复时保留页面与阅读会话。
+    func resumeVerifiedSession(token: String?) {
+        guard sessionToken == nil, mode == "safe" else { activate(token: token); return }
+        sessionToken = token
+    }
+
     func activate(token: String?) {
         monitor?.cancel()
         syncTask?.cancel()
