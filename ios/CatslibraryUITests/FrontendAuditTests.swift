@@ -1553,21 +1553,26 @@ final class FrontendAuditTests: XCTestCase {
     @MainActor
     func testOfflineHomeUsesSafeSavedBooks() {
         let app = launch("offline-home", appearance: "dark")
-        XCTAssertTrue(app.buttons["local.book.audit-book-1"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["catalog.audit-book-1"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.tabBars.buttons["助手"].exists)
+        XCTAssertFalse(app.buttons["session.retry"].exists)
         selectTab("书架", app: app)
-        tap(app.buttons["local.book.audit-book-1"])
-        XCTAssertTrue(app.staticTexts["本机没有可读章节"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["bookshelf.recent.audit-book-1"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["bookshelf.favorite.audit-book-1"].exists)
+        selectTab("我的", app: app)
+        XCTAssertTrue(app.buttons["profile.account"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.tabBars.buttons["助手"].exists)
     }
 
     @MainActor
-    func testSessionRestorationCanRetryWithoutCredentials() {
+    func testUnmatchedCredentialsCanRetryWithoutExposingBooks() {
         let app = launch("restore-error")
-        XCTAssertTrue(app.tabBars.buttons["发现"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.tabBars.buttons["助手"].exists)
-        tap(app.buttons["session.retry"])
-        XCTAssertTrue(app.staticTexts["仍然无法连接书库，请稍后重试。"].waitForExistence(timeout: 10))
-        tap(app.buttons["session.retry"])
+        let retry = app.buttons["session.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        tap(retry)
+        XCTAssertTrue(retry.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        tap(retry)
         XCTAssertTrue(app.buttons["catalog.audit-book-1"].waitForExistence(timeout: 20))
     }
 

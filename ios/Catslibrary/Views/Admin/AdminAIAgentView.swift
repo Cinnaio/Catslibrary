@@ -134,7 +134,7 @@ struct AdminAIAgentView: View {
             }
         }
         .toolbarVisibility(isTabRoot ? (showHistory || destination != nil ? .hidden : .visible) : .automatic, for: .tabBar)
-        .task(id: indexScope) {
+        .task(id: indexScope + [appState.refreshRevision.uuidString]) {
             if indexRevision != ContentAccessStore.shared.revision || appState.user?.isAdmin != true {
                 library = nil
                 books = []
@@ -157,7 +157,7 @@ struct AdminAIAgentView: View {
             await loadLibrary()
             await index
         }
-        .task(id: indexScope + [historyNovelID]) { await loadSessions() }
+        .task(id: indexScope + [historyNovelID, appState.refreshRevision.uuidString]) { await loadSessions() }
         .sheet(isPresented: $showInspirations) {
             if let token = APIClient.shared.token { InspirationsView(token: token) }
         }
@@ -900,6 +900,10 @@ struct AdminAIAgentView: View {
         guard destination == nil || !sendOnOpen else { return }
         homeFocus = nil
         if sendOnOpen {
+            guard !appState.pathUnavailable else {
+                AppFeedbackCenter.shared.show("连接网络后可发送，草稿已保留", kind: .info)
+                return
+            }
             guard draft.stageMessage() else { return }
             draft.sendOnOpen = true
         }

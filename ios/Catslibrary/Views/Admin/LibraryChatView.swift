@@ -1323,6 +1323,10 @@ struct LibraryConversationMode: View {
             message.input = ""
             return
         }
+        guard !AppState.shared.pathUnavailable else {
+            AppFeedbackCenter.shared.show("连接网络后可发送，草稿已保留", kind: .info)
+            return
+        }
         if message.stageMessage() { await deliver() }
     }
 
@@ -1330,6 +1334,10 @@ struct LibraryConversationMode: View {
 
     private func deliver() async {
         guard !busy, let outgoing = message.pending, APIClient.shared.token == token else { return }
+        guard !AppState.shared.pathUnavailable else {
+            message.pending?.failure = "连接网络后可重试"
+            return
+        }
         message.busy = true
         message.pending?.failure = nil
         error = ""

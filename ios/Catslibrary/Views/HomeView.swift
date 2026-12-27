@@ -372,7 +372,12 @@ struct HomeView: View {
             }
             async let rankings: Void = loadRankingPreview()
             async let sources: Void = loadSearchSources()
-            await reload()
+            // 恢复网络时不以第一页覆盖已翻页的列表。主动下拉仍重新查询。
+            if page <= 1 || catalogScope != contentScope || displayedQuery != catalogQuery {
+                await reload()
+            } else if loadMoreError != nil {
+                loadMoreIfNeeded()
+            }
             await rankings
             await sources
         }
@@ -459,6 +464,10 @@ struct HomeView: View {
         if visibleNovels.isEmpty && (isLoading || (catalogScope == nil && errorMessage == nil)) {
             AppLoadingState("正在读取书库…", skeleton: .covers)
                 .frame(minHeight: 220)
+        } else if visibleNovels.isEmpty, appState.readingLocally, errorMessage != nil {
+            ContentUnavailableView("本机暂无匹配的作品", systemImage: "books.vertical",
+                                   description: Text("连接网络后下拉刷新"))
+                .frame(maxWidth: .infinity, minHeight: 220)
         } else if let errorMessage, visibleNovels.isEmpty {
             ContentUnavailableView {
                 Label("加载失败", systemImage: "wifi.slash")
@@ -792,12 +801,13 @@ struct HomeView: View {
         let request = UUID()
         recentReadingRequest = request
         let cache = ReaderSnapshot()
-        if let saved = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey),
+        if let saved = await cache?.recentReading(),
            let item = saved.visible.first,
            recentReadingScope != scope || recentReading?.item != item {
             guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
+            let previous = recentReading?.item.novelId == item.novelId ? recentReading?.cover : nil
             let cover = saved.versions[item.novelId].map { RecentReadingPresentation.Cover(version: $0, image: nil) }
-            setRecentReading(RecentReadingPresentation(item: item, cover: cover), scope: scope)
+            setRecentReading(RecentReadingPresentation(item: item, cover: cover ?? previous), scope: scope)
         }
         guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
         do {

@@ -309,6 +309,10 @@ final class AdminAIAgentConversationModel {
 
     func send(retry: Bool = false) async {
         guard isCurrentAccount, !sending, !working else { return }
+        guard !AppState.shared.pathUnavailable else {
+            AppFeedbackCenter.shared.show("连接网络后可发送，草稿已保留", kind: .info)
+            return
+        }
         if retry {
             guard pendingReceiptChecked, !replying else { return }
         } else {

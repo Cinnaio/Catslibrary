@@ -62,6 +62,22 @@ struct ReaderSnapshot: Sendable {
     static let refreshTimeout: TimeInterval = 8
     static let recentKey = "recent"
 
+    /// 续读的更新时间属于进度。收藏分页没有提供封面版本时，从书籍详情恢复原图片地址。
+    @MainActor func recentReading() async -> RecentSnapshot? {
+        guard var result = await read(RecentSnapshot.self, key: Self.recentKey), isCurrent else { return nil }
+        if let first = result.visible.first, result.versions[first.novelId] == nil {
+            let detail = await read(Novel.self, key: "detail-" + first.novelId)
+            guard isCurrent else { return nil }
+            if let detail, detail.id == first.novelId, !detail.isRestricted || ContentAccessStore.shared.mode == "adult" {
+                result.versions[first.novelId] = detail.updatedAt
+            } else if let book = OfflineReadingStore.shared.books.first(where: { $0.id == first.novelId }),
+                      !book.novel.isRestricted {
+                result.versions[first.novelId] = book.novel.updatedAt
+            }
+        }
+        return result
+    }
+
     func recordReading(_ item: RecentItem, version: Int64?, on disk: ChapterDiskCache = ReaderSnapshot.disk) async {
         await disk.recordReading(item, version: version, namespace: namespace, started: started)
     }

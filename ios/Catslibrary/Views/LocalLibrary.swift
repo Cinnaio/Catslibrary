@@ -51,7 +51,7 @@ enum LocalLibrary {
     }
 
     static func catalog(cache: ReaderSnapshot, query: [String]) async -> NovelListResponse? {
-        let recent = await cache.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey)
+        let recent = await cache.recentReading()
         let shelf = await favorites(cache: cache)
         var books = [Novel]()
         var page = 1

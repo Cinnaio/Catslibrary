@@ -73,18 +73,20 @@ final class AppState {
         }
         #if DEBUG && targetEnvironment(simulator)
         if VisualAudit.enabled {
-            // 重试用例使用独立凭证，避免命中此前离线测试保存的账号。
-            let token = VisualAudit.scenario == "restore-error" ? "audit-\(VisualAudit.userID)" : "audit-token"
+            // 启动场景使用独立凭证，避免误命中其他模拟账号。
+            let token = VisualAudit.scenario.hasPrefix("restore-") || VisualAudit.scenario == "offline-home"
+                ? "audit-\(VisualAudit.userID)" : "audit-token"
             APIClient.shared.token = ["login", "guest-home"].contains(VisualAudit.scenario) ? nil : token
             Task {
                 if ["login", "guest-home", "restore-error", "restore-success", "restore-expired"].contains(VisualAudit.scenario) {
                     await startSession()
                     return
                 } else if VisualAudit.scenario == "offline-home" {
-                    OfflineReadingStore.shared.activate(userID: VisualAudit.userID, token: "audit-token")
+                    OfflineReadingStore.shared.activate(userID: VisualAudit.userID, token: token)
                     await activateOfflineFallbackIfAvailable()
                     await VisualAudit.seedLocalHome()
-                    sessionRestoreFailed = true
+                    await startSession()
+                    return
                 } else {
                     await activateAccount(VisualAudit.user)
                 }
@@ -108,6 +110,17 @@ final class AppState {
         await bootstrap()
         if user == nil && localAccountID == nil { requiresLogin = true }
         isBooting = false
+    }
+
+    /// 网络路径不变时服务也可能恢复。仅前台、仍有本机会话且系统可联网时重试。
+    func retryWhileActive() async {
+        var seconds = 5
+        while sessionRestoreFailed && localAccountID != nil && !pathUnavailable {
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard !Task.isCancelled, sessionRestoreFailed, !pathUnavailable else { return }
+            await bootstrap()
+            seconds = min(60, seconds * 2)
+        }
     }
 
     func refreshConnection() async {
@@ -300,9 +313,9 @@ final class AppState {
         }
         guard APIClient.shared.token == activationToken else { return }
         OfflineReadingStore.shared.activate(userID: user.id, token: activationToken)
-        try? await OfflineReadingStore.shared.migrateLegacyDownloads()
-        guard APIClient.shared.token == activationToken else { return }
         if !resuming {
+            try? await OfflineReadingStore.shared.migrateLegacyDownloads()
+            guard APIClient.shared.token == activationToken else { return }
             ReaderSettingsStore.shared.activate(userID: user.id)
             ReaderProgressStore.shared.activate(userID: user.id)
             ReadingStatsStore.shared.activate(userID: user.id)
@@ -311,7 +324,11 @@ final class AppState {
         sessionExpired = false
         requiresLogin = false
         self.user = user
-        if resuming && sessionRestoreFailed { refreshRevision = UUID() }
+        if resuming {
+            if sessionRestoreFailed { refreshRevision = UUID() }
+            // 先完成同账号身份切换，避免扫描下载期间个人资料、统计和阅读会话失去归属。
+            Task { try? await OfflineReadingStore.shared.migrateLegacyDownloads() }
+        }
         LibraryWidgetStore.shared.activate(userID: user.id)
         ReadingReminderStore.shared.activate(userID: user.id)
     }
@@ -327,6 +344,7 @@ final class AppState {
     }
 
     private func deactivateLocalAccount(clearOfflineFallback: Bool) async {
+        pathUnavailable = false
         LibraryWidgetStore.shared.deactivate()
         ReadingReminderStore.shared.deactivate()
         ContentAccessStore.shared.activate(token: nil)

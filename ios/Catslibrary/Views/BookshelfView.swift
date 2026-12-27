@@ -120,7 +120,7 @@ struct BookshelfView: View {
             }) {
                 PrivateBookshelfView()
             }
-            .task(id: ContentAccessStore.shared.mode) { await loadPrivateGroups() }
+            .task(id: [ContentAccessStore.shared.mode, appState.refreshRevision.uuidString]) { await loadPrivateGroups() }
     }
 
     private var adaptiveBookshelf: some View {
@@ -144,7 +144,12 @@ struct BookshelfView: View {
             }
         }
         .task(id: shelfQuery + [ContentAccessStore.shared.revision.uuidString, appState.refreshRevision.uuidString]) {
-            await load(debounce: true)
+            if nextOffset > pageSize && displayedQuery == shelfQuery {
+                await refreshRecent()
+                if loadMoreError != nil { loadNextPage() }
+            } else {
+                await load(debounce: true)
+            }
         }
         .task(id: currentRecent?.id) {
             if let currentRecent { await prepareRecent(currentRecent) }
@@ -286,7 +291,12 @@ struct BookshelfView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         }
-        if let errorMessage, (response == nil || displayedQuery != shelfQuery), !isLoading {
+        if appState.readingLocally, errorMessage != nil, (response == nil || displayedQuery != shelfQuery), !isLoading {
+            ContentUnavailableView("本机暂无匹配的书架记录", systemImage: "books.vertical",
+                                   description: Text("连接网络后下拉刷新"))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        } else if let errorMessage, (response == nil || displayedQuery != shelfQuery), !isLoading {
             ContentUnavailableView {
                 Label("加载失败", systemImage: "wifi.slash")
             } description: {
@@ -850,7 +860,7 @@ struct BookshelfView: View {
             }
         }
         let cache = ReaderSnapshot()
-        if offset == 0, let recent = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey) {
+        if offset == 0, let recent = await cache?.recentReading() {
             guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
             if recentRequest == recentTicket { receiveRecent(recent, scope: scope) }
         }
@@ -936,10 +946,11 @@ struct BookshelfView: View {
         let ticket = UUID()
         recentRequest = ticket
         let cache = ReaderSnapshot()
-        if let recent = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey),
+        if let recent = await cache?.recentReading(),
            recentRequest == ticket, RecentReadingPresentation.scope == scope {
             receiveRecent(recent, scope: scope)
         }
+        guard !appState.readingLocally else { return }
         do {
             let result: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=1&offset=0", auth: true, timeout: ReaderSnapshot.refreshTimeout)
             guard !Task.isCancelled, recentRequest == ticket, RecentReadingPresentation.scope == scope else { return }
@@ -986,6 +997,10 @@ struct BookshelfView: View {
     }
 
     private func removeFavorite(_ favorite: FavoriteItem) async {
+        guard appState.user != nil, !appState.readingLocally else {
+            AppFeedbackCenter.shared.show("连接网络后可管理收藏", kind: .info)
+            return
+        }
         guard !isPerformingAction else { return }
         isPerformingAction = true
         defer { isPerformingAction = false }
@@ -1007,8 +1022,13 @@ struct BookshelfView: View {
         defer { isPerformingAction = false }
         let outcome = await ReaderProgressStore.shared.delete(novelID: recent.novelId)
         if case .pending = outcome {
-            AppFeedback.error()
-            actionError = "阅读记录删除请求尚未同步，请稍后重试。"
+            if appState.readingLocally {
+                await refreshRecent()
+                AppFeedbackCenter.shared.show("已从本机移除，联网后同步", kind: .info)
+            } else {
+                AppFeedback.error()
+                actionError = "阅读记录删除请求尚未同步，请稍后重试。"
+            }
             return
         }
         await load(animate: true)

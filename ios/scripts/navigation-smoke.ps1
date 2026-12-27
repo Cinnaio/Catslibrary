@@ -158,7 +158,9 @@ $notebook = Read-Utf8 (Join-Path $admin 'LibraryNotebookView.swift')
 Require-NavigationPattern 'linked discussion pushes above the book and keeps its draft' (
     $agent.Contains('.navigationDestination(isPresented: discussionPresented)') -and
     $agent.Contains('returnToBook: fromBook ? { discussion = nil } : nil') -and
-    $agent.Contains('openDiscussion(source)') -and !$agent.Contains('openLibrary(source)')
+    $agent -match '(?s)openDiscussion: \{ sourceID in.*?openDiscussion\(source\).*?\.navigationDestination\(isPresented: discussionPresented\)' -and
+    $agent -notmatch '(?s)openDiscussion: \{ sourceID in(?:(?!\.navigationDestination).)*openLibrary\(source\)' -and
+    $agent.Contains('if discussion === draft { openLibrary(source) }')
 )
 Require-NavigationPattern 'graph preserves linked detail history' (
     $graph.Contains('NavigationStack(path: $path)') -and $graph.Contains('path.append($0)') -and

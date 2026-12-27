@@ -28,6 +28,7 @@ enum VisualAudit {
 
     @MainActor static func seedLocalHome() async {
         guard let cache = ReaderSnapshot(), let book = books.first, let chapter = chapters(for: book.id).first else { return }
+        await cache.save(AppState.ProfileSummary(user), key: "profile-summary")
         let item = RecentItem(novelId: book.id, chapterId: chapter.id, novelTitle: book.title,
                               chapterTitle: chapter.title, chapterOrder: 1, scrollPercent: 0.42, updatedAt: timestamp)
         await cache.save(RecentSnapshot(BookshelfResponse(favorites: [], recent: [item], thoughts: [])),
@@ -144,6 +145,10 @@ private final class VisualAuditProtocol: URLProtocol {
     override func stopLoading() {}
 
     override func startLoading() {
+        if VisualAudit.scenario == "offline-home" {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
         Self.lock.lock()
         defer { Self.lock.unlock() }
         let path = request.url?.path ?? ""

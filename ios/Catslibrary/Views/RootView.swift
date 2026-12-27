@@ -170,6 +170,10 @@ struct MainTabView: View {
             guard phase == .active else { return }
             await LocalLibrary.monitor(appState)
         }
+        .task(id: phase == .active && appState.sessionRestoreFailed && !appState.pathUnavailable) {
+            guard phase == .active else { return }
+            await appState.retryWhileActive()
+        }
         .fullScreenCover(item: Binding(get: { LibraryWidgetStore.shared.route }, set: { LibraryWidgetStore.shared.route = $0 })) { route in
             LibraryWidgetDestination(route: route)
         }

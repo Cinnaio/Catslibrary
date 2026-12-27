@@ -33,6 +33,10 @@ final class OfflineReadingStoreTests: XCTestCase {
             saved: [book("c", "已下载"), book("a", "完整资料"), book("b", "已限制", restricted: true)]
         )
         XCTAssertEqual(result.map(\.title), ["完整资料", "已下载"])
+        let matches = LocalLibrary.filter(result + [book("d", "受限资料", restricted: true)],
+                                          query: ["资料", "", "", "title"])
+        XCTAssertEqual(matches.map(\.id), ["a"])
+        XCTAssertTrue(LocalLibrary.filter(result, query: ["", "历史", "", "updated_at"]).isEmpty)
     }
 
     func testChecksOnlySavedChaptersAndDownloadsOnlyTheChangedBody() async {

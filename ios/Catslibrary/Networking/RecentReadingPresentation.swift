@@ -25,8 +25,19 @@ struct RecentReadingPresentation {
             version = favoriteVersion
         } else {
             let path = "/api/novels/" + ReaderMediaAPI.pathSegment(item.novelId)
-            let detail: NovelResponse? = try? await APIClient.shared.getReader(path, auth: true)
-            version = detail?.novel.updatedAt ?? item.updatedAt
+            let cache = ReaderSnapshot()
+            let key = "detail-" + item.novelId
+            let saved = await cache?.read(Novel.self, key: key)
+            guard !Task.isCancelled, scope == captured else { throw CancellationError() }
+            if let saved, saved.id == item.novelId, AppState.shared.readingLocally {
+                version = saved.updatedAt
+            } else {
+                let detail: NovelResponse? = try? await APIClient.shared.getReader(path, auth: true, timeout: ReaderSnapshot.refreshTimeout)
+                if let book = detail?.novel, book.id == item.novelId, cache?.isCurrent == true {
+                    await cache?.save(book, key: key)
+                }
+                version = detail?.novel.updatedAt ?? saved?.updatedAt ?? item.updatedAt
+            }
         }
         guard !Task.isCancelled, scope == captured else { throw CancellationError() }
 

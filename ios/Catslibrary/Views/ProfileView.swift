@@ -64,6 +64,7 @@ struct ProfileView: View {
                 .frame(maxWidth: .infinity)
                 .buttonStyle(.plain)
             }
+            .refreshable { await appState.refreshConnection() }
             .accessibilityIdentifier("profile.scroll")
             .scrollIndicators(.hidden)
             .scrollEdgeEffectHidden(true, for: .top)
