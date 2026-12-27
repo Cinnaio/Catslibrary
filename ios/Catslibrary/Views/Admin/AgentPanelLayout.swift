@@ -694,11 +694,10 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .onScrollPhaseChange { _, phase, context in
             scrollPhase = phase
-            if phase == .tracking || phase == .interacting {
+            if phase == .interacting {
                 latest.cancelJump()
             }
             observeEnd(context.geometry.conversationEnd)
-            if phase == .idle && latest.jump == .requested { jumpToLatest() }
         }
         .onScrollGeometryChange(for: TranscriptSnapshot.self) { geometry in
             let layout = TranscriptLayout(contentSize: geometry.contentSize, containerSize: geometry.containerSize,
@@ -706,8 +705,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
             return TranscriptSnapshot(end: geometry.conversationEnd, layout: layout)
         } action: { old, new in
             observeEnd(new.end)
-            if latest.jump == .requested && scrollPhase == .idle { jumpToLatest(); return }
-            guard old.layout != new.layout, new.end != .reached,
+            guard latest.jump == .idle, old.layout != new.layout, new.end != .reached,
                   followsBottom, scrollPhase == .idle, !readingOverlay else { return }
             position.scrollTo(edge: .bottom)
         }
@@ -719,19 +717,19 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
             scrollPhase = .idle
         }
         .task(id: latest.jump) {
-            guard latest.jump == .verifying else { return }
-            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            guard !Task.isCancelled, latest.jump == .verifying, !readingOverlay else { return }
-            latest.cancelJump()
-            if scrollPhase == .idle && !tailVisible && latest.needsJump && followsBottom {
-                followsBottom = false
+            guard latest.jump != .idle else { return }
+            do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
+            guard !Task.isCancelled, !readingOverlay, !tailVisible else { return }
+            if latest.retryIfNeeded() {
                 position.scrollTo(edge: .bottom)
+            } else {
+                latest.cancelJump()
             }
         }
         .onChange(of: scrollMarker) { old, new in
             if readingOverlay {
                 if old != new { followsBottom = false }
-            } else if followsBottom && latest.needsJump && scrollPhase == .idle {
+            } else if latest.jump == .idle && followsBottom && latest.needsJump && scrollPhase == .idle {
                 position.scrollTo(edge: .bottom)
             }
         }
@@ -752,10 +750,8 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     }
 
     private func jumpToLatest() {
-        guard !readingOverlay, latest.beginIfReady(isIdle: scrollPhase == .idle) else { return }
-        // Avoid animating through a long transcript while its height is changing.
-        followsBottom = true
-        withTransaction(Transaction(animation: nil)) {
+        guard !readingOverlay, latest.beginJump() else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
             position.scrollTo(edge: .bottom)
         }
     }
@@ -764,14 +760,12 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
         let showsLatest = !tailVisible && latest.showsLatest(following: followsBottom)
         return ZStack {
             if showsLatest {
-                Button {
-                    latest.requestJump()
-                    jumpToLatest()
-                } label: {
+                Button(action: jumpToLatest) {
                     Label("回到最新", systemImage: "arrow.down")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(ReadingSpace.ink)
                         .padding(.horizontal, 14).frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.paper))
                 .accessibilityIdentifier(mode.latestIdentifier)

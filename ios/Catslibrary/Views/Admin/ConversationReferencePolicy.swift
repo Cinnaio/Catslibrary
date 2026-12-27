@@ -40,7 +40,7 @@ enum ConversationReferencePolicy {
 struct ConversationScroll {
     static let markerHeight = 9.0
     enum End: Equatable { case unknown, reached, near, away }
-    enum Jump: Equatable { case idle, requested, verifying }
+    enum Jump: Equatable { case idle, verifying, retrying }
 
     private var measuredEnd = End.unknown
     var awayFromEnd: Bool { measuredEnd == .away }
@@ -66,14 +66,16 @@ struct ConversationScroll {
         awayFromEnd && !following && jump == .idle
     }
 
-    mutating func requestJump() {
-        guard awayFromEnd, jump == .idle else { return }
-        jump = .requested
+    // A tap takes over from deceleration. Only a new drag should interrupt it.
+    mutating func beginJump() -> Bool {
+        guard needsJump, jump == .idle else { return false }
+        jump = .verifying
+        return true
     }
 
-    mutating func beginIfReady(isIdle: Bool) -> Bool {
-        guard isIdle, jump == .requested, needsJump else { return false }
-        jump = .verifying
+    mutating func retryIfNeeded() -> Bool {
+        guard jump == .verifying, needsJump else { return false }
+        jump = .retrying
         return true
     }
 
