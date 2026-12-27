@@ -587,6 +587,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var titleWidth: CGFloat = 144
     @State private var latest = ConversationScroll()
+    @State private var tailVisible = false
     @State private var scrollPhase: ScrollPhase = .idle
     @State private var position = ScrollPosition(edge: .bottom)
     private var usesSolidBar: Bool { reduceTransparency || contrast == .increased }
@@ -680,6 +681,11 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
                     LoadErrorNotice(message: error, isLoading: refreshing, retry: retry)
                 }
                 Color.clear.frame(height: ConversationScroll.markerHeight)
+                    .onScrollVisibilityChange(threshold: 0.5) { visible in
+                        tailVisible = visible
+                        if visible { observeEnd(.reached) }
+                    }
+                    .accessibilityHidden(true)
             }
         }
         .scrollPosition($position)
@@ -717,7 +723,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             guard !Task.isCancelled, latest.jump == .verifying, !readingOverlay else { return }
             latest.cancelJump()
-            if scrollPhase == .idle && latest.needsJump && followsBottom {
+            if scrollPhase == .idle && !tailVisible && latest.needsJump && followsBottom {
                 followsBottom = false
                 position.scrollTo(edge: .bottom)
             }
@@ -755,7 +761,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     }
 
     private var latestControl: some View {
-        let showsLatest = latest.showsLatest(following: followsBottom)
+        let showsLatest = !tailVisible && latest.showsLatest(following: followsBottom)
         return ZStack {
             if showsLatest {
                 Button {
