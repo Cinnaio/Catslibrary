@@ -229,7 +229,6 @@ describe('LLM 内容分级建议审核闭环', () => {
           {
             chapter: '第55章 操穴',
             origin: 'match',
-            keywords: ['淫液'],
             strongKeywords: ['淫液'],
             weakKeywords: [],
             text: '淋漓丰沛的淫液不停外溢。',

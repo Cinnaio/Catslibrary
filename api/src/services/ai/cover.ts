@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Db } from '../../db/pool'
 import { first } from '../../db/query'
-import { AiError, chat, chatStream, isTextAiConfigured, providerLabel, textProvider } from './client'
+import { AiError, chat, chatStream, isTextAiConfigured, jsonObjectFormat, providerLabel, textProvider } from './client'
 import { generateImage, isImageAiConfigured, imageProvider, imageProviderLabel } from './image'
 import { recordUsage } from './usage'
 import { usageAuditFields, mergeUsageAuditFields, type UpstreamUsage } from './upstream-usage'
@@ -427,6 +427,7 @@ async function buildImagePromptV3(meta: NovelMeta, opts: CoverPromptOptions): Pr
       ],
       temperature: 0,
       maxTokens: 4096,
+      responseFormat: jsonObjectFormat(textProvider().model),
       timeoutMs: 30_000,
     })
     textUsage = toCoverTextUsage(storyRes)
@@ -444,7 +445,7 @@ async function buildImagePromptV3(meta: NovelMeta, opts: CoverPromptOptions): Pr
     const visualPrompt = buildCoverVisualPrompt({
       brief,
       direction,
-      stylePrompt: compactStylePrompt(direction.stylePreset, direction.stylePrompt, renderTitle),
+      stylePrompt: compactStylePrompt(direction.stylePreset, direction.stylePrompt, false),
       compositionPrompt: compactCompositionPrompt(direction.composition, renderTitle),
       sceneBudget,
     })
@@ -455,6 +456,7 @@ async function buildImagePromptV3(meta: NovelMeta, opts: CoverPromptOptions): Pr
       ],
       temperature: 0.6,
       maxTokens: 10_000,
+      responseFormat: jsonObjectFormat(textProvider().model),
       timeoutMs: 60_000,
     }, async () => {})
     textUsage = mergeTextUsage(textUsage, toCoverTextUsage(visualRes))
@@ -822,6 +824,7 @@ function cleanGeneratedScene(value: string, renderTitle = true): string {
   const clean = String(value || '').replace(/^["'“”「」]+|["'“”「」]+$/g, '').replace(/\s+/gu, ' ').trim()
   if (renderTitle) return clean
   return clean
+    .replace(/\bno\s+(?:watermark|logo)s?\b/giu, 'unbranded surface')
     .replace(/\b(?:title|author|font|lettering|typography)\b/giu, 'visual mark')
     .replace(/\b(?:watermark|logo)\b/giu, 'extra mark')
 }

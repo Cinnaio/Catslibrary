@@ -2,7 +2,7 @@ import { partialUsageRecorder } from './partial-usage'
 import { randomUUID } from 'node:crypto'
 import type { Db } from '../../db/pool'
 import { all, first, run, withTx } from '../../db/query'
-import { AiError, chat, chatStream, providerLabel, resolveReasoningMode, textProvider, type AiMessage } from './client'
+import { AiError, chat, chatStream, jsonObjectFormat, providerLabel, resolveReasoningMode, textProvider, type AiMessage } from './client'
 import { getAiSettings } from './settings'
 import { recordUsage } from './usage'
 import { usageAuditFields } from './upstream-usage'
@@ -170,6 +170,7 @@ export async function advanceLedgerMemory(db: Db, kind: 'plot' | 'relationship',
                   returnIncompleteResult: true,
                   signal: controller.signal,
                   reasoningMode: resolveReasoningMode(textProvider().model, settings.storyMemoryReasoningMode),
+                  responseFormat: jsonObjectFormat(textProvider().model),
                 }
                 if (settings.storyMemoryStreamEnabled && phase === 'extract') await progress.start()
                 res = settings.storyMemoryStreamEnabled

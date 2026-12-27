@@ -1,7 +1,7 @@
 import type { AgentEvent, AgentSession, AgentSummaryContent, AgentSummaryDiagnostic } from '@shared/ai-agent'
 import type { Db } from '../../db/pool'
 import { all, first } from '../../db/query'
-import { AiError, chat, providerLabel, textProvider, type AiChatResult } from './client'
+import { AiError, chat, jsonObjectFormat, providerLabel, textProvider, type AiChatResult } from './client'
 import { getAgentSummary, saveAgentSummary } from './agent-memory'
 import { prepareConversationHistory } from './agent-conversation'
 import { readAgentEvents } from './agent-store'
@@ -174,6 +174,7 @@ export async function loadAgentContext(
         ],
         temperature: 0.1,
         maxTokens: 4096,
+        responseFormat: jsonObjectFormat(textProvider().model),
         maxAttempts: 1,
         retryOnTimeout: false,
         timeoutMs: 120000,

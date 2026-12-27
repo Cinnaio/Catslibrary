@@ -2,7 +2,7 @@ import type { AnalysisReviewRow } from './novel-analysis-review-store'
 import type { Db } from '../../db/pool'
 import { first, run, withTx } from '../../db/query'
 import { newId } from '../auth'
-import { AiError, chat, providerLabel, resolveReasoningMode, textProvider, type AiChatResult } from './client'
+import { AiError, chat, jsonObjectFormat, providerLabel, resolveReasoningMode, textProvider, type AiChatResult } from './client'
 import { getAiSettings } from './settings'
 import { recordUsage } from './usage'
 import { usageAuditFields } from './upstream-usage'
@@ -126,6 +126,7 @@ export async function runAnalysisReview(db: Db, novelId: string, reportId: strin
         sources: review.input_json.sources.map(s => ({ id: s.id, chapterTitle: s.chapterTitle, part: s.part, text: s.text })) }) }],
     stream: true, temperature: 0.2, maxTokens: settings.storyMemoryReasoningMode === 'high' ? 12000 : 6000,
     timeoutMs: settings.storyMemoryTimeoutSeconds * 1000, reasoningMode: resolveReasoningMode(textProvider().model, settings.storyMemoryReasoningMode),
+    responseFormat: jsonObjectFormat(textProvider().model),
     maxAttempts: 1, retryOnTimeout: false, returnIncompleteResult: true, signal: controller.signal, onIncomplete: record,
     onProgress: async progress => {
       if (phase === progress.phase || phase === 'writing') return

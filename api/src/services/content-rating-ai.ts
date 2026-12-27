@@ -7,7 +7,7 @@ import type { Db, DbClient } from '../db/pool'
 import { all, first, run } from '../db/query'
 import { newId } from './auth'
 import { applyContentRatingChange, parseContentRatingEvidence, type ContentRatingEvidenceItem } from './content-rating-governance'
-import { chat, isTextAiConfigured, providerLabel, textProvider } from './ai/client'
+import { chat, isTextAiConfigured, jsonObjectFormat, providerLabel, textProvider } from './ai/client'
 import { getAiSettings } from './ai/settings'
 import type { AiReasoningMode } from '@shared/ai-text-progress'
 import { createAiTask, getAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './ai/tasks'
@@ -162,7 +162,6 @@ function bodySnapshot(body: ContentRatingBodySample) {
     excerpts: body.excerpts.map((excerpt) => ({
       chapter: `第${excerpt.chapterOrder + 1}章 ${boundedText(excerpt.chapterTitle, 80)}`.trim(),
       origin: excerpt.origin,
-      keywords: excerpt.keywords.slice(0, 20),
       strongKeywords: excerpt.strongKeywords.slice(0, 20),
       weakKeywords: excerpt.weakKeywords.slice(0, 20),
       text: boundedText(excerpt.text, 600),
@@ -480,7 +479,7 @@ export function buildContentRatingAiPrompt(snapshot: ReturnType<typeof snapshotF
     '判级要求：',
     '1. 判定对象是整部作品。正文样本中只要出现明确的成人性行为描写、性器官直白描写或露骨色情叙事，就必须给出 restricted，即使标题、简介、分类完全干净。',
     '2. 以下不足以判 restricted：仅情爱或婚恋题材、亲吻拥抱、暧昧暗示、暴力或黑暗题材、非性的身体描写、以及只是剧情紧张的床戏过渡。题材敏感不等于限制级。',
-    '3. body.excerpts 按证据强度排列：origin=match 的片段由正文成人词命中定位，origin=spread 是全书均匀采样。body.keywordHits 与 body.matchedChapterRatio 反映成人内容在全书中的分布，用于区分「通篇成人向」与「个别章节的局部情节」。',
+    '3. body.excerpts 按 origin 分组后依章节顺序排列：origin=match 由正文成人词命中定位，origin=spread 是全书均匀采样。strongKeywords 多为直白性行为/性器官/体液相关强词（仍须结合上下文排除医学、战伤或古文修辞）；weakKeywords（如穴、乳、胸口、湿了）在武侠、医疗、日常题材中容易误报，绝不可单凭弱词或 matchedChapterRatio 判 restricted。body.keywordHits 与 body.matchedChapterRatio 仅作全书分布参考。',
     '4. 若 body.hasBody 为 false（正文尚未抓取），只能依据元数据判断：必须在 reason 里写明「未获取正文」，并把 confidence 控制在 0.3 以内。',
     '5. 不确定或证据不足时必须返回 unknown。绝不能返回 general —— unknown 是未标注，不是安全认证。',
     '只允许输出 JSON，不要 Markdown，不要解释 JSON 之外的内容：',
@@ -608,6 +607,7 @@ export async function runContentRatingAiReviewTask(
           temperature: 0,
           maxTokens,
           reasoningMode,
+          responseFormat: jsonObjectFormat(provider.model),
           timeoutMs: 120_000,
         })
         await recordUsage(db, {

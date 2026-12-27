@@ -168,15 +168,17 @@ export function assembleCoverPrompt(args: CoverPromptAssemblyArgs): string {
     text: `Genre cue: ${args.style.tag}. Primary visual preset (highest priority): ${stylePrompt}. Follow the selected preset as the single source for visual treatment.`,
   })
 
+  const safeTitleHint = titleHint.replace(/'/g, '’')
+  const safeAuthorHint = authorHint.replace(/'/g, '’')
   if (renderTitle) {
     blocks.push({
       id: 'text',
       required: true,
       priority: 95,
       text: [
-        `Title text '${titleHint}' ${typography.titlePlacement} in ${typography.titleFont}; use only this exact title and no additional wording.`,
+        `Title text '${safeTitleHint}' ${typography.titlePlacement} in ${typography.titleFont}; use only this exact title and no additional wording.`,
         'Fit every title character: wrap at phrase boundaries, scale longer titles down, never omit characters or crowd decorations.',
-        authorHint ? `Author name '${authorHint}' ${typography.authorPlacement} in ${typography.authorFont}; use only this exact author name.` : '',
+        authorHint ? `Author name '${safeAuthorHint}' ${typography.authorPlacement} in ${typography.authorFont}; use only this exact author name.` : '',
       ]
         .filter(Boolean)
         .join(' '),
@@ -242,7 +244,7 @@ export function compactStylePrompt(stylePreset: ResolvedCoverStylePreset, styleP
     noir: 'noir photographic artwork with hard directional light, deep shadow, atmospheric grain, partial concealment, and a tense independent-film-poster mood',
     graphic: 'modern graphic design with bold color blocking, crisp editorial composition, tactile print texture, and a distinctive visual identity',
     doodle_journal:
-      'playful hand-drawn journal cover, butter-yellow gingham border, ivory paper, lavender and pink accents, small sticker-like doodles and hearts around a clear open center; no interface badges or mockup shadows',
+      'playful pink hand-drawn journal or comic cover, blush and peach paper or a soft gradient, sticker-like doodles, crowns, hearts, tiny stars and simple character marks around a clear open center, cheerful flat graphic rhythm; no interface badges or mockup shadows',
     dreamy_cloud: 'airy pastel cloud-wash cover, powder blue, pale pink and lavender translucent clouds, low contrast paper texture and ample open space',
     warm_apricot:
       'warm peach and apricot watercolor cover, translucent coral and cream washes with soft bleeding edges, subtle petal-like texture and ample open space',
@@ -269,7 +271,7 @@ export function compactStylePrompt(stylePreset: ResolvedCoverStylePreset, styleP
     minimal_typographic:
       'quiet minimalist literary cover with an ivory, white, or single pale-tint field, one subtle watercolor wash or symbolic texture, extremely generous negative space, and one restrained visual mark',
   }
-  return replacements[stylePreset] || stylePrompt.replace(/title|author|lettering|font|typography/giu, 'visual mark')
+  return replacements[stylePreset] || stylePrompt.replace(/\b(?:title|author|lettering|font|typography)\b/giu, 'visual mark')
 }
 
 export function compactCompositionPrompt(composition: ResolvedCoverComposition, renderTitle: boolean): string {
@@ -307,7 +309,7 @@ function compactPlatformPrompt(value: string, renderTitle: boolean): string {
   return value
     .replace(/title-safe margins?/giu, 'subject-safe spacing')
     .replace(/title-safe negative space/giu, 'open negative space')
-    .replace(/title/giu, 'visual')
+    .replace(/\btitle\b/giu, 'visual')
 }
 
 function compactScene(value: string, maxChars: number, composition?: ResolvedCoverComposition, storyContext = ''): string {
@@ -383,7 +385,10 @@ function cleanGeneratedScene(value: string, renderTitle = true): string {
     .replace(/\s+/gu, ' ')
     .trim()
   if (renderTitle) return clean
-  return clean.replace(/\b(?:title|author|font|lettering|typography)\b/giu, 'visual mark').replace(/\b(?:watermark|logo)\b/giu, 'extra mark')
+  return clean
+    .replace(/\bno\s+(?:watermark|logo)s?\b/giu, 'unbranded surface')
+    .replace(/\b(?:title|author|font|lettering|typography)\b/giu, 'visual mark')
+    .replace(/\b(?:watermark|logo)\b/giu, 'extra mark')
 }
 
 function ensureSentenceEnding(value: string): string {

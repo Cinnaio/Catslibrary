@@ -109,13 +109,15 @@ export function semanticReviewMessages(context: { text: string; previous: Ledger
   const compact = ({ id, subjects, label, summary, certainty, perspective, kind, memoryType, status, goalOutcome, stillActive, replaces, resolves }: MemoryFact) =>
     ({ id, subjects, label, summary, certainty, perspective, kind, memoryType, status, goalOutcome, stillActive, replaces, resolves })
   const entities = new Map([...context.previous.entities, ...context.draft.entities].map((entity) => [entity.id, entity]))
+  const targetIds = new Set(targets.map((fact) => fact.id))
+  const priorHistory = context.previous.facts.filter((fact) => !targetIds.has(fact.id))
   return [
     { role: 'system', content: LEDGER_REVIEW_SYSTEM },
     { role: 'user', content: JSON.stringify({
       phase: 'review', text: context.text, entities: [...entities.values()], targets: targets.map(compact),
       goalReviewTargets,
       sourceEvidence: context.draft.facts.map(({ id, quote }) => ({ id, quote })),
-      previous: context.previous.facts.map(compact),
+      previous: priorHistory.map(compact),
     }) },
   ]
 }

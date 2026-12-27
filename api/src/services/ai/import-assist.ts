@@ -12,7 +12,7 @@ import { partialUsageRecorder } from './partial-usage'
  */
 import type { BookImportAiReview, BookImportAiSuggestion, BookImportDiagnostics, BookImportLineEvidence } from '@shared/types'
 import type { Db } from '../../db/pool'
-import { AiError, chat, isTextAiConfigured, providerLabel, textProvider } from './client'
+import { AiError, chat, isTextAiConfigured, jsonObjectFormat, providerLabel, textProvider } from './client'
 import { getAiSettings } from './settings'
 import { recordUsage } from './usage'
 import { usageAuditFields } from './upstream-usage'
@@ -55,9 +55,10 @@ export function parseImportReviewReply(text: string, candidates: BookImportLineE
 /** 候选行渲染成模型可读的紧凑表格。 */
 export function buildImportReviewMessage(candidates: BookImportLineEvidence[]): string {
   const rows = candidates.map((item) => {
-    const before = (item.contextBefore || '').slice(-MAX_PROMPT_CONTEXT)
-    const after = (item.contextAfter || '').slice(0, MAX_PROMPT_CONTEXT)
-    return `${item.line} | ${item.raw.slice(0, MAX_PROMPT_RAW)} | 上一行: ${before} | 下一行: ${after}`
+    const raw = item.raw.replace(/[\r\n|]+/g, ' ').slice(0, MAX_PROMPT_RAW)
+    const before = (item.contextBefore || '').replace(/[\r\n|]+/g, ' ').slice(-MAX_PROMPT_CONTEXT)
+    const after = (item.contextAfter || '').replace(/[\r\n|]+/g, ' ').slice(0, MAX_PROMPT_CONTEXT)
+    return `${item.line} | ${raw} | 上一行: ${before} | 下一行: ${after}`
   })
   return `候选行（行号 | 该行原文 | 上一行 | 下一行）：\n${rows.join('\n')}\n\n请输出 JSON。`
 }
@@ -105,6 +106,7 @@ export async function reviewImportHeadings(
     // 边界裁决要的是稳定复现，不是发挥：温度归零。
     temperature: 0,
     maxTokens: settings.importAiMaxTokens,
+    responseFormat: jsonObjectFormat(provider.model),
     timeoutMs: 120_000,
     returnIncompleteResult: true,
   })

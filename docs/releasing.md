@@ -1,5 +1,13 @@
 # 发布与版本管理
 
+## API 1.35.1（追加提示词质量 P1 修复，源码候选）
+
+- 封面 v3 视觉概念生成改为固定传无标题版 `stylePrompt`，精简 `VERIFIED_BRIEF` 移除审计字段，并在 `buildCoverStoryPrompt` 明确英文输出语言；修复 `cover-prompt` 与 `cover` 中正则替换缺少单词边界及 `no watermark`/`no logo` 被改写为 `no extra mark` 的问题，统一 `doodle_journal` 无文字版配色，转义书名/作者单引号。
+- 内容分级快照移除冗余 `keywords` 并集字段，补充强弱词语义说明并对齐 `origin=match` 排序口径；增量账本复核不再重复传输已在 `targets` 内的活跃旧状态；`story-graph` 移除单批提示词内冲突的全局人数上限。
+- 在 `client.ts` 新增按模型能力门控的 `jsonObjectFormat` 助手，接入 `agent-context`、`cover`、`content-rating-ai`、`story-ledger-engine`、`novel-analysis-review`、`story-graph`、`import-assist`。
+- 将 `agent.ts` 中置 `system` 规则并入前置系统消息，并将操作记录元数据标注为只读索引；`import-assist` 折叠候选行内的换行与管道符防止伪造表格行。
+- 来源为本条所在提交，沿用未部署的 API 1.35.1 候选版本，无新增迁移或客户端改动。API 类型检查通过；未运行测试套件、构建、部署或真机验收。
+
 ## API 1.35.1（追加提示词质量 P0 修复，源码候选）
 
 - 消除默认 `writingSystemPrompt` 与单章流水线之间的标题格式冲突；将 `DEFAULT_RECAP_SYSTEM_PROMPT` 收敛到 `settings.ts` 作为单一来源并补齐防注入约束。
