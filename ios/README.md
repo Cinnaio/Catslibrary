@@ -100,6 +100,8 @@ Windows 需有 Python 3.9+（命令为 `python`）、Git 和 OpenSSH。Mac 需�
 
 打包脚本仅读取 `ios/project.yml`，不会自动改版本、提交或推送。交付有源码变化的新包前，按[版本规则](../docs/releasing.md)同步调整主应用与组件的构建号。相同源码重试或切换模式可沿用同一构建号。
 
+快速打包会根据 Swift 依赖关系决定重编范围。将共享的 `EnvironmentValues` 键放在 [AppEnvironment.swift](Catslibrary/AppEnvironment.swift)，让经常调整的页面布局与环境键分开。首次迁移或修改共享键时，多个页面可能需要重新编译。比较两次构建时，可在 `IPA/logs/fast-*.log` 里查找 `SwiftCompile normal arm64 Compiling`，每个编译任务只计一次。
+
 ## 开发流程（Windows + GitHub Actions + 自签）
 
 ```

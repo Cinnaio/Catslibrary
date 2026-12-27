@@ -3,11 +3,6 @@ import UIKit
 import UniformTypeIdentifiers
 import CatslibraryCore
 
-extension EnvironmentValues {
-    /// 仅给服务端允许查阅的作品补充封面版本与章数。
-    @Entry var creationBookIndex: [AdminNovelSummary] = []
-}
-
 struct ConversationReferenceSeed: Identifiable {
     let id = UUID()
     let text: String

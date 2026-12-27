@@ -228,10 +228,6 @@ enum CoverFade {
     }
 }
 
-extension EnvironmentValues {
-    @Entry var coverEntranceIndex: Int = 0
-}
-
 /// 带持久缓存的图片加载视图：后台按显示尺寸解码缩略图。
 struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     @State private var image: UIImage?
