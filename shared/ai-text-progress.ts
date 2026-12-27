@@ -1,3 +1,10 @@
+export interface AgentExecution {
+  durationMs: number
+  requested: AiReasoningMode
+  modes: AiReasoningMode[]
+  steps: string[]
+}
+
 export type AiReasoningMode = 'inherit' | 'disabled' | 'low' | 'high'
 export interface AiTextProgress {
   kind: 'text-progress'

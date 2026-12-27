@@ -31,6 +31,7 @@ export function agentTaskParams(task?: Pick<AiTask, 'params'>) {
     return JSON.parse(task?.params || '{}') as {
       chapterPlan?: import('@shared/ai-agent').AgentChapterPlan
       chapterPlanProposed?: boolean
+      reasoningMode?: import('@shared/ai-text-progress').AiReasoningMode
       planningOnly?: true
       writingStudio?: import('@shared/ai-writing-studio').StudioSnapshot
       referenceSelection?: import('@shared/ai-agent').AgentReferenceSelection

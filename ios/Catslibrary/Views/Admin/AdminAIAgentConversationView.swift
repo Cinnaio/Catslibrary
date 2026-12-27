@@ -449,8 +449,9 @@ private struct AgentMessageGroup: Identifiable {
 private struct AgentActivityGroupView: View {
     let events: [AIAgentEvent]
     let references: [AIAgentEvent.Metadata.ReferenceReceipt]
+    var execution: AgentExecution? = nil
     private var summary: String {
-        [references.isEmpty ? nil : "\(references.count) 份参考",
+        [execution?.elapsedLabel, references.isEmpty ? nil : "\(references.count) 份参考",
          events.isEmpty ? nil : "\(events.count) 次查阅"].compactMap { $0 }.joined(separator: " · ")
     }
     let showArtifact: (String) -> Void
@@ -463,6 +464,7 @@ private struct AgentActivityGroupView: View {
             summaryButton
             if isExpanded {
                 VStack(alignment: .leading, spacing: 10) {
+                    if let execution { ExecutionDetails(execution: execution, showSteps: events.isEmpty) }
                     ForEach(references) { item in
                         Text(verbatim: item.title + " · 版本 " + String(item.revision))
                     }
@@ -566,9 +568,9 @@ private struct AgentMessageRow: View {
         } else if event.role == "assistant" && event.metadata.error != true {
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if !group.activities.isEmpty || !group.references.isEmpty {
+                    if event.metadata.execution != nil || !group.activities.isEmpty || !group.references.isEmpty {
                         AgentActivityGroupView(events: group.activities, references: group.references,
-                                               showArtifact: showArtifact, onExpand: pauseFollowing)
+                                               execution: event.metadata.execution, showArtifact: showArtifact, onExpand: pauseFollowing)
                     }
                     replyText
                 }

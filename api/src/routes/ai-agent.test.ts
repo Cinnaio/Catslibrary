@@ -1893,7 +1893,7 @@ describe('novel-scoped creative agent', () => {
     expect(await getAiTask(t.db, turn.taskId)).toMatchObject({ status: 'completed', current: 13, total: 13, result: '' })
     const replies = (await readAgentEvents(t.db, session.id)).events.filter((event) => event.role === 'assistant')
     expect(replies).toHaveLength(1)
-    expect(replies[0]).toMatchObject({ content: answer, metadata: { round: 12 } })
+    expect(replies[0]).toMatchObject({ content: answer, metadata: { round: 12, execution: { steps: Array(12).fill('阅读章节原文') } } })
     const usage = await first<{ calls: number; cost: string }>(
       t.db,
       "SELECT COUNT(*)::int AS calls,SUM(cost_millicents) AS cost FROM ai_usage WHERE generation_type='agent_chat'",
@@ -2704,6 +2704,29 @@ describe('library chat', () => {
     expect(r.status).toBe(201)
     return root + '/' + ((await r.json()) as { id: string }).id
   }
+  it.each(['library', 'writing'])('records %s conversation strength and safe execution details', async kind => {
+    const session = kind === 'writing' ? await createAgentSession(t.db, 'admin', { novelId: 'novel', afterChapterId: 'chapter' }) : undefined
+    const path = session ? '/api/ai/agent/sessions/' + session.id : await create()
+    const text = { ...loadConfig().aiText, model: 'deepseek-flash', apiKey: 'mock-key' }
+    const send = (reasoningMode: string) => withProviderSnapshot(() => request(path + '/messages', 'POST', {
+      requestId: 'mode-test', content: '我想聊聊人物', reasoningMode,
+    }), { text })
+    expect((await send('invalid')).status).toBe(422)
+    fetchMock.mockResolvedValueOnce(completion('好的', undefined, '不应保留的推理'))
+    const sent = await send('high')
+    expect(sent.status).toBe(202)
+    const { taskId } = await sent.json() as { taskId: string }
+    expect(await waitTask(taskId)).toMatchObject({ status: 'completed' })
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ thinking: { type: 'enabled' }, reasoning_effort: 'high' })
+    const trace = { requested: 'high', modes: ['high'], durationMs: expect.any(Number), steps: [] }
+    const saved = session ? (await readAgentEvents(t.db, session.id)).events : await (await request(path)).json()
+    expect(JSON.stringify(saved)).not.toContain('不应保留的推理')
+    if (session) expect(saved).toContainEqual(expect.objectContaining({ metadata: expect.objectContaining({ execution: trace }) }))
+    else expect(saved).toMatchObject({ turns: [{ execution: trace }] })
+    expect(await (await send('high')).json()).toMatchObject({ taskId, created: false })
+    expect((await send('low')).status).toBe(409)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
   it('streams visible library text before completion, reconnects and clears the transient preview', async () => {
     const path = await create()
     let output!: ReadableStreamDefaultController<Uint8Array>

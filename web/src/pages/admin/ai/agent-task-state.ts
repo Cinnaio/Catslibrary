@@ -13,6 +13,7 @@ export interface PendingAgentMessage {
   content: string
   id: string
   providerPresetId: string
+  reasoningMode?: import('@shared/ai-text-progress').AiReasoningMode
   planningOnly?: true
   chapterPlanRevision?: number
   planInputsVersion?: string
@@ -55,6 +56,7 @@ export function readPendingAgentMessage(key: string): PendingAgentMessage | null
       /^[a-zA-Z0-9_-]{8,160}$/.test(item.id) &&
       typeof item.providerPresetId === 'string' &&
       item.providerPresetId.length <= 160 &&
+      (item.reasoningMode === undefined || ['inherit', 'disabled', 'low', 'high'].includes(item.reasoningMode)) &&
       (item.planningOnly === undefined || (item.planningOnly === true && item.chapterPlanRevision === undefined)) &&
       (item.chapterPlanRevision === undefined || (Number.isSafeInteger(item.chapterPlanRevision) && item.chapterPlanRevision > 0)) &&
       (item.planInputsVersion === undefined || (item.chapterPlanRevision && /^[0-9a-f]{64}$/.test(item.planInputsVersion))) &&

@@ -1,3 +1,4 @@
+import { conversationMode } from '../services/ai/agent-execution'
 import { draftChangeHistory } from '../services/ai/agent-draft-versions'
 import { linkedDiscussion } from '../services/ai/library-conversation'
 import libraryRoutes from './library-chat'
@@ -338,6 +339,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
         const turn = await beginAgentTurn(db, c.get('user').id, session.id, String(body.content || ''), String(body.requestId || ''), {
           providerPresetId,
           model: textProvider().model,
+          reasoningMode: conversationMode(body.reasoningMode),
         }, '', referenceSelection(body.referenceSelection), body.chapterPlanRevision, body.planningOnly, body.planInputsVersion)
         if (turn.created) {
           const current = await getAgentSession(db, c.get('user').id, session.id)
@@ -371,7 +373,7 @@ export function createAgentRoutes(dispatch: Dispatch) {
       if (!isTextAiConfigured()) throw new AiError('disabled', '请先配置文本模型', 503)
       const turn = await beginAgentTurn(db, userId, session.id,
         retryPlanning ? source.prompt : '请基于已保存的对话、资料与产出继续整理上轮未完成的回复。仅查阅和答复，不重新生成草稿、封面、档案或采纳操作。',
-        `${retryPlanning ? 'agent_retry_plan' : 'agent_resume'}_${source.id}`, { providerPresetId, model: textProvider().model }, source.id,
+        `${retryPlanning ? 'agent_retry_plan' : 'agent_resume'}_${source.id}`, { providerPresetId, model: textProvider().model, reasoningMode: params.reasoningMode }, source.id,
         undefined, undefined, retryPlanning ? true : undefined)
       if (turn.created) {
         const current = await getAgentSession(db, userId, session.id)

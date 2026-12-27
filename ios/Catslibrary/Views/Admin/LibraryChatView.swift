@@ -73,6 +73,7 @@ private struct LibraryTurn: Decodable, Identifiable {
     let materials: [String]?
     let hint: String?
     let answer, error, step: String?
+    let execution: AgentExecution?
     let sources: [Source]
     let selection: Input
     var id: String { taskId }
@@ -141,6 +142,7 @@ struct LibraryHistory: Decodable {
         let quote: AIAgentQuote?
         let selection: [LibrarySelection]
         let allowSearch: Bool
+        let reasoningMode = AgentReasoningPreference.current
         var text: String { quote?.composed(with: input) ?? input }
         var taskID: String?
         var failure: String?
@@ -841,6 +843,15 @@ struct LibraryConversationMode: View {
         VStack(alignment: .leading, spacing: 10) {
             ConversationQuestion(text: turn.question, quoted: quoteTarget)
             VStack(alignment: .leading, spacing: 0) {
+                if let execution = turn.execution {
+                    DisclosureGroup {
+                        ExecutionDetails(execution: execution)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
+                    } label: {
+                        Text(execution.elapsedLabel + (execution.steps.isEmpty ? "" : " · \(execution.steps.count) 次操作"))
+                            .font(.caption).foregroundStyle(ReadingSpace.profileMuted).frame(minHeight: 44)
+                    }
+                }
                 if !turn.sources.isEmpty || turn.materials?.isEmpty == false { evidence(turn) }
                 if let answer = turn.answer {
                     if turn.active || answer.contains("当前权限无法查看这条回复") {
@@ -1393,7 +1404,7 @@ struct LibraryConversationMode: View {
                 }
                 return ref
             }
-            var body: [String: Any] = ["content": outgoing.text, "selection": refs, "useLibrary": outgoing.allowSearch]
+            var body: [String: Any] = ["content": outgoing.text, "selection": refs, "useLibrary": outgoing.allowSearch, "reasoningMode": outgoing.reasoningMode]
             if current == nil {
                 let created: LibrarySession = try await AdminAPI.parityRequest("POST", root + "/sessions", body: try AgentScaleDefaults.requestFields(token: token), token: token)
                 guard APIClient.shared.token == token else { throw CancellationError() }

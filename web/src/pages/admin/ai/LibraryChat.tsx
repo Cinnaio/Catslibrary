@@ -1,3 +1,4 @@
+import { ConversationModePicker, ExecutionDetails, useConversationMode } from './ConversationReasoning'
 import LibrarySearch from './LibrarySearch'
 import type { LibraryPin } from '@shared/library-search'
 import LibraryLaunch from './LibraryLaunch'
@@ -26,6 +27,7 @@ type Source = {
   number: number
 }
 type Turn = {
+  execution?: import('@shared/ai-text-progress').AgentExecution
   cursor: string
   taskId: string
   question: string
@@ -176,6 +178,7 @@ function Thread({
   const session = useRef(initial)
   const [page, show] = useState<Page>({ turns: [], more: false })
   const [text, write] = useState('')
+  const reasoning = useConversationMode()
   const [enabled, allow] = useState(true)
   const [query, search] = useState<string | null>(null)
   const [books, results] = useState<Book[]>([])
@@ -271,6 +274,7 @@ function Thread({
         content: text.trim(),
         selection: enabled ? refs.map(({ novelId, ordinal, pin }) => ({ novelId, ordinal, ...(pin ? { pin } : {}) })) : [],
         useLibrary: enabled,
+        reasoningMode: reasoning.mode === 'inherit' ? undefined : reasoning.mode,
       }
       const payload = JSON.stringify(input)
       if (pending.current.payload !== payload) pending.current = { payload, key: crypto.randomUUID() }
@@ -391,6 +395,7 @@ function Thread({
         {page.turns.map((t) => (
           <article key={t.cursor}>
             <p className={styles.question}>{t.question}</p>
+            <ExecutionDetails value={t.execution} />
             <p>{t.answer || t.error || (t.status === 'cancelled' ? '已停止' : t.status === 'failed' ? '回复未完成' : t.step || '正在准备回复…')}</p>
             {initial && t === last && t.hint && (
               <LibraryNotebook
@@ -493,6 +498,7 @@ function Thread({
             ))}
           </div>
         )}
+        <ConversationModePicker {...reasoning} />
         <Textarea
           rows={3}
           maxLength={8000}

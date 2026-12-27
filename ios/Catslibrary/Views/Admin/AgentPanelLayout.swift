@@ -229,6 +229,7 @@ struct ConversationTools<Destination: Identifiable, Content: View, Page: View>: 
             AdminWorkspaceList(maximumWidth: 760) {
                 AgentPanelHeading("添加到对话")
                     .padding(.top, 8)
+                ConversationReasoningPicker()
                 // AdminWorkspaceList adds 8 pt above and below each native row.
                 Group(subviews: content()) { rows in
                     ForEach(rows) { row in
@@ -401,10 +402,70 @@ struct AgentPanelForm<Content: View>: View {
     }
 }
 
+enum AgentReasoningPreference {
+    static let key = "agent.conversation.reasoningMode"
+    static let choices = ["inherit", "disabled", "low", "high"]
+    static var current: String {
+        guard let value = UserDefaults.standard.string(forKey: key), choices.contains(value) else { return "inherit" }
+        return value
+    }
+    static func label(_ mode: String) -> String {
+        switch mode {
+        case "disabled": "关闭"
+        case "low": "低"
+        case "high": "高"
+        default: "跟随模型"
+        }
+    }
+}
+
+private struct ConversationReasoningPicker: View {
+    @AppStorage(AgentReasoningPreference.key) private var mode = "inherit"
+    var body: some View {
+        Menu {
+            Picker("思考强度", selection: $mode) {
+                ForEach(AgentReasoningPreference.choices, id: \.self) { value in
+                    Text(AgentReasoningPreference.label(value)).tag(value)
+                }
+            }
+            Text("从下一条消息生效。仅 DeepSeek 兼容模型支持调节。")
+        } label: {
+            HStack {
+                Text("思考强度")
+                Spacer()
+                Text(AgentReasoningPreference.label(mode)).foregroundStyle(ReadingSpace.profileMuted)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("agent.reasoningMode")
+    }
+}
+
+extension AgentExecution {
+    var elapsedLabel: String { durationMs < 1000 ? "本轮用时不足 1 秒" : "本轮用时 \(durationMs / 1000) 秒" }
+}
+
+struct ExecutionDetails: View {
+    let execution: AgentExecution
+    var showSteps = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("所选思考强度 · \(AgentReasoningPreference.label(execution.requested))")
+            Text("模型请求 \(execution.modes.count) 次 · " + execution.modes.map(AgentReasoningPreference.label).joined(separator: " → "))
+            if showSteps {
+                ForEach(execution.steps.indices, id: \.self) { index in
+                    Text(verbatim: "\(index + 1). " + execution.steps[index])
+                }
+            }
+        }.font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+    }
+}
+
 struct ConversationProgress: View {
     let step: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dimmed = false
+    @State private var visibleSince = Date()
 
     private var label: String {
         let value = (step ?? "").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "….")))
@@ -424,6 +485,9 @@ struct ConversationProgress: View {
                 .font(.footnote)
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .accessibilityIdentifier("agent.reply.progress")
+            Text(visibleSince, style: .timer)
+                .monospacedDigit().font(.caption).foregroundStyle(ReadingSpace.profileMuted)
+                .fixedSize()
         }
     }
 }

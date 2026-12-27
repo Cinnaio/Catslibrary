@@ -26,13 +26,14 @@ interface Props {
   sendDisabled?: boolean
   providerPresetId: string
   onProviderChange: (id: string) => void
+  reasoningPicker?: ReactNode
   tools?: ReactNode
   focusRequest?: number
 }
 
 const DEFAULT_PROVIDER = '__default__'
 
-export default function AiAgentComposer({ value, onChange, onSend, onStop, busy, running, sendDisabled, providerPresetId, onProviderChange, tools, focusRequest = 0 }: Props) {
+export default function AiAgentComposer({ value, onChange, onSend, onStop, busy, running, sendDisabled, providerPresetId, onProviderChange, reasoningPicker, tools, focusRequest = 0 }: Props) {
   const textarea = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
   const [presets, setPresets] = useState<AiProviderPreset[]>([])
@@ -130,6 +131,7 @@ export default function AiAgentComposer({ value, onChange, onSend, onStop, busy,
       </span>
       <div className={styles.composerActions}>
         <div className={styles.composerTools}>
+          {reasoningPicker}
           <DropdownMenu
             onOpenChange={(open) => {
               if (open) setRefresh((version) => version + 1)

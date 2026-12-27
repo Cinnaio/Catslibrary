@@ -1,3 +1,4 @@
+import { ExecutionDetails } from './ConversationReasoning'
 import { WritingReferenceHistory } from './AiAgentWritingReferences'
 import { useEffect, useRef, useState } from 'react'
 import Markdown, { type Components } from 'react-markdown'
@@ -163,6 +164,7 @@ export default function AiAgentMessages({
     return (
       <article key={event.id} className={event.role === 'activity' ? styles.activity : styles.message} data-role={event.role}>
         {event.role === 'assistant' && <span className={styles.speaker}>创作助手</span>}
+        <ExecutionDetails value={event.metadata.execution} />
         {event.role === 'assistant' && !event.metadata.error ? (
           <AgentMarkdown content={event.content} />
         ) : (

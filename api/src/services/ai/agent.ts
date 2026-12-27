@@ -1,3 +1,4 @@
+import { trackExecution } from './agent-execution'
 import { linkedDiscussion } from './library-conversation'
 import { libraryReader } from './library-reading'
 import { chapterEvidenceUrl } from './agent-retrieval'
@@ -116,6 +117,7 @@ export async function runAgentTurn(
     await updateAiTask(db, taskId, { status: 'running', current: 0, total: 1, step: '正在理解创作要求' })
     await stage('context', '正在读取对话与已保存的结果')
     const params = agentTaskParams(await getAiTask(db, taskId))
+    const execution = trackExecution(params.reasoningMode)
     const recovery = params.recoveryFromTaskId ? await getAiTask(db, params.recoveryFromTaskId) : undefined
     const selection = params.referenceSelection
     const reviewing = !!selection?.reviewOnly
@@ -236,6 +238,7 @@ export async function runAgentTurn(
       progress = createTextProgressReporter(db, taskId, { round, previewLimit: 24000, conversation: true })
       await progress.start()
       const response = await chat({
+        ...execution.request(textProvider().model),
         messages: [...messages, { role: 'system', content: REPLY_GUIDANCE }],
         onRequestAttempt,
         tools,
@@ -273,7 +276,7 @@ export async function runAgentTurn(
       if (!calls.length) {
         if (!response.text.trim()) throw new AiError('invalid', '模型未返回回复；请确认当前文本模型支持工具调用', 422)
         await stage('save', '正在保存本轮回复')
-        await finishAgentReply(db, session.id, taskId, response.text, round)
+        await finishAgentReply(db, session.id, taskId, response.text, round, execution.finish())
         return
       }
       if (calls.length > 4) throw new AiError('invalid', '模型一次请求了过多工具，已停止本轮', 422)
@@ -392,6 +395,7 @@ export async function runAgentTurn(
           : name === 'list_drafts' && Array.isArray(result.drafts) ? `查找草稿 · 本页 ${result.drafts.length} 项，仅返回开头摘要`
           : name === 'find_draft_version' && Array.isArray(result.versions) ? `定位草稿版本 · 命中 ${result.versions.length} 份` : label
         // A storage failure must stop the turn, rather than become another tool response.
+        execution.step(toolError ? label + '（未完成）' : label)
         await stage('save', '正在保存查阅与操作记录')
         await appendAgentEvent(db, session.id, 'activity', activity, taskId, {
           tool: name,

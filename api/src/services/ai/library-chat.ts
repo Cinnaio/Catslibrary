@@ -1,3 +1,4 @@
+import { trackExecution } from './agent-execution'
 import { conversationTone, scaleGuidance } from './agent-scale'
 import { DEFAULT_WRITING_CONTENT_PREFERENCES } from './writing-preferences'
 import { createHash } from 'node:crypto'
@@ -9,7 +10,7 @@ import { discussionPoints, olderPoints, visibleLibraryTurn, type Speech } from '
 import type { LibraryProject } from './library-project'
 import type { Db, DbClient } from '../../db/pool'
 import { all, first, withTx } from '../../db/query'
-import { AiError, chat, providerLabel, supportsReasoningMode, textProvider, type AiChatResult, type AiMessage } from './client'
+import { AiError, chat, providerLabel, textProvider, type AiChatResult, type AiMessage } from './client'
 import { aiTaskRequestRecorder, createAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './tasks'
 import { publishAiTask, publishLibraryPreview } from './task-events'
 import { recordUsage } from './usage'
@@ -62,9 +63,9 @@ export function runningLibraryTask(db: DbClient, id: string) {
   )
 }
 
-export function beginLibrary(db: Db, user: string, id: string, question: string, requestId: string, selection: Selection[], useLibrary: boolean, revision?: number, expectedRevision?: number) {
+export function beginLibrary(db: Db, user: string, id: string, question: string, requestId: string, selection: Selection[], useLibrary: boolean, revision?: number, expectedRevision?: number, reasoningMode?: import('@shared/ai-text-progress').AiReasoningMode) {
   if (!question || question.length > 8000 || !/^[\w-]{8,100}$/.test(requestId)) throw new AiError('invalid', '请填写 1–8000 字的消息和有效请求标识', 422)
-  const input = { selection, useLibrary, settingsRevision: expectedRevision }
+  const input = { selection, useLibrary, settingsRevision: expectedRevision, reasoningMode: reasoningMode === 'inherit' ? undefined : reasoningMode }
   return withTx(db, async (query) => {
     const tx = { query }
     const session = await ownLibrary(tx, user, id, true)
@@ -184,7 +185,9 @@ export async function replyLibrary(
   useLibrary: boolean,
   audit: { ipAddress?: string; userAgent?: string },
   settings?: DialogSettings,
+  reasoningMode?: import('@shared/ai-text-progress').AiReasoningMode,
 ) {
+  const execution = trackExecution(reasoningMode)
   const controller = new AbortController()
   const stop = startAiTaskHeartbeat(db, taskId)
   const timer = setInterval(
@@ -320,7 +323,7 @@ export async function replyLibrary(
         tools,
         onRequestAttempt,
         maxTokens: outline ? outlineBudget : staged ? 4096 - outlineBudget : 4096,
-        ...(staged || (recovering && supportsReasoningMode(textProvider().model)) ? { reasoningMode: 'disabled' as const } : {}),
+        ...execution.request(textProvider().model, staged || recovering),
         maxAttempts: 1,
         retryOnTimeout: false,
         timeoutMs: 120000,
@@ -338,6 +341,7 @@ export async function replyLibrary(
       }
       if (outline && !r.refusal && !r.toolCalls?.length) {
         if (!r.truncated && r.finishReason !== 'length' && r.text.trim()) {
+          execution.step('整理试写提纲')
           messages.splice(authorIndex, 0, {
             role: 'user',
             content:
@@ -355,6 +359,7 @@ export async function replyLibrary(
         if (!r.text.trim()) {
           if (recovering || (r.finishReason && r.finishReason !== 'stop')) throw new AiError('invalid', '模型没有返回内容', 422)
           // One answer-only attempt with the existing evidence. Never reopen tools or planning.
+          execution.step('重新请求回复')
           recovering = true
           continue
         }
@@ -369,7 +374,7 @@ export async function replyLibrary(
           if (!(await updateAiTask({ query }, taskId, { status: 'completed', step: '已回复', current: 1 }, { publish: false }))) return false
           const deps = [...new Set([...reader.dependencies, ...notes.dependencies, ...rows.filter((row) => row.answer).flatMap((row) => row.dependencies)])]
           await query(
-            "UPDATE ai_library_turns SET answer=$2,sources=$3::jsonb,restricted=$4 OR EXISTS(SELECT 1 FROM novels WHERE id=ANY($5::text[]) AND content_rating='restricted'), dependencies=$5,reference_versions=$6::jsonb,material_log=$7::jsonb WHERE task_id=$1",
+            "UPDATE ai_library_turns SET answer=$2,sources=$3::jsonb,restricted=$4 OR EXISTS(SELECT 1 FROM novels WHERE id=ANY($5::text[]) AND content_rating='restricted'), dependencies=$5,reference_versions=$6::jsonb,material_log=$7::jsonb,execution=$8::jsonb WHERE task_id=$1",
             [
               taskId,
               r.text,
@@ -378,6 +383,7 @@ export async function replyLibrary(
               deps,
               JSON.stringify(notes.versions),
               JSON.stringify([...notes.log.values()]),
+              JSON.stringify(execution.finish()),
             ],
           )
           return true
@@ -395,6 +401,7 @@ export async function replyLibrary(
         const readingStep = name === 'read_book' ? '正在阅读相关章节' : name === 'read_project' ? '正在查阅项目资料' : '正在查阅书库'
         if (!(await updateAiTask(db, taskId, { status: 'running', step: readingStep }))) return
         const result = name === 'read_project' && notes.project ? notes.project(args) : await reader.execute(name, args)
+        execution.step(name === 'read_book' ? '阅读相关章节' : name === 'read_project' ? '查阅项目资料' : name === 'find_books' ? '查找作品' : '检索书库')
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })
       }
     }

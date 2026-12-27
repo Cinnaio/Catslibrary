@@ -318,7 +318,7 @@ final class AdminAIAgentConversationModel {
         } else {
             guard canSend else { return }
             localDraft.pending = AIAgentPendingMessage(content: composedInput.trimmingCharacters(in: .whitespacesAndNewlines),
-                                                       providerPresetId: localDraft.providerPresetId, referenceSelection: referenceSelection,
+                                                       providerPresetId: localDraft.providerPresetId, reasoningMode: AgentReasoningPreference.current, referenceSelection: referenceSelection,
                                                        originalInput: localDraft.input, originalQuote: localDraft.quote)
             localDraft.input = ""
             localDraft.quote = nil
@@ -349,7 +349,7 @@ final class AdminAIAgentConversationModel {
                 : "请查阅当前章节计划，结合已有讨论进一步完善，保存新的计划卡，暂不生成正文。"
             intent = .planning
         }
-        let pending = AIAgentPendingMessage(content: content, providerPresetId: localDraft.providerPresetId,
+        let pending = AIAgentPendingMessage(content: content, providerPresetId: localDraft.providerPresetId, reasoningMode: AgentReasoningPreference.current,
                                             chapterPlanIntent: intent, referenceSelection: referenceSelection, planInputsVersion: inputsVersion)
         localDraft.pending = pending
         return await deliver(pending, newChapterPlanRequest: true)
@@ -361,7 +361,7 @@ final class AdminAIAgentConversationModel {
             messageError = "已指定正文，请先在写作参考中切换范围，再规划新章。"
             return false
         }
-        let pending = AIAgentPendingMessage(content: prompt, providerPresetId: localDraft.providerPresetId,
+        let pending = AIAgentPendingMessage(content: prompt, providerPresetId: localDraft.providerPresetId, reasoningMode: AgentReasoningPreference.current,
             chapterPlanIntent: .planning, referenceSelection: referenceSelection)
         localDraft.pending = pending
         return await deliver(pending, newChapterPlanRequest: true)

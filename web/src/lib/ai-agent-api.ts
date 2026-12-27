@@ -76,8 +76,8 @@ export const agentApi = {
   remove: (id: string) => request<{ ok: boolean }>('DELETE', path(id), null, true),
   get: (id: string, requestId?: string) => request<AgentSessionDetail>('GET', `${path(id)}${requestId ? `?${new URLSearchParams({ requestId })}` : ''}`, null, true),
   events: (id: string, before: number) => request<{ events: AgentEvent[]; hasEarlier: boolean }>('GET', `${path(id)}/events?before=${before}`, null, true),
-  message: (id: string, content: string, requestId: string, providerPresetId = '', referenceSelection?: AgentReferenceSelection, chapterPlanRevision?: number, planningOnly?: true, planInputsVersion?: string) =>
-    request<{ taskId: string; created: boolean }>('POST', `${path(id)}/messages`, { content, requestId, providerPresetId, referenceSelection, planningOnly, chapterPlanRevision, planInputsVersion }, true),
+  message: (id: string, content: string, requestId: string, providerPresetId = '', referenceSelection?: AgentReferenceSelection, chapterPlanRevision?: number, planningOnly?: true, planInputsVersion?: string, reasoningMode?: import('@shared/ai-text-progress').AiReasoningMode) =>
+    request<{ taskId: string; created: boolean }>('POST', `${path(id)}/messages`, { content, requestId, providerPresetId, referenceSelection, planningOnly, chapterPlanRevision, planInputsVersion, reasoningMode }, true),
   resume: (id: string, taskId: string, retryPlanning?: true) =>
     request<{ taskId: string; created: boolean }>('POST', `${path(id)}/tasks/${encodeURIComponent(taskId)}/resume`, { confirmModelCall: true, retryPlanning }, true),
   save: (id: string, brief: string, contentPreferences: AgentContentPreferences, expectedUpdatedAt: number, expectedBookSettingsRevision?: number) =>

@@ -173,6 +173,12 @@ public struct AIAgentEvidence: Codable, Identifiable, Equatable, Sendable {
     public let throughChapter: Chapter?
 }
 
+public struct AgentExecution: Codable, Equatable, Sendable {
+    public let durationMs: Int
+    public let requested: String
+    public let modes, steps: [String]
+}
+
 public struct AIAgentEvent: Codable, Identifiable, Equatable, Sendable {
     public struct DraftRead: Codable, Identifiable, Equatable, Sendable {
         public let kind: String
@@ -202,6 +208,7 @@ public struct AIAgentEvent: Codable, Identifiable, Equatable, Sendable {
         public let providerPresetId: String?
         public let model: String?
         public let round: Int?
+        public let execution: AgentExecution?
     }
     public let id: Int64
     public let role: String
@@ -476,6 +483,7 @@ public struct AIAgentPendingMessage: Codable, Equatable, Sendable {
     public let requestId: String
     public let content: String
     public let providerPresetId: String
+    public let reasoningMode: String?
     public let chapterPlanIntent: ChapterPlanIntent?
     public let referenceSelection: AIAgentReferenceSelection?
     public let planInputsVersion: String?
@@ -483,7 +491,7 @@ public struct AIAgentPendingMessage: Codable, Equatable, Sendable {
     public let originalInput: String?
     public let originalQuote: AIAgentQuote?
 
-    public init(content: String, providerPresetId: String, chapterPlanIntent: ChapterPlanIntent? = nil,
+    public init(content: String, providerPresetId: String, reasoningMode: String? = nil, chapterPlanIntent: ChapterPlanIntent? = nil,
                 referenceSelection: AIAgentReferenceSelection? = nil, planInputsVersion: String? = nil,
                 originalInput: String? = nil, originalQuote: AIAgentQuote? = nil) {
         self.originalInput = originalInput
@@ -491,6 +499,7 @@ public struct AIAgentPendingMessage: Codable, Equatable, Sendable {
         requestId = "ios_agent_" + UUID().uuidString
         self.content = content
         self.providerPresetId = providerPresetId
+        self.reasoningMode = reasoningMode
         self.chapterPlanIntent = chapterPlanIntent
         self.referenceSelection = referenceSelection
         self.planInputsVersion = planInputsVersion

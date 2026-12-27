@@ -1,3 +1,4 @@
+import { ConversationModePicker, useConversationMode } from './ConversationReasoning'
 import LibraryChat from './LibraryChat'
 import AiAgentWritingStudio from './AiAgentWritingStudio'
 import { watchAiTask, type AiTaskConnection } from '@/lib/ai-task-stream'
@@ -456,6 +457,7 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
   const observedEvents = useRef(new Map<number, AgentEvent>())
   const [hasEarlier, setHasEarlier] = useState<boolean | null>(null)
   const [input, setInput] = useState(pending?.content || '')
+  const reasoning = useConversationMode()
   const [providerPresetId, setProviderPresetId] = useState(pending?.providerPresetId || '')
   const [writingReferences, setWritingReferences] = useState<WritingReferenceChoice | null>(null)
   const providerInitialized = useRef(!!pending)
@@ -612,7 +614,7 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
       setError('已指定正文，请先在写作参考中切换范围，再规划新章。')
       return
     }
-    await submitMessage({ content, id: newOperationId('agent-message'), providerPresetId, planningOnly, chapterPlanRevision, planInputsVersion, referenceSelection }, !!planInputsVersion)
+    await submitMessage({ content, id: newOperationId('agent-message'), reasoningMode: reasoning.mode === 'inherit' ? undefined : reasoning.mode, providerPresetId, planningOnly, chapterPlanRevision, planInputsVersion, referenceSelection }, !!planInputsVersion)
   }
   async function submitMessage(request: PendingAgentMessage, showPlanRejection = false) {
     if (busyRef.current) return
@@ -622,7 +624,9 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
     let rejection: unknown
     await perform(async () => {
       try {
-        if (request.planInputsVersion) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection, request.chapterPlanRevision, undefined, request.planInputsVersion)
+        if (request.reasoningMode) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId,
+          request.referenceSelection, request.chapterPlanRevision, request.planningOnly, request.planInputsVersion, request.reasoningMode)
+        else if (request.planInputsVersion) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection, request.chapterPlanRevision, undefined, request.planInputsVersion)
         else if (request.planningOnly) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection, undefined, true)
         else if (request.chapterPlanRevision !== undefined) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection, request.chapterPlanRevision)
         else if (request.referenceSelection) await agentApi.message(sessionId, request.content, request.id, request.providerPresetId, request.referenceSelection)
@@ -900,6 +904,7 @@ function AgentConversation({ sessionId, novelId, onSession, onOpenContinuation }
             busy={busy}
             running={running}
             sendDisabled={!!pending}
+            reasoningPicker={<ConversationModePicker {...reasoning} />}
             providerPresetId={providerPresetId}
             onProviderChange={setProviderPresetId}
             focusRequest={focusRequest}

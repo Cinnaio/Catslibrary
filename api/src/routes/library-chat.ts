@@ -1,3 +1,4 @@
+import { conversationMode } from '../services/ai/agent-execution'
 import { withProviderSnapshot } from '../services/ai/provider-snapshot'
 import { getProviderPreset } from '../services/ai/provider-presets'
 import { effectiveAgentPreferences, validateAgentPreferences } from '../services/ai/agent-scale'
@@ -163,6 +164,7 @@ routes.get('/sessions/:id', async (c) => {
     COALESCE((SELECT jsonb_agg(s.value ORDER BY s.num) FROM jsonb_array_elements(t.sources) WITH ORDINALITY s(value,num)
      JOIN novels n ON n.id=s.value->>'novelId' WHERE ${visibleLibraryTurn('$4')} AND ${visibleNovelSql(c)} AND ($4 OR n.content_rating<>'restricted')),'[]') sources
     ,CASE WHEN ${visibleLibraryTurn('$4')} THEN t.material_log ELSE '[]'::jsonb END AS materials,
+    CASE WHEN ${visibleLibraryTurn('$4')} THEN t.execution END AS execution,
     t.review_state AS reviewed,t.point_reviews, (t.answer IS NOT NULL AND t.review_state='' AND ${visibleLibraryTurn('$4')}) AS pending
     FROM ai_library_turns t LEFT JOIN ai_tasks a ON a.id=t.task_id AND a.user_id=$3
     WHERE t.session_id=$1 AND t.id<$2 ORDER BY t.id DESC LIMIT 21`,
@@ -232,6 +234,7 @@ routes.post('/sessions/:id/messages', async (c) => {
     a.restricted && b?.contentMode === 'adult') } : undefined
   return withProviderSnapshot(async () => {
     if (!isTextAiConfigured()) throw new AiError('disabled', '请先配置文本模型', 503)
+    const reasoningMode = conversationMode(b?.reasoningMode)
     const useLibrary = b?.useLibrary !== false
     const selection = useLibrary ? parseSelection(b?.selection ?? []) : []
     const turn = await beginLibrary(
@@ -244,9 +247,10 @@ routes.post('/sessions/:id/messages', async (c) => {
       useLibrary,
       settingsRevision,
       b?.settingsRevision,
+      reasoningMode,
     )
     if (turn.created)
-      void replyLibrary(db, a, id, turn.taskId, selection, useLibrary, { ipAddress: clientIpFromContext(c), userAgent: c.req.header('User-Agent') }, settings).catch((e) =>
+      void replyLibrary(db, a, id, turn.taskId, selection, useLibrary, { ipAddress: clientIpFromContext(c), userAgent: c.req.header('User-Agent') }, settings, reasoningMode).catch((e) =>
         console.error('[library-chat]', e),
       )
     return c.json(turn, 202)

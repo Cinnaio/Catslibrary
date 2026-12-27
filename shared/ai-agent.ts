@@ -370,6 +370,8 @@ export interface AgentEvent {
     recoveryFromTaskId?: string
     error?: boolean
     writingReferences?: Array<Pick<AgentWritingReference, 'id' | 'title' | 'revision'>>
+    reasoningMode?: import('./ai-text-progress').AiReasoningMode
+    execution?: import('./ai-text-progress').AgentExecution
     planningOnly?: true
     chapterPlanRevision?: number
     referenceSelection?: AgentReferenceSelection

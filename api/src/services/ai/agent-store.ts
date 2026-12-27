@@ -219,14 +219,14 @@ export async function readAgentEvents(db: DbClient, sessionId: string, before = 
   }
 }
 
-export async function finishAgentReply(db: Db, sessionId: string, taskId: string, content: string, round: number) {
+export async function finishAgentReply(db: Db, sessionId: string, taskId: string, content: string, round: number, execution?: import('@shared/ai-text-progress').AgentExecution) {
   const patch = { status: 'completed' as const, current: round + 1, total: round + 1, step: '本轮对话已完成', result: '' }
   await withTx(db, async (query) => {
     const scoped = { query }
     const session = await first(scoped, 'SELECT id FROM ai_agent_sessions WHERE id=$1 AND active_task_id=$2 FOR UPDATE', [sessionId, taskId])
     if (!session || !(await isAiTaskActive(scoped, taskId)) || !(await updateAiTask(scoped, taskId, patch, { publish: false })))
       throw new AiError('cancelled', '本轮已停止或执行权已过期', 409)
-    await appendAgentEvent(scoped, sessionId, 'assistant', content, taskId, { round })
+    await appendAgentEvent(scoped, sessionId, 'assistant', content, taskId, { round, execution })
   })
   const time = Date.now()
   publishAiTask(taskId, { ...patch, updatedAt: time, finishedAt: time })
@@ -239,7 +239,7 @@ export async function beginAgentTurn(
   sessionId: string,
   content: string,
   requestId: string,
-  provider: { providerPresetId: string; model: string } = { providerPresetId: '', model: '' },
+  provider: { providerPresetId: string; model: string; reasoningMode?: import('@shared/ai-text-progress').AiReasoningMode } = { providerPresetId: '', model: '' },
   recoveryFromTaskId = '',
   references?: AgentReferenceSelection,
   chapterPlanRevision?: unknown,
@@ -263,6 +263,7 @@ export async function beginAgentTurn(
       [sessionId, requestId],
     )
     if (previous) {
+      if ((previous.metadata.reasoningMode ?? 'inherit') !== (provider.reasoningMode ?? 'inherit')) throw new AiError('conflict', '同一消息不能切换思考强度', 409)
       if (previous.metadata.planningOnly !== planningOnly) throw new AiError('conflict', '同一消息不能切换规划模式', 409)
       if (previous.metadata.chapterPlanRevision !== chapterPlanRevision) throw new AiError('conflict', '同一消息不能更换章节计划版本', 409)
       if (previous.metadata.planInputsVersion !== planInputsVersion) throw new AiError('conflict', '同一消息不能更换写作依据版本', 409)

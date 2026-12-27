@@ -69,6 +69,7 @@ struct AdminAgentAPI {
             "contentMode": await ContentAccessStore.shared.mode,
             "content": pending.content, "requestId": pending.requestId, "providerPresetId": pending.providerPresetId,
         ]
+        if let mode = pending.reasoningMode { body["reasoningMode"] = mode }
         if let selection = pending.referenceSelection {
             body["referenceSelection"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(selection))
         }
