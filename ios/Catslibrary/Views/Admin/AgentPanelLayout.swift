@@ -649,16 +649,16 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     }
 
     private var conversation: some View {
-        // Keep the composer outside the measured scroll viewport. Neither the jump
-        // control nor a change to the keyboard inset should count as unread content.
-        VStack(spacing: 0) {
-            transcript
-                .overlay(alignment: .bottom) { latestControl }
-            composer()
-                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
-                .frame(maxWidth: 760).frame(maxWidth: .infinity)
-                .background(ReadingSpace.profilePaper.ignoresSafeArea(.container, edges: .bottom))
-        }
+        // The overlay stays above the bar without changing the scroll insets when it appears.
+        transcript
+            .overlay(alignment: .bottom) { latestControl }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                composer()
+                    .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
+                    .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                    .background(usesSolidBar ? ReadingSpace.profilePaper : Color.clear,
+                                ignoresSafeAreaEdges: .bottom)
+            }
     }
 
     private var transcript: some View {
@@ -901,6 +901,8 @@ private struct ConversationChapterText: UIViewRepresentable {
     let chapter: ChapterFull
     let highlight: NSRange?
     let savedExcerpt: String?
+    let edges: UIEdgeInsets
+    let solidEdges: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     final class TextView: UITextView {
@@ -919,7 +921,8 @@ private struct ConversationChapterText: UIViewRepresentable {
             guard line.height > 0, line.minY.isFinite, line.intersects(bounds) else { return }
             let top = -adjustedContentInset.top
             let bottom = max(top, contentSize.height - bounds.height + adjustedContentInset.bottom)
-            let y = min(bottom, max(top, line.minY - bounds.height * 0.22))
+            let visibleHeight = max(0, bounds.height - adjustedContentInset.top - adjustedContentInset.bottom)
+            let y = min(bottom, max(top, line.minY + top - visibleHeight * 0.22))
             setContentOffset(CGPoint(x: 0, y: y), animated: false)
         }
     }
@@ -930,13 +933,23 @@ private struct ConversationChapterText: UIViewRepresentable {
         view.isEditable = false
         view.isSelectable = true
         view.contentInsetAdjustmentBehavior = .never
-        view.topEdgeEffect.isHidden = true
+        view.topEdgeEffect.style = .soft
+        view.bottomEdgeEffect.style = .soft
+        view.automaticallyAdjustsScrollIndicatorInsets = false
         view.textContainerInset = UIEdgeInsets(top: 20, left: 20, bottom: 32, right: 20)
         view.textContainer.lineFragmentPadding = 0
         return view
     }
 
     func updateUIView(_ view: TextView, context: Context) {
+        view.topEdgeEffect.isHidden = solidEdges
+        view.bottomEdgeEffect.isHidden = solidEdges
+        if view.contentInset != edges {
+            let wasAtTop = view.contentOffset.y <= -view.contentInset.top
+            view.contentInset = edges
+            if wasAtTop { view.contentOffset.y = -edges.top }
+            view.verticalScrollIndicatorInsets = edges
+        }
         guard view.sizeCategory != typeSize else { return }
         let isOpening = view.sizeCategory == nil
         view.sizeCategory = typeSize
@@ -968,7 +981,10 @@ private struct ConversationChapterText: UIViewRepresentable {
             text.addAttribute(.backgroundColor, value: UIColor(AppTheme.primary).withAlphaComponent(0.18), range: mark)
         }
         view.attributedText = text
-        if isOpening, let highlight { view.initialOffset = bodyStart + highlight.location }
+        if isOpening {
+            view.contentOffset.y = -edges.top
+            if let highlight { view.initialOffset = bodyStart + highlight.location }
+        }
         view.setNeedsLayout()
     }
 }
@@ -981,6 +997,9 @@ struct ConversationChapterPreview: View {
     var citation: ConversationCitation? = nil
     var sourceTitle: String? = nil
     var close: (() -> Void)? = nil
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var solidEdges: Bool { reduceTransparency || contrast == .increased }
     @State private var reading = false
     @Environment(\.dismiss) private var dismiss
     @State private var highlight: NSRange?
@@ -993,16 +1012,17 @@ struct ConversationChapterPreview: View {
         Group {
             if let chapter {
                 GeometryReader { geometry in
-                    ConversationChapterText(chapter: chapter, highlight: highlight, savedExcerpt: citation?.excerpt)
-                        .frame(width: min(geometry.size.width, 740), height: geometry.size.height)
-                        .frame(maxWidth: .infinity)
-                        .overlay(alignment: .top) {
-                            LinearGradient(colors: [ReadingSpace.profilePaper, ReadingSpace.profilePaper.opacity(0)],
-                                           startPoint: .top, endPoint: .bottom)
-                                .frame(height: 18)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
+                    // Extend TextKit under both bars while keeping the first and last lines reachable.
+                    let top = solidEdges ? 0 : geometry.safeAreaInsets.top
+                    let bottom = solidEdges ? 0 : geometry.safeAreaInsets.bottom
+                    ConversationChapterText(
+                        chapter: chapter, highlight: highlight, savedExcerpt: citation?.excerpt,
+                        edges: UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0),
+                        solidEdges: solidEdges
+                    )
+                    .frame(width: min(geometry.size.width, 740), height: geometry.size.height + top + bottom)
+                    .frame(maxWidth: .infinity)
+                    .offset(y: -top)
                 }
             } else if let error {
                 VStack(spacing: 12) {
@@ -1019,10 +1039,10 @@ struct ConversationChapterPreview: View {
         .navigationTitle(sourceTitle ?? "原文预览")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { if let close { close() } else { dismiss() } } } }
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             if citation != nil, highlight != nil {
                 Button("在阅读器中打开") { reading = true }
-                    .frame(maxWidth: .infinity, minHeight: 44).background(ReadingSpace.profilePaper)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
         .fullScreenCover(isPresented: $reading) {

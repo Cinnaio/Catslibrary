@@ -191,21 +191,11 @@ struct CitationSheet: View {
 
     var body: some View {
         let sources = selection.sources
-        VStack(spacing: 0) {
-            if sources.count > 1 {
-                HStack {
-                    Button("上一条") { withAnimation { index = max(0, index - 1) } }.disabled(index == 0)
-                    Spacer()
-                    Text("\(index + 1) / \(sources.count)").monospacedDigit().foregroundStyle(ReadingSpace.profileMuted)
-                    Spacer()
-                    Button("下一条") { withAnimation { index = min(sources.count - 1, index + 1) } }.disabled(index == sources.count - 1)
-                }
-                .font(.subheadline).padding(.horizontal, 20).frame(minHeight: 44)
-            }
-            TabView(selection: $index) {
-                ForEach(sources.indices, id: \.self) { position in
-                    let source = sources[position]
-                    NavigationStack {
+        TabView(selection: $index) {
+            ForEach(sources.indices, id: \.self) { position in
+                let source = sources[position]
+                NavigationStack {
+                    Group {
                         if let chapter = source.chapterID, !chapter.isEmpty {
                             ConversationChapterPreview(novelID: source.novelID, chapterID: chapter, token: token,
                                                        citation: source.citation, sourceTitle: source.title,
@@ -217,14 +207,29 @@ struct CitationSheet: View {
                             .navigationTitle(source.title).navigationBarTitleDisplayMode(.inline)
                             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
                         }
-                    }.tag(position)
-                }
+                    }
+                    .safeAreaBar(edge: .top, spacing: 0) {
+                        if sources.count > 1 { pagingBar(count: sources.count) }
+                    }
+                    .scrollEdgeEffectStyle(.soft, for: .top)
+                }.tag(position)
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
         }
+        .tabViewStyle(.page(indexDisplayMode: .never))
         .background(ReadingSpace.profilePaper)
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func pagingBar(count: Int) -> some View {
+        HStack {
+            Button("上一条") { withAnimation { index = max(0, index - 1) } }.disabled(index == 0)
+            Spacer()
+            Text("\(index + 1) / \(count)").monospacedDigit().foregroundStyle(ReadingSpace.profileMuted)
+            Spacer()
+            Button("下一条") { withAnimation { index = min(count - 1, index + 1) } }.disabled(index == count - 1)
+        }
+        .font(.subheadline).padding(.horizontal, 20).frame(minHeight: 44)
     }
 }
 
