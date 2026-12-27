@@ -190,8 +190,20 @@ struct CitationSheet: View {
     @State private var index = 0
 
     var body: some View {
+        GeometryReader { sheet in
+            // Let the paging viewport reach the sheet edge. Restore the inset inside
+            // each page so the glass controls stay clear of the home indicator.
+            pages(bottomInset: sheet.safeAreaInsets.bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .presentationBackground(ReadingSpace.profilePaper)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func pages(bottomInset: CGFloat) -> some View {
         let sources = selection.sources
-        TabView(selection: $index) {
+        return TabView(selection: $index) {
             ForEach(sources.indices, id: \.self) { position in
                 let source = sources[position]
                 let pager = sources.count > 1
@@ -212,13 +224,12 @@ struct CitationSheet: View {
                         .navigationTitle(source.title).navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
                     }
-                }.tag(position)
+                }
+                .safeAreaPadding(.bottom, bottomInset)
+                .tag(position)
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
-        .background(ReadingSpace.profilePaper)
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }
 
