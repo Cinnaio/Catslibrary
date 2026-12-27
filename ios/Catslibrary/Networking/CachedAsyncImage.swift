@@ -304,7 +304,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                     } else {
                         placeholder()
                     }
-                    if loadFailed && showsRetry {
+                    if loadFailed && showsRetry && !(isCover && AppState.shared.readingLocally) {
                         Button {
                             retryToken &+= 1
                         } label: {
@@ -323,7 +323,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
             }
         }
         .id(key)
-        .task(id: "\(key)-\(retryToken)-\(preparedImage == nil)") {
+        .task(id: "\(key)-\(retryToken)-\(preparedImage == nil)-\(isCover && AppState.shared.readingLocally)") {
             guard preparedImage == nil else { return }
             guard let url else {
                 image = nil

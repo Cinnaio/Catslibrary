@@ -31,6 +31,7 @@ enum ReadingSpaceWindowLayout {
 struct ReadingSpaceCoverGrid<Item: Identifiable, Content: View>: View {
     let items: [Item]
     let columns: Int
+    var animate = true
     @ViewBuilder var content: (Item) -> Content
 
     var body: some View {
@@ -42,7 +43,7 @@ struct ReadingSpaceCoverGrid<Item: Identifiable, Content: View>: View {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 content(item)
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
-                    .readingSpaceEntrance(index)
+                    .readingSpaceEntrance(index, enabled: animate)
             }
         }
     }

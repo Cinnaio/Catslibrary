@@ -52,6 +52,9 @@ struct Novel: Codable, Identifiable, Hashable {
         }
     }
 
+    // Only a reading record is available. Its timestamp is not a book revision.
+    var progressTimestamp: Int64? = nil
+
     var hasUpdate: Bool {
         remoteChapterCount > chapterCount && remoteChapterCount > 0
     }
@@ -260,12 +263,14 @@ struct RecentItem: Codable, Hashable, Identifiable {
     let updatedAt: Int64
     var contentRating: String? = nil
 
-    var asNovel: Novel {
+    var asNovel: Novel { progressNovel(coverVersion: nil) }
+
+    func progressNovel(coverVersion: Int64?) -> Novel {
         Novel(
             id: novelId, title: novelTitle, author: "", description: "",
             coverUrl: "", categories: [], status: "", sourceUrl: "",
             chapterCount: 0, remoteChapterCount: 0,
-            updateCheckedAt: 0, createdAt: 0, updatedAt: updatedAt, contentRating: contentRating
+            updateCheckedAt: 0, createdAt: 0, updatedAt: coverVersion ?? 0, progressTimestamp: updatedAt, contentRating: contentRating
         )
     }
 

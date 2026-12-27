@@ -30,10 +30,12 @@ struct NovelCardView: View {
                     .font(serifFont(.headline, .medium))
                     .foregroundStyle(ReadingSpace.ink)
                     .appTextLineLimit(2)
-                Text(novel.author.isEmpty ? "佚名" : novel.author)
-                    .font(.footnote)
-                    .foregroundStyle(ReadingSpace.profileMuted)
-                    .appTextLineLimit(1)
+                if novel.progressTimestamp == nil {
+                    Text(novel.author.isEmpty ? "佚名" : novel.author)
+                        .font(.footnote)
+                        .foregroundStyle(ReadingSpace.profileMuted)
+                        .appTextLineLimit(1)
+                }
                 Text(metadataText)
                     .font(.caption)
                     .foregroundStyle(novel.hasUpdate ? AppTheme.primary : ReadingSpace.profileMuted)
@@ -53,6 +55,7 @@ struct NovelCardView: View {
     }
 
     private var accessibilityText: String {
+        if novel.progressTimestamp != nil { return novel.title + "，" + metadataText }
         var parts = [novel.title, novel.author]
         if let status = novel.statusLabel { parts.append(status) }
         if novel.hasUpdate { parts.append("有更新") }
@@ -61,6 +64,7 @@ struct NovelCardView: View {
     }
 
     private var metadataText: String {
+        if novel.progressTimestamp != nil { return "最近读过" }
         var parts: [String] = []
         if novel.hasUpdate { parts.append("有更新") }
         if let status = novel.statusLabel { parts.append(status) }

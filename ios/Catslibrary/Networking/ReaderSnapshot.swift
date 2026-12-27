@@ -63,19 +63,30 @@ struct ReaderSnapshot: Sendable {
     static let recentKey = "recent"
 
     /// 续读的更新时间属于进度。收藏分页没有提供封面版本时，从书籍详情恢复原图片地址。
-    @MainActor func recentReading() async -> RecentSnapshot? {
+    @MainActor func recentReading(allCovers: Bool = false) async -> RecentSnapshot? {
         guard var result = await read(RecentSnapshot.self, key: Self.recentKey), isCurrent else { return nil }
-        if let first = result.visible.first, result.versions[first.novelId] == nil {
-            let detail = await read(Novel.self, key: "detail-" + first.novelId)
-            guard isCurrent else { return nil }
-            if let detail, detail.id == first.novelId, !detail.isRestricted || ContentAccessStore.shared.mode == "adult" {
-                result.versions[first.novelId] = detail.updatedAt
-            } else if let book = OfflineReadingStore.shared.books.first(where: { $0.id == first.novelId }),
-                      !book.novel.isRestricted {
-                result.versions[first.novelId] = book.novel.updatedAt
+        let visible = result.visible.prefix(allCovers ? result.items.count : 1)
+        guard visible.contains(where: { result.versions[$0.novelId] == nil }) else { return result }
+        let key = Self.pageKey("catalog", query: ["", "", "", "updated_at"], page: 1, after: nil)
+        let catalog = await read(NovelListResponse.self, key: key)
+        guard isCurrent, !Task.isCancelled else { return nil }
+        let books = (catalog?.novels ?? []) + OfflineReadingStore.shared.books.map(\.novel)
+        let versions = Dictionary(books.filter { !$0.isRestricted }.map { ($0.id, $0.updatedAt) }, uniquingKeysWith: max)
+        for item in visible where result.versions[item.novelId] == nil {
+            if let version = versions[item.novelId] {
+                result.versions[item.novelId] = version
+            } else if let detail = await read(Novel.self, key: "detail-" + item.novelId),
+                      detail.id == item.novelId, !detail.isRestricted || ContentAccessStore.shared.mode == "adult" {
+                result.versions[item.novelId] = detail.updatedAt
             }
+            guard isCurrent, !Task.isCancelled else { return nil }
         }
         return result
+    }
+
+    // A filtered shelf page can omit favorites without invalidating their cover versions.
+    func saveRecent(_ recent: RecentSnapshot, on disk: ChapterDiskCache = ReaderSnapshot.disk) async {
+        await disk.saveRecent(recent, namespace: namespace, started: started)
     }
 
     func recordReading(_ item: RecentItem, version: Int64?, on disk: ChapterDiskCache = ReaderSnapshot.disk) async {
@@ -116,6 +127,17 @@ private struct SnapshotRecord<Value: Codable>: Codable {
 }
 
 private extension ChapterDiskCache {
+    func saveRecent(_ recent: RecentSnapshot, namespace: String, started: Date) {
+        let key = ReaderSnapshot.recentKey
+        var merged = recent
+        if let saved = readSnapshot(RecentSnapshot.self, key: key, namespace: namespace, now: started) {
+            for item in recent.items where merged.versions[item.novelId] == nil {
+                merged.versions[item.novelId] = saved.versions[item.novelId]
+            }
+        }
+        saveSnapshot(merged, key: key, namespace: namespace, started: started)
+    }
+
     // 在磁盘 actor 内合并，避免两个快速切章任务互相覆盖。
     func recordReading(_ item: RecentItem, version: Int64?, namespace: String, started: Date) {
         let key = ReaderSnapshot.recentKey

@@ -36,7 +36,7 @@ struct ProfileReadingOverview: View {
         VStack(alignment: .leading, spacing: 0) {
             NavigationLink(value: ProfileRoute.readingStats) { summary }
                 .accessibilityIdentifier("profile.reading-stats")
-            if statsError != nil, statsScope == scope {
+            if statsError != nil, statsScope == scope, !appState.readingLocally {
                 Button("重新加载阅读统计") { Task { await loadStats() } }
                     .font(.footnote).foregroundStyle(AppTheme.primary)
                     .frame(minHeight: AppLayout.minimumTouchTarget).disabled(loadingStats)
@@ -65,7 +65,7 @@ struct ProfileReadingOverview: View {
                     NavigationLink(value: ProfileRoute.reader(recent.item.asLaunch)) { continueReading(recent) }
                         .accessibilityIdentifier("profile.continue-reading")
                         .overlay(alignment: .leading) {
-                            if let cover = recent.cover, cover.image == nil, !loadingRecent, !dynamicTypeSize.isAccessibilitySize {
+                            if !appState.readingLocally, let cover = recent.cover, cover.image == nil, !loadingRecent, !dynamicTypeSize.isAccessibilitySize {
                                 retryCover
                             }
                         }
@@ -107,6 +107,12 @@ struct ProfileReadingOverview: View {
                     }
                 }
                 weekStrip(stats)
+                if appState.readingLocally {
+                    Text("上次同步的本周记录").font(.footnote).foregroundStyle(ReadingSpace.summarySecondary)
+                }
+            } else if statsScope == scope, appState.readingLocally {
+                Text("本机还没有本周统计").font(serifFont(.title3, .medium))
+                Text("联网后会自动同步阅读记录。").font(.footnote).foregroundStyle(ReadingSpace.summarySecondary)
             } else if statsScope == scope, statsError != nil {
                 Text("统计暂时未能更新").font(serifFont(.title3, .medium))
                 Text("点此查看详情，或稍后重试。")
@@ -282,6 +288,7 @@ struct ProfileReadingOverview: View {
             stats = saved
             statsScope = captured
         }
+        guard !appState.pathUnavailable else { return }
         await ReadingStatsStore.shared.flush()
         guard !Task.isCancelled, scope == captured, statsRequest == ticket else { return }
         let range = ReadingStatPeriod.week.range()
@@ -324,6 +331,7 @@ struct ProfileReadingOverview: View {
             recentScope = captured
         }
         guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
+        if recentScope == captured && appState.pathUnavailable { return }
         do {
             let result: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=1&offset=0", auth: true, timeout: ReaderSnapshot.refreshTimeout)
             guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
@@ -335,7 +343,7 @@ struct ProfileReadingOverview: View {
             }
             recentError = nil
             recentScope = captured
-            await cache?.save(latest, key: ReaderSnapshot.recentKey)
+            await cache?.saveRecent(latest)
             guard let item, !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
             let favoriteVersion = latest.versions[item.novelId]
             let prepared = try await RecentReadingPresentation.prepare(

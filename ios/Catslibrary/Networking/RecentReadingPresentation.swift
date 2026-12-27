@@ -29,14 +29,15 @@ struct RecentReadingPresentation {
             let key = "detail-" + item.novelId
             let saved = await cache?.read(Novel.self, key: key)
             guard !Task.isCancelled, scope == captured else { throw CancellationError() }
-            if let saved, saved.id == item.novelId, AppState.shared.readingLocally {
+            if AppState.shared.readingLocally {
+                guard let saved, saved.id == item.novelId else { return Self(item: item, cover: nil) }
                 version = saved.updatedAt
             } else {
                 let detail: NovelResponse? = try? await APIClient.shared.getReader(path, auth: true, timeout: ReaderSnapshot.refreshTimeout)
                 if let book = detail?.novel, book.id == item.novelId, cache?.isCurrent == true {
                     await cache?.save(book, key: key)
                 }
-                version = detail?.novel.updatedAt ?? saved?.updatedAt ?? item.updatedAt
+                version = detail?.novel.updatedAt ?? saved?.updatedAt ?? 0
             }
         }
         guard !Task.isCancelled, scope == captured else { throw CancellationError() }

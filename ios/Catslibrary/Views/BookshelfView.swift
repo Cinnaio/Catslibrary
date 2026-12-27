@@ -283,7 +283,7 @@ struct BookshelfView: View {
             .listRowSeparator(.hidden)
         }
         shelfHeading
-        if isLoading && (response == nil || displayedQuery != shelfQuery || errorMessage != nil) {
+        if (response == nil && errorMessage == nil) || (isLoading && (displayedQuery != shelfQuery || errorMessage != nil)) {
             AppLoadingState(
                 errorMessage != nil ? "正在重试…" : response == nil ? "正在读取书架…" : "正在载入结果…",
                 placement: response == nil ? .page : .inline, skeleton: .books
@@ -408,10 +408,10 @@ struct BookshelfView: View {
         if usesAdaptiveCoverGrid {
             if let first = recent.first {
                 recentLink(first, rows: rows, featured: true)
-                    .readingSpaceEntrance()
+                    .readingSpaceEntrance(enabled: !appState.readingLocally)
                     .padding(.vertical, 8)
             }
-            ReadingSpaceCoverGrid(items: Array(recent.dropFirst()), columns: columns) { item in
+            ReadingSpaceCoverGrid(items: Array(recent.dropFirst()), columns: columns, animate: !appState.readingLocally) { item in
                 recentLink(item, rows: rows, cover: true)
             }
             .padding(.vertical, 12)
@@ -421,7 +421,7 @@ struct BookshelfView: View {
                     shelfRow("删除记录", title: item.novelTitle, request: { pendingRecentRemove = item }) {
                         recentLink(item, rows: rows, featured: showsCoverGrid && index == 0)
                     }
-                    .readingSpaceEntrance(index)
+                    .readingSpaceEntrance(index, enabled: !appState.readingLocally)
                     .listRowInsets(EdgeInsets(top: 8, leading: 22, bottom: 8, trailing: 22))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -438,7 +438,7 @@ struct BookshelfView: View {
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.vertical, 12)
-            ReadingSpaceCoverGrid(items: response.favorites, columns: columns) { favorite in
+            ReadingSpaceCoverGrid(items: response.favorites, columns: columns, animate: !appState.readingLocally) { favorite in
                 favoriteLink(favorite, cover: true)
             }
             .padding(.bottom, 12)
@@ -481,7 +481,7 @@ struct BookshelfView: View {
                 shelfRow("移出书架", title: favorite.title, request: { pendingRemove = favorite }) {
                     favoriteLink(favorite)
                 }
-                .readingSpaceEntrance(index)
+                .readingSpaceEntrance(index, enabled: !appState.readingLocally)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
@@ -567,7 +567,7 @@ struct BookshelfView: View {
     @ViewBuilder
     private func recentLink(_ item: RecentItem, rows: RecentRows, featured: Bool = false, cover: Bool = false) -> some View {
         let route = BookshelfRoute.read(item.asLaunch)
-        let version = rows.coverVersions[item.novelId] ?? item.updatedAt
+        let version = rows.coverVersions[item.novelId] ?? 0
         let image = rows.featured?.item.novelId == item.novelId ? rows.featured?.cover?.image : nil
         Button {
             searchFocused = false
@@ -860,7 +860,7 @@ struct BookshelfView: View {
             }
         }
         let cache = ReaderSnapshot()
-        if offset == 0, let recent = await cache?.recentReading() {
+        if offset == 0, let recent = await cache?.recentReading(allCovers: true) {
             guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
             if recentRequest == recentTicket { receiveRecent(recent, scope: scope) }
         }
@@ -895,6 +895,7 @@ struct BookshelfView: View {
                 restored = true
             }
         }
+        if restored && appState.pathUnavailable { return }
         do {
             let params = ["limit": String(pageSize), "offset": String(offset),
                           "search": ticket.query[0], "sort": ticket.query[1], "reading": ticket.query[2], "groupId": ticket.query[4]]
@@ -906,7 +907,7 @@ struct BookshelfView: View {
             if offset == 0, recentRequest == recentTicket { receiveRecent(recent, scope: scope) }
             let page = BookshelfResponse(favorites: r.favorites, recent: [], thoughts: [], totals: r.totals)
             applyPage(page, prefix: prefix, offset: offset, ticket: ticket, animate: animate)
-            if offset == 0 { await cache?.save(recent, key: ReaderSnapshot.recentKey) }
+            if offset == 0 { await cache?.saveRecent(recent) }
             if cache?.isCurrent == true { await cache?.save(page, key: key) }
         } catch {
             guard !Task.isCancelled, requests.isLatest(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
@@ -946,7 +947,7 @@ struct BookshelfView: View {
         let ticket = UUID()
         recentRequest = ticket
         let cache = ReaderSnapshot()
-        if let recent = await cache?.recentReading(),
+        if let recent = await cache?.recentReading(allCovers: true),
            recentRequest == ticket, RecentReadingPresentation.scope == scope {
             receiveRecent(recent, scope: scope)
         }
@@ -956,7 +957,7 @@ struct BookshelfView: View {
             guard !Task.isCancelled, recentRequest == ticket, RecentReadingPresentation.scope == scope else { return }
             let latest = RecentSnapshot(result)
             receiveRecent(latest, scope: scope)
-            await cache?.save(latest, key: ReaderSnapshot.recentKey)
+            await cache?.saveRecent(latest)
         } catch {
             if ReaderSnapshot.accessDenied(error), recentRequest == ticket, RecentReadingPresentation.scope == scope {
                 receivedRecent = nil
@@ -972,6 +973,7 @@ struct BookshelfView: View {
         for item in items where versions[item.novelId] == nil {
             versions[item.novelId] = currentRecent?.coverVersions[item.novelId]
         }
+        if currentRecent?.items == items, currentRecent?.coverVersions == versions { return }
         receivedRecent = RecentRows(scope: scope, items: items, coverVersions: versions)
     }
 
@@ -986,7 +988,7 @@ struct BookshelfView: View {
             let previous = presentedRecent?.scope == input.scope ? presentedRecent?.coverVersions ?? [:] : [:]
             var output = input
             for item in input.items where output.coverVersions[item.novelId] == nil {
-                output.coverVersions[item.novelId] = previous[item.novelId] ?? item.updatedAt
+                output.coverVersions[item.novelId] = previous[item.novelId] ?? 0
             }
             if let cover = prepared.cover { output.coverVersions[first.novelId] = cover.version }
             output.featured = prepared

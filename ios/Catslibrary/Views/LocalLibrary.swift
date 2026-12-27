@@ -51,7 +51,7 @@ enum LocalLibrary {
     }
 
     static func catalog(cache: ReaderSnapshot, query: [String]) async -> NovelListResponse? {
-        let recent = await cache.recentReading()
+        let recent = await cache.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey)
         let shelf = await favorites(cache: cache)
         var books = [Novel]()
         var page = 1
@@ -65,9 +65,19 @@ enum LocalLibrary {
         }
         guard cache.isCurrent, !Task.isCancelled, ContentAccessStore.shared.mode == "safe" else { return nil }
         let downloaded = OfflineReadingStore.shared.books.map(\.novel)
+        var details = [Novel]()
+        for item in recent?.visible ?? [] {
+            if let detail = await cache.read(Novel.self, key: "detail-" + item.novelId), detail.id == item.novelId {
+                details.append(detail)
+            }
+            guard cache.isCurrent, !Task.isCancelled else { return nil }
+        }
         let blocked = recent?.items.map(\.asNovel).filter(\.isRestricted) ?? []
-        let all = merge(recent: recent?.visible.map(\.asNovel) ?? [],
-                        saved: books + downloaded + shelf.map(\.asNovel) + blocked)
+        let reading = recent?.visible.map { item in
+            item.progressNovel(coverVersion: recent?.versions[item.novelId])
+        } ?? []
+        let all = merge(recent: reading,
+                        saved: details + books + downloaded + shelf.map(\.asNovel) + blocked)
         guard !all.isEmpty else { return nil }
         let matches = filter(all, query: query)
         return NovelListResponse(novels: matches, total: matches.count, page: 1, limit: matches.count,
@@ -85,7 +95,7 @@ enum LocalLibrary {
         switch query[3] {
         case "title": matches.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         case "chapter_count": matches.sort { $0.chapterCount > $1.chapterCount }
-        default: matches.sort { $0.updatedAt > $1.updatedAt }
+        default: matches.sort { ($0.progressTimestamp ?? $0.updatedAt) > ($1.progressTimestamp ?? $1.updatedAt) }
         }
         return matches
     }

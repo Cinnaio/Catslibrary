@@ -810,6 +810,7 @@ struct HomeView: View {
             setRecentReading(RecentReadingPresentation(item: item, cover: cover ?? previous), scope: scope)
         }
         guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
+        if appState.pathUnavailable { return }
         do {
             let response: BookshelfResponse = try await APIClient.shared.getReader(
                 "/api/bookshelf?sort=manual&limit=50&offset=0",
@@ -817,7 +818,7 @@ struct HomeView: View {
             )
             guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
             let latest = RecentSnapshot(response)
-            await cache?.save(latest, key: ReaderSnapshot.recentKey)
+            await cache?.saveRecent(latest)
             if cache?.isCurrent == true {
                 let key = ReaderSnapshot.pageKey("shelf", query: ["", "manual", "", scope.mode, ""], page: 0, after: nil)
                 let page = BookshelfResponse(favorites: response.favorites, recent: [], thoughts: [], totals: response.totals)
@@ -975,6 +976,7 @@ struct HomeView: View {
             restored = true
         }
         guard !Task.isCancelled, scope == contentScope, requests.isLatest(ticket, query: catalogQuery) else { return }
+        if restored && appState.pathUnavailable { return }
         do {
             var params: [String: String] = [
                 "page": String(target),
