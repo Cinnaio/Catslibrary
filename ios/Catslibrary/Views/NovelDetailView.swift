@@ -26,6 +26,12 @@ struct NovelDetailView: View {
     @State private var bookshelfReadID = UUID()
     @State private var bookshelfError: String?
     @State private var showRemoveConfirm = false
+    private enum SynopsisAnchor: Hashable { case cover, synopsis }
+    @State private var atDetailTop = true
+    @State private var openedAtTop = true
+    @State private var synopsisVisible = false
+    @State private var readingBarHeight: CGFloat = 0
+    @State private var animateChapterEntrance = true
     @State private var expandDescription = false
     @State private var synopsisFullHeight: CGFloat = 0
     @State private var synopsisCollapsedHeight: CGFloat = 0
@@ -59,9 +65,20 @@ struct NovelDetailView: View {
                             }
                         }
                     }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                bottomBar(sideInset: sideInset)
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y + geometry.contentInsets.top <= 2
+                    } action: { _, atTop in atDetailTop = atTop }
+                    .onChange(of: chaptersDescending) { animateChapterEntrance = true }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        bottomBar(sideInset: sideInset)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { readingBarHeight = $0 }
+                    }
+                    .overlay(alignment: .bottom) {
+                        if expandDescription && synopsisVisible && !isSelectingOffline {
+                            collapseButton(proxy)
+                                .padding(.bottom, readingBarHeight + 6)
+                        }
+                    }
             }
         }
         .onPreferenceChange(OfflineChapterFramePreferenceKey.self) { frames in
@@ -205,6 +222,7 @@ struct NovelDetailView: View {
     private func detailList(sideInset: CGFloat, contentWidth: CGFloat) -> some View {
         List {
             bookHeader(availableWidth: contentWidth)
+                .id(SynopsisAnchor.cover)
                 .padding(.horizontal, sideInset)
                 .padding(.top, 24)
                 .padding(.bottom, 28)
@@ -214,6 +232,8 @@ struct NovelDetailView: View {
 
             if !currentNovel.description.isEmpty {
                 synopsisBlock
+                    .id(SynopsisAnchor.synopsis)
+                    .onScrollVisibilityChange(threshold: 0.01) { synopsisVisible = $0 }
                     .listRowInsets(EdgeInsets(top: 0, leading: sideInset, bottom: 24, trailing: sideInset))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -462,7 +482,7 @@ struct NovelDetailView: View {
             if ReadingSpaceWindowLayout.usesIPadLayout {
                 Button { openReader(chapter) } label: {
                     chapterRowLabel(chapter, selectionMode: false)
-                        .readingSpaceEntrance(max(0, entryIndex))
+                        .readingSpaceEntrance(max(0, entryIndex), enabled: animateChapterEntrance)
                         .id(chaptersDescending)
                 }
                 .buttonStyle(.plain)
@@ -478,7 +498,7 @@ struct NovelDetailView: View {
                     )
                 } label: {
                     chapterRowLabel(chapter, selectionMode: false)
-                        .readingSpaceEntrance(max(0, entryIndex))
+                        .readingSpaceEntrance(max(0, entryIndex), enabled: animateChapterEntrance)
                         .id(chaptersDescending)
                 }
                 .navigationLinkIndicatorVisibility(.hidden)
@@ -1009,32 +1029,50 @@ struct NovelDetailView: View {
                 .foregroundStyle(ReadingSpace.ink)
                 .accessibilityAddTraits(.isHeader)
             synopsisContent
-
-            if expandDescription || synopsisFullHeight > synopsisCollapsedHeight + 1 {
-                Button {
-                    interactionFeedback += 1
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 1)) {
-                        expandDescription.toggle()
+                .accessibilityHidden(canExpandSynopsis && !expandDescription)
+                .overlay {
+                    if canExpandSynopsis && !expandDescription {
+                        Button {
+                            interactionFeedback += 1
+                            openedAtTop = atDetailTop
+                            animateChapterEntrance = false
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
+                                expandDescription = true
+                            }
+                        } label: {
+                            Color.clear.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("展开简介")
+                        .accessibilityValue(Text(verbatim: currentNovel.description))
+                        .accessibilityIdentifier("detail.synopsis.toggle")
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(expandDescription ? "收起简介" : "展开简介")
-                            .contentTransition(.opacity)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: expandDescription)
-                        Image(systemName: "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .rotationEffect(.degrees(expandDescription ? 180 : 0))
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppTheme.primary)
-                .buttonStyle(ScaleButtonStyle(pressedScale: 0.96))
-                .accessibilityIdentifier("detail.synopsis.toggle")
-            }
         }
+    }
+
+    private var canExpandSynopsis: Bool {
+        synopsisCollapsedHeight > 0 && synopsisFullHeight > synopsisCollapsedHeight + 1
+    }
+
+    private func collapseButton(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            interactionFeedback += 1
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
+                expandDescription = false
+                if !atDetailTop {
+                    proxy.scrollTo(openedAtTop ? SynopsisAnchor.cover : .synopsis, anchor: .top)
+                }
+            }
+        } label: {
+            Text("收起").font(.subheadline.weight(.medium))
+                .foregroundStyle(ReadingSpace.ink)
+                .padding(.horizontal, 18).frame(minHeight: 44)
+        }
+        .buttonStyle(AppGlassButtonStyle(glass: AppTheme.glass, fallback: ReadingSpace.profilePaper))
+        .accessibilityLabel("收起简介")
+        .accessibilityIdentifier("detail.synopsis.collapse")
+        .transition(reduceMotion ? .identity : .opacity)
     }
 
     private var synopsisContent: some View {
@@ -1060,16 +1098,20 @@ struct NovelDetailView: View {
                         } action: { height in
                             synopsisFullHeight = height
                         }
-                        .opacity(reduceMotion && !expandDescription ? 0 : 1)
 
-                    synopsisText
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(ReadingSpace.profilePaper)
+                    if canExpandSynopsis {
+                        GeometryReader { geometry in
+                            SynopsisPreview(text: currentNovel.description, width: geometry.size.width,
+                                            height: synopsisCollapsedHeight, typeSize: dynamicTypeSize)
+                                .equatable()
+                                .frame(width: geometry.size.width, height: synopsisCollapsedHeight)
+                                .background(ReadingSpace.profilePaper)
+                        }
+                        .frame(height: synopsisCollapsedHeight)
                         .opacity(expandDescription ? 0 : 1)
+                        .transaction { $0.animation = nil }
+                    }
                 }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: expandDescription)
                 .allowsHitTesting(false)
             }
             .clipped()
@@ -1377,5 +1419,56 @@ private struct OfflineChapterFramePreferenceKey: PreferenceKey {
         nextValue: () -> [String: CGRect]
     ) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+
+/// Fit the disclosure in the last visible line, including newlines and composed characters.
+private struct SynopsisPreview: UIViewRepresentable, Equatable {
+    let text: String
+    let width: CGFloat
+    let height: CGFloat
+    let typeSize: DynamicTypeSize
+
+    func makeUIView(context: Context) -> UILabel {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        return label
+    }
+
+    func updateUIView(_ label: UILabel, context: Context) {
+        guard width > 0, height > 0 else { return }
+        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: label.traitCollection)
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 6
+        style.lineBreakMode = .byWordWrapping
+        let regular: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: UIColor(ReadingSpace.ink), .paragraphStyle: style
+        ]
+        let more = NSAttributedString(string: "显\u{2060}示\u{2060}更\u{2060}多", attributes: [
+            .font: UIFont.systemFont(ofSize: font.pointSize, weight: .medium),
+            .foregroundColor: UIColor(AppTheme.primary), .paragraphStyle: style
+        ])
+        // Bound the search to a preview even for unusually long imported descriptions.
+        let characters = Array(text.prefix(1024))
+        let constraint = CGSize(width: width, height: .greatestFiniteMagnitude)
+        var low = 0, high = characters.count
+        var best: NSAttributedString = more
+        while low <= high {
+            let mid = (low + high) / 2
+            let prefix = String(characters.prefix(mid)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let candidate = NSMutableAttributedString(string: prefix + "… ", attributes: regular)
+            candidate.append(more)
+            label.attributedText = candidate
+            if label.sizeThatFits(constraint).height <= ceil(height) {
+                best = candidate
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        label.attributedText = best
     }
 }

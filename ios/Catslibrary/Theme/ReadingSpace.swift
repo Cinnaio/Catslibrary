@@ -94,8 +94,8 @@ extension View {
         ))
     }
 
-    func readingSpaceEntrance(_ index: Int = 0) -> some View {
-        modifier(ReadingSpaceEntrance(index: index))
+    func readingSpaceEntrance(_ index: Int = 0, enabled: Bool = true) -> some View {
+        modifier(ReadingSpaceEntrance(index: index, enabled: enabled))
             .environment(\.coverEntranceIndex, index)
     }
 
@@ -185,14 +185,16 @@ struct ReadingSpaceStatusBarBackdrop: View {
 
 private struct ReadingSpaceEntrance: ViewModifier {
     let index: Int
+    let enabled: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
     func body(content: Content) -> some View {
         content
-            .opacity(appeared || reduceMotion ? 1 : 0)
-            .offset(y: appeared || reduceMotion ? 0 : 6)
+            .opacity(appeared || !enabled || reduceMotion ? 1 : 0)
+            .offset(y: appeared || !enabled || reduceMotion ? 0 : 6)
             .onAppear {
+                guard enabled else { appeared = true; return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24).delay(min(Double(index) * 0.035, 0.21))) {
                     appeared = true
                 }

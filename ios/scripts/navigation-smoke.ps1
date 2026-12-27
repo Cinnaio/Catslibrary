@@ -127,6 +127,13 @@ Require-NavigationPattern 'novel detail keeps synopsis expansion available when 
     $detailView -notmatch 'lineLimit\(expandDescription \?' -and
     $detailView -match '(?s)private var synopsisText.*?Text\(currentNovel\.description\)'
 )
+Require-NavigationPattern 'synopsis collapses above the reading bar and keeps chapter rows visible' (
+    $detailView.Contains('SynopsisPreview(text: currentNovel.description') -and
+    $detailView.Contains('expandDescription && synopsisVisible && !isSelectingOffline') -and
+    $detailView.Contains('proxy.scrollTo(openedAtTop ? SynopsisAnchor.cover : .synopsis, anchor: .top)') -and
+    $detailView.Contains('animateChapterEntrance = false') -and
+    $detailView.Contains('enabled: animateChapterEntrance')
+)
 Require-NavigationPattern 'novel detail reserves space for reading or selection actions' (
     $detailView -match '(?s)\.safeAreaInset\(edge: \.bottom, spacing: 0\)\s*\{\s*bottomBar' -and
     $detailView -match '(?s)private func bottomBar.*?if isSelectingOffline \{\s*offlineSelectionBar\s*(?:\.transition\(selectionModeTransition\)\s*)?\} else \{\s*readingBar' -and
