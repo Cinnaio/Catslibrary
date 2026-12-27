@@ -27,7 +27,7 @@ private struct LibraryPlan: Decodable, Equatable {
     var days = 0
     var expiresAt: Double = 0
 }
-struct LibraryDialogSettings: Codable {
+struct LibraryDialogSettings: Codable, Equatable {
     var contentPreferences = AIAgentPreferences()
     var providerPresetId = ""
     var brief = ""

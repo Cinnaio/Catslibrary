@@ -33,6 +33,8 @@ struct PrivateBookshelfView: View {
     @State private var renameID = ""
     @State private var deleting: PrivateShelfGroup?
     @State private var editing: FavoriteItem?
+    @State private var conflict = false
+    @State private var latestSummary: String?
     @State private var note = ""
     @State private var memberships = Set<String>()
     @State private var showGroups = false
@@ -54,7 +56,7 @@ struct PrivateBookshelfView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     organizerHeader
                         .padding(.bottom, 16)
-                    if let error {
+                    if let error, editing == nil, !showGroups {
                         LoadErrorNotice(message: error, isLoading: busy) {
                             Task { await run { try await fetch() } }
                         }
@@ -262,6 +264,8 @@ struct PrivateBookshelfView: View {
                         .appTextLineLimit(3)
                 }
                 Button {
+                    conflict = false
+                    latestSummary = nil
                     note = book.note ?? ""
                     memberships = Set(book.groupIds ?? [])
                     error = nil
@@ -308,12 +312,39 @@ struct PrivateBookshelfView: View {
 
     private func editor(_ book: FavoriteItem) -> some View {
         let noteLength = note.utf16.count
+        let baseline = editing ?? book
+        let original = ShelfEntryDraft(note: baseline.note ?? "", groups: Set(baseline.groupIds ?? []))
+        let input = ShelfEntryDraft(note: note, groups: memberships)
+        let changed = input != original
 
         return NavigationStack {
             ReaderPanelPage(prefersSoftTopEdgeOnIPad: true) {
                 ReaderPanelHeading(book.title)
                 if let error { ReaderPanelNote(error, color: AppTheme.danger) }
 
+                if let latestSummary { ReaderPanelNote(latestSummary) }
+                if conflict {
+                    Button("核对最新收藏，保留我的输入") {
+                        Task { await run {
+                            try await fetch()
+                            guard let latest = books.first(where: { $0.id == book.id }) else {
+                                error = "这本书已不在收藏中，请先复制保留你的理由。"
+                                return
+                            }
+                            let remote = ShelfEntryDraft(note: latest.note ?? "", groups: Set(latest.groupIds ?? []))
+                            let merged = input.reconciled(from: original, with: remote, available: Set(groups.map(\.id)))
+                            note = merged.note
+                            memberships = merged.groups
+                            editing = latest
+                            conflict = false
+                            let names = groups.filter { latest.groupIds?.contains($0.id) == true }.map(\.name)
+                            let reason = latest.note.flatMap { $0.isEmpty ? nil : $0 } ?? "无"
+                            latestSummary = "最新分组：" + (names.isEmpty ? "无" : names.joined(separator: "、"))
+                                + "。最新理由：" + reason + "。再次保存将使用下方的分组与理由。"
+                        } }
+                    }
+                    .buttonStyle(ReaderPanelButtonStyle())
+                }
                 ReaderPanelSection("放进分组") {
                     if groups.isEmpty {
                         ReaderPanelNote("先在管理分组中创建一个分组。")
@@ -339,17 +370,17 @@ struct PrivateBookshelfView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { editing = nil }.disabled(busy) }
+                ToolbarItem(placement: .cancellationAction) { EditorCancelButton(changed: changed, busy: busy) { error = nil; editing = nil } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         edit(ShelfEditPayload(novelIds: [book.id], note: note, groupIds: Array(memberships),
-                                              expectedVersion: book.organizationVersion ?? 0), closeEditor: true)
+                                              expectedVersion: baseline.organizationVersion ?? 0), closeEditor: true)
                     }
-                    .disabled(busy || noteLength > 500)
+                    .disabled(busy || conflict || noteLength > 500)
                 }
             }
             .disabled(busy)
-            .interactiveDismissDisabled(busy)
+            .interactiveDismissDisabled(busy || changed)
         }
         .presentationBackground(ReadingSpace.profilePaper)
     }
@@ -556,10 +587,36 @@ struct PrivateBookshelfView: View {
     }
     private func edit(_ payload: ShelfEditPayload, clearSelection: Bool = false, closeEditor: Bool = false) {
         Task { await run {
-            try await send("PATCH", "/entries", payload)
-            try await fetch()
+            let owner = scope, request = generation
+            do {
+                try await send("PATCH", "/entries", payload)
+            } catch APIError.http(status: 409, message: _) where closeEditor {
+                guard owner == scope, request == generation else { return }
+                conflict = true
+                latestSummary = nil
+                error = "收藏已变化，请核对最新内容后再保存。"
+                return
+            }
+            // A confirmed PATCH increments the version even when the subsequent GET fails.
+            let ids = Set(payload.novelIds)
+            for index in books.indices where ids.contains(books[index].id) {
+                var book = books[index]
+                if let note = payload.note { book.note = note }
+                if let pinned = payload.pinned { book.pinned = pinned }
+                var groups = Set(payload.groupIds ?? book.groupIds ?? [])
+                groups.formUnion(payload.addGroupIds ?? [])
+                groups.subtract(payload.removeGroupIds ?? [])
+                book.groupIds = Array(groups)
+                book.organizationVersion = (book.organizationVersion ?? 0) + 1
+                books[index] = book
+            }
             if clearSelection { selected.removeAll() }
             if closeEditor { editing = nil }
+            do { try await fetch() }
+            catch {
+                guard owner == scope, request == generation, !Task.isCancelled else { return }
+                self.error = "已保存，书架暂未刷新。重试只会重新读取书架。"
+            }
         } }
     }
     private func move(_ book: FavoriteItem, direction: String) {
@@ -567,12 +624,12 @@ struct PrivateBookshelfView: View {
     }
     private func fetch() async throws {
         let captured = scope, request = generation
-        let nextGroups: PrivateShelfGroups = try await APIClient.shared.getReader(path("/groups"), auth: true)
+        let nextGroups: PrivateShelfGroups = try await APIClient.shared.getReader(path("/groups"), auth: true, refresh: true)
         var all: [FavoriteItem] = [], offset = 0
         while true {
             try Task.checkCancellation()
             guard captured == scope, request == generation else { throw CancellationError() }
-            let page: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=50&offset=\(offset)&sort=manual", auth: true)
+            let page: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=50&offset=\(offset)&sort=manual", auth: true, refresh: true)
             all += page.favorites
             offset += page.favorites.count
             if page.favorites.isEmpty || offset >= (page.totals?.favorites ?? offset) { break }

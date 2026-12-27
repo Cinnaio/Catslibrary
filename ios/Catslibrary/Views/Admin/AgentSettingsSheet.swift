@@ -102,6 +102,15 @@ struct AgentScaleDefaultsView: View {
 struct AgentSettingsSheet: View {
     let model: AdminAIAgentConversationModel
     @Environment(\.dismiss) private var dismiss
+    private struct Settings: Equatable {
+        let brief: String
+        let preferences: AIAgentPreferences
+        let useForNewConversations: Bool
+    }
+    @State private var original: Settings
+    private var changed: Bool {
+        original != Settings(brief: brief, preferences: preferences, useForNewConversations: useForNewConversations)
+    }
     @State private var brief: String
     @State private var preferences: AIAgentPreferences
     @State private var updatedAt: Int64
@@ -113,6 +122,8 @@ struct AgentSettingsSheet: View {
 
     init(model: AdminAIAgentConversationModel, requestedScale: AgentScale? = nil) {
         self.model = model
+        _original = State(initialValue: Settings(brief: model.session.brief, preferences: model.session.contentPreferences,
+                                                 useForNewConversations: requestedScale == nil))
         _brief = State(initialValue: model.session.brief)
         _preferences = State(initialValue: requestedScale?.preferences(confirmed: false) ?? model.session.contentPreferences)
         _useForNewConversations = State(initialValue: requestedScale == nil)
@@ -197,7 +208,7 @@ struct AgentSettingsSheet: View {
             }
             .disabled(saving)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { EditorCancelButton(changed: changed, busy: saving) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         briefFocused = false
@@ -211,7 +222,7 @@ struct AgentSettingsSheet: View {
                                   && !(useForNewConversations && bookSettingsRevision != nil)))
                 }
             }
-            .interactiveDismissDisabled(saving)
+            .interactiveDismissDisabled(saving || changed)
         }
         .presentationBackground(ReadingSpace.profilePaper)
         .presentationDragIndicator(.visible)
@@ -235,6 +246,7 @@ struct AgentSettingsSheet: View {
     }
 
     private func save() async {
+        guard !saving else { return }
         saving = true
         defer { saving = false }
         do {
@@ -246,10 +258,14 @@ struct AgentSettingsSheet: View {
     }
 
     private func reload() async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
         await model.refresh()
         guard model.loadError == nil, model.isCurrentAccount else { error = model.loadError; return }
         brief = model.session.brief
         preferences = model.session.contentPreferences
+        original = Settings(brief: brief, preferences: preferences, useForNewConversations: useForNewConversations)
         updatedAt = model.session.updatedAt
         bookSettingsRevision = model.session.bookSettingsRevision
         error = nil
@@ -258,7 +274,15 @@ struct AgentSettingsSheet: View {
 
 struct LibrarySettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @State var draft: LibraryDialogSettings
+    @State private var draft: LibraryDialogSettings
+    @State private var original: LibraryDialogSettings
+    private var changed: Bool { draft != original }
+
+    init(draft: LibraryDialogSettings, save: @escaping (LibraryDialogSettings) async throws -> Void) {
+        _draft = State(initialValue: draft)
+        _original = State(initialValue: draft)
+        self.save = save
+    }
     let save: (LibraryDialogSettings) async throws -> Void
     @State private var saving = false
     @State private var failure = ""
@@ -298,7 +322,7 @@ struct LibrarySettingsSheet: View {
             .navigationTitle("会话设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { EditorCancelButton(changed: changed, busy: saving) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         saving = true
@@ -312,7 +336,7 @@ struct LibrarySettingsSheet: View {
                               (scale == .explicit && (!adult || !draft.contentPreferences.adultCharactersConfirmed)))
                 }
             }
-            .interactiveDismissDisabled(saving)
+            .interactiveDismissDisabled(saving || changed)
         }
         .presentationBackground(ReadingSpace.profilePaper)
     }

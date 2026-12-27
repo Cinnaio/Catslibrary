@@ -227,6 +227,7 @@ struct BookmarkEditorView: View {
     @State private var loaded = false
     @State private var busy = false
     @State private var error: String?
+    private var changed: Bool { loaded && note != (existing?.note ?? "") }
     @State private var confirmDelete = false
     @State private var attempt = 0
     @State private var loadedRevision: UUID?
@@ -297,13 +298,13 @@ struct BookmarkEditorView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .cancellationAction) { EditorCancelButton(changed: changed, busy: busy) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { Task { await write(remove: false) } }
                         .disabled(!loaded || busy || note.utf16.count > 300 || loadedRevision != ContentAccessStore.shared.revision)
                 }
             }
-            .interactiveDismissDisabled(busy)
+            .interactiveDismissDisabled(busy || changed)
             .task(id: "\(ContentAccessStore.shared.revision):\(attempt)") { await load() }
             .confirmationDialog("删除这个章节的书签？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("删除书签", role: .destructive) { Task { await write(remove: true) } }

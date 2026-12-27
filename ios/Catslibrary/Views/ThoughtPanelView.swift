@@ -438,9 +438,6 @@ struct ThoughtPanelView: View {
                         }
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: composerFocused)
                         .disabled(isSubmitting)
-                        .onChange(of: draft) { _, value in
-                            if value.count > 300 { draft = String(value.prefix(300)) }
-                        }
                         .accessibilityLabel("段评内容")
                         .accessibilityIdentifier("thought.compose")
 
@@ -471,10 +468,11 @@ struct ThoughtPanelView: View {
                     .accessibilityIdentifier("thought.publish")
                 }
 
-                if draft.count >= 240 {
-                    Text("\(draft.count)/300")
+                if draft.utf16.count >= 240 {
+                    Text(overLimit ? "已超出 \(draft.utf16.count - ThoughtTextLimit.maximum) 字，请缩短后发布。表情可能占多个字。"
+                                   : "\(draft.utf16.count)/\(ThoughtTextLimit.maximum)")
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(ReadingSpace.profileMuted)
+                        .foregroundStyle(overLimit ? AppTheme.danger : ReadingSpace.profileMuted)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 if let submitError {
@@ -504,8 +502,10 @@ struct ThoughtPanelView: View {
             : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
     }
 
+    private var overLimit: Bool { ThoughtTextLimit.exceeds(draft) }
+
     private var canSubmit: Bool {
-        !isSubmitting
+        !isSubmitting && !overLimit
             && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -535,7 +535,7 @@ struct ThoughtPanelView: View {
     }
 
     private func submit() async {
-        guard canCompose, !isSubmitting else { return }
+        guard canCompose, !isSubmitting, !overLimit else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             submitError = "写点内容再发布。"

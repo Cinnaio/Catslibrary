@@ -945,13 +945,25 @@ private struct ChapterEditSheet: View {
     let novel: AdminNovelSummary?
     let chapter: ChapterMeta?
     @Environment(\.dismiss) private var dismiss
-    @State private var order = 1
-    @State private var title = ""
-    @State private var content = ""
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var draft = ChapterEditDraft()
+    @State private var original = ChapterEditDraft()
+    @State private var file: ChapterDraftFile?
+    @State private var readFailed = false
+    @State private var recovery: ChapterEditDraft?
+    @State private var draftError: String?
+    @State private var initialized = false
+    @State private var finished = false
+    @State private var confirmDeleteDraft = false
+    private var changed: Bool { draft != original }
+    private var locked: Bool { saving || recovery != nil || (isEditing && !detailLoaded) }
+    private var currentFile: ChapterDraftFile? {
+        ChapterDraftFile(site: ServerConfig.serverURL, user: AppState.shared.user?.id ?? "",
+                         novel: chapter?.novelId ?? novel?.id ?? "", chapter: chapter?.id)
+    }
     @FocusState private var focusedField: Field?
     private enum Field: Hashable { case title, content }
     @State private var detailLoaded = false
-    @State private var baseRevision: String?
     @State private var loadingDetail = false
     @State private var saving = false
     @State private var errorMessage: String?
@@ -963,23 +975,40 @@ private struct ChapterEditSheet: View {
         NavigationStack {
             AdminWorkspaceList {
                 AdminWorkspaceHeading(isEditing ? "编辑章节" : "新建章节", detail: novel?.title ?? "")
+                if let draftError { AccountSettingsNote(draftError, isError: true) }
+                if let recovery {
+                    AdminWorkspaceSection("本机有未保存的草稿") {
+                        Text(recovery.title.isEmpty ? "未命名章节" : recovery.title)
+                        Text(recovery.content).lineLimit(4).textSelection(.enabled)
+                        if detailLoaded && recovery.revision != original.revision {
+                            AccountSettingsNote("服务器正文已更新。恢复会替换编辑框中的内容，请核对后再保存。", isError: true)
+                        }
+                        Button("恢复到编辑框") {
+                            draft = recovery
+                            draft.revision = original.revision
+                            self.recovery = nil
+                        }.disabled(isEditing && !detailLoaded)
+                        Button("删除本机草稿", role: .destructive) { confirmDeleteDraft = true }
+                    }
+                }
                 AdminWorkspaceSection("基本信息") {
-                    Stepper(value: $order, in: 1...100000) {
-                        LabeledContent("序号", value: "\(order)")
+                    Stepper(value: $draft.order, in: 1...100000) {
+                        LabeledContent("序号", value: "\(draft.order)")
                     }
                     AccountSettingsField("章节标题（必填）", isFocused: focusedField == .title) {
-                        TextField("章节标题 *", text: $title)
+                        TextField("章节标题 *", text: $draft.title)
                             .focused($focusedField, equals: .title)
                             .submitLabel(.next)
                             .onSubmit { focusedField = .content }
                     }
                 }
+                .disabled(locked)
                 AdminWorkspaceSection("正文") {
                     if loadingDetail {
                         AppLoadingState("正在读取正文…", placement: .inline)
                     } else if !isEditing || detailLoaded {
                         AccountSettingsField("章节内容", isFocused: focusedField == .content) {
-                            TextEditor(text: $content)
+                            TextEditor(text: $draft.content)
                                 .scrollContentBackground(.hidden)
                                 .frame(minHeight: 280)
                                 .focused($focusedField, equals: .content)
@@ -987,6 +1016,7 @@ private struct ChapterEditSheet: View {
                         }
                     }
                 }
+                .disabled(locked)
                 if let errorMessage {
                     AccountSettingsNote(errorMessage, isError: true)
                     if isEditing && !detailLoaded && !loadingDetail {
@@ -999,7 +1029,11 @@ private struct ChapterEditSheet: View {
             .disabled(saving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }.disabled(saving)
+                    EditorCancelButton(changed: changed, busy: saving) {
+                        if changed { clearDraft() }
+                        finished = true
+                        dismiss()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
@@ -1011,7 +1045,7 @@ private struct ChapterEditSheet: View {
                             Text(isEditing ? "保存" : "创建")
                         }
                     }
-                    .disabled(saving || loadingDetail || (isEditing && !detailLoaded))
+                    .disabled(locked)
                     .accessibilityValue(saving ? "正在保存" : "")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -1022,14 +1056,43 @@ private struct ChapterEditSheet: View {
             .onAppear(perform: seed)
         }
         .presentationBackground(ReadingSpace.profilePaper)
-        .interactiveDismissDisabled(saving)
+        .interactiveDismissDisabled(saving || changed)
+        .confirmationDialog("删除这份未保存的本机草稿？", isPresented: $confirmDeleteDraft, titleVisibility: .visible) {
+            Button("删除草稿", role: .destructive) { clearDraft(); recovery = nil }
+            Button("取消", role: .cancel) {}
+        }
+        .task(id: draft) {
+            do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+            if !Task.isCancelled { persistDraft() }
+        }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { persistDraft() } }
+        .onDisappear { persistDraft() }
+    }
+
+    private func persistDraft() {
+        guard initialized, !finished, !readFailed, recovery == nil, file == currentFile, let file,
+              !isEditing || detailLoaded else { return }
+        do {
+            try file.write(changed ? draft : nil)
+            draftError = nil
+        } catch { draftError = "本机草稿写入失败，请保留页面并尽快保存。" }
+    }
+
+    private func clearDraft() {
+        guard !readFailed else { return }
+        do { try file?.write(nil) }
+        catch { AppFeedback.error("本机草稿清理失败") }
     }
 
     private func seed() {
+        guard !initialized else { return }
+        initialized = true
+        file = currentFile
+        do { recovery = try file?.read() }
+        catch { draftError = "本机草稿读取失败，本次编辑不会自动备份。"; readFailed = true }
         guard let chapter else { return }
-        if !title.isEmpty { return }
-        order = chapter.order
-        title = chapter.title
+        original = ChapterEditDraft(order: chapter.order, title: chapter.title)
+        draft = original
         loadDetail()
     }
 
@@ -1045,10 +1108,9 @@ private struct ChapterEditSheet: View {
                     errorMessage = "章节版本缺失，请确认服务端已更新后重试。"
                     return
                 }
-                title = full.title
-                order = full.order
-                content = full.content
-                baseRevision = revision
+                original = ChapterEditDraft(order: full.order, title: full.title, content: full.content, revision: revision)
+                draft = original
+                if recovery == original { recovery = nil; clearDraft() }
                 detailLoaded = true
             } catch {
                 errorMessage = AppCopy.friendlyError(error)
@@ -1057,22 +1119,27 @@ private struct ChapterEditSheet: View {
     }
 
     private func save() {
-        guard !saving, !loadingDetail, !isEditing || detailLoaded else { return }
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !locked, !loadingDetail else { return }
+        guard let currentFile, file == currentFile else {
+            errorMessage = "账号或作品已变化，请重新打开章节。"
+            return
+        }
+        let trimmedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else {
             errorMessage = "章节标题不能为空"
             return
         }
+        persistDraft()
         saving = true
         Task {
             defer { saving = false }
             do {
                 if let chapter {
-                    guard let baseRevision else {
+                    guard let baseRevision = original.revision else {
                         errorMessage = "请重新读取章节后再保存。"
                         return
                     }
-                    let full = try await AdminAPI.updateChapter(id: chapter.id, baseRevision: baseRevision, ["title": trimmedTitle, "content": content, "order": order])
+                    let full = try await AdminAPI.updateChapter(id: chapter.id, baseRevision: baseRevision, ["title": trimmedTitle, "content": draft.content, "order": draft.order])
                     let meta = ChapterMeta(
                         id: full.id, novelId: full.novelId, title: full.title, order: full.order,
                         wordCount: full.wordCount, sourceUrl: full.sourceUrl, createdAt: full.createdAt
@@ -1083,13 +1150,15 @@ private struct ChapterEditSheet: View {
                         errorMessage = "请先选择小说"
                         return
                     }
-                    let full = try await AdminAPI.createChapter(["novelId": novelId, "title": trimmedTitle, "content": content, "order": order])
+                    let full = try await AdminAPI.createChapter(["novelId": novelId, "title": trimmedTitle, "content": draft.content, "order": draft.order])
                     let meta = ChapterMeta(
                         id: full.id, novelId: full.novelId, title: full.title, order: full.order,
                         wordCount: full.wordCount, sourceUrl: full.sourceUrl, createdAt: full.createdAt
                     )
                     onSaved(meta)
                 }
+                finished = true
+                clearDraft()
                 dismiss()
             } catch {
                 errorMessage = AppCopy.friendlyError(error)

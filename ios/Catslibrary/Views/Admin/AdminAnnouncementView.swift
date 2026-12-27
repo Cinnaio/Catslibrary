@@ -35,9 +35,9 @@ struct AdminAnnouncementView: View {
                         .disabled(isSaving)
                         .accessibilityLabel("公告内容")
                 }
-                Text("\(text.count)/\(maxLength)")
+                Text("\(text.utf16.count)/\(maxLength)")
                     .font(.footnote.monospacedDigit())
-                    .foregroundStyle(text.count > maxLength ? AppTheme.danger : ReadingSpace.profileMuted)
+                    .foregroundStyle(text.utf16.count > maxLength ? AppTheme.danger : ReadingSpace.profileMuted)
             }
         }
         .toolbar {
@@ -48,7 +48,7 @@ struct AdminAnnouncementView: View {
                 } label: {
                     if isSaving { ProgressView() } else { Text("保存") }
                 }
-                .disabled(isLoading || isSaving || errorMessage != nil || text.count > maxLength || savedText == text)
+                .disabled(isLoading || isSaving || errorMessage != nil || text.utf16.count > maxLength || savedText == text)
                 .accessibilityLabel(isSaving ? "正在保存公告" : "保存公告")
             }
         }
@@ -76,11 +76,11 @@ struct AdminAnnouncementView: View {
     }
 
     private func save() async {
-        guard !isSaving else { return }
+        guard !isSaving, text.utf16.count <= maxLength else { return }
         isSaving = true
         defer { isSaving = false }
         do {
-            let saved = String(text.prefix(maxLength))
+            let saved = text
             _ = try await AdminAPI.setAnnouncement(saved)
             text = saved
             savedText = saved

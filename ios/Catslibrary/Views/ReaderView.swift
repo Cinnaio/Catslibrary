@@ -2228,7 +2228,7 @@ struct ReaderView: View {
             throw APIError.invalidResponse
         }
 
-        guard !submittingThoughts.contains(context) else { throw APIError.invalidResponse }
+        guard !ThoughtTextLimit.exceeds(text), !submittingThoughts.contains(context) else { throw APIError.invalidResponse }
         submittingThoughts.insert(context)
         defer { submittingThoughts.remove(context) }
 
@@ -2240,9 +2240,9 @@ struct ReaderView: View {
             chapterId: currentChapter.id,
             paragraphIndex: index,
             paragraphHash: Self.paragraphHash(paragraphs[index]),
-            selectedText: String(context.selection.prefix(200)),
-            thoughtText: String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)),
-            displayName: String(displayName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20))
+            selectedText: ThoughtTextLimit.metadata(context.selection, maximum: 200),
+            thoughtText: text.trimmingCharacters(in: .whitespacesAndNewlines),
+            displayName: ThoughtTextLimit.metadata(displayName.trimmingCharacters(in: .whitespacesAndNewlines), maximum: 20)
         )
         let thought = try await ThoughtsAPI.create(payload: payload)
         guard ContentAccessStore.shared.revision == context.accessRevision,
