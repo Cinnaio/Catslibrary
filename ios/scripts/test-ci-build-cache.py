@@ -87,6 +87,13 @@ class BuildCacheTests(unittest.TestCase):
         subprocess.run(["git", "rm", "--cached", "-q", "--", name], cwd=self.root, check=True)
         self.assertEqual(original, cache.cache_metadata(self.root)["fingerprint"])
 
+    def test_windows_snapshot_matches_lf_and_checks_both_targets(self):
+        windows = PROJECT.replace("\n", "\r\n")
+        self.assertEqual(cache.project_metadata(windows), cache.project_metadata(PROJECT))
+        mixed = PROJECT.replace(": 33\n", ": 34\r\n", 1)
+        with self.assertRaises(ValueError):
+            cache.project_metadata(mixed)
+
     def test_invalid_or_mismatched_versions_fail_before_cache_restore(self):
         for text in [PROJECT.replace('"1.4.1"', '"$(INJECTED)"'),
                      PROJECT.replace(": 33", ": 34", 1),

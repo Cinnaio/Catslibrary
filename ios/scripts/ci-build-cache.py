@@ -19,6 +19,8 @@ VERSION_SETTING = re.compile(
 
 
 def project_metadata(text):
+    # ZIP snapshots preserve Windows line endings, unlike Path.read_text().
+    text = text.replace("\r\n", "\n")
     versions = {"MARKETING_VERSION": set(), "CURRENT_PROJECT_VERSION": set()}
     for match in VERSION_SETTING.finditer(text):
         value = match["value"].strip()
