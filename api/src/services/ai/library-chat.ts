@@ -303,6 +303,7 @@ export async function replyLibrary(
         }))
       }
       const r = await chat({
+        stream: !recovering,
         answerOnlyPreview: true,
         onToolStart: () => {
           clearPending()
@@ -330,7 +331,7 @@ export async function replyLibrary(
       await log(r)
       if (!r.text.trim() || recovering) {
         console.info('[ai] library chat', {
-          taskId, round: round + 1, recovering, outline,
+          taskId, round: round + 1, recovering, outline, streamed: r.streamed ?? false, completionTokens: r.completionTokens,
           finishReason: ['stop', 'length', 'tool_calls', 'content_filter', ''].includes(r.finishReason) ? r.finishReason : 'other',
           textCharacters: r.text.length, reasoningCharacters: r.reasoningCharacters, toolCalls: r.toolCalls?.length ?? 0,
         })

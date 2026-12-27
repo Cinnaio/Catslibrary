@@ -44,6 +44,33 @@ describe('streaming tools and compatibility', () => {
     expect(mock).toHaveBeenCalledTimes(1)
   })
   const tools = [{ type: 'function' as const, function: { name: 'read_context', description: 'read', parameters: { type: 'object' } } }]
+  const rejected = (param: string) => Response.json({ error: { code: 'unsupported_parameter', param } }, { status: 400 })
+  it.each([true, false])('drops only the explicitly rejected parallel flag (stream=%s)', async stream => {
+    const mock = vi.fn().mockResolvedValueOnce(rejected('parallel_tool_calls'))
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: '完成' }, finishReason: 'stop' }] }))
+    vi.stubGlobal('fetch', mock)
+    const onRequestAttempt = vi.fn()
+    expect(await chat({ messages, tools, stream, maxAttempts: 1, onRequestAttempt })).toMatchObject({ text: '完成', finishReason: 'stop' })
+    const [first, second] = mock.mock.calls.map(call => JSON.parse(call[1].body))
+    expect(second).not.toHaveProperty('parallel_tool_calls')
+    expect(first).toEqual({ ...second, parallel_tool_calls: false })
+    expect(onRequestAttempt).toHaveBeenCalledTimes(2)
+  })
+  it.each(['temperature', 'parallel_tool_calls'])('limits parameter recovery for %s', async param => {
+    const mock = vi.fn(async () => rejected(param))
+    vi.stubGlobal('fetch', mock)
+    await expect(chat({ messages, tools, maxAttempts: 1 })).rejects.toThrow()
+    expect(mock).toHaveBeenCalledTimes(param === 'temperature' ? 1 : 2)
+  })
+  it.each(['', '正文'])('uses a final SSE message only for missing text deltas (%s)', async content => {
+    const chunks = [{ delta: { content, reasoning_content: '内部推理' } }, { message: { content: '完整正文' }, finish_reason: 'stop' }]
+    const body = chunks.map(choice => 'data: ' + JSON.stringify({ choices: [choice] }) + '\n\n').join('') + 'data: [DONE]\n\n'
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })))
+    const onDelta = vi.fn()
+    expect((await chat({ messages, onDelta })).text).toBe(content || '完整正文')
+    expect(onDelta).toHaveBeenCalledTimes(1)
+    expect(onDelta).toHaveBeenCalledWith(content || '完整正文')
+  })
   it.each([false, true])('explicitly disables further tools for a final text request (stream=%s)', async stream => {
     const mock = vi.fn(async () => Response.json({ choices: [{ message: { content: '最终报告' }, finish_reason: 'stop' }] }))
     vi.stubGlobal('fetch', mock)

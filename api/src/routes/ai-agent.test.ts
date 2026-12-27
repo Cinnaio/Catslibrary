@@ -2990,6 +2990,7 @@ describe('library chat', () => {
     expect(await draft(path, '聊聊这一章', [])).toMatchObject({ status: 'completed' })
     const requests = inputs()
     expect(requests).toHaveLength(5)
+    expect(requests.map(r => r.stream)).toEqual([true, true, true, true, false])
     expect(requests[3].messages[0].content).toContain('查阅已结束')
     expect(requests[3].tools).toBeUndefined()
     expect(requests[4].tools).toBeUndefined()

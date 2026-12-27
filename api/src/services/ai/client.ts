@@ -281,12 +281,23 @@ function sendChatRequest(endpoint: string, apiKey: string, body: string, signal:
   return response.finally(() => recorded)
 }
 
+async function requestCompletion(endpoint: string, apiKey: string, body: string, signal: AbortSignal, opts: AiChatOptions): Promise<Response> {
+  const res = await sendChatRequest(endpoint, apiKey, body, signal, opts.onRequestAttempt)
+  if (!opts.tools?.length || ![400, 422].includes(res.status)) return res
+  // Only retry an explicit pre-generation rejection. Keep the same deadline and request accounting.
+  const detail = await res.clone().json().catch(() => null) as { error?: { code?: unknown; param?: unknown } } | null
+  if (detail?.error?.code !== 'unsupported_parameter' || detail.error.param !== 'parallel_tool_calls') return res
+  const request = JSON.parse(body)
+  delete request.parallel_tool_calls
+  return sendChatRequest(endpoint, apiKey, JSON.stringify(request), signal, opts.onRequestAttempt)
+}
+
 async function once(endpoint: string, apiKey: string, body: string, model: string, opts: AiChatOptions): Promise<AiChatResult> {
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS)
   const signal = opts.signal ? anySignal([timeout, opts.signal]) : timeout
   let res: Response
   try {
-    res = await sendChatRequest(endpoint, apiKey, body, signal, opts.onRequestAttempt)
+    res = await requestCompletion(endpoint, apiKey, body, signal, opts)
   } catch (err) {
     const name = (err as Error)?.name || ''
     if (name === 'TimeoutError' || name === 'AbortError') throw new AiError('timeout', 'AI 服务响应超时', 504)
@@ -307,7 +318,7 @@ async function once(endpoint: string, apiKey: string, body: string, model: strin
   if (refusal && !opts.returnIncompleteResult) throw new AiError('invalid', contentRefusalMessage(refusal), 422)
   const choice = data?.choices?.[0]
   const text = extractContent(choice?.message?.content)
-  const finishReason = String(choice?.finish_reason || '')
+  const finishReason = String(choice?.finish_reason || choice?.finishReason || '')
   // Audited orchestrators must see unexpected calls too, especially after their tool budget ends.
   const toolCalls = (opts.tools?.length || opts.returnIncompleteResult) && Array.isArray(choice?.message?.tool_calls) ? choice.message.tool_calls : undefined
 
@@ -357,7 +368,7 @@ async function onceStream(
 
   let res: Response
   try {
-    res = await sendChatRequest(endpoint, apiKey, body, signal, opts.onRequestAttempt)
+    res = await requestCompletion(endpoint, apiKey, body, signal, opts)
   } catch (err) {
     const name = (err as Error)?.name || ''
     if (name === 'TimeoutError' || name === 'AbortError') throw new AiError('timeout', 'AI 服务响应超时', 504)
@@ -415,6 +426,9 @@ async function onceStream(
   let reasoningCharacters = 0
   let streamDone = false
 
+  let finalMessage = ''
+  let sawDeltaContent = false
+  let sawMessageTools = false
   const consumeData = async (payload: string): Promise<void | boolean> => {
     if (payload.trim() === '[DONE]') { streamDone = true; return false }
     if (!payload) return
@@ -447,6 +461,9 @@ async function onceStream(
     cost = upstreamCost(data) ?? cost
 
     const choice = data.choices?.find((item) => item.index === undefined || item.index === 0)
+    sawDeltaContent ||= choice?.delta?.content != null
+    sawMessageTools ||= !!choice?.message?.tool_calls?.length
+    if (choice?.message?.content != null) finalMessage = extractContent(choice.message.content)
     const reasoning = extractContent(choice?.delta?.reasoning_content, false)
     // Some gateways expose `reasoning` instead. Count it for progress only;
     // do not turn an undocumented alias into tool continuation material.
@@ -481,6 +498,13 @@ async function onceStream(
   try {
     await readSse(res.body, consumeData)
     if (!streamDone && !finishReason) throw new AiError('upstream', 'AI 流式响应在完成标记前中断，未保存未完成内容')
+    if (sawMessageTools && !calls.size) throw new AiError('invalid', '流式响应包含无法合并的完整工具调用')
+    // Some gateways send a complete message instead of content deltas. Never append both.
+    if (!text.trim() && finalMessage && !calls.size && !responseRefusal && finishReason === 'stop') {
+      if (finalMessage.length > 2_000_000) throw new AiError('invalid', 'AI 输出过长')
+      text = finalMessage
+      await onDelta(text)
+    }
   } catch (err) {
     let failure = err instanceof AiError ? err : new AiError('upstream', (err as Error)?.message || '流式连接中断')
     try { rethrowResponseTimeout(err, opts, timeout) } catch (timeoutError) { failure = timeoutError as AiError }
@@ -496,6 +520,9 @@ async function onceStream(
 
   const trimmed = text.trim()
   const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call)
+  if (!trimmed && !toolCalls.length && opts.returnIncompleteResult) {
+    console.info('[ai] empty stream', { sawDeltaContent, hasMessageText: !!finalMessage, streamDone, completionTokens, reasoningTokens })
+  }
   if (!trimmed && !toolCalls.length && !opts.returnIncompleteResult) throw emptyChatResponseError(finishReason, null)
   const cancellation = detectContentCancellation(trimmed, finishReason)
   return {
@@ -522,7 +549,7 @@ function parseChatCompletion(data: ChatCompletionResponse | null, model: string)
   const text = extractContent(choice?.message?.content)
   const usage = upstreamUsage(data)
   const cost = upstreamCost(data)
-  const finishReason = String(choice?.finish_reason || '')
+  const finishReason = String(choice?.finish_reason || choice?.finishReason || '')
   return {
     text: detectContentCancellation(text, finishReason) ? stripCancellationTail(text) : text,
     reasoningCharacters: extractContent(choice?.message?.reasoning_content, false).length,
@@ -573,7 +600,7 @@ interface ChatCompletionResponse {
 interface ChatCompletionStreamChunk {
   model?: string
   refusal?: unknown
-  choices?: Array<{ index?: number; delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; refusal?: unknown; tool_calls?: Array<{ index: number; id?: string; type?: string; function?: { name?: string; arguments?: string } }> }; message?: { refusal?: unknown }; finish_reason?: string; finishReason?: string }>
+  choices?: Array<{ index?: number; delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; refusal?: unknown; tool_calls?: Array<{ index: number; id?: string; type?: string; function?: { name?: string; arguments?: string } }> }; message?: { content?: unknown; refusal?: unknown; tool_calls?: unknown[] }; finish_reason?: string; finishReason?: string }>
   usage?: Record<string, unknown> | null
   usageMetadata?: Record<string, unknown>
   cost?: string | number
