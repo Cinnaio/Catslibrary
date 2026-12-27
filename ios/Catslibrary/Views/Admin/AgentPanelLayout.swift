@@ -700,7 +700,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
             return TranscriptSnapshot(end: geometry.conversationEnd, layout: layout)
         } action: { old, new in
             observeEnd(new.end)
-            if latest.jump == .requested && scrollPhase == .idle { jumpToLatest() }
+            if latest.jump == .requested && scrollPhase == .idle { jumpToLatest(); return }
             guard old.layout != new.layout, new.end != .reached,
                   followsBottom, scrollPhase == .idle, !readingOverlay else { return }
             position.scrollTo(edge: .bottom)
@@ -717,14 +717,15 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             guard !Task.isCancelled, latest.jump == .verifying, !readingOverlay else { return }
             latest.cancelJump()
-            if scrollPhase == .idle && latest.needsJump {
+            if scrollPhase == .idle && latest.needsJump && followsBottom {
+                followsBottom = false
                 position.scrollTo(edge: .bottom)
             }
         }
-        .onChange(of: scrollMarker, initial: true) { old, new in
+        .onChange(of: scrollMarker) { old, new in
             if readingOverlay {
                 if old != new { followsBottom = false }
-            } else if followsBottom && scrollPhase == .idle {
+            } else if followsBottom && latest.needsJump && scrollPhase == .idle {
                 position.scrollTo(edge: .bottom)
             }
         }
@@ -746,7 +747,9 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
 
     private func jumpToLatest() {
         guard !readingOverlay, latest.beginIfReady(isIdle: scrollPhase == .idle) else { return }
-        withAnimation(reduceMotion ? nil : AppMotion.structural) {
+        // Avoid animating through a long transcript while its height is changing.
+        followsBottom = true
+        withTransaction(Transaction(animation: nil)) {
             position.scrollTo(edge: .bottom)
         }
     }
@@ -823,7 +826,8 @@ private struct ConversationTranscript<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 18) { content() }
+        // Measure loaded messages before resolving the bottom edge. History is paged.
+        VStack(alignment: .leading, spacing: 18) { content() }
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .frame(maxWidth: 760, alignment: .leading)
