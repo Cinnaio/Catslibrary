@@ -228,7 +228,7 @@ function normalizeRating(value: unknown): ContentRating {
 }
 
 function normalizeAiRating(value: unknown): 'restricted' | 'unknown' {
-  return value === 'restricted' ? 'restricted' : 'unknown'
+  return String(value ?? '').trim().toLowerCase() === 'restricted' ? 'restricted' : 'unknown'
 }
 
 const suggestionSelect = `
@@ -510,12 +510,16 @@ function parseJsonObject(text: string): Record<string, unknown> {
   throw new ContentRatingAiValidationError('AI 返回的分级结果不是合法 JSON')
 }
 
-export function parseContentRatingAiDecision(text: string): AiRatingDecision {
+export function parseContentRatingAiDecision(text: string, options?: { hasBody?: boolean }): AiRatingDecision {
   const data = parseJsonObject(text)
   const rating = normalizeAiRating(data.rating)
   const confidenceNumber = Number(data.confidence)
-  const confidence = Number.isFinite(confidenceNumber) ? Math.min(1, Math.max(0, confidenceNumber)) : 0
-  const reason = boundedText(data.reason, 800) || (rating === 'restricted' ? 'AI 识别到限制级元数据特征' : 'AI 未找到足够明确的限制级证据')
+  let confidence = Number.isFinite(confidenceNumber) ? Math.min(1, Math.max(0, confidenceNumber)) : 0
+  let reason = boundedText(data.reason, 800) || (rating === 'restricted' ? 'AI 识别到限制级元数据特征' : 'AI 未找到足够明确的限制级证据')
+  if (options?.hasBody === false) {
+    confidence = Math.min(confidence, 0.3)
+    if (!reason.includes('未获取正文')) reason = boundedText(`未获取正文；${reason}`, 800)
+  }
   const rawEvidence = Array.isArray(data.evidence) ? data.evidence : []
   const evidence = rawEvidence
     .slice(0, 12)
@@ -618,7 +622,7 @@ export async function runContentRatingAiReviewTask(
           generationType: 'content-rating-llm',
         }).catch((error) => console.warn('[content-rating-ai] usage audit failed', error))
 
-        const decision = parseContentRatingAiDecision(response.text)
+        const decision = parseContentRatingAiDecision(response.text, { hasBody: snapshot.body.hasBody })
         if (!await isAiTaskActive(db, input.taskId)) throw new Error('任务已停止，未保存分级结果')
 
         const current = await first<{ content_rating: string; content_rating_revision: number }>(

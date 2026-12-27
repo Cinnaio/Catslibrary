@@ -55,7 +55,7 @@ export function parseImportReviewReply(text: string, candidates: BookImportLineE
 /** 候选行渲染成模型可读的紧凑表格。 */
 export function buildImportReviewMessage(candidates: BookImportLineEvidence[]): string {
   const rows = candidates.map((item) => {
-    const before = (item.contextBefore || '').slice(0, MAX_PROMPT_CONTEXT)
+    const before = (item.contextBefore || '').slice(-MAX_PROMPT_CONTEXT)
     const after = (item.contextAfter || '').slice(0, MAX_PROMPT_CONTEXT)
     return `${item.line} | ${item.raw.slice(0, MAX_PROMPT_RAW)} | 上一行: ${before} | 下一行: ${after}`
   })

@@ -317,7 +317,7 @@ export function parseChapterMemory(
       }
       const identity = aliasIdentityQuote(existing?.name || name, alias, opts.text, declaredPlaces)
       if (!identity) {
-        return fail(`别名「${alias}」缺少正文来源中的明确身份说明，请提供 identityQuote`)
+        return fail(`别名「${alias}」缺少正文来源中的明确身份说明`)
       }
       aliasEvidence.push({
         alias,

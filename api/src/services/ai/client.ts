@@ -637,6 +637,10 @@ export function supportsReasoningMode(model: string) {
   return /(^|\/)deepseek(?:[-_/]|$)/i.test(model)
 }
 
+export function resolveReasoningMode(model: string, mode: AiReasoningMode = 'inherit'): AiReasoningMode {
+  return mode === 'inherit' || supportsReasoningMode(model) ? mode : 'inherit'
+}
+
 function reasoningFields(model: string, mode: AiReasoningMode = 'inherit'): Record<string, unknown> {
   if (mode === 'inherit') return {}
   if (!supportsReasoningMode(model)) throw new AiError('invalid', '当前思考模式设置只支持 DeepSeek 兼容模型；请将该任务的思考模式设为跟随供应商', 422)

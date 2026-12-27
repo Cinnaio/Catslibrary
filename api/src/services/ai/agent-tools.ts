@@ -40,8 +40,8 @@ const writingLength = {
   minimumWords: { type: 'integer', minimum: 1, maximum: 30_000, description: '作者指定至少多少字时填写。与 targetWords 二选一。' },
 } satisfies Record<string, Property>
 const rewriteLength = {
-  targetWords: { ...writingLength.targetWords, minimum: 1, maximum: 12_000, description: '整章改写的目标字数。与 minimumWords 二选一。' },
-  minimumWords: { ...writingLength.minimumWords, maximum: 12_000, description: '整章改写的最低字数。与 targetWords 二选一。' },
+  targetWords: { ...writingLength.targetWords, minimum: 1, maximum: 12_000, description: '仅整章改写（selectedText 为空字符串）时填写目标字数；局部选段改写请省略。与 minimumWords 二选一。' },
+  minimumWords: { ...writingLength.minimumWords, maximum: 12_000, description: '仅整章改写（selectedText 为空字符串）时填写最低字数；局部选段改写请省略。与 targetWords 二选一。' },
 }
 export const AGENT_TOOLS: AiFunctionTool[] = [
   ...readingTools,

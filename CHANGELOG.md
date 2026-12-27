@@ -1,5 +1,13 @@
 # 变更记录
 
+## API 1.35.1（追加提示词质量 P0 修复，源码候选）
+
+- 消除默认 `writingSystemPrompt` 与单章流水线之间的标题格式冲突；将 `DEFAULT_RECAP_SYSTEM_PROMPT` 收敛到 `settings.ts` 作为单一来源并补齐防注入约束。
+- 修正露骨模式 `low`/`medium` 亲密权重误注入「每章都是性事件」的措辞；修正 `import-assist` 上一行上下文反向截断为保留末尾。
+- 修正 Agent `SYSTEM` 中封面看图能力与 `inspect_cover_images` 的矛盾及字面 `\n` 转义，对齐 `propose_chapter_plan` 与 `rewriteLength` 工具说明；修正增量账本 `identityQuote` 幽灵字段并补充 `sourceName` 示例。
+- 内容分级 AI 对 `rating` 做大小写与空白归一化，在 `hasBody=false` 时代码层强制收口置信度并标注「未获取正文」；新增 `resolveReasoningMode` 守卫并在分析核对、账本、旧记忆模块复用，避免切换非 DeepSeek 模型触发 422。
+- 来源为本条所在提交，沿用未部署的 API 1.35.1 候选版本，无新增迁移或客户端改动。API 类型检查通过；未运行测试套件、构建、部署或真机验收。
+
 ## iOS 1.17.0（107）编辑与保存保护（源码候选）
 
 - 编辑章节时先核对正文版本再开放输入。新建和编辑章节可从本机恢复未保存的草稿，服务器版本变化时提示核对。章节、书签、收藏理由和两类会话设置有修改时阻止下滑关闭，取消需确认放弃。

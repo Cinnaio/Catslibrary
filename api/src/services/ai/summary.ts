@@ -9,7 +9,7 @@ import { first } from '../../db/query'
 import { chat, isTextAiConfigured, providerLabel, textProvider, AiError } from './client'
 import { cacheKey, findPublished, saveGeneration, type Generation } from './generations'
 import { createHash } from 'node:crypto'
-import { DEFAULT_AI_SETTINGS, getAiSettings } from './settings'
+import { DEFAULT_AI_SETTINGS, DEFAULT_RECAP_SYSTEM_PROMPT, getAiSettings } from './settings'
 import { ReaderQuotaExceededError, recordUsage, reserveReaderQuota, settleReaderQuota } from './usage'
 import { usageAuditFields } from './upstream-usage'
 
@@ -19,14 +19,7 @@ export const RECAP_PROMPT_VERSION = 1
 /** 正文短于此长度不值得做提要（目录页、作者的话等）。 */
 const MIN_CHAPTER_CHARS = 200
 
-const SYSTEM_PROMPT = [
-  '你是中文网络小说的阅读助手，负责为读者写「前情提要」。',
-  '要求：',
-  '1. 用 2-4 句话、120 字以内概括这一章发生了什么；',
-  '2. 只写正文中已经发生的事，不推测后续、不补充设定、不做评价；',
-  '3. 用第三人称陈述，不要出现「本章」「作者」「这一段」等元叙述词；',
-  '4. 直接输出提要正文，不要标题、不要前后缀、不要 Markdown。',
-].join('\n')
+const SYSTEM_PROMPT = DEFAULT_RECAP_SYSTEM_PROMPT
 
 export interface ChapterRow {
   id: string

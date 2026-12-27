@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Db } from '../../db/pool'
 import { first, run, withTx } from '../../db/query'
-import { AiError, chat, chatStream, isTextAiConfigured, providerLabel, textProvider } from './client'
+import { AiError, chat, chatStream, isTextAiConfigured, providerLabel, resolveReasoningMode, textProvider } from './client'
 import { createTextProgressReporter } from './text-progress'
 import { updateAiTask } from './tasks'
 import { getAiSettings } from './settings'
@@ -327,7 +327,7 @@ export async function advanceStoryMemory(db: Db, kind: 'plot' | 'relationship', 
         let res: Awaited<ReturnType<typeof chat>>
         try {
           if (settings.storyMemoryStreamEnabled) await progress.start()
-          const request = { onIncomplete: partialUsageRecorder(db, { userId: opts.userId, provider: providerLabel(textProvider().baseUrl), novelId: opts.novelId, generationType: kind === 'plot' ? 'plot_state' : 'relationship_profile', ipAddress: opts.ipAddress, userAgent: opts.userAgent }), messages, temperature: 0.3, maxTokens, timeoutMs, retryOnTimeout: false, signal: controller.signal, returnIncompleteResult: true, reasoningMode: settings.storyMemoryReasoningMode }
+          const request = { onIncomplete: partialUsageRecorder(db, { userId: opts.userId, provider: providerLabel(textProvider().baseUrl), novelId: opts.novelId, generationType: kind === 'plot' ? 'plot_state' : 'relationship_profile', ipAddress: opts.ipAddress, userAgent: opts.userAgent }), messages, temperature: 0.3, maxTokens, timeoutMs, retryOnTimeout: false, signal: controller.signal, returnIncompleteResult: true, reasoningMode: resolveReasoningMode(textProvider().model, settings.storyMemoryReasoningMode) }
           res = settings.storyMemoryStreamEnabled
             ? await chatStream({ ...request, onProgress: progress.onProgress }, progress.onDelta)
             : await chat({ ...request, stream: false })
