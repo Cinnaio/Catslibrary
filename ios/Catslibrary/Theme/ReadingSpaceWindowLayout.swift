@@ -18,7 +18,7 @@ enum ReadingSpaceWindowLayout {
     /// 宽窗口同时保留至少约 600pt 的正文区域；窄窗口与无障碍字号使用弹层。
     static func readerToolWidth(for width: CGFloat, accessibility: Bool) -> CGFloat? {
         guard width >= 960, !accessibility else { return nil }
-        return min(360, width * 0.32)
+        return min(360, max(320, width * 0.32))
     }
 
     static func historyWidth(for width: CGFloat, accessibility: Bool) -> CGFloat {

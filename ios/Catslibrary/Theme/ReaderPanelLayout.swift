@@ -50,6 +50,7 @@ struct ReaderPanelCloseButton: View {
                 .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
                 .contentShape(Rectangle())
         }
+        .keyboardShortcut(.cancelAction)
     }
 }
 

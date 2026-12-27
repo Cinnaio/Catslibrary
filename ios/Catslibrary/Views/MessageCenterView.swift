@@ -70,7 +70,11 @@ private struct MessageInboxView: View {
     @State private var requests = ListRequestGuard<Query>()
     @State private var displayedQuery: Query?
     @State private var isUpdating = false
-    @State private var retryMore = false
+    private enum Operation { case refresh, more, markAll }
+    @State private var failedOperation: Operation = .refresh
+    @State private var retryingList = false
+    @State private var paginationRequest = false
+    private var loadingMore: Bool { requests.isLoading && paginationRequest }
     @State private var error: String?
     private var scope: String { "\(APIClient.shared.token ?? "")|\(ServerConfig.serverURL)|\(ContentAccessStore.shared.revision)" }
     private struct Query: Hashable {
@@ -87,14 +91,14 @@ private struct MessageInboxView: View {
                 .padding(.bottom, 24)
                 .readingSpaceEntrance(0)
             Section {
-                Picker("消息筛选", selection: $onlyUnread) { Text("全部").tag(false); Text("未读 \(unread)").tag(true) }.accessibleSegmentedPicker().padding(.bottom, 12).accessibilityIdentifier("messages.filter")
+                Picker("消息筛选", selection: $onlyUnread) { Text("全部").tag(false); Text("未读 \(unread)").tag(true) }.accessibleSegmentedPicker().disabled(isUpdating).padding(.bottom, 12).accessibilityIdentifier("messages.filter")
                 NavigationLink { MessageSettingsView() } label: {
                     AccountSettingsActionLabel(title: "通知设置", symbol: "bell.badge")
                 }
                 .padding(.bottom, 16)
                 .accessibilityIdentifier("messages.settings.entry")
             }
-            if requests.isLoading && (!resultsCurrent || items.isEmpty) {
+            if requests.isLoading && !loadingMore && (!resultsCurrent || items.isEmpty || retryingList) {
                 AppLoadingState(items.isEmpty ? "正在读取消息…" : "正在更新消息…",
                                 placement: items.isEmpty ? .page : .inline, skeleton: .rows)
             }
@@ -103,12 +107,8 @@ private struct MessageInboxView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("messages.stale")
             }
-            if let error {
-                AccountSettingsNote(error, isError: true)
-                Button { Task { await load(more: retryMore && resultsCurrent) } } label: {
-                    AccountSettingsActionLabel(title: "重试", symbol: "arrow.clockwise")
-                }
-                .disabled(busy).accessibilityIdentifier("messages.retry")
+            if let error, failedOperation != .more {
+                retryNotice(error)
             }
             Section {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
@@ -136,15 +136,27 @@ private struct MessageInboxView: View {
                     Text(onlyUnread ? "暂时没有未读消息。" : "这里会收下新的评论回复和任务结果。")
                         .foregroundStyle(.secondary)
                 }
-                if hasMore {
+                if let error, failedOperation == .more {
+                    retryNotice(error)
+                } else if hasMore {
                     Button { Task { await load(more: true) } } label: {
-                        AccountSettingsActionLabel(title: busy ? "正在加载…" : "加载更多", symbol: "arrow.down")
+                        AccountSettingsActionLabel(title: loadingMore ? "正在加载更多…" : "加载更多",
+                                                   symbol: "arrow.down", isWorking: loadingMore)
                     }
                     .disabled(!canUseResults || busy).accessibilityIdentifier("messages.more")
                 }
             }
         }
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("全部已读") { Task { await markAll() } }.disabled(busy || unread == 0) } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await markAll() } } label: {
+                    if isUpdating { AppActivityIndicator(tint: AppTheme.primary) }
+                    else { Text("全部已读") }
+                }
+                .accessibilityLabel(isUpdating ? "正在标为全部已读" : "全部已读")
+                .disabled(busy || !resultsCurrent || unread == 0)
+            }
+        }
         .refreshable { await load() }
         .task(id: query) {
             // 返回未读列表后再移除已读行，避免在详情页内销毁所属的 NavigationLink。
@@ -155,7 +167,26 @@ private struct MessageInboxView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: onlyUnread)
         .onDisappear { requests.invalidate() }
     }
+    @ViewBuilder private func retryNotice(_ message: String) -> some View {
+        AccountSettingsNote(message, isError: true)
+        Button {
+            let operation = failedOperation
+            Task {
+                switch operation {
+                case .markAll: await markAll()
+                case .more: await load(more: true)
+                case .refresh: await load()
+                }
+            }
+        } label: {
+            AccountSettingsActionLabel(title: failedOperation == .markAll ? "重试全部已读" :
+                                        (failedOperation == .more ? "重试加载更多" : "重试"), symbol: "arrow.clockwise")
+        }
+        .disabled(busy).accessibilityIdentifier("messages.retry")
+    }
+
     private func load(more: Bool = false) async {
+        guard !isUpdating else { return }
         let current = query
         let cache = ReaderSnapshot()
         let key = LibraryMessagePage.key(current.onlyUnread)
@@ -166,14 +197,15 @@ private struct MessageInboxView: View {
         } else {
             ticket = requests.begin(current)
         }
+        retryingList = !more && error != nil
         error = nil
-        retryMore = false
+        paginationRequest = more
         defer { requests.finish(ticket) }
         @MainActor func active() -> Bool {
             requests.isLatest(ticket, query: query) && !Task.isCancelled && cache?.isCurrent != false
         }
         if !more, !resultsCurrent, let saved = await cache?.read(LibraryMessagePage.self, key: key) {
-            guard active() else { return }
+            guard active(), requests.accepts(ticket, query: query) else { return }
             display(saved, for: current)
             requests.finish(ticket, succeeded: true)
         }
@@ -203,7 +235,7 @@ private struct MessageInboxView: View {
             await cache?.save(updated.unread, key: LibraryMessagePage.badge)
         } catch {
             guard active() else { return }
-            retryMore = more
+            failedOperation = more && !ReaderSnapshot.accessDenied(error) ? .more : .refresh
             self.error = AppCopy.friendlyError(error)
             if ReaderSnapshot.accessDenied(error) {
                 items = []; unread = 0; hasMore = false; displayedQuery = nil
@@ -222,6 +254,7 @@ private struct MessageInboxView: View {
     private func confirmedRead(id: String?) async {
         if let id, !items.contains(where: { $0.id == id && $0.readAt == nil }) { return }
         requests.invalidate()
+        error = nil
         var page = LibraryMessagePage(items: items, unread: unread, hasMore: hasMore)
         page.confirmRead(id: id, onlyUnread: id == nil && displayedQuery?.onlyUnread == true,
                          at: Date().timeIntervalSince1970 * 1000)
@@ -232,17 +265,21 @@ private struct MessageInboxView: View {
     }
 
     private func markAll() async {
-        guard !busy else { return }
+        guard !busy, resultsCurrent, unread > 0 else { return }
         let owner = scope
+        requests.invalidate()
+        error = nil
         isUpdating = true
-        defer { if owner == scope { isUpdating = false } }
         do {
             try await MessageRead(all: true).send()
-            guard owner == scope else { return }
+            guard owner == scope else { isUpdating = false; return }
             await confirmedRead(id: nil)
+            isUpdating = false
             if owner == scope, !Task.isCancelled { await load() }
         } catch {
+            isUpdating = false
             guard owner == scope, !Task.isCancelled else { return }
+            failedOperation = ReaderSnapshot.accessDenied(error) ? .refresh : .markAll
             self.error = AppCopy.friendlyError(error)
             if ReaderSnapshot.accessDenied(error) {
                 requests.invalidate()
@@ -260,8 +297,9 @@ struct MessageRowEntrance: ViewModifier {
     func body(content: Content) -> some View {
         content.opacity(reduceMotion || appeared ? 1 : 0).offset(y: reduceMotion || appeared ? 0 : 4)
             .task(id: identity) {
+                guard !reduceMotion else { appeared = true; return }
                 appeared = false
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18).delay(min(Double(index) * 0.018, 0.22))) { appeared = true }
+                withAnimation(AppMotion.micro.delay(min(Double(index) * 0.018, 0.18))) { appeared = true }
             }
     }
 }

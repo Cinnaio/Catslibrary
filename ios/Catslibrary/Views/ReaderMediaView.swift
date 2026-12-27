@@ -367,9 +367,7 @@ private struct ImagePreview: View {
                                 Button(action: onSave) {
                                     HStack(spacing: 6) {
                                         if saveStatus == .saving {
-                                            ProgressView()
-                                                .controlSize(.small)
-                                                .tint(.white)
+                                            AppActivityIndicator(tint: .white)
                                         } else {
                                             Image(systemName: saveStatus.icon)
                                         }
@@ -445,6 +443,7 @@ private struct ImagePreview: View {
                         .font(.subheadline.weight(.medium).monospacedDigit())
                         .foregroundStyle(Color.white)
                         .opacity(showChrome ? 1 : 0)
+                        .allowsHitTesting(showChrome)
                         .accessibilityHidden(!showChrome)
                 }
             }

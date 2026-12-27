@@ -152,11 +152,27 @@ struct AppSkeleton: View {
     }
 }
 
+/// The surrounding label supplies the action and progress to VoiceOver.
+struct AppActivityIndicator: View {
+    var tint: Color = AppTheme.textSecondary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                Image(systemName: "hourglass").font(.footnote).foregroundStyle(tint)
+            } else {
+                ProgressView().controlSize(.small).tint(tint)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// 延时只影响视觉反馈，数据就绪即可移除，不给保存、下载等操作增加等待。
 struct AppLoadingState: View {
     enum Placement { case page, inline }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var indicatorSize: CGFloat = 20
     @State private var visible = false
     @State private var slow = false
@@ -210,7 +226,8 @@ struct AppLoadingState: View {
 
     private var statusRow: some View {
         HStack(spacing: 10) {
-            indicator.frame(width: indicatorSize, height: indicatorSize)
+            AppActivityIndicator(tint: tint ?? AppTheme.textSecondary)
+                .frame(width: indicatorSize, height: indicatorSize)
             Text(title)
                 .font(.footnote)
                 .foregroundStyle(tint ?? AppTheme.textSecondary)
@@ -218,21 +235,6 @@ struct AppLoadingState: View {
         }
     }
 
-    private var indicator: some View {
-        Group {
-            if reduceMotion {
-                Image(systemName: "hourglass")
-                    .font(.footnote)
-                    .foregroundStyle(tint ?? AppTheme.textSecondary)
-            } else {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .controlSize(.small)
-                    .tint(tint ?? AppTheme.textSecondary)
-            }
-        }
-        .accessibilityHidden(true)
-    }
 }
 
 /// 普通内容行的图标跟随第一行文字，宽度与加载占位共用同一列。
@@ -254,7 +256,7 @@ struct AppRowIcon: View {
             .frame(minHeight: AppLayout.iconSlot)
             .overlay {
                 if isWorking {
-                    ProgressView().controlSize(.small)
+                    AppActivityIndicator(tint: AppTheme.primary)
                 } else {
                     Image(systemName: systemImage)
                         .resizable()

@@ -446,7 +446,7 @@ struct ThoughtPanelView: View {
                     } label: {
                         Group {
                             if isSubmitting {
-                                ProgressView().controlSize(.small).tint(Color.secondary)
+                                AppActivityIndicator(tint: .secondary)
                             } else {
                                 Image(systemName: "arrow.up")
                                     .font(.system(size: 15, weight: .semibold))
@@ -490,6 +490,7 @@ struct ThoughtPanelView: View {
                     .padding(.vertical, 8)
             }
         }
+        .background(KeyboardFocusRegion())
         .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 0 : 22)
         .padding(.vertical, 6)
         .frame(maxWidth: AppLayout.readableWidth)

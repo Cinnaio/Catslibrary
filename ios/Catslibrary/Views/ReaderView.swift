@@ -489,6 +489,8 @@ struct ReaderView: View {
                     readerToolContent(for: tool, isSidebar: true)
                         .frame(width: panelWidth)
                         .background(ReadingSpace.profilePaper)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAction(.escape) { setTool(tool, presented: false) }
                         .accessibilityIdentifier("reader.tools.inline")
                 }
             }

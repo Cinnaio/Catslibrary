@@ -12,9 +12,15 @@ struct LoadErrorNotice: View {
                 .foregroundStyle(AppTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: retry) {
-                Label("重试", systemImage: "arrow.clockwise")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                Label {
+                    Text(isLoading ? "正在重试…" : "重试")
+                } icon: {
+                    if isLoading { AppActivityIndicator(tint: AppTheme.primary) }
+                    else { Image(systemName: "arrow.clockwise") }
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                .contentShape(Rectangle())
             }
             .tint(AppTheme.primary)
             .disabled(isLoading)

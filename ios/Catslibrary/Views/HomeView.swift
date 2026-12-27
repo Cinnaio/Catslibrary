@@ -490,11 +490,11 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let errorMessage {
                     LoadErrorNotice(message: errorMessage, isLoading: isLoading) {
-                        Task { await reload() }
+                        Task { await reload(retrying: true) }
                     }
                 }
-                if isLoading && (displayedQuery != catalogQuery || errorMessage != nil) {
-                    AppLoadingState(errorMessage == nil ? "正在载入结果…" : "正在重试…", placement: .inline)
+                if isLoading && displayedQuery != catalogQuery && errorMessage == nil {
+                    AppLoadingState("正在载入结果…", placement: .inline)
                         .padding(.bottom, 8)
                 }
                 Group {
@@ -512,19 +512,22 @@ struct HomeView: View {
                     }
                 }
                 .id((displayedQuery ?? []) + [catalogScope?.revision.uuidString ?? ""])
-                .transition(.opacity)
-                .opacity(displayedQuery != catalogQuery ? 0.45 : 1)
+                .transition(reduceMotion ? .identity : .opacity)
                 .disabled(displayedQuery != catalogQuery)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: displayedQuery != catalogQuery)
 
                 if isLoadingMore {
                     AppLoadingState("正在加载更多作品…", placement: .inline)
-                } else if let loadMoreError {
-                    Button(loadMoreError) { loadMoreIfNeeded() }
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(AppTheme.danger)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .buttonStyle(ScaleButtonStyle(pressedScale: 0.98))
+                } else if let loadMoreError, displayedQuery == catalogQuery {
+                    Button(action: loadMoreIfNeeded) {
+                        Text(loadMoreError)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(AppTheme.danger)
+                            .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ScaleButtonStyle(pressedScale: 0.98))
+                    .accessibilityLabel("重试加载更多作品")
                 }
             }
         }
@@ -786,7 +789,9 @@ struct HomeView: View {
         }
     }
 
-    func reload() async {
+    private func reload(retrying: Bool = false) async {
+        if retrying && isLoading { return }
+        if !retrying { errorMessage = nil }
         loadMoreError = nil
         let ticket = requests.begin(catalogQuery)
         isLoading = true
@@ -940,7 +945,7 @@ struct HomeView: View {
     private func loadMoreIfNeeded() {
         let scope = contentScope
         guard catalogScope == scope, !isLoading, !isLoadingMore, displayedQuery == catalogQuery,
-              errorMessage == nil, page < totalPages,
+              page < totalPages,
               let ticket = requests.beginNext(catalogQuery) else { return }
         isLoadingMore = true
         let target = page + 1
@@ -960,10 +965,11 @@ struct HomeView: View {
         let key = ReaderSnapshot.pageKey("catalog", query: ticket.query, page: target, after: prefix.last?.id)
         var restored = false
         if !append, catalogScope == scope, displayedQuery == ticket.query, !novels.isEmpty {
-            // 刷新时当前列表仍可翻页，翻页会使此次刷新失效。
-            requests.finish(ticket, succeeded: true)
-            isLoading = false
-            errorMessage = nil
+            // 后台刷新不阻塞翻页。用户点按重试时保留按钮进度，直至请求结束。
+            if errorMessage == nil {
+                requests.finish(ticket, succeeded: true)
+                isLoading = false
+            }
             restored = true
         } else if let cached = await cache?.read(NovelListResponse.self, key: key), cached.page == target {
             guard !Task.isCancelled, scope == contentScope, requests.accepts(ticket, query: catalogQuery) else { return }
@@ -1002,9 +1008,11 @@ struct HomeView: View {
                 categories = []
                 errorMessage = AppCopy.friendlyError(error)
                 await cache?.clear()
-            } else if !restored {
-                if append { loadMoreError = "加载失败，点按重试" }
-                else { errorMessage = AppCopy.friendlyError(error) }
+            } else if append {
+                if !restored { loadMoreError = "加载失败，点按重试" }
+            } else if !restored || !appState.readingLocally {
+                let reason = AppCopy.friendlyError(error)
+                errorMessage = restored ? "刷新失败，仍显示上次载入的书目。\(reason)" : reason
             }
         }
     }

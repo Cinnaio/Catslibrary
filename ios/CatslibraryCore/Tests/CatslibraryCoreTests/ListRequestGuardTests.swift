@@ -12,6 +12,20 @@ final class ListRequestGuardTests: XCTestCase {
         XCTAssertFalse(requests.isLatest(first, query: "all"))
     }
 
+    func testMarkAllInvalidatesCachedInboxRefreshAndAllowsPaginationRetry() throws {
+        var requests = ListRequestGuard<String>()
+        let cached = requests.begin("inbox")
+        requests.finish(cached, succeeded: true)
+        requests.invalidate()
+        XCTAssertFalse(requests.isLatest(cached, query: "inbox"))
+        let failed = try XCTUnwrap(requests.beginNext("inbox"))
+        requests.finish(failed)
+        let retry = try XCTUnwrap(requests.beginNext("inbox"))
+        requests.finish(failed)
+        XCTAssertTrue(requests.accepts(retry, query: "inbox"))
+        XCTAssertFalse(requests.accepts(retry, query: "unread"))
+    }
+
     func testReturningToSameBookStillRejectsItsEarlierResponse() {
         var requests = ListRequestGuard<String>()
         let first = requests.begin("book-a")

@@ -669,6 +669,7 @@ struct AdminAIAgentView: View {
                 .allowsHitTesting(false)
         }
         .tint(AppTheme.primary)
+        .background(KeyboardFocusRegion())
         .matchedGeometryEffect(id: "assistantComposer", in: composerMotion, properties: .position)
         .disabled(draft?.busy == true || draft?.awaitingReceipt == true)
         .onChange(of: draft?.deliveryFailure, initial: true) { _, failure in

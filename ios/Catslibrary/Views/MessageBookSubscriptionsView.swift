@@ -21,7 +21,9 @@ private struct MessageBookSubscriptionsContent: View {
     @State private var search = ""
     @State private var offset = 0
     @State private var more = false
-    @State private var isUpdating = false
+    @State private var updatingID: String?
+    @State private var failedBookID: String?
+    @State private var updateError: String?
     @State private var requests = ListRequestGuard<Query>()
     @State private var displayedQuery: Query?
     @State private var error: String?
@@ -34,7 +36,7 @@ private struct MessageBookSubscriptionsContent: View {
     private var query: Query {
         Query(scope: scope, search: search.trimmingCharacters(in: .whitespacesAndNewlines), offset: offset)
     }
-    private var busy: Bool { requests.isLoading || isUpdating }
+    private var busy: Bool { requests.isLoading || updatingID != nil }
     private var resultsCurrent: Bool { displayedQuery == query }
     private var canUseResults: Bool { resultsCurrent && !busy }
     var body: some View {
@@ -58,25 +60,13 @@ private struct MessageBookSubscriptionsContent: View {
                 .disabled(busy)
             }
             ForEach(Array(items.enumerated()), id: \.element.id) { index, book in
-                AppAdaptiveRow(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) { Text(book.title).font(serifFont(.headline, .medium)).foregroundStyle(ReadingSpace.ink); if !book.checksEnabled { Text("站点尚未开启定时检查").font(.caption).foregroundStyle(.secondary) } }
-                    Spacer()
-                    Button { Task { await toggle(book) } } label: {
-                        Text(book.enabled ? "已订阅" : "订阅更新")
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
-                            .contentShape(Rectangle())
-                    }
-                    .foregroundStyle(AppTheme.primary)
-                    .disabled(!canUseResults)
-                    .accessibilityLabel("\(book.enabled ? "取消" : "开启")《\(book.title)》更新提醒")
-                }
+                subscriptionRow(book)
                 .padding(.vertical, 16)
                 .overlay(alignment: .bottom) { ReadingSpace.profileLine.frame(height: 0.5).accessibilityHidden(true) }
                 .modifier(MessageRowEntrance(index: index, identity: "\(displayedQuery?.search ?? "")|\(displayedQuery?.offset ?? 0)"))
                 .opacity(resultsCurrent ? 1 : 0.5)
             }
-            if items.isEmpty && resultsCurrent && !busy { Text("没有找到收藏的书。").foregroundStyle(.secondary) }
+            if items.isEmpty && resultsCurrent && !busy && error == nil { Text("没有找到收藏的书。").foregroundStyle(.secondary) }
             HStack {
                 if offset > 0 {
                     Button { offset = max(0, offset - 30) } label: {
@@ -99,10 +89,40 @@ private struct MessageBookSubscriptionsContent: View {
         .task(id: query) { await load(debounce: true) }
         .onDisappear { requests.invalidate() }
     }
+    private func subscriptionRow(_ book: MessageWatchedBook) -> some View {
+        let working = updatingID == book.id
+        let failed = failedBookID == book.id
+        let action = book.enabled ? "取消订阅" : "订阅更新"
+        return AppAdaptiveRow(spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(book.title).font(serifFont(.headline, .medium)).foregroundStyle(ReadingSpace.ink)
+                if !book.checksEnabled { Text("站点尚未开启定时检查").font(.caption).foregroundStyle(.secondary) }
+                if failed, let updateError { AccountSettingsNote(updateError, isError: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button { Task { await toggle(book) } } label: {
+                HStack {
+                    if working { AppActivityIndicator(tint: AppTheme.primary) }
+                    Text(working ? "正在保存…" : (failed ? "重试" + action : (book.enabled ? "已订阅" : action)))
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: AppLayout.minimumTouchTarget, minHeight: AppLayout.minimumTouchTarget)
+                .contentShape(Rectangle())
+            }
+            .foregroundStyle(AppTheme.primary)
+            .disabled(!canUseResults)
+            .accessibilityLabel(working ? "正在保存《\(book.title)》更新提醒" :
+                "\(failed ? "重试" : "")\(book.enabled ? "取消" : "开启")《\(book.title)》更新提醒")
+            .accessibilityValue(book.enabled ? "已订阅" : "未订阅")
+        }
+    }
+
     private func load(debounce: Bool = false) async {
         let current = query
         let ticket = requests.begin(current)
         error = nil
+        failedBookID = nil
+        updateError = nil
         defer { requests.finish(ticket) }
         do {
             if debounce { try await Task.sleep(for: .milliseconds(250)) }
@@ -120,19 +140,24 @@ private struct MessageBookSubscriptionsContent: View {
     }
 
     private func toggle(_ book: MessageWatchedBook) async {
-        guard canUseResults else { return }
-        let owner = scope
-        isUpdating = true
-        defer { if owner == scope { isUpdating = false } }
+        guard canUseResults, items.contains(where: { $0.id == book.id && $0.enabled == book.enabled }) else { return }
+        let current = query
+        updatingID = book.id
+        failedBookID = nil
+        updateError = nil
         do {
             try await APIClient.shared.requestVoid("PUT", "/api/notifications/watches/" + ReaderMediaAPI.pathSegment(book.id), body: APIClient.shared.jsonBody(["enabled": !book.enabled]), auth: true)
-            guard owner == scope, !Task.isCancelled else { return }
+            updatingID = nil
+            guard current.scope == scope, !Task.isCancelled else { return }
             if let index = items.firstIndex(where: { $0.id == book.id }) {
                 items[index].enabled = !book.enabled
             }
             await load()
         } catch {
-            if owner == scope, !Task.isCancelled { self.error = AppCopy.friendlyError(error) }
+            updatingID = nil
+            guard current == query, !Task.isCancelled else { return }
+            failedBookID = book.id
+            updateError = AppCopy.friendlyError(error)
         }
     }
 }

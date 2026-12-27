@@ -688,8 +688,8 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
                         earlier.load()
                     } label: {
                         HStack {
-                            Text("查看更早的消息")
-                            if earlier.loading { ProgressView() }
+                            Text(earlier.loading ? "正在加载更早的消息…" : "查看更早的消息")
+                            if earlier.loading { AppActivityIndicator() }
                         }.frame(maxWidth: .infinity, minHeight: 44)
                     }.disabled(earlier.loading || earlier.disabled)
                 }
@@ -777,6 +777,7 @@ struct ConversationComposer<Context: View, Action: View, Tools: View>: View {
             } action: { action() }
             .sheet(isPresented: $toolsPresented) { tools() }
         }
+        .background(KeyboardFocusRegion())
         .onChange(of: historyPresented) { _, visible in if visible { focus = nil } }
         .onChange(of: toolsPresented) { _, visible in if visible { focus = nil } }
     }

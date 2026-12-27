@@ -285,12 +285,13 @@ struct ScaleButtonStyle: ButtonStyle {
 private struct ScaleButtonStyleBody: View {
     let configuration: ButtonStyleConfiguration
     var pressedScale: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         configuration.label
             .scaleEffect((reduceMotion || !configuration.isPressed) ? 1 : pressedScale)
-            .opacity(configuration.isPressed ? 0.86 : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.86 : 1) : 0.55)
             .animation(
                 reduceMotion ? nil : AppMotion.press,
                 value: configuration.isPressed
