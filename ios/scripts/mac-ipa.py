@@ -68,7 +68,17 @@ def main(mode, version, build):
                    "-derivedDataPath", str(derived), "CODE_SIGNING_ALLOWED=NO",
                    "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY=", "ENABLE_DEBUG_DYLIB=NO",
                    "SWIFT_COMPILATION_MODE=" + ("incremental" if fast else "wholemodule"),
-                   "SWIFT_OPTIMIZATION_LEVEL=" + ("-Onone" if fast else "-O"), "build"]
+                   "SWIFT_OPTIMIZATION_LEVEL=" + ("-Onone" if fast else "-O"),
+                   "-showBuildTimingSummary"]
+        if fast:
+            # Keep the daily path focused on changed files and avoid writing
+            # index/dSYM data that is only useful for release diagnostics.
+            command[command.index("-showBuildTimingSummary"):command.index("-showBuildTimingSummary")] = [
+                "SWIFT_ENABLE_BATCH_MODE=NO",
+                "COMPILER_INDEX_STORE_ENABLE=NO",
+                "DEBUG_INFORMATION_FORMAT=dwarf",
+            ]
+        command.append("build")
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                               pass_fds=(lock.fileno(),),
                               errors="replace") as proc:

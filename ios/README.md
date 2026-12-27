@@ -87,7 +87,7 @@ CatslibraryCore/
 
 | 入口 | 用途 | Swift 编译 |
 | --- | --- | --- |
-| [快速打包.bat](../快速打包.bat) | 日常界面和功能验收 | 增量编译，关闭优化 |
+| [快速打包.bat](../快速打包.bat) | 日常界面和功能验收 | 增量编译，关闭优化，关闭索引和 dSYM 写入 |
 | [正式打包.bat](../正式打包.bat) | 检查优化后的性能与行为 | 全模块编译，开启优化 |
 
 两者均用虚拟机当前 iPhoneOS SDK 构建未签名的 Release 真机包。当前本地 SDK 为 26.5，云端工作流要求 27 系列。安装到 iPhone 前仍须签名。正式打包不会上传到 App Store 或触发云端发布。
@@ -110,7 +110,7 @@ Windows 需有 Python 3.9+（命令为 `python`）、Git 和 OpenSSH。Mac 需�
 
 ### 日常快速构建
 
-手动运行时，`build_mode` 默认 `release`，保留正式 Swift 优化；日常功能或界面验收可选 `fast`，使用增量编译并关闭 Swift 优化。两种模式都使用 Release 配置，保留包内版本、Widget、隐私清单和 ATS 校验。
+手动运行时，`build_mode` 默认 `release`，保留正式 Swift 优化；日常功能或界面验收可选 `fast`，使用增量编译并关闭 Swift 优化，同时关闭 Swift batch mode、Index Store 和 dSYM 生成，减少少量源码修改后的连带编译与写盘。两种模式都使用 Release 配置，保留包内版本、Widget、隐私清单和 ATS 校验。
 
 工件直接提供 `Catslibrary-unsigned-<fast|release>-<提交 SHA 前 8 位>.ipa`，无需解压外层 ZIP。快速包不用于运行性能验收或正式交付。首次使用新缓存需要重新编译，实际收益须以云端日志为准；详细缓存规则和交付状态见[发布与版本管理](../docs/releasing.md)。
 
