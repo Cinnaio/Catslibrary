@@ -25,7 +25,25 @@ it('keeps targeted edits, verbatim requests and unavailable history outside broa
   expect(limited.repeats(original)).toBe(true)
   expect(limited.repeats(original.replace('门外', '窗外'))).toBe(false)
   expect(check('不够清楚，原样再发一遍')).toBeUndefined()
-  expect(check('接着写')).toBeUndefined()
+  expect(check('接着写')?.guide).toBe('')
+  expect(check('接着写')?.repeats(original)).toBe(true)
   expect(libraryRevision([answer, question('重写')], null)).toBeUndefined()
   expect(libraryRevision([answer, question('新话题'), question('重写')], original)).toBeUndefined()
+})
+
+it.each(['可以写得更生动嘛', '后面呢', '只分析，不用改', '不要原样重发', '还有别的思路吗'])(
+  'checks long replies regardless of revision wording: %s', prompt => {
+    const guard = check(prompt)!
+    expect(guard.repeats(original)).toBe(true)
+    expect(guard.repeats(original.replace('脚步', '敲门'))).toBe(true)
+    expect(guard.canPreview(original)).toBe(false)
+  },
+)
+
+it('does not turn ordinary follow-ups into edits or block short answers and requested copies', () => {
+  expect(check('为什么她没有开门？')?.guide).toBe('')
+  expect(check('宝宝 麻烦你可以写得更自然嘛')?.guide).toContain('待修改稿')
+  expect(check('请把上一段原封不动发给我')).toBeUndefined()
+  expect(check('逐字分析上一稿')?.repeats(original)).toBe(true)
+  expect(libraryRevision([{ ...answer, content: '好的' }, question('在吗')], '好的')).toBeUndefined()
 })

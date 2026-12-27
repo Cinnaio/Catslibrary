@@ -1,7 +1,13 @@
 import type { AiMessage } from './client'
 
-const revise = /重写|改写|改一改|改一下|再改|重来|换个写法|换一版|再来一版|润色|只改|仅改|微调|把.{1,30}改成|不够|再.{1,12}(?:一点|一些|些|点)|(?:能否|可以|能不能|可不可以|要|想要|希望|再)\s*更|^更.{1,16}(?:点|些|吗|嘛|吧|呢)|还是太/
-const preserve = /原样|原封不动|一字不改|照抄|逐字|重发|再发一遍|复述|不要改|不用改|先别改|只(?:分析|点评|解释|讨论)/
+const revise = /重写|改写|改一改|改一下|再改|重来|换个写法|换一版|再来一版|润色|写[得的]更|改[得的]更|只改|仅改|微调|把.{1,30}改成|不够|再.{1,12}(?:一点|一些|些|点)|(?:能否|可以|能不能|可不可以|要|想要|希望|再)\s*更|^更.{1,16}(?:点|些|吗|嘛|吧|呢)|还是太/
+// Only explicit replay requests bypass comparison. Negative instructions and
+// analysis requests still need a fresh answer.
+function wantsReplay(question: string) {
+  const affirmative = question.replace(/(?:不要|不用|别|不能|无需|禁止|不必|不想|避免)\s*(?:再|直接)?\s*(?:原样|原封不动|照抄|逐字|重发|复述|重复|再发一遍)[^，。！？\n]{0,8}/gu, '')
+  return /原封不动|一字不改|原样(?:发|再|重|复|输|给|贴|返|照|呈|抄)|(?:按|照|保持)原样|照抄|逐字(?:复述|重发|输出|复制)|重发|再发(?:给我)?一(?:遍|次)|复述(?:一下)?(?:上|原|刚才)|^复述[。！]?$/.test(affirmative)
+}
+const discussion = /不要改|不用改|先别改|只(?:分析|点评|解释|讨论)/
 const local = /只改|仅改|只需|仅需|只动|其余|其他不变|其它不变|保留原|微调|错别字|标点|排版|格式|替换|名字|改名|第.{1,5}[段行句]|开头|结尾|最后一段|局部|把.{1,30}改成/
 
 // Compare only the immediately preceding answer that survived permission, version,
@@ -10,9 +16,12 @@ export function libraryRevision(history: AiMessage[], previous?: string | null) 
   const question = history.at(-1)?.content.trim() ?? ''
   const last = history.at(-2)
   if (history.at(-1)?.role !== 'user' || !previous || last?.role !== 'assistant' || last.content !== previous ||
-      !revise.test(question) || preserve.test(question)) return
+      wantsReplay(question)) return
 
   const original = previous.trim()
+  // Intent controls wording, not protection against repeating a long answer.
+  const editing = revise.test(question) && !discussion.test(question)
+  if (!editing && original.length < 240) return
   const limited = local.test(question)
   const compact = (text: string) => text.replace(/[\s\p{P}]/gu, '')
   const source = compact(previous)
@@ -42,7 +51,7 @@ export function libraryRevision(history: AiMessage[], previous?: string | null) 
     return broad && candidate.length >= 4 && 2 * overlap(candidate) >= 0.93 * (source.length + candidate.length - 6)
   }
   return {
-    guide: '作者正在反馈上一版。以最近一次助手回复为待修改稿，落实最后一条消息的具体要求，遵守本轮权限和内容限制。' +
+    guide: !editing ? '' : '作者正在反馈上一版。以最近一次助手回复为待修改稿，落实最后一条消息的具体要求，遵守本轮权限和内容限制。' +
       (limited ? '只修改指定位置，保留其余内容。' : '在要求涉及的部分做出实质变化，不得仅替换零星词语或重发原稿。') +
       '无法按要求调整时说明具体限制或询问需要澄清的地方。不要声称已修改保存的资料。',
     repeats,
@@ -54,6 +63,6 @@ export function libraryRevision(history: AiMessage[], previous?: string | null) 
       return candidate.length - 3 - overlap(candidate) > 0.16 * (source.length - 3)
     },
     // Keep author feedback in order, without repeatedly priming the model with the same draft.
-    history: history.filter(message => message === last || message.role !== 'assistant' || !repeats(message.content)),
+    history: !editing ? history : history.filter(message => message === last || message.role !== 'assistant' || !repeats(message.content)),
   }
 }

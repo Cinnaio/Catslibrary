@@ -2727,7 +2727,12 @@ describe('library chat', () => {
     expect((await send('low')).status).toBe(409)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
-  it.each([true, false])('checks revisions before preview and allows one answer-only retry (changed=%s)', async changed => {
+  it.each([
+    { prompt: '感觉还是不够紧张诶', changed: true, editing: true },
+    { prompt: '宝宝 麻烦你可以写得更紧张嘛', changed: false, editing: true },
+    { prompt: '然后呢？', changed: true, editing: false },
+    { prompt: '你怎么看？', changed: false, editing: false },
+  ])('checks revisions before preview and allows one answer-only retry ($prompt)', async ({ prompt, changed, editing }) => {
     const path = await create()
     const original = Array.from({ length: 65 }, (_, i) => '雨落在第' + i + '扇窗前。她低头看了一眼手中的信。').join('\n')
     const almost = original.replace('低头', '垂眸')
@@ -2738,10 +2743,10 @@ describe('library chat', () => {
       return (await response.json() as { taskId: string }).taskId
     }
     fetchMock.mockResolvedValueOnce(completion(original))
-      .mockResolvedValueOnce(completion(almost))
+      .mockResolvedValueOnce(completion(editing ? almost : original))
       .mockResolvedValueOnce(completion(changed ? revised : original))
     await waitTask(await send('试写一段雨夜', 'rain-first'))
-    const id = await send('感觉还是不够紧张诶', 'rain-revise')
+    const id = await send(prompt, 'rain-revise')
     const previews: string[] = []
     const stop = subscribeAiTask(id, patch => { if (patch.result) previews.push(patch.result) })
     try {
@@ -2751,10 +2756,10 @@ describe('library chat', () => {
       expect(previews.join()).not.toContain('雨落在第')
       const requests = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
       expect(requests).toHaveLength(3)
-      expect(requests[1].messages[0].content).toContain('待修改稿')
+      expect(requests[1].messages[0].content.includes('待修改稿')).toBe(editing)
       expect(requests[2].messages[0].content).toContain('上次尝试与原稿重复')
       expect(requests[2].tools).toBeUndefined()
-      expect(requests[2].messages.at(-1).content).toBe('感觉还是不够紧张诶')
+      expect(requests[2].messages.at(-1).content).toBe(prompt)
       const saved = await (await request(path)).json()
       expect(saved).toMatchObject({ turns: [{ answer: original }, { answer: changed ? revised : null }] })
       expect(await first(t.db, 'SELECT count(*)::int AS n FROM ai_usage WHERE task_id=$1', [id])).toMatchObject({ n: 2 })

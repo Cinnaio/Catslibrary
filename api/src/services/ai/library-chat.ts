@@ -236,7 +236,7 @@ export async function replyLibrary(
     )
     const history = libraryHistory(rows, notes.versions, notes.log)
     const revision = libraryRevision(history, rows[1]?.answer)
-    const turnGuide = guidance + '\n' + conversationTone + '\n' + scaleGuidance(settings?.contentPreferences ?? DEFAULT_WRITING_CONTENT_PREFERENCES, false) + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。') + (revision ? '\n' + revision.guide : '')
+    const turnGuide = guidance + '\n' + conversationTone + '\n' + scaleGuidance(settings?.contentPreferences ?? DEFAULT_WRITING_CONTENT_PREFERENCES, false) + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。') + (revision?.guide ? '\n' + revision.guide : '')
     const messages: AiMessage[] = [{ role: 'system', content: turnGuide }, ...(revision?.history ?? history)]
     if (notes.materials.length || notes.project || notes.missingReferences || notes.reviews.length || notes.comparison)
       messages.splice(-1, 0, {
@@ -284,17 +284,17 @@ export async function replyLibrary(
       const books = new Set([...notes.linkedReferences, ...reader.sources.map((s) => s.novelId)])
       const outline: boolean = !recovering && canStage && !staged && round < 3 && books.size + notes.unlinkedReferences >= 2
       staged ||= outline
-      const step = duplicate ? '上一版改动不足，正在重新修改'
+      const step = duplicate ? '检测到重复，正在重新回复'
         : recovering ? '正在重新生成回复'
         : outline ? '正在整理试写提纲'
         : staged ? '正在试写'
-        : revision ? '正在修改上一版'
+        : revision?.guide ? '正在修改上一版'
         : round ? '正在整理书库资料' : '正在思考'
       if (!(await updateAiTask(db, taskId, { status: 'running', step }))) return
       const tools = !recovering && !outline && available.length && remainingCalls && round < 3 ? available : undefined
       const closing = recovering || (!outline && !tools && round > 0)
       const guide = outline ? outlineGuidance : duplicate
-        ? '上次尝试与原稿重复，已舍弃。请重新组织需要调整的部分，逐项落实最新反馈。仅使用已有资料，不再调用工具。'
+        ? '上次尝试与原稿重复，已舍弃。请直接回应最新消息，按要求提供新的内容或说明限制。仅使用已有资料，不再调用工具。'
         : closing
         ? '本轮查阅已结束，不再调用工具。请根据已有资料直接用正文回答作者的问题。资料不足时说明缺口，不得编造。'
         : ''
@@ -319,6 +319,11 @@ export async function replyLibrary(
           preview, generatedCharacters: preview.length, reasoningCharacters: 0,
         }))
       }
+      // On retry retain one copy of the last answer, all author feedback and tool evidence.
+      const prior = history.at(-2)
+      const context = duplicate && revision
+        ? messages.filter(m => m === prior || m.role !== 'assistant' || m.tool_calls?.length || !revision.repeats(m.content))
+        : messages
       const r = await chat({
         stream: !recovering,
         answerOnlyPreview: true,
@@ -331,7 +336,7 @@ export async function replyLibrary(
           preview += delta.slice(0, 24000 - preview.length)
           if (!verified && revision) {
             if (preview.length < nextCheck) return
-            nextCheck = preview.length + 128
+            nextCheck = preview.length + Math.max(128, Math.floor(preview.length / 4))
             verified = revision.canPreview(preview)
             if (!verified) return
           }
@@ -339,7 +344,7 @@ export async function replyLibrary(
           if (delay <= 0) publish()
           else trailing ??= setTimeout(publish, delay)
         },
-        messages: guide ? [{ role: 'system', content: turnGuide + '\n' + guide }, ...messages.slice(1)] : messages,
+        messages: guide ? [{ role: 'system', content: turnGuide + '\n' + guide }, ...context.slice(1)] : context,
         tools,
         onRequestAttempt,
         maxTokens: outline ? outlineBudget : staged ? 4096 - outlineBudget : 4096,
@@ -378,10 +383,10 @@ export async function replyLibrary(
       const calls = r.toolCalls ?? []
       if (!calls.length) {
         if (repeated) {
-          if (recovering) throw new AiError('invalid', '回复与上一版重复，未保存为新稿。请指定想调整的段落或方向。', 422)
+          if (recovering) throw new AiError('invalid', '重新生成后仍与上一条回复重复，未保存重复内容。请补充希望改变的地方或新的问题。', 422)
           if (!(await isAiTaskActive(db, taskId))) return
           publishLibraryPreview(taskId, '')
-          execution.step('检测到重复，重新修改')
+          execution.step('检测到重复，重新回复')
           recovery = 'duplicate'
           continue
         }
