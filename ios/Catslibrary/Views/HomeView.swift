@@ -792,9 +792,9 @@ struct HomeView: View {
         let request = UUID()
         recentReadingRequest = request
         let cache = ReaderSnapshot()
-        if recentReadingScope != scope || recentReading == nil,
-           let saved = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey),
-           let item = saved.visible.first {
+        if let saved = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey),
+           let item = saved.visible.first,
+           recentReadingScope != scope || recentReading?.item != item {
             guard !Task.isCancelled, recentReadingRequest == request, RecentReadingPresentation.scope == requestScope else { return }
             let cover = saved.versions[item.novelId].map { RecentReadingPresentation.Cover(version: $0, image: nil) }
             setRecentReading(RecentReadingPresentation(item: item, cover: cover), scope: scope)

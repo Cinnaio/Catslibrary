@@ -54,6 +54,8 @@ final class AppState {
     }
     /// 启动时恢复会话因网络/服务器问题失败（token 仍在），提示用户稍后重试。
     var sessionRestoreFailed = false
+    var pathUnavailable = false
+    var readingLocally: Bool { pathUnavailable || sessionRestoreFailed }
     private(set) var isUpdatingAccount = false
 
     private init() {
@@ -317,9 +319,10 @@ final class AppState {
     /// 账号已经可用后再同步非关键数据，避免认证冷启动和登录按钮被网络延迟拖住。
     private func syncAccountStateInBackground() {
         Task { @MainActor in
-            await ReaderSettingsStore.shared.syncFromServer()
-            await ReaderProgressStore.shared.flush()
-            await ReadingStatsStore.shared.flush()
+            async let settings: Void = ReaderSettingsStore.shared.syncFromServer()
+            async let progress: Void = ReaderProgressStore.shared.flush()
+            async let stats: Void = ReadingStatsStore.shared.flush()
+            _ = await (settings, progress, stats)
         }
     }
 

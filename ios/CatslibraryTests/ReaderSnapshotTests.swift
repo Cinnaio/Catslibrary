@@ -30,6 +30,22 @@ final class ReaderSnapshotTests: XCTestCase {
         XCTAssertNil(cleared)
     }
 
+    func testLocalReadingSurvivesEarlierRefreshAndStaysInAccount() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let disk = ChapterDiskCache(directoryURL: root)
+        let item = RecentItem(novelId: "n", chapterId: "c", novelTitle: "书",
+                              chapterTitle: "章", chapterOrder: 2, scrollPercent: 0.42, updatedAt: 20)
+        await scope(at: 20).recordReading(item, version: 12, on: disk)
+        let empty = RecentSnapshot(BookshelfResponse(favorites: [], recent: [], thoughts: []))
+        await scope(at: 10).save(empty, key: ReaderSnapshot.recentKey, to: disk)
+        let saved = await scope(at: 30).read(RecentSnapshot.self, key: ReaderSnapshot.recentKey, from: disk)
+        XCTAssertEqual(saved?.items, [item])
+        XCTAssertEqual(saved?.versions["n"], 12)
+        let other = await scope(token: "other").read(RecentSnapshot.self, key: ReaderSnapshot.recentKey, from: disk)
+        XCTAssertNil(other)
+    }
+
     func testLateResponseCannotRestoreRemovedRecentItem() async {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

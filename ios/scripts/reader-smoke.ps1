@@ -35,11 +35,12 @@ Require-ReaderPattern "scroll view identity changes with the loaded chapter" (
 )
 Require-ReaderPattern "late scroll restoration has a ScrollViewReader fallback" (
     $readerView -match "ScrollViewReader \{ proxy in" -and
-    $readerView -match "restoreScrollTarget\(target, using: proxy, identity: scrollIdentity\)" -and
+    $readerView -match "retryOpeningScroll\(identity: scrollIdentity, proxy: proxy\)" -and
+    $readerView -match "(?s)private func retryOpeningScroll.*?readerScrollIdentity == identity.*?proxy\.scrollTo\(target, anchor: \.top\)" -and
     $readerView -match "readerTopScrollID"
 )
 Require-ReaderPattern "scroll progress follows paragraph identity changes" (
-    $readerView -match "(?s)\.onChange\(of: scrolledParagraph\) \{ _, index in[^}]*updatePercent\(from: index\)\s*\}"
+    $readerView -match "(?s)\.onChange\(of: scrolledParagraph\) \{ _, index in\s*guard !isPositioningChapter else \{ return \}\s*ReadingStatsStore\.shared\.activity\(owner: statsOwner\)\s*updatePercent\(from: index\)\s*\}"
 )
 Require-ReaderPattern "scroll progress is not driven by continuous geometry updates" (
     $readerView -notmatch "(?s)\.onScrollGeometryChange\(for: CGFloat\.self\).*?updatePercent\(fromScrollOffset:"

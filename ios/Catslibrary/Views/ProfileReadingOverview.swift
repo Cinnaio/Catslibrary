@@ -314,8 +314,7 @@ struct ProfileReadingOverview: View {
         loadingRecent = true
         defer { if recentRequest == ticket { loadingRecent = false } }
         let cache = ReaderSnapshot()
-        if recentScope != captured || recent == nil,
-           let saved = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey) {
+        if let saved = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey) {
             guard !Task.isCancelled, scope == captured, recentRequest == ticket else { return }
             recent = saved.visible.first.map { item in
                 let cover = saved.versions[item.novelId].map { RecentReadingPresentation.Cover(version: $0, image: nil) }

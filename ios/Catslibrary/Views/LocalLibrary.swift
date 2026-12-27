@@ -13,7 +13,9 @@ enum LocalLibrary {
         var previous: Bool?
         for await online in changes {
             guard !Task.isCancelled else { return }
-            if online && (previous == false || (previous == nil && app.sessionRestoreFailed)) {
+            let wasUnavailable = app.pathUnavailable
+            app.pathUnavailable = !online
+            if online && (wasUnavailable || previous == false || (previous == nil && app.sessionRestoreFailed)) {
                 await app.refreshConnection()
             } else if !online && previous == true && app.user != nil {
                 AppFeedbackCenter.shared.show("当前离线，已显示本地内容", kind: .info)

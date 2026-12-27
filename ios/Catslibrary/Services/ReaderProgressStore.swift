@@ -101,8 +101,22 @@ final class ReaderProgressStore {
         outbox.deactivate()
     }
 
-    func enqueue(_ body: SaveProgressBody) {
+    func enqueue(_ body: SaveProgressBody, novel: Novel? = nil) {
         outbox.enqueue(body)
+        guard let novel, novel.id == body.novelId, outbox.pendingBody(for: novel.id) == body,
+              !novel.isRestricted || ContentAccessStore.shared.mode == "adult",
+              let cache = ReaderSnapshot() else { return }
+        let item = RecentItem(novelId: novel.id, chapterId: body.chapterId, novelTitle: novel.title,
+                              chapterTitle: body.chapterTitle, chapterOrder: body.chapterOrder,
+                              scrollPercent: body.scrollPercent, updatedAt: body.clientUpdatedAt,
+                              contentRating: novel.contentRating)
+        let version = novel.chapterCount > 0 ? novel.updatedAt : nil
+        Task {
+            guard cache.isCurrent else { return }
+            await cache.recordReading(item, version: version)
+            guard cache.isCurrent else { return }
+            recentRevision = UUID()
+        }
     }
 
     func flush() async {

@@ -85,7 +85,14 @@ struct NovelDetailView: View {
             selectionRowFrames = frames
         }
         .background { ReadingSpace.profilePaper.ignoresSafeArea() }
-        .refreshable { await load(refresh: true) }
+        .refreshable {
+            if appState.sessionRestoreFailed { await appState.bootstrap() }
+            await load(refresh: true)
+        }
+        .onChange(of: appState.refreshRevision) { _, _ in
+            guard !isSelectingOffline, !showOfflineOptions, readerRequest == nil else { return }
+            Task { await load(refresh: true) }
+        }
         .readingSpaceNavigation()
         .toolbar {
             if appState.user != nil && !isShowingOffline {
@@ -927,6 +934,10 @@ struct NovelDetailView: View {
 
     private var bookshelfButton: some View {
         Button {
+            guard appState.user != nil, !appState.readingLocally else {
+                AppFeedbackCenter.shared.show("连接网络后可管理收藏", kind: .info)
+                return
+            }
             if bookshelfStatus == nil {
                 Task { await loadBookshelf(reportError: true) }
             } else if bookshelfStatus == true {
@@ -1226,7 +1237,7 @@ struct NovelDetailView: View {
         let scope = RecentReadingPresentation.scope
         isLoading = true
         progress = localReadingProgress
-        isLoadingProgress = appState.user != nil && progress == nil
+        isLoadingProgress = appState.user != nil && !appState.readingLocally && progress == nil && chapters.isEmpty
         defer { if loadID == ticket { isLoading = false } }
         if !refresh {
             let detail = await cache?.read(Novel.self, key: "detail-" + novel.id)
@@ -1234,6 +1245,9 @@ struct NovelDetailView: View {
             guard !Task.isCancelled, loadID == ticket, scope == RecentReadingPresentation.scope else { return }
             if let detail, detail.id == novel.id, !novel.isRestricted || detail.isRestricted {
                 displayNovel = detail
+            } else if !novel.isRestricted, let download = offlineStore.books.first(where: { $0.id == novel.id }),
+                      !download.novel.isRestricted {
+                displayNovel = download.novel
             }
             if let saved, !saved.chapters.isEmpty, saved.chapters.allSatisfy({ $0.novelId == novel.id }) {
                 chapters = saved.chapters
@@ -1247,6 +1261,11 @@ struct NovelDetailView: View {
                     errorMessage = nil
                 }
             }
+        }
+        if appState.readingLocally && !refresh {
+            isLoadingProgress = false
+            if chapters.isEmpty { errorMessage = "本机没有保存目录，连接网络后可查看。" }
+            return
         }
         async let detailRequest: Void = loadDetail(cache: cache, ticket: ticket)
         async let chaptersRequest: Void = loadChapters(refresh: refresh, ticket: ticket)

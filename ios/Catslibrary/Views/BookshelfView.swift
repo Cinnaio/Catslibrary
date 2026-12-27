@@ -850,6 +850,10 @@ struct BookshelfView: View {
             }
         }
         let cache = ReaderSnapshot()
+        if offset == 0, let recent = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey) {
+            guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
+            if recentRequest == recentTicket { receiveRecent(recent, scope: scope) }
+        }
         let prefix = offset == 0 ? [] : (response?.favorites ?? [])
         let key = ReaderSnapshot.pageKey("shelf", query: ticket.query, page: offset, after: prefix.last?.novelId)
         var restored = false
@@ -860,9 +864,7 @@ struct BookshelfView: View {
             restored = true
         } else if offset > 0 || response == nil || displayedQuery != ticket.query {
             let cached = await cache?.read(BookshelfResponse.self, key: key)
-            let recent = offset == 0 ? await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey) : nil
             guard !Task.isCancelled, requests.accepts(ticket, query: shelfQuery), RecentReadingPresentation.scope == scope else { return }
-            if recentRequest == recentTicket, let recent { receiveRecent(recent, scope: scope) }
             if let cached {
                 applyPage(cached, prefix: prefix, offset: offset, ticket: ticket, animate: false)
                 restored = true
@@ -877,7 +879,7 @@ struct BookshelfView: View {
                     applyPage(page, prefix: [], offset: 0, ticket: ticket, animate: false)
                     restored = true
                 }
-            } else if offset == 0, recent?.visible.isEmpty == false, !filtersFavorites {
+            } else if offset == 0, currentRecent?.items.isEmpty == false, !filtersFavorites {
                 let page = BookshelfResponse(favorites: [], recent: [], thoughts: [])
                 applyPage(page, prefix: [], offset: 0, ticket: ticket, animate: false)
                 restored = true
@@ -934,6 +936,10 @@ struct BookshelfView: View {
         let ticket = UUID()
         recentRequest = ticket
         let cache = ReaderSnapshot()
+        if let recent = await cache?.read(RecentSnapshot.self, key: ReaderSnapshot.recentKey),
+           recentRequest == ticket, RecentReadingPresentation.scope == scope {
+            receiveRecent(recent, scope: scope)
+        }
         do {
             let result: BookshelfResponse = try await APIClient.shared.getReader("/api/bookshelf?limit=1&offset=0", auth: true, timeout: ReaderSnapshot.refreshTimeout)
             guard !Task.isCancelled, recentRequest == ticket, RecentReadingPresentation.scope == scope else { return }

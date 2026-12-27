@@ -61,6 +61,11 @@ struct ReaderSnapshot: Sendable {
 
     static let refreshTimeout: TimeInterval = 8
     static let recentKey = "recent"
+
+    func recordReading(_ item: RecentItem, version: Int64?, on disk: ChapterDiskCache = ReaderSnapshot.disk) async {
+        await disk.recordReading(item, version: version, namespace: namespace, started: started)
+    }
+
     static let bookmarksKey = "bookmarks"
     static let thoughtsKey = "my-thoughts"
 
@@ -95,6 +100,19 @@ private struct SnapshotRecord<Value: Codable>: Codable {
 }
 
 private extension ChapterDiskCache {
+    // 在磁盘 actor 内合并，避免两个快速切章任务互相覆盖。
+    func recordReading(_ item: RecentItem, version: Int64?, namespace: String, started: Date) {
+        let key = ReaderSnapshot.recentKey
+        var recent = readSnapshot(RecentSnapshot.self, key: key, namespace: namespace, now: started)
+            ?? RecentSnapshot(BookshelfResponse(favorites: [], recent: [], thoughts: []))
+        if let old = recent.items.first(where: { $0.novelId == item.novelId }),
+           old.updatedAt > item.updatedAt || (old.asNovel.isRestricted && !item.asNovel.isRestricted) { return }
+        recent.items.removeAll { $0.novelId == item.novelId }
+        recent.items.insert(item, at: 0)
+        if let version { recent.versions[item.novelId] = version }
+        saveSnapshot(recent, key: key, namespace: namespace, started: started)
+    }
+
     func invalidateLibrary(_ key: String, namespaces: [String], now: Date) {
         guard let marker = try? JSONEncoder().encode(SnapshotRecord<String>(started: now, value: nil)) else { return }
         for namespace in namespaces {
@@ -168,8 +186,8 @@ extension ReaderSnapshot {
 
 /// /bookshelf 的 recent 不随收藏分页或筛选变化，三个入口共享一份，不缓存想法正文。
 struct RecentSnapshot: Codable {
-    let items: [RecentItem]
-    let versions: [String: Int64]
+    var items: [RecentItem]
+    var versions: [String: Int64]
 
     init(_ response: BookshelfResponse) {
         items = response.recent
