@@ -47,3 +47,20 @@ it('does not turn ordinary follow-ups into edits or block short answers and requ
   expect(check('逐字分析上一稿')?.repeats(original)).toBe(true)
   expect(libraryRevision([{ ...answer, content: '好的' }, question('在吗')], '好的')).toBeUndefined()
 })
+
+it('rejects a location swap with reused action and dialogue only for a scene rewrite', () => {
+  const before = '窗外大雨滂沱，书房里亮着一盏小灯。她打开信封，问：“你为什么从来没告诉过我？”他没有回答，只把那张照片翻到背面。'.repeat(8)
+  const swapped = before.replaceAll('窗外大雨滂沱，书房里亮着一盏小灯', '汽车驶过隧道，车里传来导航的声音')
+  const scene = (prompt: string) => libraryRevision([{ ...answer, content: before }, question(prompt)], before)!
+  const guard = scene('宝宝 换一个场景？')
+  expect(guard.guide).toContain('重新设计收尾')
+  expect(guard.repeats(swapped)).toBe(true)
+  expect(guard.canPreview(swapped)).toBe(false)
+  const fresh = '站台响起了发车铃。她追了两步，突然停下，把票塞给身后的男孩。'.repeat(9) + before.slice(-24)
+  expect(guard.repeats(fresh)).toBe(false)
+  expect(guard.canPreview(fresh)).toBe(true)
+  for (const prompt of ['只换个场景，其他不变', '不要换场景', '只讨论换场景', '接着写']) {
+    expect(scene(prompt).guide).not.toContain('重新设计收尾')
+    expect(scene(prompt).repeats(swapped)).toBe(false)
+  }
+})

@@ -20,12 +20,16 @@ export function libraryRevision(history: AiMessage[], previous?: string | null) 
 
   const original = previous.trim()
   // Intent controls wording, not protection against repeating a long answer.
-  const editing = revise.test(question) && !discussion.test(question)
+  const sceneChange = /换(?:一?个)?新?场景|场景换到|换到.{1,16}场景/.test(question) &&
+    !/(?:别|不(?:要|用|想)|只|仅)再?换|不变|照旧|保留|沿用|只改|仅改/.test(question) && !discussion.test(question)
+  const editing = sceneChange || (revise.test(question) && !discussion.test(question))
   if (!editing && original.length < 240) return
   const limited = local.test(question)
   const compact = (text: string) => text.replace(/[\s\p{P}]/gu, '')
   const source = compact(previous)
   const broad = !limited && source.length >= 240
+  const rewriteScene = sceneChange && !limited
+  const noveltyLimit = (rewriteScene ? 0.4 : 0.16) * (source.length - 3)
   const counts = new Map<string, number>()
   if (broad) {
     for (let i = 3; i < source.length; i++) {
@@ -48,11 +52,19 @@ export function libraryRevision(history: AiMessage[], previous?: string | null) 
     if (limited) return text.trim() === original
     const candidate = compact(text)
     if (candidate === source) return true
-    return broad && candidate.length >= 4 && 2 * overlap(candidate) >= 0.93 * (source.length + candidate.length - 6)
+    if (!broad || candidate.length < 4) return false
+    const matches = overlap(candidate)
+    const total = source.length + candidate.length - 6
+    if (2 * matches >= 0.93 * total) return true
+    // Catch location swaps that reuse substantial passages, but allow a new
+    // scene to echo a line or two. Keep the novelty cap in sync with canPreview.
+    return rewriteScene && candidate.length >= 180 && 2 * matches >= 0.45 * total &&
+      candidate.length - 3 - matches <= noveltyLimit
   }
   return {
     guide: !editing ? '' : '作者正在反馈上一版。以最近一次助手回复为待修改稿，落实最后一条消息的具体要求，遵守本轮权限和内容限制。' +
       (limited ? '只修改指定位置，保留其余内容。' : '在要求涉及的部分做出实质变化，不得仅替换零星词语或重发原稿。') +
+      (rewriteScene ? '作者要求换场景。让新环境改变人物的行动、对话和事件走向，重新设计收尾，避免只替换地点、道具后照搬上一版的对白和结尾。' : '') +
       '无法按要求调整时说明具体限制或询问需要澄清的地方。不要声称已修改保存的资料。',
     repeats,
     // Even a perfect continuation cannot reach 93% Dice once enough novel spans exist.
@@ -60,7 +72,7 @@ export function libraryRevision(history: AiMessage[], previous?: string | null) 
       if (limited) return !original.startsWith(text.trim())
       const candidate = compact(text)
       if (!broad) return !source.startsWith(candidate)
-      return candidate.length - 3 - overlap(candidate) > 0.16 * (source.length - 3)
+      return candidate.length - 3 - overlap(candidate) > noveltyLimit
     },
     // Keep author feedback in order, without repeatedly priming the model with the same draft.
     history: !editing ? history : history.filter(message => message === last || message.role !== 'assistant' || !repeats(message.content)),
