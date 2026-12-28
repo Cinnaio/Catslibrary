@@ -103,6 +103,41 @@ final class ConversationReferencePolicyTests: XCTestCase {
         XCTAssertEqual(ConversationReferencePolicy.compose("接着写", quoting: "  ", label: "提问"), "接着写")
     }
 
+    func testLargeFirstBatchKeepsTheBeginningOnScreen() {
+        var window = ConversationReplyWindow()
+        XCTAssertNil(window.limit(content: 5000, viewport: 660))
+        window.measureWaitingRow(content: 1800)
+        window.measureWaitingRow(content: 1860)
+        XCTAssertNil(window.limit(content: 1990, viewport: 660))
+        XCTAssertEqual(window.limit(content: 3250, viewport: 660), 1700)
+        XCTAssertEqual(window.limit(content: 5200, viewport: 660), 1700)
+    }
+
+    func testGradualGrowthStopsBeyondTheTransparentTail() {
+        var window = ConversationReplyWindow()
+        window.measureWaitingRow(content: 1500)
+        XCTAssertNil(window.limit(content: 1909, viewport: 560))
+        XCTAssertEqual(window.limit(content: 1910, viewport: 560), 1340)
+        XCTAssertNil(window.limit(content: 1910, viewport: 0))
+    }
+
+    func testReturningToLatestReleasesOnlyThisReply() {
+        var window = ConversationReplyWindow()
+        window.measureWaitingRow(content: 1500)
+        window.resumeLatest()
+        XCTAssertNil(window.limit(content: 3500, viewport: 600))
+        window.measureWaitingRow(content: 3700)
+        XCTAssertEqual(window.limit(content: 4600, viewport: 600), 3540)
+    }
+
+    func testSmallViewportAndFirstMessageDoNotOverscroll() {
+        var window = ConversationReplyWindow()
+        window.measureWaitingRow(content: 80)
+        XCTAssertEqual(window.limit(content: 800, viewport: 330), 0)
+        window.measureWaitingRow(content: 620)
+        XCTAssertEqual(window.limit(content: 1300, viewport: 330), 510)
+    }
+
     func testTranscriptEndAccountsForBounceAndInvalidLayout() {
         XCTAssertEqual(ConversationScroll.end(content: 300, viewport: 650, visibleEnd: 100), .reached)
         XCTAssertEqual(ConversationScroll.end(content: 660, viewport: 650, visibleEnd: 400), .near)

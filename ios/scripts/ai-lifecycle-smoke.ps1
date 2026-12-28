@@ -161,6 +161,20 @@ Require-LifecyclePattern "first send stages a bubble before networking and recon
     $conversation.Contains('ConversationStreamText(preview: progress.preview') -and
     $conversation.Contains('ConversationProgress(step: task.step, reasoningCharacters:')
 )
+Require-LifecyclePattern "send releases keyboard focus before networking and the preview starts visible" (
+    $libraryMode -match '(?s)private func deliver\(\) async.*?inputFocus = nil\s+followsBottom = true\s+message.busy = true' -and
+    $conversation -match 'func didStageMessage\(\) \{\s+inputFocus = nil\s+followsBottom = true' -and
+    $conversation.Contains('await model.send { didStageMessage() }') -and
+    ($libraryMode + $conversation) -notmatch 'ConversationStreamText\([^\n]+\)\s*\.readingSpaceEntrance\('
+)
+Require-LifecyclePattern "transcript bounds automatic scrolling until the reader returns to latest" (
+    $libraryMode.Contains('!message.live.hasPreview') -and
+    $conversation.Contains('waitingForReply:') -and
+    $scrolling.Contains('replyWindow.measureWaitingRow(') -and
+    $scrolling.Contains('replyWindow.limit(') -and
+    $scrolling.Contains('replyWindow.resumeLatest()') -and
+    $scrolling.Contains('position.scrollTo(y: CGFloat(top))')
+)
 Require-LifecyclePattern "library draft follows first send into its own session" (
     $workspace.Contains('libraryDrafts[session.id] = draft') -and
     $workspace.Contains('libraryDrafts[""] === draft') -and

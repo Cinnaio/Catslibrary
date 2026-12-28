@@ -355,7 +355,11 @@ struct LibraryConversationTools: View {
 
 @Observable private final class LibraryReplyStream {
     var taskID = ""
-    var text = ""
+    // Let the page observe only the handoff, not every streamed character.
+    private(set) var hasPreview = false
+    var text = "" {
+        didSet { if oldValue.isEmpty != text.isEmpty { hasPreview = !text.isEmpty } }
+    }
     var step = ""
     var activity: AgentLiveActivity?
     var reconnecting = false
@@ -420,7 +424,6 @@ private struct LibraryLiveText: View {
             .animation(reduceMotion ? nil : AppMotion.state, value: writing)
             if writing {
                 ConversationStreamText(preview: live.text)
-                    .readingSpaceEntrance()
             }
             if live.taskID == id && live.reconnecting {
                 Text("正在恢复连接…").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
@@ -542,6 +545,8 @@ struct LibraryConversationMode: View {
             retry: { Task { await refresh() } }, earlier: earlier,
             readingOverlay: readingOverlay,
             scrollMarker: message.pending?.id ?? "\(turns.last?.taskId ?? ""):\(turns.last?.status ?? "")",
+            waitingForReply: message.pending != nil || (active && turns.last?.answer == nil &&
+                (message.live.taskID != turns.last?.taskId || !message.live.hasPreview)),
             followsBottom: $followsBottom
         ) {
             menuItems
@@ -563,6 +568,7 @@ struct LibraryConversationMode: View {
                         }
                     } else {
                         ConversationProgress(step: outgoing.taskID == nil ? "正在发送" : "正在思考")
+                            .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
                     }
                 }
                 .accessibilityIdentifier("agent.library.outgoing")
@@ -1392,7 +1398,8 @@ struct LibraryConversationMode: View {
             AppFeedbackCenter.shared.show("连接网络后可发送，草稿已保留", kind: .info)
             return
         }
-        if message.stageMessage() { await deliver() }
+        guard message.stageMessage() else { return }
+        await deliver()
     }
 
     private struct Delivery: Decodable { let taskId: String }
@@ -1403,6 +1410,8 @@ struct LibraryConversationMode: View {
             message.pending?.failure = "连接网络后可重试"
             return
         }
+        // Release the focus binding before disabling the field for the receipt.
+        inputFocus = nil
         followsBottom = true
         message.busy = true
         message.pending?.failure = nil

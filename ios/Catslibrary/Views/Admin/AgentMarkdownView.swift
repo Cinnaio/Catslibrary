@@ -192,9 +192,18 @@ struct ConversationStreamText: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var buffer = ConversationTextBuffer()
 
+    private var visibleBlocks: [AgentMarkdownBlock] {
+        guard buffer.shown.isEmpty else { return buffer.blocks }
+        var first = ConversationTextBuffer()
+        first.advance(to: preview, immediate: reduceMotion || !running)
+        return first.blocks
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            let blocks = buffer.blocks
+            // The first layout precedes the streaming task. Paint its first batch now,
+            // using the same markup filtering and pacing as subsequent updates.
+            let blocks = visibleBlocks
             ForEach(blocks.indices, id: \.self) { index in
                 StreamingBlock(block: blocks[index],
                     cursor: running && !reduceMotion && index == blocks.count - 1)

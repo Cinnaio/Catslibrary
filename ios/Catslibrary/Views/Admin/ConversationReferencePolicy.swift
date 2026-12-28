@@ -60,6 +60,27 @@ enum ConversationStepGroup {
     }
 }
 
+/// Remember the end of the waiting row before a large first batch replaces it.
+/// A nil limit means history, an explicit return to latest, or the manuscript reader.
+struct ConversationReplyWindow {
+    private var waitingHeight: Double?
+    var hasStart: Bool { waitingHeight != nil }
+
+    mutating func measureWaitingRow(content: Double) {
+        if content > 0 { waitingHeight = content }
+    }
+
+    mutating func resumeLatest() { waitingHeight = nil }
+
+    func limit(content: Double, viewport: Double) -> Double? {
+        guard let waitingHeight, viewport > 0 else { return nil }
+        // Keep the question and status in the upper part of the first screen.
+        let top = max(0, waitingHeight - min(160, viewport / 3))
+        guard content - viewport > top + ConversationScroll.markerHeight else { return nil }
+        return top
+    }
+}
+
 struct ConversationScroll {
     static let markerHeight = 9.0
     enum End: Equatable { case unknown, reached, near, away }

@@ -79,7 +79,9 @@ struct BookConversationMode: View {
             menuDisabled: !model.hasLoaded,
             ready: model.hasLoaded, error: model.loadError, refreshing: model.isRefreshing,
             retry: { Task { await model.refresh() } }, earlier: earlier,
-            readingOverlay: readingOverlay, scrollMarker: scrollMarker, followsBottom: $followsBottom
+            readingOverlay: readingOverlay, scrollMarker: scrollMarker,
+            waitingForReply: (model.sending || model.replying) && (model.liveReply?.progress?.preview.isEmpty ?? true),
+            followsBottom: $followsBottom
         ) {
             menuItems
         } messages: {
@@ -317,7 +319,6 @@ struct BookConversationMode: View {
                 }
                 if !progress.preview.isEmpty {
                     ConversationStreamText(preview: progress.preview, running: live.isRunning)
-                        .readingSpaceEntrance()
                         .id("\(live.id)-\(progress.round ?? 0)")
                 }
                 if !live.isRunning { Text("未完成的回复").font(.caption).foregroundStyle(AppTheme.textSecondary) }
@@ -1064,6 +1065,11 @@ private struct AgentComposerView: View {
         return referenceLabel + " " + titles
     }
 
+    private func didStageMessage() {
+        inputFocus = nil
+        followsBottom = true
+    }
+
     @ViewBuilder private var messageAction: some View {
         if model.replying, let taskID = model.activeTask?.id {
             Button { Task { await model.stop(taskID) } } label: {
@@ -1073,7 +1079,9 @@ private struct AgentComposerView: View {
             .disabled(model.working)
             .buttonStyle(.plain)
         } else {
-            Button { Task { await model.send { followsBottom = true } } } label: {
+            Button {
+                Task { await model.send { didStageMessage() } }
+            } label: {
                 ConversationActionIcon(stopping: false)
             }
             .accessibilityLabel(model.sending ? "正在发送" : "发送消息")
@@ -1101,7 +1109,7 @@ private struct AgentComposerView: View {
         Button(model.isRefreshing ? "正在核对…" : "核对发送状态") { Task { await model.refresh() } }
             .font(.caption).frame(minHeight: 44).disabled(model.isRefreshing)
         if model.pendingReceiptChecked {
-            Button("重试原消息") { Task { await model.send(retry: true) { followsBottom = true } } }
+            Button("重试原消息") { Task { await model.send(retry: true) { didStageMessage() } } }
                 .font(.caption).frame(minHeight: 44).disabled(model.working || model.replying || model.isRefreshing)
         }
         Button(model.localDraft.pending?.chapterPlanIntent == nil ? "取回文字" : "结束重试") { showDiscard = true }

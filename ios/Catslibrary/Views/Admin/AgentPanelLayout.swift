@@ -892,6 +892,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     let earlier: ConversationHistoryPage?
     let readingOverlay: Bool
     let scrollMarker: String
+    let waitingForReply: Bool
     @Binding var followsBottom: Bool
     @ViewBuilder let menuItems: () -> MenuItems
     @ViewBuilder let messages: () -> Messages
@@ -989,7 +990,8 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
         .defaultScrollAnchor(.top, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
         .modifier(ConversationScrolling(latest: $latest, following: $followsBottom,
-                                        paused: readingOverlay, marker: scrollMarker))
+                                        paused: readingOverlay, marker: scrollMarker,
+                                        waitingForReply: waitingForReply, position: ScrollPosition(idType: String.self)))
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollEdgeEffectHidden(usesSolidBar, for: .bottom)
     }
