@@ -175,6 +175,7 @@ public struct AIAgentEvidence: Codable, Identifiable, Equatable, Sendable {
 
 public struct AgentExecution: Codable, Equatable, Sendable {
     public let durationMs: Int
+    public let contextSummary: String?
     public let requested: String
     public let modes, steps: [String]
 }

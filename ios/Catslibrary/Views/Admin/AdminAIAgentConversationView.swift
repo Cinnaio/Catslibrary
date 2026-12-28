@@ -450,75 +450,74 @@ private struct AgentActivityGroupView: View {
     let events: [AIAgentEvent]
     let references: [AIAgentEvent.Metadata.ReferenceReceipt]
     var execution: AgentExecution? = nil
-    private var summary: String {
-        [execution?.elapsedLabel, references.isEmpty ? nil : "\(references.count) 份参考",
-         events.isEmpty ? nil : "\(events.count) 次查阅"].compactMap { $0 }.joined(separator: " · ")
-    }
     let showArtifact: (String) -> Void
     let onExpand: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isExpanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            summaryButton
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let execution { ExecutionDetails(execution: execution, showSteps: events.isEmpty) }
-                    ForEach(references) { item in
-                        Text(verbatim: item.title + " · 版本 " + String(item.revision))
-                    }
-                    ForEach(events) { event in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: event.content).textSelection(.enabled)
-                                ForEach(event.metadata.draftReads ?? []) { read in
-                                    let label = draftReadLabel(read)
-                                    if read.kind == "rewrite", let taskId = read.taskId {
-                                        Button { showArtifact(taskId) } label: {
-                                            Text(verbatim: label)
-                                                .foregroundStyle(AppTheme.primary)
-                                                .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityHint("打开这份改写建议")
-                                    } else {
-                                        Text(verbatim: label).font(.caption)
-                                    }
-                                }
-                                if let external = event.metadata.externalSources, !external.isEmpty {
-                                    AgentEvidenceView(sources: external, onExpand: onExpand, external: true)
-                                }
-                                if let sources = event.metadata.sources, !sources.isEmpty {
-                                    AgentEvidenceView(sources: sources, onExpand: onExpand)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if let execution {
+                ReplyActivity(execution: execution, hasRecords: !events.isEmpty || !references.isEmpty,
+                              onExpand: onExpand) {
+                    if !references.isEmpty {
+                        ActivityDisclosure(title: "已附上 \(references.count) 份参考", icon: "paperclip", onExpand: onExpand) {
+                            referenceRows
                         }
                     }
+                    if !events.isEmpty {
+                        ActivityDisclosure(title: "已查阅 \(events.count) 次", icon: "book", onExpand: onExpand) {
+                            eventRows
+                        }
+                    } else {
+                        ExecutionSteps(steps: execution.steps, onExpand: onExpand)
+                    }
                 }
-                .font(.footnote).foregroundStyle(AppTheme.textSecondary)
-                .padding(.leading, 4).padding(.top, 2).padding(.bottom, 8)
-                .transition(.opacity)
+            } else {
+                let title = [references.isEmpty ? nil : "\(references.count) 份参考",
+                             events.isEmpty ? nil : "\(events.count) 次查阅"].compactMap { $0 }.joined(separator: " · ")
+                ActivityDisclosure(title: title, onExpand: onExpand) {
+                    referenceRows
+                    eventRows
+                }
             }
+        }
+        .accessibilityIdentifier("agent.activity.\(events.first?.id ?? 0)")
+    }
+
+    private var referenceRows: some View {
+        ForEach(references) { item in
+            Text(verbatim: item.title + " · 版本 " + String(item.revision))
         }
     }
 
-    private var summaryButton: some View {
-        Button {
-            if !isExpanded { onExpand() }
-            withAnimation(reduceMotion ? nil : AppMotion.state) { isExpanded.toggle() }
-        } label: {
-            Text(verbatim: isExpanded ? summary + "  ·  收起" : summary)
-                .monospacedDigit().font(.caption).foregroundStyle(ReadingSpace.profileMuted)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+    private var eventRows: some View {
+        ForEach(events) { event in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: event.content).textSelection(.enabled)
+                    ForEach(event.metadata.draftReads ?? []) { read in
+                        let label = draftReadLabel(read)
+                        if read.kind == "rewrite", let taskId = read.taskId {
+                            Button { showArtifact(taskId) } label: {
+                                Text(verbatim: label)
+                                    .foregroundStyle(AppTheme.primary)
+                                    .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("打开这份改写建议")
+                        } else {
+                            Text(verbatim: label).font(.caption)
+                        }
+                    }
+                    if let external = event.metadata.externalSources, !external.isEmpty {
+                        AgentEvidenceView(sources: external, onExpand: onExpand, external: true)
+                    }
+                    if let sources = event.metadata.sources, !sources.isEmpty {
+                        AgentEvidenceView(sources: sources, onExpand: onExpand)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(summary)
-        .accessibilityValue(isExpanded ? "已展开" : "已折叠")
-        .accessibilityHint(isExpanded ? "收起本轮详情" : "展开查看本轮详情")
-        .accessibilityIdentifier("agent.activity.\(events.first?.id ?? 0)")
     }
 
     private func draftReadLabel(_ read: AIAgentEvent.DraftRead) -> String {

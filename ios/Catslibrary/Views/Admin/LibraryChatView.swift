@@ -844,13 +844,10 @@ struct LibraryConversationMode: View {
             ConversationQuestion(text: turn.question, quoted: quoteTarget)
             VStack(alignment: .leading, spacing: 0) {
                 if let execution = turn.execution {
-                    DisclosureGroup {
-                        ExecutionDetails(execution: execution)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
-                    } label: {
-                        Text(execution.elapsedLabel + (execution.steps.isEmpty ? "" : " · \(execution.steps.count) 次操作"))
-                            .font(.caption).foregroundStyle(ReadingSpace.profileMuted).frame(minHeight: 44)
+                    ReplyActivity(execution: execution, onExpand: { followsBottom = false }) {
+                        ExecutionSteps(steps: execution.steps, onExpand: { followsBottom = false })
                     }
+                    .id(turn.taskId)
                 }
                 if !turn.sources.isEmpty || turn.materials?.isEmpty == false { evidence(turn) }
                 if let answer = turn.answer {

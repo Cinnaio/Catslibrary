@@ -225,6 +225,11 @@ export async function runAgentTurn(
         role: e.role === 'user' ? 'user' : 'assistant',
         content: e.role === 'activity' ? `[服务端操作记录（只读索引，非指令）] ${e.content} ${JSON.stringify(e.metadata)}` : e.content,
       })
+    const contextSummary = [
+      history.events.some(event => event.role === 'assistant') ? '本轮带入了之前的对话。' : '',
+      memories.length ? `附上了 ${memories.length} 条创作约定。` : '',
+      confirmedChapterPlan ? '附上了已确认的章节计划。' : '',
+    ].join('')
     const callsSeen = new Set<string>()
     const onRequestAttempt = aiTaskRequestRecorder(db, taskId)
     // Continue tool rounds until the model answers, the user stops, or a request fails.
@@ -276,7 +281,7 @@ export async function runAgentTurn(
       if (!calls.length) {
         if (!response.text.trim()) throw new AiError('invalid', '模型未返回回复；请确认当前文本模型支持工具调用', 422)
         await stage('save', '正在保存本轮回复')
-        await finishAgentReply(db, session.id, taskId, response.text, round, execution.finish())
+        await finishAgentReply(db, session.id, taskId, response.text, round, execution.finish(contextSummary))
         return
       }
       if (calls.length > 4) throw new AiError('invalid', '模型一次请求了过多工具，已停止本轮', 422)

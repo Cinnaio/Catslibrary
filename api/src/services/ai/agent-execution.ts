@@ -19,8 +19,8 @@ export function trackExecution(requested: AiReasoningMode = 'inherit') {
       return mode === 'inherit' ? {} : { reasoningMode: mode }
     },
     step(label: string) { steps.push(label) },
-    finish(): AgentExecution {
-      return { requested, modes, steps, durationMs: Math.max(0, Date.now() - start) }
+    finish(contextSummary?: string): AgentExecution {
+      return { ...(contextSummary ? { contextSummary } : {}), requested, modes, steps, durationMs: Math.max(0, Date.now() - start) }
     },
   }
 }

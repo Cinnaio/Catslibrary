@@ -2762,6 +2762,10 @@ describe('library chat', () => {
       expect(requests[2].messages.at(-1).content).toBe(prompt)
       const saved = await (await request(path)).json()
       expect(saved).toMatchObject({ turns: [{ answer: original }, { answer: changed ? revised : null }] })
+      if (changed) expect(saved).toMatchObject({ turns: [{}, { execution: {
+        contextSummary: editing ? '以上一版回复为底稿，按这次反馈修改。' : '本轮带入了之前的对话。',
+        steps: ['检测到重复，重新回复'],
+      } }] })
       expect(await first(t.db, 'SELECT count(*)::int AS n FROM ai_usage WHERE task_id=$1', [id])).toMatchObject({ n: 2 })
     } finally { stop() }
   })

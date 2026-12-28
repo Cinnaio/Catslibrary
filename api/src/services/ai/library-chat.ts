@@ -236,6 +236,13 @@ export async function replyLibrary(
     )
     const history = libraryHistory(rows, notes.versions, notes.log)
     const revision = libraryRevision(history, rows[1]?.answer)
+    // Describe the actual initial input using fixed labels only, without copying source text.
+    const contextSummary = [
+      revision?.guide ? '以上一版回复为底稿，按这次反馈修改。'
+        : history.some(message => message.role === 'assistant') ? '本轮带入了之前的对话。' : '',
+      notes.materials.length ? `随问题附上了 ${notes.materials.length} 份作者资料。` : '',
+      notes.comparison ? '附上了新旧版本，供对照使用。' : '',
+    ].join('')
     const turnGuide = guidance + '\n' + conversationTone + '\n' + scaleGuidance(settings?.contentPreferences ?? DEFAULT_WRITING_CONTENT_PREFERENCES, false) + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。') + (revision?.guide ? '\n' + revision.guide : '')
     const messages: AiMessage[] = [{ role: 'system', content: turnGuide }, ...(revision?.history ?? history)]
     if (notes.materials.length || notes.project || notes.missingReferences || notes.reviews.length || notes.comparison)
@@ -417,7 +424,7 @@ export async function replyLibrary(
               deps,
               JSON.stringify(notes.versions),
               JSON.stringify([...notes.log.values()]),
-              JSON.stringify(execution.finish()),
+              JSON.stringify(execution.finish(contextSummary)),
             ],
           )
           return true

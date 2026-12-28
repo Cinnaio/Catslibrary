@@ -1,4 +1,5 @@
 export interface AgentExecution {
+  contextSummary?: string
   durationMs: number
   requested: AiReasoningMode
   modes: AiReasoningMode[]

@@ -441,23 +441,141 @@ private struct ConversationReasoningPicker: View {
 }
 
 extension AgentExecution {
-    var elapsedLabel: String { durationMs < 1000 ? "本轮用时不足 1 秒" : "本轮用时 \(durationMs / 1000) 秒" }
+    var elapsedLabel: String {
+        let seconds = durationMs / 1000
+        if seconds == 0 { return "用时不足 1 秒" }
+        if seconds < 60 { return "用时 \(seconds) 秒" }
+        let minutes = "用时 \(seconds / 60) 分钟"
+        return seconds % 60 == 0 ? minutes : minutes + " \(seconds % 60) 秒"
+    }
+
+    var requestNote: String? {
+        guard !modes.isEmpty else { return nil }
+        let differs = modes.contains { $0 != requested }
+        guard differs || requested != "inherit" || modes.count > 1 else { return nil }
+        let count = modes.count > 1 ? "请求 \(modes.count) 次" : ""
+        let setting = requested == "inherit" && !differs ? "" : "思考强度 · " + AgentReasoningPreference.label(requested)
+        let actual = differs ? "各次请求 · " + modes.map(AgentReasoningPreference.label).joined(separator: " → ") : ""
+        return [setting, count, actual].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+
+    var hasDetails: Bool { contextSummary?.isEmpty == false || !steps.isEmpty || requestNote != nil }
 }
 
-struct ExecutionDetails: View {
-    let execution: AgentExecution
-    var showSteps = true
+struct ActivityDisclosure<Content: View>: View {
+    let title: String
+    var icon: String? = nil
+    var onExpand: () -> Void = {}
+    @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("所选思考强度 · \(AgentReasoningPreference.label(execution.requested))")
-            Text("模型请求 \(execution.modes.count) 次 · " + execution.modes.map(AgentReasoningPreference.label).joined(separator: " → "))
-            if showSteps {
-                ForEach(execution.steps.indices, id: \.self) { index in
-                    Text(verbatim: "\(index + 1). " + execution.steps[index])
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                if !expanded { onExpand() }
+                withAnimation(reduceMotion ? nil : AppMotion.state) { expanded.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let icon { Image(systemName: icon).accessibilityHidden(true) }
+                    Text(verbatim: title).monospacedDigit()
+                    Image(systemName: "chevron.forward")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(expanded ? "已展开" : "已折叠")
+            if expanded {
+                VStack(alignment: .leading, spacing: 6) { content() }
+                    .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                    .padding(.leading, 13)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(ReadingSpace.profileLine).frame(width: 1).accessibilityHidden(true)
+                    }
+                    .padding(.bottom, 8)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+struct ReplyActivity<Details: View>: View {
+    let execution: AgentExecution
+    var hasRecords = false
+    let onExpand: () -> Void
+    @ViewBuilder let details: () -> Details
+
+    var body: some View {
+        if execution.hasDetails || hasRecords {
+            ActivityDisclosure(title: execution.elapsedLabel, onExpand: onExpand) {
+                if let summary = execution.contextSummary, !summary.isEmpty {
+                    Text(verbatim: summary).foregroundStyle(ReadingSpace.ink)
+                }
+                details()
+                if let note = execution.requestNote {
+                    Text(verbatim: note).font(.caption)
                 }
             }
-        }.font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+        } else {
+            Text(execution.elapsedLabel).font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+                .padding(.vertical, 6)
+        }
+    }
+}
+
+struct ExecutionSteps: View {
+    let steps: [String]
+    let onExpand: () -> Void
+
+    // Keep milestones in place. Only adjacent tool calls share a disclosure.
+    private enum Entry {
+        case note(String)
+        case calls(Range<Int>)
+    }
+
+    private var entries: [Entry] {
+        var result: [Entry] = []
+        var start = 0
+        for (index, step) in steps.enumerated() {
+            let note: String
+            switch step {
+            case "整理试写提纲": note = "先整理了试写提纲，再撰写正文。"
+            case "检测到重复，重新回复": note = "第一版和上次的回复太相似，已重新生成。"
+            case "重新请求回复": note = "第一次没有收到正文，已重新请求。"
+            default: continue
+            }
+            if start < index { result.append(.calls(start..<index)) }
+            result.append(.note(note))
+            start = index + 1
+        }
+        if start < steps.count { result.append(.calls(start..<steps.count)) }
+        return result
+    }
+
+    var body: some View {
+        let rows = entries
+        ForEach(rows.indices, id: \.self) { index in
+            switch rows[index] {
+            case .note(let note):
+                Text(verbatim: note).foregroundStyle(ReadingSpace.ink)
+            case .calls(let range):
+                if range.count == 1 {
+                    Text(verbatim: steps[range.lowerBound])
+                } else {
+                    ActivityDisclosure(title: "已执行 \(range.count) 次操作", icon: "list.bullet", onExpand: onExpand) {
+                        ForEach(range, id: \.self) { offset in
+                            Text(verbatim: "\(offset - range.lowerBound + 1). " + steps[offset])
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
