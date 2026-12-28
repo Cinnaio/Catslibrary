@@ -226,6 +226,7 @@ final class AdminAIAgentConversationModel {
         if previous?.isRunning == false && value.isRunning { return }
         var next = value.preservingNewerPreview(from: previous)
         if snapshot && next.result == nil && next.status != "completed" { next.result = previous?.result }
+        if next.isRunning && next.activity == nil { next.activity = previous?.activity }
         tasks[next.id] = next
         if awaitingTaskID == next.id && !next.isRunning { awaitingTaskID = nil }
     }

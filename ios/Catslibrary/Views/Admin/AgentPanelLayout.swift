@@ -531,6 +531,7 @@ struct ReplyActivity<Details: View>: View {
 
 struct ExecutionSteps: View {
     let steps: [String]
+    var live = false
     let onExpand: () -> Void
 
     // Keep milestones in place. Only adjacent tool calls share a disclosure.
@@ -545,9 +546,9 @@ struct ExecutionSteps: View {
         for (index, step) in steps.enumerated() {
             let note: String
             switch step {
-            case "整理试写提纲": note = "先整理了试写提纲，再撰写正文。"
-            case "检测到重复，重新回复": note = "第一版和上次的回复太相似，已重新生成。"
-            case "重新请求回复": note = "第一次没有收到正文，已重新请求。"
+            case "整理试写提纲": note = live ? "试写提纲已整理好。" : "先整理了试写提纲，再撰写正文。"
+            case "检测到重复，重新回复": note = live ? "刚才的内容与上一版太相似。" : "第一版和上次的回复太相似，已重新生成。"
+            case "重新请求回复": note = live ? "第一次没有收到正文。" : "第一次没有收到正文，已重新请求。"
             default: continue
             }
             if start < index { result.append(.calls(start..<index)) }
@@ -579,8 +580,37 @@ struct ExecutionSteps: View {
     }
 }
 
+/// During generation, show the latest actual step without requiring a tap.
+struct LiveReplyActivity: View {
+    let activity: AgentLiveActivity?
+    let onExpand: () -> Void
+
+    var body: some View {
+        if let activity, activity.contextSummary?.isEmpty == false || !activity.steps.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if let context = activity.contextSummary, !context.isEmpty {
+                    Text(verbatim: context).foregroundStyle(ReadingSpace.ink)
+                }
+                if activity.steps.count > 1 {
+                    ExecutionSteps(steps: Array(activity.steps.dropLast()), live: true, onExpand: onExpand)
+                }
+                if let last = activity.steps.last {
+                    ExecutionSteps(steps: [last], live: true, onExpand: onExpand)
+                }
+            }
+            .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
+            .padding(.leading, 13)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(ReadingSpace.profileLine).frame(width: 1).accessibilityHidden(true)
+            }
+            .accessibilityIdentifier("agent.reply.activity")
+        }
+    }
+}
+
 struct ConversationProgress: View {
     let step: String?
+    var reasoningCharacters = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dimmed = false
     @State private var visibleSince = Date()
@@ -603,6 +633,11 @@ struct ConversationProgress: View {
                 .font(.footnote)
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .accessibilityIdentifier("agent.reply.progress")
+            if reasoningCharacters > 0 {
+                Text("\(reasoningCharacters) 字符")
+                    .font(.caption).monospacedDigit().foregroundStyle(ReadingSpace.profileMuted)
+                    .accessibilityLabel("已收到 \(reasoningCharacters) 个思考字符")
+            }
             Text(visibleSince, style: .timer)
                 .monospacedDigit().font(.caption).foregroundStyle(ReadingSpace.profileMuted)
                 .fixedSize()

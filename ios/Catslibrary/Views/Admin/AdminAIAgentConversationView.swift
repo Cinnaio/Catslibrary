@@ -307,6 +307,9 @@ struct BookConversationMode: View {
     }
 
     @ViewBuilder private var replyStatus: some View {
+        if let task = model.activeTask, task.isRunning {
+            LiveReplyActivity(activity: task.activity, onExpand: { followsBottom = false }).id(task.id)
+        }
         if let live = model.liveReply, let progress = live.progress {
             VStack(alignment: .leading, spacing: 10) {
                 if progress.preview.isEmpty || !live.isRunning {
@@ -1106,7 +1109,11 @@ struct AgentTaskStatusView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if task.isRunning {
-                ConversationProgress(step: task.step)
+                if let progress = task.progress, progress.phase == "thinking", progress.reasoningCharacters > 0 {
+                    ConversationProgress(step: task.step, reasoningCharacters: progress.reasoningCharacters)
+                } else {
+                    ConversationProgress(step: task.step)
+                }
             } else {
                 Text(task.step.isEmpty ? AgentDisplay.status(task.status) : "\(AgentDisplay.status(task.status)) · \(task.step)")
                     .font(.footnote).foregroundStyle(AppTheme.textSecondary)

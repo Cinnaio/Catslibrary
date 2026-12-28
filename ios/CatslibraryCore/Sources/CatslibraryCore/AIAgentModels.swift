@@ -104,6 +104,12 @@ public struct AIAgentContinuationPreview: Decodable, Sendable {
     public let reviewStale: Bool?
 }
 
+public struct AgentLiveActivity: Codable, Equatable, Sendable {
+    public let contextSummary: String?
+    public let steps: [String]
+    public let reasoningCharacters: Int
+}
+
 public struct AIAgentTask: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let kind: String
@@ -113,6 +119,7 @@ public struct AIAgentTask: Codable, Identifiable, Equatable, Sendable {
     public let total: Int
     public let error: String
     public var result: String?
+    public var activity: AgentLiveActivity? = nil
     public var isTerminal: Bool { ["completed", "failed", "cancelled", "partial"].contains(status) }
     public var isRunning: Bool { !isTerminal }
     public var progress: AIAgentTextProgress? { AIAgentTextProgress.parse(result) }

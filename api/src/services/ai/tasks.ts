@@ -20,6 +20,8 @@ const DB_NOW = 'floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint'
 const TERMINAL_STATUSES = ['completed', 'failed', 'cancelled'] as const
 
 export interface AiTask {
+  /** In-process conversation stream only. Never store prompts or tool arguments here. */
+  activity?: { contextSummary?: string; steps: string[]; reasoningCharacters: number }
   id: string
   userId: string
   novelId: string

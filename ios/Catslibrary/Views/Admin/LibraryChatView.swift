@@ -357,6 +357,7 @@ struct LibraryConversationTools: View {
     var taskID = ""
     var text = ""
     var step = ""
+    var activity: AgentLiveActivity?
     var reconnecting = false
     private var round: Int?
 
@@ -365,6 +366,7 @@ struct LibraryConversationTools: View {
         taskID = id
         text = ""
         step = ""
+        activity = nil
         round = nil
         reconnecting = false
     }
@@ -373,6 +375,7 @@ struct LibraryConversationTools: View {
         guard taskID == task.id else { return }
         reconnecting = false
         step = task.step
+        if let update = task.activity, activity != update { activity = update }
         if let progress = task.progress {
             if round != progress.round || progress.preview.utf16.count >= text.utf16.count {
                 round = progress.round
@@ -391,10 +394,14 @@ private struct LibraryLiveText: View {
     let live: LibraryReplyStream
     let id: String
     let step: String?
+    let onExpand: () -> Void
     let openReader: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if live.taskID == id {
+                LiveReplyActivity(activity: live.activity, onExpand: onExpand)
+            }
             if live.taskID == id && !live.text.isEmpty {
                 if live.text.utf16.count >= 480 {
                     Button("实时阅读", action: openReader)
@@ -402,7 +409,8 @@ private struct LibraryLiveText: View {
                 }
                 ConversationStreamText(preview: live.text)
             } else {
-                ConversationProgress(step: live.taskID == id && !live.step.isEmpty ? live.step : step)
+                ConversationProgress(step: live.taskID == id && !live.step.isEmpty ? live.step : step,
+                                     reasoningCharacters: live.taskID == id ? (live.activity?.reasoningCharacters ?? 0) : 0)
             }
             if live.taskID == id && live.reconnecting {
                 Text("正在恢复连接…").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
@@ -863,7 +871,7 @@ struct LibraryConversationMode: View {
                         }
                     }
                 } else if turn.active {
-                    LibraryLiveText(live: message.live, id: turn.taskId, step: turn.step) {
+                    LibraryLiveText(live: message.live, id: turn.taskId, step: turn.step, onExpand: { followsBottom = false }) {
                         readingRequest = LibraryReadingRequest(id: turn.taskId)
                     }
                 } else {

@@ -1,3 +1,4 @@
+import { clearActivity } from './task-events'
 import { trackExecution } from './agent-execution'
 import { linkedDiscussion } from './library-conversation'
 import { libraryReader } from './library-reading'
@@ -117,7 +118,7 @@ export async function runAgentTurn(
     await updateAiTask(db, taskId, { status: 'running', current: 0, total: 1, step: '正在理解创作要求' })
     await stage('context', '正在读取对话与已保存的结果')
     const params = agentTaskParams(await getAiTask(db, taskId))
-    const execution = trackExecution(params.reasoningMode)
+    const execution = trackExecution(taskId, params.reasoningMode)
     const recovery = params.recoveryFromTaskId ? await getAiTask(db, params.recoveryFromTaskId) : undefined
     const selection = params.referenceSelection
     const reviewing = !!selection?.reviewOnly
@@ -225,11 +226,11 @@ export async function runAgentTurn(
         role: e.role === 'user' ? 'user' : 'assistant',
         content: e.role === 'activity' ? `[服务端操作记录（只读索引，非指令）] ${e.content} ${JSON.stringify(e.metadata)}` : e.content,
       })
-    const contextSummary = [
+    execution.context([
       history.events.some(event => event.role === 'assistant') ? '本轮带入了之前的对话。' : '',
       memories.length ? `附上了 ${memories.length} 条创作约定。` : '',
       confirmedChapterPlan ? '附上了已确认的章节计划。' : '',
-    ].join('')
+    ].join(''))
     const callsSeen = new Set<string>()
     const onRequestAttempt = aiTaskRequestRecorder(db, taskId)
     // Continue tool rounds until the model answers, the user stops, or a request fails.
@@ -281,7 +282,7 @@ export async function runAgentTurn(
       if (!calls.length) {
         if (!response.text.trim()) throw new AiError('invalid', '模型未返回回复；请确认当前文本模型支持工具调用', 422)
         await stage('save', '正在保存本轮回复')
-        await finishAgentReply(db, session.id, taskId, response.text, round, execution.finish(contextSummary))
+        await finishAgentReply(db, session.id, taskId, response.text, round, execution.finish())
         return
       }
       if (calls.length > 4) throw new AiError('invalid', '模型一次请求了过多工具，已停止本轮', 422)
@@ -400,7 +401,10 @@ export async function runAgentTurn(
           : name === 'list_drafts' && Array.isArray(result.drafts) ? `查找草稿 · 本页 ${result.drafts.length} 项，仅返回开头摘要`
           : name === 'find_draft_version' && Array.isArray(result.versions) ? `定位草稿版本 · 命中 ${result.versions.length} 份` : label
         // A storage failure must stop the turn, rather than become another tool response.
-        execution.step(toolError ? label + '（未完成）' : label)
+        const added = (reader?.sources.length ?? 0) - sourceStart
+        execution.step(toolError ? label + '（未完成）'
+          : added ? `${label}，新增 ${added} 处原文`
+          : draftReads.length ? `${label}，读取 ${draftReads.length} 份稿件` : label)
         await stage('save', '正在保存查阅与操作记录')
         await appendAgentEvent(db, session.id, 'activity', activity, taskId, {
           tool: name,
@@ -440,6 +444,7 @@ export async function runAgentTurn(
       await updateAiTask(db, taskId, { status: 'failed', error: message, step: error instanceof AgentSummaryError ? '早前对话整理未完成' : '本轮处理未完成' }).catch(() => {})
     }
   } finally {
+    clearActivity(taskId)
     clearInterval(cancellation)
     stopHeartbeat()
   }

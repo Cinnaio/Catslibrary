@@ -7,9 +7,17 @@ const listeners = new Map<string, Set<Listener>>()
 // Keep just the latest cumulative snapshot for a reconnect to this worker.
 const liveLibrary = new Map<string, string>()
 
+const liveActivity = new Map<string, NonNullable<AiTask['activity']>>()
+
+export function clearActivity(id: string) {
+  liveActivity.delete(id)
+}
+
 export function librarySnapshot(task: AiTask): AiTask {
+  if (task.status !== 'running') return task
   const result = liveLibrary.get(task.id)
-  return result && task.status === 'running' ? { ...task, result } : task
+  const activity = liveActivity.get(task.id)
+  return { ...task, ...(result ? { result } : {}), ...(activity ? { activity } : {}) }
 }
 
 export function publishLibraryPreview(id: string, result: string) {
@@ -19,7 +27,11 @@ export function publishLibraryPreview(id: string, result: string) {
 }
 
 export function publishAiTask(id: string, patch: Partial<AiTask>) {
-  if (patch.status && ['completed', 'cancelled', 'failed'].includes(patch.status)) liveLibrary.delete(id)
+  if (patch.status && ['completed', 'cancelled', 'failed'].includes(patch.status)) {
+    liveLibrary.delete(id)
+    clearActivity(id)
+    patch = { ...patch, activity: undefined }
+  } else if (patch.activity) liveActivity.set(id, patch.activity)
   for (const listener of listeners.get(id) || []) {
     try {
       listener(patch)

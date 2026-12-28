@@ -23,7 +23,7 @@ import { generationContentRevision } from '../services/ai/generations'
 import { replaceCoverForAdmin } from '../services/covers'
 import { AiError, type AiToolCall } from '../services/ai/client'
 import type { AgentAction, AgentChapterImpactReport, AgentChapterPlan, AgentContinuationPreview, AgentPlanInputs, AgentSession, AgentSessionDetail } from '@shared/ai-agent'
-import { subscribeAiTask } from '../services/ai/task-events'
+import { librarySnapshot, subscribeAiTask } from '../services/ai/task-events'
 import { buildChapterEditParams, chapterRevision } from '../services/ai/chapter-edit'
 import { activeAgentMemories, changeAgentMemory, createAgentMemory, getAgentSummary, listAgentMemories, saveAgentSummary } from '../services/ai/agent-memory'
 import { loadAgentContext, parseAgentSummary } from '../services/ai/agent-context'
@@ -2748,12 +2748,17 @@ describe('library chat', () => {
     await waitTask(await send('试写一段雨夜', 'rain-first'))
     const id = await send(prompt, 'rain-revise')
     const previews: string[] = []
-    const stop = subscribeAiTask(id, patch => { if (patch.result) previews.push(patch.result) })
+    const updates: string[][] = []
+    const stop = subscribeAiTask(id, patch => {
+      if (patch.result) previews.push(patch.result)
+      if (patch.activity) updates.push([...patch.activity.steps])
+    })
     try {
       const task = await waitTask(id)
       expect(task?.status).toBe(changed ? 'completed' : 'failed')
       if (!changed) expect(task?.error).toContain('重复')
       expect(previews.join()).not.toContain('雨落在第')
+      expect(updates).toContainEqual(['检测到重复，重新回复'])
       const requests = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
       expect(requests).toHaveLength(3)
       expect(requests[1].messages[0].content.includes('待修改稿')).toBe(editing)
@@ -2784,13 +2789,22 @@ describe('library chat', () => {
     const unsubscribe = subscribeAiTask(taskId, patch => { if (patch.result) previews.push(patch.result) })
     try {
       frame({ reasoning_content: '不可展示的内部推理' })
+      const url = '/api/ai/tasks/' + taskId + '/stream'
+      await vi.waitFor(async () => {
+        const task = await getAiTask(t.db, taskId)
+        expect(task && librarySnapshot(task).activity?.reasoningCharacters).toBeGreaterThan(0)
+      })
+      const beforeText = (await request(url)).body!.getReader()
+      const firstFrame = new TextDecoder().decode((await beforeText.read()).value)
+      await beforeText.cancel()
+      expect(firstFrame).toContain('"reasoningCharacters":9')
+      expect(firstFrame).not.toContain('不可展示的内部推理')
       frame({ content: '雨落在窗前。' })
       await vi.waitFor(() => expect(previews.join()).toContain('雨落在窗前。'))
       expect(previews.join()).not.toContain('不可展示的内部推理')
       expect((await getAiTask(t.db, taskId))?.result).toBe('')
       frame({ content: '窗外风起。' })
       await vi.waitFor(() => expect(previews.join()).toContain('雨落在窗前。窗外风起。'))
-      const url = '/api/ai/tasks/' + taskId + '/stream'
       expect((await request(url, 'GET', undefined, otherToken)).status).toBe(404)
       const stream = (await request(url)).body!.getReader()
       expect(new TextDecoder().decode((await stream.read()).value)).toContain('雨落在窗前。')
@@ -2799,6 +2813,7 @@ describe('library chat', () => {
       output.enqueue(encoder.encode('data: [DONE]\n\n'))
       output.close()
       await waitTask(taskId)
+      expect(librarySnapshot({ ...(await getAiTask(t.db, taskId))!, status: 'running' }).activity).toBeUndefined()
       expect(await (await request(path)).json()).toMatchObject({ turns: [{ answer: '雨落在窗前。窗外风起。她合上书。' }] })
       expect((await getAiTask(t.db, taskId))?.result).toBe('')
       expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -3036,13 +3051,16 @@ describe('library chat', () => {
   })
   const pair = [{ novelId: 'novel', ordinal: 1 }, { novelId: 'other-novel', ordinal: 1 }]
   const writing = '给我试写一场夜班洗衣店里的领错衣物。只借人物担责的方式和叙述口吻。不要写成反转。只交正文。'
-  async function draft(path: string, content: string, selection = pair, previews?: string[]) {
+  async function draft(path: string, content: string, selection = pair, previews?: string[], activity?: string[][]) {
     expect(vi.isMockFunction(globalThis.fetch)).toBe(true)
     const text = { ...loadConfig().aiText, baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash', apiKey: 'mock-key' }
     const sent = await withProviderSnapshot(() => request(path + '/messages', 'POST', { requestId: 'staged-test', content, selection }), { text })
     expect(sent.status).toBe(202)
     const { taskId } = (await sent.json()) as { taskId: string }
-    const unsubscribe = subscribeAiTask(taskId, patch => { if (patch.result) previews?.push(patch.result) })
+    const unsubscribe = subscribeAiTask(taskId, patch => {
+      if (patch.result) previews?.push(patch.result)
+      if (patch.activity) activity?.push(patch.activity.steps)
+    })
     try { return await waitTask(taskId) } finally { unsubscribe() }
   }
   const inputs = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
@@ -3108,7 +3126,10 @@ describe('library chat', () => {
       .mockResolvedValueOnce(completion('', [call('find_books', { query: 'other-novel' })]))
       .mockResolvedValueOnce(completion('', [call('read_book', { novelId: 'other-novel', ordinal: 1 })]))
       .mockResolvedValueOnce(completion('让人物主动担责。')).mockResolvedValueOnce(completion('她签了字。'))
-    expect(await draft(await create(), writing, pair.slice(0, 1))).toMatchObject({ status: 'completed' })
+    const activity: string[][] = []
+    expect(await draft(await create(), writing, pair.slice(0, 1), undefined, activity)).toMatchObject({ status: 'completed' })
+    expect(activity).toContainEqual([expect.stringContaining('找到'), expect.stringContaining('新增'), '整理试写提纲'])
+    expect(JSON.stringify(activity)).not.toContain('让人物主动担责')
     expect(inputs().map((r) => r.max_tokens)).toEqual([4096, 4096, 768, 3328])
     expect(inputs()[3].messages.slice(-5)).toMatchObject([
       { role: 'user', content: writing }, { role: 'assistant' }, { role: 'tool' }, { role: 'assistant' }, { role: 'tool' },

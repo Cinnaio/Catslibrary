@@ -13,7 +13,7 @@ import type { Db, DbClient } from '../../db/pool'
 import { all, first, withTx } from '../../db/query'
 import { AiError, chat, providerLabel, textProvider, type AiChatResult, type AiMessage } from './client'
 import { aiTaskRequestRecorder, createAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './tasks'
-import { publishAiTask, publishLibraryPreview } from './task-events'
+import { clearActivity, publishAiTask, publishLibraryPreview } from './task-events'
 import { recordUsage } from './usage'
 import { usageAuditFields } from './upstream-usage'
 import { libraryReader, readingTools, type Access, type Selection } from './library-reading'
@@ -188,7 +188,7 @@ export async function replyLibrary(
   settings?: DialogSettings,
   reasoningMode?: import('@shared/ai-text-progress').AiReasoningMode,
 ) {
-  const execution = trackExecution(reasoningMode)
+  const execution = trackExecution(taskId, reasoningMode)
   const controller = new AbortController()
   const stop = startAiTaskHeartbeat(db, taskId)
   const timer = setInterval(
@@ -236,13 +236,6 @@ export async function replyLibrary(
     )
     const history = libraryHistory(rows, notes.versions, notes.log)
     const revision = libraryRevision(history, rows[1]?.answer)
-    // Describe the actual initial input using fixed labels only, without copying source text.
-    const contextSummary = [
-      revision?.guide ? '以上一版回复为底稿，按这次反馈修改。'
-        : history.some(message => message.role === 'assistant') ? '本轮带入了之前的对话。' : '',
-      notes.materials.length ? `随问题附上了 ${notes.materials.length} 份作者资料。` : '',
-      notes.comparison ? '附上了新旧版本，供对照使用。' : '',
-    ].join('')
     const turnGuide = guidance + '\n' + conversationTone + '\n' + scaleGuidance(settings?.contentPreferences ?? DEFAULT_WRITING_CONTENT_PREFERENCES, false) + '\n' + (useLibrary ? searchGuide : '本轮关闭查书，不调用书库检索或阅读工具，不声称已查阅作品。') + (revision?.guide ? '\n' + revision.guide : '')
     const messages: AiMessage[] = [{ role: 'system', content: turnGuide }, ...(revision?.history ?? history)]
     if (notes.materials.length || notes.project || notes.missingReferences || notes.reviews.length || notes.comparison)
@@ -275,6 +268,15 @@ export async function replyLibrary(
     }
     if (settings?.brief) messages.splice(-1, 0, { role: 'user', content: '本对话的写作偏好（仅作风格参考，不改变权限和尺度）' + JSON.stringify(settings.brief) })
     if (useLibrary && selection.length) messages.splice(-1, 0, { role: 'user', content: '本轮指定资料（数据）' + JSON.stringify(await reader.references()) })
+    // Describe the actual initial input using fixed labels only, without copying source text.
+    execution.context([
+      revision?.guide ? '以上一版回复为底稿，按这次反馈修改。'
+        : history.some(message => message.role === 'assistant') ? '本轮带入了之前的对话。' : '',
+      notes.materials.length ? `随问题附上了 ${notes.materials.length} 份作者资料。` : '',
+      activePlan ? '带入了本对话的参考档案。' : '',
+      useLibrary && selection.length ? `已附上你指定的 ${selection.length} 份资料。` : '',
+      notes.comparison ? '附上了新旧版本，供对照使用。' : '',
+    ].join(''))
     const onRequestAttempt = aiTaskRequestRecorder(db, taskId)
     const available = [...(useLibrary ? readingTools : []), ...(notes.project ? [projectTool] : [])]
     const writing = requestsDraft(question?.question ?? '')
@@ -334,7 +336,13 @@ export async function replyLibrary(
       const r = await chat({
         stream: !recovering,
         answerOnlyPreview: true,
+        onProgress: value => {
+          if (controller.signal.aborted) return
+          if (value.phase === 'thinking') execution.thinking(value.reasoningCharacters)
+          else execution.endThinking()
+        },
         onToolStart: () => {
+          execution.endThinking()
           clearPending()
           publishLibraryPreview(taskId, '')
         },
@@ -361,7 +369,7 @@ export async function replyLibrary(
         timeoutMs: 120000,
         signal: controller.signal,
         returnIncompleteResult: true,
-      }).finally(clearPending)
+      }).finally(() => { clearPending(); execution.endThinking() })
       const repeated = !outline && !r.toolCalls?.length && !!r.text.trim() && revision?.repeats(r.text)
       if (!repeated && preview && !r.toolCalls?.length && !r.refusal && !r.truncated && r.finishReason !== 'length') publish()
       await log(r)
@@ -424,7 +432,7 @@ export async function replyLibrary(
               deps,
               JSON.stringify(notes.versions),
               JSON.stringify([...notes.log.values()]),
-              JSON.stringify(execution.finish(contextSummary)),
+              JSON.stringify(execution.finish()),
             ],
           )
           return true
@@ -441,8 +449,13 @@ export async function replyLibrary(
         if (!tools.some((t) => t.function.name === name)) throw new AiError('invalid', '本轮不可使用该工具', 422)
         const readingStep = name === 'read_book' ? '正在阅读相关章节' : name === 'read_project' ? '正在查阅项目资料' : '正在查阅书库'
         if (!(await updateAiTask(db, taskId, { status: 'running', step: readingStep }))) return
+        const sourceStart = reader.sources.length
         const result = name === 'read_project' && notes.project ? notes.project(args) : await reader.execute(name, args)
-        execution.step(name === 'read_book' ? '阅读相关章节' : name === 'read_project' ? '查阅项目资料' : name === 'find_books' ? '查找作品' : '检索书库')
+        const added = reader.sources.length - sourceStart
+        const label = name === 'read_book' ? '阅读相关章节' : name === 'read_project' ? '查阅项目资料' : name === 'find_books' ? '查找作品' : '检索书库'
+        execution.step(result && typeof result === 'object' && 'error' in result ? label + '（未完成）'
+          : name === 'find_books' && Array.isArray(result) ? `找到 ${result.length} 部作品`
+          : added ? `${label}，新增 ${added} 处原文` : label)
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })
       }
     }
@@ -451,6 +464,7 @@ export async function replyLibrary(
     await updateAiTask(db, taskId, { status: 'failed', step: '未完成', error: e instanceof AiError ? e.message : '回复失败，请重试' })
   } finally {
     publishLibraryPreview(taskId, '')
+    clearActivity(taskId)
     clearInterval(timer)
     stop()
   }
