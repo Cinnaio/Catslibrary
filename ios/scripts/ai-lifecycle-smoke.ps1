@@ -154,7 +154,7 @@ Require-LifecyclePattern "first send stages a bubble before networking and recon
     $libraryMode.Contains('for try await event in api.taskStream(id)') -and
     $libraryMode.Contains('ConversationStreamText(preview: live.text)') -and
     $conversation.Contains('ConversationStreamText(preview: progress.preview') -and
-    $conversation.Contains('ConversationProgress(step: task.step)')
+    $conversation.Contains('ConversationProgress(step: task.step, reasoningCharacters:')
 )
 Require-LifecyclePattern "library draft follows first send into its own session" (
     $workspace.Contains('libraryDrafts[session.id] = draft') -and

@@ -529,6 +529,51 @@ struct ReplyActivity<Details: View>: View {
     }
 }
 
+/// Tint only the glyphs. Keep the underlying text legible throughout the sweep.
+private struct ReplyTextSweep: ViewModifier {
+    var enabled = true
+    var repeating = false
+    @State private var hasSwept = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if enabled && !reduceMotion && contrast == .standard && scenePhase == .active && (repeating || !hasSwept) {
+                ReplyLightBand(repeating: repeating)
+                    .onDisappear { if !repeating { hasSwept = true } }
+                    .mask(content)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+private struct ReplyLightBand: View {
+    let repeating: Bool
+    @State private var position: CGFloat = -0.72
+
+    var body: some View {
+        GeometryReader { proxy in
+            LinearGradient(
+                colors: [.clear, AppTheme.primaryDeep.opacity(0.45), AppTheme.primaryDeep,
+                         AppTheme.primaryDeep.opacity(0.45), .clear],
+                startPoint: .leading, endPoint: .trailing
+            )
+            .frame(width: proxy.size.width * 0.7)
+            .offset(x: position * proxy.size.width)
+        }
+        .onAppear {
+            let sweep = repeating
+                ? Animation.linear(duration: 2.6).repeatForever(autoreverses: false)
+                : Animation.easeInOut(duration: 1.15).delay(0.12)
+            withAnimation(sweep) { position = repeating ? 1.55 : 1.02 }
+        }
+    }
+}
+
 struct ExecutionSteps: View {
     let steps: [String]
     let commentary: [AgentCommentary]?
@@ -538,6 +583,7 @@ struct ExecutionSteps: View {
     // Keep milestones in place. Only adjacent tool calls share a disclosure.
     private enum Entry {
         case note(String)
+        case commentary(String)
         case calls(Range<Int>)
     }
 
@@ -548,7 +594,7 @@ struct ExecutionSteps: View {
             let updates = commentary?.filter { $0.afterStep == index } ?? []
             if !updates.isEmpty || (live && index == steps.count - 1) {
                 if start < index { result.append(.calls(start..<index)) }
-                for update in updates { result.append(.note(update.text)) }
+                for update in updates { result.append(.commentary(update.text)) }
                 start = index
             }
             guard index < steps.count else { break }
@@ -572,17 +618,26 @@ struct ExecutionSteps: View {
         let rows = entries
         ForEach(rows.indices, id: \.self) { index in
             switch rows[index] {
+            case .commentary(let text):
+                Text(verbatim: text)
+                    .foregroundStyle(ReadingSpace.ink)
+                    .modifier(ReplyTextSweep(enabled: live && index == rows.count - 1))
+                    .readingSpaceEntrance(min(index, 2), enabled: live)
             case .note(let note):
                 Text(verbatim: note).foregroundStyle(ReadingSpace.ink)
+                    .readingSpaceEntrance(min(index, 2), enabled: live)
             case .calls(let range):
                 if range.count == 1 {
                     Text(verbatim: steps[range.lowerBound])
+                        .readingSpaceEntrance(min(index, 2), enabled: live)
+                        .id(range.lowerBound)
                 } else {
                     ActivityDisclosure(title: "已执行 \(range.count) 次操作", icon: "list.bullet", onExpand: onExpand) {
                         ForEach(range, id: \.self) { offset in
                             Text(verbatim: "\(offset - range.lowerBound + 1). " + steps[offset])
                         }
                     }
+                    .readingSpaceEntrance(enabled: live)
                 }
             }
         }
@@ -599,6 +654,7 @@ struct LiveReplyActivity: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let context = activity.contextSummary, !context.isEmpty {
                     Text(verbatim: context).foregroundStyle(ReadingSpace.ink)
+                        .readingSpaceEntrance()
                 }
                 ExecutionSteps(steps: activity.steps, commentary: activity.commentary, live: true, onExpand: onExpand)
             }
@@ -636,6 +692,9 @@ struct ConversationProgress: View {
             Text(verbatim: label)
                 .font(.footnote)
                 .foregroundStyle(ReadingSpace.profileMuted)
+                .modifier(ReplyTextSweep(repeating: true))
+                .readingSpaceEntrance()
+                .id(label)
                 .accessibilityIdentifier("agent.reply.progress")
             if reasoningCharacters > 0 {
                 Text("\(reasoningCharacters) 字符")

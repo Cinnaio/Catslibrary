@@ -1114,11 +1114,8 @@ struct AgentTaskStatusView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if task.isRunning {
-                if let progress = task.progress, progress.phase == "thinking", progress.reasoningCharacters > 0 {
-                    ConversationProgress(step: task.step, reasoningCharacters: progress.reasoningCharacters)
-                } else {
-                    ConversationProgress(step: task.step)
-                }
+                let progress = task.progress
+                ConversationProgress(step: task.step, reasoningCharacters: progress?.phase == "thinking" ? (progress?.reasoningCharacters ?? 0) : 0)
             } else {
                 Text(task.step.isEmpty ? AgentDisplay.status(task.status) : "\(AgentDisplay.status(task.status)) · \(task.step)")
                     .font(.footnote).foregroundStyle(AppTheme.textSecondary)
