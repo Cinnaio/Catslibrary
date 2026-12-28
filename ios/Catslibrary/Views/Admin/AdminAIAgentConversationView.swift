@@ -580,6 +580,7 @@ private struct AgentMessageRow: View {
                     if event.metadata.execution != nil || !group.activities.isEmpty || !group.references.isEmpty {
                         AgentActivityGroupView(events: group.activities, references: group.references,
                                                execution: event.metadata.execution, showArtifact: showArtifact, onExpand: pauseFollowing)
+                            .padding(.bottom, 12)
                     }
                     replyText
                 }

@@ -432,6 +432,13 @@ private struct LibraryLiveText: View {
     }
 }
 
+// Observe the draft here so composing marked text does not rebuild the transcript.
+private struct LibraryComposerHost<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
 struct LibraryConversationMode: View {
     @Bindable var message: LibraryChatDraft
     let startNotebook: Bool
@@ -574,7 +581,7 @@ struct LibraryConversationMode: View {
                 .accessibilityIdentifier("agent.library.outgoing")
             }
         } composer: {
-            composer
+            LibraryComposerHost { composer }
         }
     }
 
@@ -871,6 +878,7 @@ struct LibraryConversationMode: View {
                     ReplyActivity(execution: execution, onExpand: { followsBottom = false }) {
                         ExecutionSteps(steps: execution.steps, commentary: execution.commentary, onExpand: { followsBottom = false })
                     }
+                    .padding(.bottom, 12)
                     .id(turn.taskId)
                 }
                 if !turn.sources.isEmpty || turn.materials?.isEmpty == false { evidence(turn) }
@@ -1236,7 +1244,8 @@ struct LibraryConversationMode: View {
     }
 
     private var composer: some View {
-        ConversationComposer(
+        let length = message.composedInput.utf16.count
+        return ConversationComposer(
             input: Binding(get: { message.input }, set: { value in
                 let previous = message.input
                 message.input = value
@@ -1247,7 +1256,7 @@ struct LibraryConversationMode: View {
                 }
             }), quote: $message.quote, focus: $inputFocus,
             toolsPresented: $toolsPresented, historyPresented: historyPresented,
-            inputIdentifier: "agent.library.input", messageLength: message.composedInput.utf16.count,
+            inputIdentifier: "agent.library.input", messageLength: length,
             showsAction: active || !message.input.isEmpty
         ) {
             if !message.allowSearch {
@@ -1264,7 +1273,7 @@ struct LibraryConversationMode: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(active ? "停止" : "发送")
-            .disabled(!active && (message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || message.composedInput.utf16.count > 8000))
+            .disabled(!active && (message.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || length > 8000))
         } tools: {
             LibraryConversationTools(message: message, index: index, active: active, token: token,
                                      books: books, loadingBooks: loadingBooks, booksError: booksError,
