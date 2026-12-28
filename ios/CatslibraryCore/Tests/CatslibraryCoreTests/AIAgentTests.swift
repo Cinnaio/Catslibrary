@@ -14,12 +14,14 @@ final class AIAgentTests: XCTestCase {
     func testLiveActivityBeforeAnswerAndOlderStream() throws {
         let payload = #"""
         {"type":"update","task":{"id":"task_1","kind":"agent_chat","status":"running","step":"正在思考",
-        "current":0,"total":1,"error":"","result":"","activity":{"contextSummary":"已附上参考。","steps":["找到 2 部作品"],"reasoningCharacters":42}}}
+        "current":0,"total":1,"error":"","result":"","activity":{"commentary":[{"afterStep":1,"text":"我先看两人的对话。"}],"contextSummary":"已附上参考。","steps":["找到 2 部作品"],"reasoningCharacters":42}}}
         """#
         let event = try JSONDecoder().decode(AIAgentTaskEvent.self, from: Data(payload.utf8))
         XCTAssertNil(event.task.progress)
         XCTAssertEqual(event.task.activity?.steps, ["找到 2 部作品"])
         XCTAssertEqual(event.task.activity?.reasoningCharacters, 42)
+        XCTAssertEqual(event.task.activity?.commentary?.first?.afterStep, 1)
+        XCTAssertEqual(event.task.activity?.commentary?.first?.text, "我先看两人的对话。")
         XCTAssertNil(try task(preview: "旧版", count: 2).activity)
     }
 

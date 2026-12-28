@@ -104,7 +104,13 @@ public struct AIAgentContinuationPreview: Decodable, Sendable {
     public let reviewStale: Bool?
 }
 
+public struct AgentCommentary: Codable, Equatable, Sendable {
+    public let afterStep: Int
+    public let text: String
+}
+
 public struct AgentLiveActivity: Codable, Equatable, Sendable {
+    public let commentary: [AgentCommentary]?
     public let contextSummary: String?
     public let steps: [String]
     public let reasoningCharacters: Int
@@ -181,6 +187,7 @@ public struct AIAgentEvidence: Codable, Identifiable, Equatable, Sendable {
 }
 
 public struct AgentExecution: Codable, Equatable, Sendable {
+    public let commentary: [AgentCommentary]?
     public let durationMs: Int
     public let contextSummary: String?
     public let requested: String

@@ -853,7 +853,7 @@ struct LibraryConversationMode: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let execution = turn.execution {
                     ReplyActivity(execution: execution, onExpand: { followsBottom = false }) {
-                        ExecutionSteps(steps: execution.steps, onExpand: { followsBottom = false })
+                        ExecutionSteps(steps: execution.steps, commentary: execution.commentary, onExpand: { followsBottom = false })
                     }
                     .id(turn.taskId)
                 }

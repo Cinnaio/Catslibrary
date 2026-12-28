@@ -1,4 +1,5 @@
 export interface AgentExecution {
+  commentary?: { afterStep: number; text: string }[]
   contextSummary?: string
   durationMs: number
   requested: AiReasoningMode

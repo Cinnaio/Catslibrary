@@ -11,7 +11,8 @@ import { discussionPoints, olderPoints, visibleLibraryTurn, type Speech } from '
 import type { LibraryProject } from './library-project'
 import type { Db, DbClient } from '../../db/pool'
 import { all, first, withTx } from '../../db/query'
-import { AiError, chat, providerLabel, textProvider, type AiChatResult, type AiMessage } from './client'
+import { chatWithCommentary, commentaryGuide } from './agent-commentary'
+import { AiError, providerLabel, textProvider, type AiChatResult, type AiMessage } from './client'
 import { aiTaskRequestRecorder, createAiTask, isAiTaskActive, startAiTaskHeartbeat, updateAiTask } from './tasks'
 import { clearActivity, publishAiTask, publishLibraryPreview } from './task-events'
 import { recordUsage } from './usage'
@@ -333,7 +334,8 @@ export async function replyLibrary(
       const context = duplicate && revision
         ? messages.filter(m => m === prior || m.role !== 'assistant' || m.tool_calls?.length || !revision.repeats(m.content))
         : messages
-      const r = await chat({
+      const guideLines = [turnGuide, guide, !outline && !duplicate ? commentaryGuide : ''].filter(Boolean)
+      const r = await chatWithCommentary({
         stream: !recovering,
         answerOnlyPreview: true,
         onProgress: value => {
@@ -359,7 +361,7 @@ export async function replyLibrary(
           if (delay <= 0) publish()
           else trailing ??= setTimeout(publish, delay)
         },
-        messages: guide ? [{ role: 'system', content: turnGuide + '\n' + guide }, ...context.slice(1)] : context,
+        messages: [{ role: 'system', content: guideLines.join('\n') }, ...context.slice(1)],
         tools,
         onRequestAttempt,
         maxTokens: outline ? outlineBudget : staged ? 4096 - outlineBudget : 4096,
@@ -369,7 +371,7 @@ export async function replyLibrary(
         timeoutMs: 120000,
         signal: controller.signal,
         returnIncompleteResult: true,
-      }).finally(() => { clearPending(); execution.endThinking() })
+      }, outline || recovering ? () => {} : execution.announce).finally(() => { clearPending(); execution.endThinking() })
       const repeated = !outline && !r.toolCalls?.length && !!r.text.trim() && revision?.repeats(r.text)
       if (!repeated && preview && !r.toolCalls?.length && !r.refusal && !r.truncated && r.finishReason !== 'length') publish()
       await log(r)

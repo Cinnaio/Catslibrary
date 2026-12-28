@@ -8,18 +8,25 @@ export function conversationMode(value: unknown): AiReasoningMode {
   throw new AiError('invalid', '对话思考强度无效', 422)
 }
 
-// Only record local operation labels and request settings. Never include model text or tool arguments.
+// Public commentary is separate from server labels. Never include reasoning or tool arguments.
 export function trackExecution(taskId: string, requested: AiReasoningMode = 'inherit') {
   const start = Date.now()
   const modes: AiReasoningMode[] = []
   const steps: string[] = []
+  const commentary: NonNullable<AgentExecution['commentary']> = []
+  const notes = () => commentary.length ? { commentary: [...commentary] } : {}
   let contextSummary = ''
   let reasoningCharacters = 0
   let lastUpdate = 0
   const publish = () => publishAiTask(taskId, {
-    activity: { ...(contextSummary ? { contextSummary } : {}), steps: [...steps], reasoningCharacters },
+    activity: { ...notes(), ...(contextSummary ? { contextSummary } : {}), steps: [...steps], reasoningCharacters },
   })
   return {
+    announce(text: string) {
+      if (commentary.at(-1)?.text === text || commentary.length >= 8) return
+      commentary.push({ afterStep: steps.length, text })
+      publish()
+    },
     context(summary: string) {
       contextSummary = summary
       if (summary) publish()
@@ -42,7 +49,7 @@ export function trackExecution(taskId: string, requested: AiReasoningMode = 'inh
     },
     step(label: string) { steps.push(label); publish() },
     finish(): AgentExecution {
-      return { ...(contextSummary ? { contextSummary } : {}), requested, modes, steps, durationMs: Math.max(0, Date.now() - start) }
+      return { ...notes(), ...(contextSummary ? { contextSummary } : {}), requested, modes, steps, durationMs: Math.max(0, Date.now() - start) }
     },
   }
 }

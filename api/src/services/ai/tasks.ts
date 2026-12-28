@@ -21,7 +21,7 @@ const TERMINAL_STATUSES = ['completed', 'failed', 'cancelled'] as const
 
 export interface AiTask {
   /** In-process conversation stream only. Never store prompts or tool arguments here. */
-  activity?: { contextSummary?: string; steps: string[]; reasoningCharacters: number }
+  activity?: Pick<import('@shared/ai-text-progress').AgentExecution, 'contextSummary' | 'steps' | 'commentary'> & { reasoningCharacters: number }
   id: string
   userId: string
   novelId: string

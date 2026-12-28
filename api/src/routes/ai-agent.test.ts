@@ -1655,6 +1655,12 @@ describe('novel-scoped creative agent', () => {
     const changes: string[] = []
     const unsubscribe = subscribeAiTask(turn.taskId, (patch) => { if (patch.result) changes.push(patch.result) })
     const running = runAgentTurn(t.db, session, turn.taskId, 'admin', api)
+    frame({ choices: [{ delta: { content: '【进度】我会以雨夜为主题准备封面。\n' } }] })
+    await vi.waitFor(async () => {
+      const task = await getAiTask(t.db, turn.taskId)
+      expect(task && librarySnapshot(task).activity?.commentary?.[0]?.text).toBe('我会以雨夜为主题准备封面。')
+    })
+    expect(changes.join()).not.toContain('以雨夜为主题')
     frame({ choices: [{ delta: { content: '正在准备封面。', tool_calls: [{ index: 0, id: 'tool-stream', type: 'function', function: { name: 'generate_cover', arguments: '{"instruction":' } }] } }] })
     await vi.waitFor(() => expect(changes.some((value) => value.includes('正在准备封面'))).toBe(true))
     expect(api).not.toHaveBeenCalled()
@@ -2712,15 +2718,17 @@ describe('library chat', () => {
       requestId: 'mode-test', content: '我想聊聊人物', reasoningMode,
     }), { text })
     expect((await send('invalid')).status).toBe(422)
-    fetchMock.mockResolvedValueOnce(completion('好的', undefined, '不应保留的推理'))
+    fetchMock.mockResolvedValueOnce(completion('【进度】我先核对人物关系。\n好的', undefined, '不应保留的推理'))
     const sent = await send('high')
     expect(sent.status).toBe(202)
     const { taskId } = await sent.json() as { taskId: string }
     expect(await waitTask(taskId)).toMatchObject({ status: 'completed' })
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ thinking: { type: 'enabled' }, reasoning_effort: 'high' })
-    const trace = { requested: 'high', modes: ['high'], durationMs: expect.any(Number), steps: [] }
+    const trace = { requested: 'high', modes: ['high'], durationMs: expect.any(Number), steps: [],
+      commentary: [{ afterStep: 0, text: '我先核对人物关系。' }] }
     const saved = session ? (await readAgentEvents(t.db, session.id)).events : await (await request(path)).json()
     expect(JSON.stringify(saved)).not.toContain('不应保留的推理')
+    expect(JSON.stringify(saved)).not.toContain('【进度】')
     if (session) expect(saved).toContainEqual(expect.objectContaining({ metadata: expect.objectContaining({ execution: trace }) }))
     else expect(saved).toMatchObject({ turns: [{ execution: trace }] })
     expect(await (await send('high')).json()).toMatchObject({ taskId, created: false })
@@ -2799,9 +2807,17 @@ describe('library chat', () => {
       await beforeText.cancel()
       expect(firstFrame).toContain('"reasoningCharacters":9')
       expect(firstFrame).not.toContain('不可展示的内部推理')
+      frame({ content: '【进' })
+      frame({ content: '度】我会把重逢写得含蓄一点。\n' })
+      await vi.waitFor(async () => {
+        const task = await getAiTask(t.db, taskId)
+        expect(task && librarySnapshot(task).activity?.commentary).toEqual([{ afterStep: 0, text: '我会把重逢写得含蓄一点。' }])
+      })
+      expect(previews).toHaveLength(0)
       frame({ content: '雨落在窗前。' })
       await vi.waitFor(() => expect(previews.join()).toContain('雨落在窗前。'))
       expect(previews.join()).not.toContain('不可展示的内部推理')
+      expect(previews.join()).not.toContain('含蓄一点')
       expect((await getAiTask(t.db, taskId))?.result).toBe('')
       frame({ content: '窗外风起。' })
       await vi.waitFor(() => expect(previews.join()).toContain('雨落在窗前。窗外风起。'))
@@ -3125,9 +3141,13 @@ describe('library chat', () => {
     fetchMock
       .mockResolvedValueOnce(completion('', [call('find_books', { query: 'other-novel' })]))
       .mockResolvedValueOnce(completion('', [call('read_book', { novelId: 'other-novel', ordinal: 1 })]))
-      .mockResolvedValueOnce(completion('让人物主动担责。')).mockResolvedValueOnce(completion('她签了字。'))
+      .mockResolvedValueOnce(completion('让人物主动担责。')).mockResolvedValueOnce(completion('【进度】我会用动作表现她的选择。\n她签了字。'))
     const activity: string[][] = []
-    expect(await draft(await create(), writing, pair.slice(0, 1), undefined, activity)).toMatchObject({ status: 'completed' })
+    const path = await create()
+    expect(await draft(path, writing, pair.slice(0, 1), undefined, activity)).toMatchObject({ status: 'completed' })
+    expect(await (await request(path)).json()).toMatchObject({ turns: [{ answer: '她签了字。', execution: {
+      commentary: [{ afterStep: 3, text: '我会用动作表现她的选择。' }],
+    } }] })
     expect(activity).toContainEqual([expect.stringContaining('找到'), expect.stringContaining('新增'), '整理试写提纲'])
     expect(JSON.stringify(activity)).not.toContain('让人物主动担责')
     expect(inputs().map((r) => r.max_tokens)).toEqual([4096, 4096, 768, 3328])

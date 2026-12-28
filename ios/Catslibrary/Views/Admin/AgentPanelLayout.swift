@@ -459,7 +459,7 @@ extension AgentExecution {
         return [setting, count, actual].filter { !$0.isEmpty }.joined(separator: "  ·  ")
     }
 
-    var hasDetails: Bool { contextSummary?.isEmpty == false || !steps.isEmpty || requestNote != nil }
+    var hasDetails: Bool { commentary?.isEmpty == false || contextSummary?.isEmpty == false || !steps.isEmpty || requestNote != nil }
 }
 
 struct ActivityDisclosure<Content: View>: View {
@@ -531,6 +531,7 @@ struct ReplyActivity<Details: View>: View {
 
 struct ExecutionSteps: View {
     let steps: [String]
+    let commentary: [AgentCommentary]?
     var live = false
     let onExpand: () -> Void
 
@@ -543,7 +544,15 @@ struct ExecutionSteps: View {
     private var entries: [Entry] {
         var result: [Entry] = []
         var start = 0
-        for (index, step) in steps.enumerated() {
+        for index in 0...steps.count {
+            let updates = commentary?.filter { $0.afterStep == index } ?? []
+            if !updates.isEmpty || (live && index == steps.count - 1) {
+                if start < index { result.append(.calls(start..<index)) }
+                for update in updates { result.append(.note(update.text)) }
+                start = index
+            }
+            guard index < steps.count else { break }
+            let step = steps[index]
             let note: String
             switch step {
             case "整理试写提纲": note = live ? "试写提纲已整理好。" : "先整理了试写提纲，再撰写正文。"
@@ -586,17 +595,12 @@ struct LiveReplyActivity: View {
     let onExpand: () -> Void
 
     var body: some View {
-        if let activity, activity.contextSummary?.isEmpty == false || !activity.steps.isEmpty {
+        if let activity, activity.commentary?.isEmpty == false || activity.contextSummary?.isEmpty == false || !activity.steps.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 if let context = activity.contextSummary, !context.isEmpty {
                     Text(verbatim: context).foregroundStyle(ReadingSpace.ink)
                 }
-                if activity.steps.count > 1 {
-                    ExecutionSteps(steps: Array(activity.steps.dropLast()), live: true, onExpand: onExpand)
-                }
-                if let last = activity.steps.last {
-                    ExecutionSteps(steps: [last], live: true, onExpand: onExpand)
-                }
+                ExecutionSteps(steps: activity.steps, commentary: activity.commentary, live: true, onExpand: onExpand)
             }
             .font(.footnote).foregroundStyle(ReadingSpace.profileMuted)
             .padding(.leading, 13)

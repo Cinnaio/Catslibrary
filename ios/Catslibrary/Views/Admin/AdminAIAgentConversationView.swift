@@ -467,11 +467,16 @@ private struct AgentActivityGroupView: View {
                         }
                     }
                     if !events.isEmpty {
+                        if let updates = execution.commentary {
+                            ForEach(updates.indices, id: \.self) { index in
+                                Text(verbatim: updates[index].text).foregroundStyle(ReadingSpace.ink)
+                            }
+                        }
                         ActivityDisclosure(title: "已查阅 \(events.count) 次", icon: "book", onExpand: onExpand) {
                             eventRows
                         }
                     } else {
-                        ExecutionSteps(steps: execution.steps, onExpand: onExpand)
+                        ExecutionSteps(steps: execution.steps, commentary: execution.commentary, onExpand: onExpand)
                     }
                 }
             } else {

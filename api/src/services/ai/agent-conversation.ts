@@ -12,6 +12,7 @@ export function quotedAgentText(text: string) {
 
 // Keep the author's original receipt intact in storage and in the UI.
 export function prepareConversationHistory(event: Pick<AgentEvent, 'metadata' | 'role' | 'content'>) {
+  delete event.metadata.execution
   delete event.metadata.externalSources
   delete event.metadata.referenceSelection
   if (event.role === 'activity' && event.metadata.tool === 'reference_check')

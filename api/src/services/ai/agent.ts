@@ -11,7 +11,8 @@ import type { AgentDraftRead, AgentEvidence, AgentPhase, AgentSession } from '@s
 import { createHash } from 'node:crypto'
 import type { Db } from '../../db/pool'
 import { all } from '../../db/query'
-import { AiError, chat, providerLabel, textProvider, type AiMessage } from './client'
+import { chatWithCommentary, commentaryGuide } from './agent-commentary'
+import { AiError, providerLabel, textProvider, type AiMessage } from './client'
 import { appendAgentEvent, finishAgentReply, listAgentActions } from './agent-store'
 import { WRITING_REFERENCE_GUIDANCE } from './agent-writing-references'
 import { activeAgentMemories } from './agent-memory'
@@ -243,9 +244,9 @@ export async function runAgentTurn(
       await stage('model', reviewing ? '正在审阅指定正文' : readOnly ? '正在继续整理回复' : round ? '正在结合资料组织回复' : '正在理解创作要求')
       progress = createTextProgressReporter(db, taskId, { round, previewLimit: 24000, conversation: true })
       await progress.start()
-      const response = await chat({
+      const response = await chatWithCommentary({
         ...execution.request(textProvider().model),
-        messages: [...messages, { role: 'system', content: REPLY_GUIDANCE }],
+        messages: [...messages, { role: 'system', content: REPLY_GUIDANCE + '\n' + commentaryGuide }],
         onRequestAttempt,
         tools,
         maxTokens: 4096,
@@ -257,7 +258,7 @@ export async function runAgentTurn(
         signal: controller.signal,
         onDelta: progress.onDelta,
         onProgress: progress.onProgress,
-      })
+      }, execution.announce)
       phase = 'save'
       await recordUsage(db, {
         taskId,
