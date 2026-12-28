@@ -396,21 +396,31 @@ private struct LibraryLiveText: View {
     let step: String?
     let onExpand: () -> Void
     let openReader: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if live.taskID == id {
                 LiveReplyActivity(activity: live.activity, onExpand: onExpand)
             }
-            if live.taskID == id && !live.text.isEmpty {
-                if live.text.utf16.count >= 480 {
+            let writing = live.taskID == id && !live.text.isEmpty
+            // One stable row from the first status to the last streamed paragraph.
+            ZStack(alignment: .leading) {
+                if writing {
                     Button("实时阅读", action: openReader)
                         .buttonStyle(ReaderPanelInlineButtonStyle())
+                        .transition(.opacity)
+                } else {
+                    ConversationProgress(step: live.taskID == id && !live.step.isEmpty ? live.step : step,
+                                         reasoningCharacters: live.taskID == id ? (live.activity?.reasoningCharacters ?? 0) : 0)
+                        .transition(.opacity)
                 }
+            }
+            .frame(minHeight: AppLayout.minimumTouchTarget, alignment: .leading)
+            .animation(reduceMotion ? nil : AppMotion.state, value: writing)
+            if writing {
                 ConversationStreamText(preview: live.text)
-            } else {
-                ConversationProgress(step: live.taskID == id && !live.step.isEmpty ? live.step : step,
-                                     reasoningCharacters: live.taskID == id ? (live.activity?.reasoningCharacters ?? 0) : 0)
+                    .readingSpaceEntrance()
             }
             if live.taskID == id && live.reconnecting {
                 Text("正在恢复连接…").font(.caption).foregroundStyle(ReadingSpace.profileMuted)
@@ -996,7 +1006,7 @@ struct LibraryConversationMode: View {
             followsBottom = false
             sourceRequest = LibrarySourceRequest(id: turn.id, number: nil)
         } label: {
-            Text(turn.sources.isEmpty ? "本轮资料" : "\(turn.sources.count) 处原文")
+            Text(turn.sources.isEmpty ? "本轮资料" : "查看 \(turn.sources.count) 处原文")
                 .font(.caption).foregroundStyle(ReadingSpace.profileMuted)
                 .frame(minHeight: 44).contentShape(Rectangle())
         }

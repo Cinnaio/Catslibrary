@@ -11,6 +11,8 @@ $writing = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIWri
 $cover = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAICoverView.swift")
 $conversation = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIAgentConversationView.swift")
 $layout = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AgentPanelLayout.swift")
+$scrolling = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/ConversationScrolling.swift")
+$geometry = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/ConversationMaterial.swift")
 $workspace = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/AdminAIAgentView.swift")
 $libraryChat = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Views/Admin/LibraryChatView.swift")
 $taskCoordinator = Read-Utf8 (Join-Path $projectRoot "Catslibrary/Services/AdminAITaskCoordinator.swift")
@@ -70,18 +72,21 @@ Require-LifecyclePattern "both modes share the conversation surface, navigation 
     $layout.Contains('.defaultScrollAnchor(.top, for: .alignment)') -and
     $layout -match 'transcript\s*\.overlay\(alignment: \.bottom\) \{ latestControl \}\s*\.safeAreaBar\(edge: \.bottom, spacing: 0\) \{\s*composer\(\)' -and
     $layout.Contains('skeleton: .conversation') -and
-    $layout.Contains('.scrollPosition($position)') -and
-    $layout.Contains('position.scrollTo(edge: .bottom)') -and
-    $layout.Contains('geometry.conversationEnd') -and
-    $layout.Contains('observeEnd(context.geometry.conversationEnd)') -and
+    $layout.Contains('ConversationScrolling(latest: $latest, following: $followsBottom') -and
+    $scrolling.Contains('.scrollPosition($position)') -and
+    $scrolling.Contains('position.scrollTo(edge: .bottom)') -and
+    $scrolling.Contains('geometry.conversationEnd') -and
+    $scrolling.Contains('observe(context.geometry.conversationEnd,') -and
+    $geometry.Contains('container: Double(containerSize.height)') -and
+    $geometry.Contains('topInset: Double(contentInsets.top)') -and
     $layout.Contains('latest.showsLatest(following: followsBottom)') -and
-    $layout.Contains('latest.needsJump') -and
+    $scrolling.Contains('latest.needsJump') -and
     $layout.Contains('latest.beginJump()') -and
-    $layout.Contains('latest.retryIfNeeded()') -and
-    $layout.Contains('latest.jump == .idle') -and
-    $layout.Contains('followsBottom, scrollPhase == .idle, !readingOverlay') -and
+    $scrolling.Contains('latest.retryIfNeeded()') -and
+    $scrolling.Contains('latest.jump == .idle') -and
+    $scrolling.Contains('!paused, following, phase == .idle') -and
     -not $layout.Contains('proxy.scrollTo("agent-bottom"') -and
-    $layout.Contains('ConversationQuoteBar(quote: $quote)') -and
+    $layout.Contains('ConversationQuoteBar(quote: $quote, focus: $focus)') -and
     $layout.Contains('text: $input') -and
     -not $workspace.Contains('usesWorkspaceSurface')
 )
@@ -93,7 +98,7 @@ foreach ($mode in @($conversation, $libraryMode)) {
         $mode.Contains('ConversationComposer(') -and
         $mode.Contains('readingOverlay: readingOverlay') -and
         $mode.Contains('followsBottom: $followsBottom') -and
-        $mode.Contains('toolsPresented || material != nil') -and
+        $mode -match '(?s)private var readingOverlay: Bool \{[^}]*toolsPresented[^}]*material != nil' -and
         -not $mode.Contains('.onScrollGeometryChange(') -and
         -not $mode.Contains('proxy.scrollTo(')
     )
@@ -159,7 +164,9 @@ Require-LifecyclePattern "first send stages a bubble before networking and recon
 Require-LifecyclePattern "library draft follows first send into its own session" (
     $workspace.Contains('libraryDrafts[session.id] = draft') -and
     $workspace.Contains('libraryDrafts[""] === draft') -and
-    $libraryChat.Contains('input: $message.input, quote: $message.quote') -and
+    $libraryChat.Contains('input: Binding(get: { message.input }, set: { value in') -and
+    $libraryChat.Contains('message.input = value') -and
+    $libraryChat.Contains('quote: $message.quote, focus: $inputFocus') -and
     $libraryChat.Contains('ForEach($message.selection)') -and
     $libraryChat.Contains('message.current = created') -and
     $libraryChat.Contains('didCreate(created)')

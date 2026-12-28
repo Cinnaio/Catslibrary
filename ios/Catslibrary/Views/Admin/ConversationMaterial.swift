@@ -168,8 +168,9 @@ extension ScrollGeometry {
     var conversationEnd: ConversationScroll.End {
         ConversationScroll.end(
             content: Double(contentSize.height),
-            viewport: Double(containerSize.height - contentInsets.top - contentInsets.bottom),
-            visibleEnd: Double(contentOffset.y + containerSize.height - contentInsets.bottom)
+            container: Double(containerSize.height),
+            offset: Double(contentOffset.y),
+            topInset: Double(contentInsets.top)
         )
     }
 }

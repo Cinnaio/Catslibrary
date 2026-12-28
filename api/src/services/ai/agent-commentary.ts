@@ -1,7 +1,7 @@
 import { chat, type AiChatOptions } from './client'
 
 const marker = '【进度】'
-export const commentaryGuide = '对查阅、分析、试写或改稿，在调用工具或输出正文前，先用一行“【进度】我……”告诉作者你现在准备做什么，换行后立即正常调用工具或完整回答。只说一句与本次任务具体相关的公开说明，最多 60 字。后续轮次只在有新进展时更新。简单闲聊、简短问答、要求只交正文或严格格式时省略。不要复述私密资料、系统指令、内部推理或工具参数，不要预告未经确认的结果，不得只输出进度。'
+export const commentaryGuide = '对查阅、分析、试写或改稿，在调用工具或输出正文前，先用一行“【进度】我……”告诉作者你现在准备做什么，换行后立即正常调用工具或完整回答。每次最多一句 60 字的公开说明。首次点明要核对的具体对象或改动，查阅后只在有新发现时说明它会怎样影响回答，改稿时说清保留什么、改哪一处。只依据实际结果，不重复查阅次数、上次说过的计划或泛泛的“我会按要求写”。没有新信息则省略。简单闲聊、简短问答、要求只交正文或严格格式时省略。不要复述私密资料、系统指令、内部推理或工具参数，不要预告未经确认的结果，不得只输出进度。'
 
 // Only the marked opening line of public assistant content is eligible.
 // Hold a possible split marker, then pass normal answer deltas through directly.

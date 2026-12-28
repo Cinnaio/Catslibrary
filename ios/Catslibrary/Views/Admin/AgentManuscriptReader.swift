@@ -493,7 +493,7 @@ struct LiveReadingPage<Controls: View>: View {
                 HStack {
                     Text("\(status) · \(text.count) 字符").font(.footnote).foregroundStyle(ink.opacity(0.76))
                     Spacer()
-                    let visible = latest.showsLatest && !settingsOpen
+                    let visible = latest.showsLatest(following: following) && !settingsOpen
                     Button("回到最新") { _ = latest.beginJump() }
                         .font(.footnote).frame(minHeight: 44)
                         .opacity(visible ? 1 : 0)

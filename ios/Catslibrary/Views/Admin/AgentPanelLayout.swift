@@ -451,12 +451,14 @@ extension AgentExecution {
 
     var requestNote: String? {
         guard !modes.isEmpty else { return nil }
-        let differs = modes.contains { $0 != requested }
-        guard differs || requested != "inherit" || modes.count > 1 else { return nil }
-        let count = modes.count > 1 ? "请求 \(modes.count) 次" : ""
-        let setting = requested == "inherit" && !differs ? "" : "思考强度 · " + AgentReasoningPreference.label(requested)
-        let actual = differs ? "各次请求 · " + modes.map(AgentReasoningPreference.label).joined(separator: " → ") : ""
-        return [setting, count, actual].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        let changed = modes.contains { $0 != requested }
+        guard changed || requested != "inherit" else { return nil }
+        let setting = "思考强度 · " + AgentReasoningPreference.label(requested)
+        guard changed else { return setting }
+        let actual = modes.enumerated().compactMap { index, mode in
+            index > 0 && mode == modes[index - 1] ? nil : AgentReasoningPreference.label(mode)
+        }
+        return setting + "（实际 " + actual.joined(separator: " → ") + "）"
     }
 
     var hasDetails: Bool { commentary?.isEmpty == false || contextSummary?.isEmpty == false || !steps.isEmpty || requestNote != nil }
@@ -514,7 +516,7 @@ struct ReplyActivity<Details: View>: View {
     var body: some View {
         if execution.hasDetails || hasRecords {
             ActivityDisclosure(title: execution.elapsedLabel, onExpand: onExpand) {
-                if let summary = execution.contextSummary, !summary.isEmpty {
+                if execution.commentary?.isEmpty != false, let summary = execution.contextSummary, !summary.isEmpty {
                     Text(verbatim: summary).foregroundStyle(ReadingSpace.ink)
                 }
                 details()
@@ -558,8 +560,9 @@ private struct ReplyLightBand: View {
     var body: some View {
         GeometryReader { proxy in
             LinearGradient(
-                colors: [.clear, AppTheme.primaryDeep.opacity(0.45), AppTheme.primaryDeep,
-                         AppTheme.primaryDeep.opacity(0.45), .clear],
+                colors: [.clear, AppTheme.primaryDeep.opacity(0.65),
+                         repeating ? ReadingSpace.ink : AppTheme.primary,
+                         AppTheme.primaryDeep.opacity(0.65), .clear],
                 startPoint: .leading, endPoint: .trailing
             )
             .frame(width: proxy.size.width * 0.7)
@@ -567,8 +570,8 @@ private struct ReplyLightBand: View {
         }
         .onAppear {
             let sweep = repeating
-                ? Animation.linear(duration: 2.6).repeatForever(autoreverses: false)
-                : Animation.easeInOut(duration: 1.15).delay(0.12)
+                ? Animation.linear(duration: 3.1).repeatForever(autoreverses: false)
+                : Animation.easeInOut(duration: 1.55).delay(0.12)
             withAnimation(sweep) { position = repeating ? 1.55 : 1.02 }
         }
     }
@@ -620,6 +623,7 @@ struct ExecutionSteps: View {
             switch rows[index] {
             case .commentary(let text):
                 Text(verbatim: text)
+                    .font(.subheadline).lineSpacing(3)
                     .foregroundStyle(ReadingSpace.ink)
                     .modifier(ReplyTextSweep(enabled: live && index == rows.count - 1))
                     .readingSpaceEntrance(min(index, 2), enabled: live)
@@ -632,7 +636,7 @@ struct ExecutionSteps: View {
                         .readingSpaceEntrance(min(index, 2), enabled: live)
                         .id(range.lowerBound)
                 } else {
-                    ActivityDisclosure(title: "已执行 \(range.count) 次操作", icon: "list.bullet", onExpand: onExpand) {
+                    ActivityDisclosure(title: ConversationStepGroup.title(for: steps[range]), icon: "list.bullet", onExpand: onExpand) {
                         ForEach(range, id: \.self) { offset in
                             Text(verbatim: "\(offset - range.lowerBound + 1). " + steps[offset])
                         }
@@ -651,9 +655,9 @@ struct LiveReplyActivity: View {
 
     var body: some View {
         if let activity, activity.commentary?.isEmpty == false || activity.contextSummary?.isEmpty == false || !activity.steps.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 if let context = activity.contextSummary, !context.isEmpty {
-                    Text(verbatim: context).foregroundStyle(ReadingSpace.ink)
+                    Text(verbatim: context).foregroundStyle(ReadingSpace.profileMuted)
                         .readingSpaceEntrance()
                 }
                 ExecutionSteps(steps: activity.steps, commentary: activity.commentary, live: true, onExpand: onExpand)
@@ -690,7 +694,7 @@ struct ConversationProgress: View {
                 .onChange(of: reduceMotion, initial: true) { _, reduced in dimmed = !reduced }
                 .accessibilityHidden(true)
             Text(verbatim: label)
-                .font(.footnote)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(ReadingSpace.profileMuted)
                 .modifier(ReplyTextSweep(repeating: true))
                 .readingSpaceEntrance()
@@ -991,7 +995,7 @@ struct ConversationPage<MenuItems: View, Messages: View, Composer: View>: View {
     }
 
     private var latestControl: some View {
-        let showsLatest = latest.showsLatest && !readingOverlay
+        let showsLatest = latest.showsLatest(following: followsBottom) && !readingOverlay
         return ZStack {
             if showsLatest {
                 Button { _ = latest.beginJump() } label: {

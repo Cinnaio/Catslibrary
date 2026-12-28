@@ -317,6 +317,7 @@ struct BookConversationMode: View {
                 }
                 if !progress.preview.isEmpty {
                     ConversationStreamText(preview: progress.preview, running: live.isRunning)
+                        .readingSpaceEntrance()
                         .id("\(live.id)-\(progress.round ?? 0)")
                 }
                 if !live.isRunning { Text("未完成的回复").font(.caption).foregroundStyle(AppTheme.textSecondary) }
@@ -469,7 +470,7 @@ private struct AgentActivityGroupView: View {
                     if !events.isEmpty {
                         if let updates = execution.commentary {
                             ForEach(updates.indices, id: \.self) { index in
-                                Text(verbatim: updates[index].text).foregroundStyle(ReadingSpace.ink)
+                                Text(verbatim: updates[index].text).font(.subheadline).lineSpacing(3).foregroundStyle(ReadingSpace.ink)
                             }
                         }
                         ActivityDisclosure(title: "已查阅 \(events.count) 次", icon: "book", onExpand: onExpand) {

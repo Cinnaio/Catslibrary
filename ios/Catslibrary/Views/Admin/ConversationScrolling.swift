@@ -13,6 +13,7 @@ struct ConversationScrolling: ViewModifier {
 
     private struct TranscriptSnapshot: Equatable {
         let end: ConversationScroll.End
+        let offset: CGFloat
         let layout: TranscriptLayout
     }
 
@@ -25,22 +26,25 @@ struct ConversationScrolling: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollPosition($position)
-            .onScrollPhaseChange { old, new, context in
+            .onScrollPhaseChange { _, new, context in
                 phase = new
                 if new == .interacting { latest.cancelJump() }
-                observe(context.geometry.conversationEnd, dragging: new == .interacting || new == .decelerating
-                        || old == .interacting || old == .decelerating)
+                observe(context.geometry.conversationEnd, movedTowardHistory: false)
                 if new == .idle {
                     if latest.jump == .waiting { latest.resumeJump() }
-                    else if old == .animating { followIfNeeded() }
+                    else { followIfNeeded() }
                 }
             }
             .onScrollGeometryChange(for: TranscriptSnapshot.self) { geometry in
                 let layout = TranscriptLayout(contentSize: geometry.contentSize, containerSize: geometry.containerSize,
                                               contentInsets: geometry.contentInsets)
-                return TranscriptSnapshot(end: geometry.conversationEnd, layout: layout)
+                return TranscriptSnapshot(end: geometry.conversationEnd, offset: geometry.contentOffset.y, layout: layout)
             } action: { old, new in
-                observe(new.end, dragging: phase == .interacting || phase == .decelerating)
+                // Keyboard and content changes can occur while a finger is resting on the screen.
+                let userScroll = phase == .interacting || phase == .decelerating
+                let movedUp = userScroll && old.layout.containerSize == new.layout.containerSize
+                    && old.layout.contentInsets == new.layout.contentInsets && new.offset < old.offset
+                observe(new.end, movedTowardHistory: movedUp)
                 if paused && old.layout.contentSize != new.layout.contentSize && latest.needsJump {
                     following = false
                 } else if old.layout != new.layout {
@@ -54,7 +58,7 @@ struct ConversationScrolling: ViewModifier {
                 if enabled && !paused && latest.needsJump { _ = latest.beginJump() }
             }
             .onChange(of: paused) { _, open in
-                if open { latest.cancelJump() }
+                if open { latest.cancelJump() } else { followIfNeeded() }
             }
             .onDisappear {
                 latest.cancelJump()
@@ -83,14 +87,11 @@ struct ConversationScrolling: ViewModifier {
             }
     }
 
-    private func observe(_ end: ConversationScroll.End, dragging: Bool) {
-        latest.observe(end)
+    private func observe(_ end: ConversationScroll.End, movedTowardHistory: Bool) {
+        if latest.end != end { latest.observe(end) }
         guard !paused else { return }
-        if end == .reached {
-            following = true
-        } else if dragging && latest.needsJump {
-            following = false
-        }
+        let enabled = latest.shouldFollow(wasFollowing: following, movedTowardHistory: movedTowardHistory)
+        if following != enabled { following = enabled }
     }
 
     private func followIfNeeded() {

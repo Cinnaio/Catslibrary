@@ -145,6 +145,50 @@ final class ConversationReferencePolicyTests: XCTestCase {
         XCTAssertEqual(scroll.jump, .verifying)
     }
 
+    func testOnlySumOriginalsWithinTheDisplayedGroup() {
+        let steps = ["找到 2 部作品", "阅读相关章节，新增 1 处原文", "阅读相关章节，新增 3 处原文"]
+        XCTAssertEqual(ConversationStepGroup.title(for: steps[1...]), "已查阅 4 处原文")
+        XCTAssertEqual(ConversationStepGroup.title(for: steps[...]), "已执行 3 次操作")
+    }
+
+    func testSafeAreaBarDoesNotCountInsetsTwice() {
+        // iOS 26.5, 874pt bounds, 116pt navigation and 98pt bottom bar.
+        XCTAssertEqual(ConversationScroll.end(content: 1739, container: 660, offset: 963, topInset: 116), .reached)
+        XCTAssertEqual(ConversationScroll.end(content: 1739, container: 660, offset: 873, topInset: 116), .near)
+        XCTAssertEqual(ConversationScroll.end(content: 1739, container: 660, offset: 872, topInset: 116), .away)
+        XCTAssertEqual(ConversationScroll.end(content: 1739, container: 420, offset: 1203, topInset: 116), .reached)
+        XCTAssertEqual(ConversationScroll.end(content: 420, container: 660, offset: -116, topInset: 116), .reached)
+    }
+
+    func testStreamingGrowthAndKeyboardResizeNeverOfferJumpWhileFollowing() {
+        var scroll = ConversationScroll()
+        var following = true
+        for remaining in [0, 26, 110, 370, 5, 0] {
+            scroll.observe(ConversationScroll.end(content: 1450, viewport: 530, visibleEnd: Double(1450 - remaining)))
+            following = scroll.shouldFollow(wasFollowing: following, movedTowardHistory: false)
+            XCTAssertTrue(following)
+            XCTAssertFalse(scroll.showsLatest(following: following))
+        }
+    }
+
+    func testOnlyUserMovementPausesAndNaturalArrivalResumes() {
+        var scroll = ConversationScroll()
+        scroll.observe(.near)
+        var following = scroll.shouldFollow(wasFollowing: true, movedTowardHistory: true)
+        XCTAssertFalse(following)
+        XCTAssertFalse(scroll.showsLatest(following: following))
+        scroll.observe(.away)
+        following = scroll.shouldFollow(wasFollowing: following, movedTowardHistory: false)
+        XCTAssertTrue(scroll.showsLatest(following: following))
+        XCTAssertTrue(scroll.beginJump())
+        XCTAssertFalse(scroll.showsLatest(following: following))
+        scroll.observe(.reached)
+        following = scroll.shouldFollow(wasFollowing: following, movedTowardHistory: false)
+        XCTAssertTrue(following)
+        scroll.observe(.away)
+        XCTAssertFalse(scroll.showsLatest(following: following))
+    }
+
     func testLatestButtonTracksDistanceInBothDirections() {
         var scroll = ConversationScroll()
         for distance in [0, 45, 90, 91, 300, 91, 90, 25, 0] {

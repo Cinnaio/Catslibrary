@@ -1,3 +1,5 @@
+import Foundation
+
 /// The notebook and personal reference library have separate server contracts.
 /// Counts use UTF-16, matching the API. Never shorten the original reply.
 enum ConversationReferencePolicy {
@@ -42,15 +44,38 @@ enum ConversationReferencePolicy {
 }
 
 
+enum ConversationStepGroup {
+    /// Only count explicit additions from this group, never the whole turn's citations.
+    static func title(for steps: ArraySlice<String>) -> String {
+        var total = 0
+        let suffix = " 处原文"
+        for step in steps {
+            let parts = step.components(separatedBy: "，新增 ")
+            guard parts.count == 2, ["阅读相关章节", "检索书库"].contains(parts[0]),
+                  parts[1].hasSuffix(suffix), let count = Int(parts[1].dropLast(suffix.count)), count > 0, count <= Int.max - total
+            else { return "已执行 \(steps.count) 次操作" }
+            total += count
+        }
+        return "已查阅 \(total) 处原文"
+    }
+}
+
 struct ConversationScroll {
     static let markerHeight = 9.0
     enum End: Equatable { case unknown, reached, near, away }
     enum Jump: Equatable { case idle, waiting, verifying, retrying }
 
     private var measuredEnd = End.unknown
+    var end: End { measuredEnd }
     var awayFromEnd: Bool { measuredEnd == .away }
     var needsJump: Bool { awayFromEnd || measuredEnd == .near }
     private(set) var jump = Jump.idle
+
+    // SwiftUI's container height already excludes both insets. Its offset starts at
+    // -topInset, so normalize the origin once, without subtracting the composer again.
+    static func end(content: Double, container: Double, offset: Double, topInset: Double) -> End {
+        end(content: content, viewport: container, visibleEnd: offset + topInset + container)
+    }
 
     static func end(content: Double, viewport: Double, visibleEnd: Double) -> End {
         guard viewport > 0, content > 0 else { return .unknown }
@@ -68,6 +93,15 @@ struct ConversationScroll {
     }
 
     var showsLatest: Bool { awayFromEnd && jump == .idle }
+
+    // A transient layout gap during streaming is not a request to read history.
+    func showsLatest(following: Bool) -> Bool { !following && showsLatest }
+
+    func shouldFollow(wasFollowing: Bool, movedTowardHistory: Bool) -> Bool {
+        if measuredEnd == .reached { return true }
+        if movedTowardHistory && needsJump { return false }
+        return wasFollowing
+    }
 
     mutating func waitForIdle() {
         if jump == .verifying { jump = .waiting }

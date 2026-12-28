@@ -23,7 +23,9 @@ export function trackExecution(taskId: string, requested: AiReasoningMode = 'inh
   })
   return {
     announce(text: string) {
-      if (commentary.at(-1)?.text === text || commentary.length >= 8) return
+      const normalized = (value: string) => value.replace(/[\s\p{P}]/gu, '')
+      const key = normalized(text)
+      if (!key || commentary.length >= 8 || commentary.some(note => normalized(note.text) === key)) return
       commentary.push({ afterStep: steps.length, text })
       publish()
     },
